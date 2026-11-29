@@ -58,7 +58,7 @@ enum KeyBindingsTests {
     /// Open Passwords has ⌥⌘P of its own (#905), and no other built-in command takes that chord.
     @MainActor
     static func openPasswordsKey(_ registry: KeyBindingRegistry) {
-        let chord = Shortcut("p", [.command, .option])
+        let chord = Shortcut("p", [.command, .option] as KeyChord.Modifiers)
         expect(registry.action("openPasswords")?.shortcuts == [chord], "Open Passwords is ⌥⌘P")
         let others = registry.actions.filter { $0.id != "openPasswords" && $0.shortcuts.contains(chord) }.map(\.id)
         expect(others.isEmpty, "no other command is ⌥⌘P: \(others)")
