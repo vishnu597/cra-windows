@@ -23,6 +23,31 @@ public enum CloseSuccessor {
         return i + 1 < list.count ? list[i + 1] : nil
     }
 
+    /// What closing a pinned tab or Favorite does: ⌘W, or Close Tab in its own right-click menu.
+    public enum PinnedClose: Equatable, Sendable {
+        /// Deselected, its page left running: a silent Favorite (Arc 1.173.1, #740: a page's load time and counter carried
+        /// on after ⌘W and a click back, and its server saw no second load). Arc's WindowDeselectItemsConfiguration.
+        case deselectKeepingPage
+        /// Deselected, and taken back to its pinned page in the background, staying loaded: a silent Favorite away from its
+        /// pinned page (Arc 1.174.2, #804: the pinned page loaded hidden at the moment of ⌘W, and a click showed that load).
+        case deselectGoingHome
+        /// Unloaded back to its pinned page: a pinned tab in the list, as in Arc.
+        case unloadToPinnedPage
+    }
+
+    /// `fromItsMenu`: Close Tab in the Favorite's right-click menu, which closes it in Arc 1.173.1: its page is let go and
+    /// a click on the Favorite loads it again. Only ⌘W keeps it running (#740). The menu offers Close Tab only while
+    /// the Favorite is shown or loaded, so it is the one way to let a Favorite's page go by hand.
+    /// `audible`: the page is making sound. Arc 1.174.2 lets such a Favorite go on ⌘W too, so a video in it stops: the
+    /// page got `pagehide` at once and a click loaded it afresh, where a page without sound ran on (#803, 25 Nov 2026).
+    /// `awayFromPinnedPage`: the Favorite has moved off its pinned page. Arc 1.174.2 takes a silent one back there on ⌘W,
+    /// in the background, so a click on it shows its pinned page without a new load (#804, 25 Nov 2026).
+    public static func pinnedClose(isFavorite: Bool, fromItsMenu: Bool = false, audible: Bool = false,
+                                   awayFromPinnedPage: Bool = false) -> PinnedClose {
+        guard isFavorite, !fromItsMenu, !audible else { return .unloadToPinnedPage }
+        return awayFromPinnedPage ? .deselectGoingHome : .deselectKeepingPage
+    }
+
     /// A pinned tab or favorite closing (it unloads): back to the previous tab while it has a
     /// page, else nothing. A pinned split hands over to nothing even then (Arc 1.171).
     public static func afterPinned<ID: Equatable>(closing: ID, isSplit: Bool, previous: ID?, hasPage: (ID) -> Bool) -> ID? {

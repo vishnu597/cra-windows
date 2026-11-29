@@ -1911,10 +1911,10 @@ public:
         FinishAgentPermission();
         CraBrowser* o = owner_;
         if (!o || !frame->IsMain()) return false;
-        // The boost gallery's Open in Cra (cra-boost:) in a same-tab link: Cra asks about the boost
+        // The boost gallery's and a shared easel's Open in Cra (cra-boost:, cra-easel:) in a same-tab link: Cra asks about the boost
         // itself (BoostInstall) instead of Chrome's "Open Cra?" handing it to whichever Cra macOS picks.
         std::string target = request->GetURL().ToString();
-        if (g_appLinkHandler && target.compare(0, 10, "cra-boost:") == 0) {
+        if (g_appLinkHandler && (target.compare(0, 10, "cra-boost:") == 0 || target.compare(0, 10, "cra-easel:") == 0)) {
             g_appLinkHandler(o, NSStringFromCef(request->GetURL()), user_gesture && !is_redirect);
             return true;
         }
@@ -3326,6 +3326,14 @@ static NSView* FindRenderWidgetHostView(NSView* root) {
     }
 }
 - (void)print { if (_browser) _browser->GetHost()->Print(); }
+// Extension shortcuts' own commands are the engine's (#701); CEF builds don't deliver them.
+- (BOOL)runExtensionCommand:(NSString*)command extension:(NSString*)extensionID { return NO; }
+- (NSArray<NSDictionary<NSString*, id>*>*)extensionActionMenuItems:(NSString*)extensionID { return @[]; }
+- (BOOL)runExtensionMenuItem:(NSString*)itemID extension:(NSString*)extensionID { return NO; }
+- (NSDictionary<NSString*, id>*)extensionSiteAccess:(NSString*)extensionID { return nil; }
+- (BOOL)setExtensionSiteAccess:(NSString*)access extension:(NSString*)extensionID { return NO; }
+- (BOOL)uninstallExtension:(NSString*)extensionID { return NO; }
+- (void)allowAppLinkScheme:(NSString*)scheme fromOrigin:(NSString*)origin {}
 - (BOOL)runChromeCommand:(NSString*)name {
     if (!_browser) return NO;
     int command = cef_id_for_command_id_name(name.UTF8String);
@@ -3705,6 +3713,9 @@ static void MarkProfileExitedCleanly(NSString* profileDir) {
     g_extensionTabHandler = [handler copy];
 }
 + (void)setAppLinkHandler:(BOOL (^)(CraBrowser*, NSString*, BOOL))handler { g_appLinkHandler = [handler copy]; }
++ (NSString*)appLinkInitiatingOrigin { return nil; }
++ (BOOL)appLinkOriginIsRememberable { return NO; }
++ (BOOL)appLinkAllowedWithoutAsking { return NO; }
 + (void)setViewSourceHandler:(void (^)(CraBrowser*, NSString*))handler { g_viewSourceHandler = [handler copy]; }
 + (BOOL)runNextPageMenuCommand:(NSString*)name {
     int command = cef_id_for_command_id_name(name.UTF8String);
@@ -3737,6 +3748,8 @@ static void MarkProfileExitedCleanly(NSString* profileDir) {
   return @"no engine";
 }
 + (void)setPageHostBrowserViewsHidden:(BOOL)hidden {
+}
++ (void)reuseRendererInsideExitNotice {
 }
 + (NSString*)pageWindowsReadout {
     return [NSString stringWithFormat:@"shown=%ld away=%ld animated=%ld", (long)g_pageWindowsShown, (long)g_pageWindowsShownAway,
@@ -3824,6 +3837,14 @@ static void MarkProfileExitedCleanly(NSString* profileDir) {
         return NO;
     }
     return YES;
+}
+// Searching the profile's Chromium history is the engine's (#730); CEF builds find nothing there.
++ (void)searchHistory:(NSString*)text profilePath:(NSString*)profilePath maxCount:(NSInteger)maxCount
+           completion:(void (^)(NSArray<NSDictionary<NSString*, id>*>*))completion {
+    completion(@[]);
+}
++ (BOOL)deleteHistoryURL:(NSString*)url profilePath:(NSString*)profilePath {
+    return NO;
 }
 + (NSInteger)loadStateOfProfile:(NSString*)profilePath {
     if (!profilePath.length) return g_contextInitialized ? 2 : 1;

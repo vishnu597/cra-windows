@@ -111,6 +111,11 @@ final class SidebarView {
     /// The tabs whose page makes sound, or did in the last 2 s (the Mac's audibleTabIDs): their
     /// row shows the speaker and Clear keeps them. Set by the browser window.
     var audibleTabIDs: Set<UUID> = []
+    /// The tabs whose page makes sound now, without the speaker's 2 s hold (the Mac's
+    /// soundPlayingTabIDs): music notes stop with the sound. Set by the browser window.
+    var soundPlayingTabIDs: Set<UUID> = []
+    /// The notes over each favorite playing music, kept across redraws so they keep rising.
+    private var musicNotes: [UUID: FavoriteMusicNotes] = [:]
     /// A press on the favicon of a pinned tab away from its page (Arc's icon region), and when.
     private var iconPress: (id: UUID, at: UInt64)?
     /// The last click on a tab row and whether it went back home (PinnedIconClick: a double-click
@@ -356,6 +361,11 @@ final class SidebarView {
         showFavoritesCard()
         let grid = FavoritesLayout(count: items.count, width: CGFloat(favoritesWidth))
         favoritesColumns = items.isEmpty ? nil : grid.columns
+        let ids = Set(items.map(\.id))
+        for (id, notes) in musicNotes where !ids.contains(id) {
+            notes.stop()
+            musicNotes[id] = nil
+        }
         guard !items.isEmpty else { return }
         let perRow = grid.columns
         for _ in 0..<perRow { favorites.columnDefinitions.append(UI.column(UI.star)) }
@@ -399,7 +409,27 @@ final class SidebarView {
             favorites.children.append(tile)
             try? Grid.setRow(tile, Int32(i / perRow))
             try? Grid.setColumn(tile, Int32(i % perRow))
+            addMusicNotes(item, dark: dark, row: i / perRow, column: i % perRow)
         }
+    }
+
+    /// Arc's notes over a favorite that plays music (MusicNotes.plays: a music site, sound
+    /// now): a split's when any of its tabs does. They finish rising once the sound stops.
+    private func addMusicNotes(_ item: SidebarItem, dark: Bool, row: Int, column: Int) {
+        let panes = item.isSplit ? store.children(of: item.id).filter(\.isTab) : [item]
+        let plays = panes.contains { p in
+            p.tab.map { MusicNotes.plays(url: $0.url, soundPlaying: soundPlayingTabIDs.contains(p.id)) } ?? false
+        }
+        guard plays || musicNotes[item.id]?.isActive == true else { return }
+        let notes = musicNotes[item.id] ?? FavoriteMusicNotes()
+        musicNotes[item.id] = notes
+        notes.dark = dark
+        notes.emitting = plays
+        favorites.children.append(notes.canvas)
+        try? Grid.setRow(notes.canvas, Int32(row))
+        try? Grid.setColumn(notes.canvas, Int32(column))
+        // Over the tiles round it.
+        try? Canvas.setZIndex(notes.canvas, 10)
     }
 
     /// The open favorite's 2 DIP rim: Arc's neutral one, or with Settings ▸ Tabs ▸ Colorful
@@ -1106,6 +1136,14 @@ final class SidebarView {
         if item.isTab {
             // Favorites draw as tiles, which have no name to edit.
             if !favorite { menu.items.append(UI.menuItem("Rename…", action: "renameTab") { [weak self] in self?.beginRename(item: id) }) }
+            // Change Icon… (Arc's Emoji | Icon picker, #640), and Use Site Icon while it has one.
+            menu.items.append(UI.menuItem("Change Icon…") { [weak self] in self?.showTabIconPicker(id) })
+            if let custom = item.tab?.customIconKey {
+                menu.items.append(UI.menuItem("Use Site Icon") { [weak self] in
+                    self?.store.setCustomIcon(nil, for: id)
+                    self?.favicons.removeCustomIcon(custom)
+                })
+            }
             if favorite { menu.items.append(tileColorMenu(item)) }
             // Arc: "Add Split View" on the open tab, "Open in Split View" on another in its space.
             if store.isSelected(id, window: windowID) {
@@ -1332,6 +1370,29 @@ final class SidebarView {
             guard let self, var s = self.store.space(id) else { return }
             s.icon = icon
             self.store.updateSpace(s)
+        }
+        iconPicker = picker
+        picker.show(at: target)
+    }
+
+    /// Change Icon… on a favorite or a tab's row (the Mac's TabIconPicker): the space picker
+    /// under the tile or the row. A pick becomes the tab's own icon, drawn into a picture kept with
+    /// the favicons (TabCustomIcon); the trash goes back to the site's icon. The icon it had
+    /// before is thrown away.
+    func showTabIconPicker(_ id: UUID) {
+        guard store.item(id)?.tab != nil,
+              let target = favoriteTiles.first(where: { $0.id == id })?.element ?? rowMeta.first(where: { $0.itemID == id })?.element
+        else { return }
+        let picker = SpaceIconPickerView(current: .none, dark: palette.isDark) { [weak self] icon in
+            guard let self else { return }
+            let old = self.store.item(id)?.tab?.customIconKey
+            if case .none = icon {
+                self.store.setCustomIcon(nil, for: id)
+            } else {
+                guard let key = self.favicons.importCustomIcon(icon) else { return }
+                self.store.setCustomIcon(key, for: id)
+            }
+            if let old { self.favicons.removeCustomIcon(old) }
         }
         iconPicker = picker
         picker.show(at: target)

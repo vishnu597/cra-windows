@@ -241,6 +241,8 @@ enum BrowserManagerLifecycleTests {
         await suspendedMediaSleepsCase()
         await sweepThatClosesNothingCase()
         devToolsCase()
+        devToolsFrontendCase()
+        devToolsPickerKeysCase()
         extensionTabActivationCase()
         await translationCase()
         await beforeUnloadCase()
@@ -270,6 +272,7 @@ enum BrowserManagerLifecycleTests {
         await pageProbeCase()
         await pageEngineCase()
         await protectedVideoCase()
+        await widevineFailureCase()
         await backgroundTabToastCase()
         backgroundPageStartsHiddenCase()
         pageHistoryCase()
@@ -838,6 +841,51 @@ enum BrowserManagerLifecycleTests {
         manager.closeAll()
     }
 
+    /// Widevine that fails on an ordinary site (WidevineSignal's failure watch): the site is chosen
+    /// for Safari's engine, the cookies its page sends go to the profile's WebKit store, and the
+    /// page opens in WebKit in its pane. A site taken back to Chromium (kept) isn't watched.
+    @MainActor
+    private static func widevineFailureCase() async {
+        let store = SidebarStore()
+        let manager = BrowserManager(store: store, favicons: FaviconCache(), container: NSView())
+        let url = "https://drm.example.test/watch/1"
+        let tab = store.createTab(url: url).id
+        let other = store.createTab(url: "https://example.test/b").id
+        manager.show([tab, other], focused: other, focus: false)
+        func pending(_ browser: CraBrowser, _ method: String) -> Int { browser.replies.filter { $0.method == method }.count }
+        let page = manager.runtime(for: tab)!.browser
+        page.navigate(to: url)
+        expect(!(page is WebKitBrowser) && pending(page, "cra:Runtime.evaluate") == 1 && page.lastIsolatedParams.contains("drmFailNext"),
+               "an ordinary site's page opens in Chromium, watched for Widevine that fails")
+
+        // Nothing failed (the page went away, the watch answered empty): nothing moves.
+        page.reply(to: "cra:Runtime.evaluate", with: #"{"result":{"type":"string","value":""}}"#)
+        await drainMainQueue()
+        expect(manager.runtime(for: tab)?.browser === page && PageEngines.sites.engine(for: url) != .webKit, "an empty answer moves nothing")
+
+        // It failed: the site plays in WebKit from now on, signed in, in its pane.
+        page.navigate(to: url)
+        page.reply(to: "cra:Runtime.evaluate", with: #"{"result":{"type":"string","value":"\#(url)"}}"#)
+        await drainMainQueue()
+        expect(PageEngines.sites.engine(for: "https://drm.example.test/other") == .webKit, "the site is chosen for Safari's engine")
+        expect(pending(page, "Network.getAllCookies") == 1, "the page is asked for the cookies it sends")
+        page.reply(to: "Network.getAllCookies", with: #"{"cookies":[{"name":"session","value":"s","domain":".example.test","path":"/","expires":-1,"session":true},{"name":"other","value":"o","domain":".bank.example","path":"/","expires":-1,"session":true}]}"#)
+        await drainMainQueue()
+        let moved = manager.runtime(for: tab)?.browser
+        expect(moved is WebKitBrowser && moved?.currentURL == url, "the page opens in WebKit at its address")
+        expect(WebKitStores.added.last?.cookies.map(\.domain) == [".example.test"], "only the cookies the page sends go along")
+        expect(manager.visibleTabIDs == [tab, other] && manager.visibleTabID == other, "the split keeps its panes, order and focus")
+
+        // Taken back to Chromium, the site stays there and isn't watched again.
+        PageEngines.choose(.chromium, for: url)
+        manager.reopenInItsEngine(tab)
+        await drainMainQueue()
+        let back = manager.runtime(for: tab)!.browser
+        back.navigate(to: url)
+        expect(!(back is WebKitBrowser) && !back.lastIsolatedParams.contains("drmFailNext"), "a site taken back to Chromium isn't watched")
+        manager.closeAll()
+    }
+
     /// A mixed site's page (YouTube) that asks for Widevine (ProtectedVideoPages): the window is told to
     /// ask; Once moves that page to WebKit with its place in the video and the site's cookies, in its
     /// pane; the tab's next video goes back to Chromium; with Always the page moves unasked; the Site
@@ -856,10 +904,12 @@ enum BrowserManagerLifecycleTests {
         func pending(_ browser: CraBrowser, _ method: String) -> Int { browser.replies.filter { $0.method == method }.count }
         let sites = PageEngines.sites
 
-        // Only a mixed site's Chromium page is asked to tell when it wants Widevine.
+        // Only a mixed site's Chromium page is asked to tell when it wants Widevine; an ordinary
+        // site's is only watched for Widevine that fails (widevineFailureCase).
         let plain = manager.runtime(for: other)!.browser
         plain.navigate(to: "https://example.test/c")
-        expect(pending(plain, "cra:Runtime.evaluate") == 0, "an ordinary site's page isn't asked about Widevine")
+        expect(pending(plain, "cra:Runtime.evaluate") == 1 && !plain.lastIsolatedParams.contains("drmNext") && plain.lastIsolatedParams.contains("drmFailNext"),
+               "an ordinary site's page isn't asked about Widevine, only watched for Widevine that fails")
         let chromium = manager.runtime(for: tab)!.browser
         expect(!(chromium is WebKitBrowser), "a mixed site's page opens in Chromium")
         chromium.navigate(to: film)
@@ -1709,6 +1759,63 @@ enum BrowserManagerLifecycleTests {
         manager.browser(browser, devToolsShowsPanel: "network")
         manager.runDevTools(.network)
         expect(browser.devToolsRequests.last == "close" && browser.devToolsAction == nil, "Network on the Network panel closes them")
+        manager.closeAll()
+    }
+
+    // promise: #776
+    /// The developer bar's Network and Inspect on closed DevTools (#88), and the keys: the engine opens them, the
+    /// frontend switches to Network or arms the picker once it says its first panel, and DevTools take the keys
+    /// then, and whenever a command keeps them shown (DevToolsFrontendCalls).
+    @MainActor
+    private static func devToolsFrontendCase() {
+        let store = SidebarStore()
+        let manager = BrowserManager(store: store, favicons: FaviconCache(), container: NSView())
+        let observer = Observer()
+        manager.delegate = observer
+        let id = store.createTab(url: "https://example.test/devtools").id
+        manager.show(id, focus: false)
+        let browser = manager.runtime(for: id)!.browser
+        manager.runDevTools(.network)
+        manager.browser(browser, didCreateDevToolsView: NSView())
+        expect(browser.devToolsRequests == ["show"] && browser.devToolsScripts.isEmpty && observer.devToolsKeys.isEmpty,
+               "Network opens DevTools and waits for the frontend")
+        manager.browser(browser, devToolsShowsPanel: "elements")
+        expect(browser.devToolsScripts == ["InspectorFrontendAPI.showPanel('network')"] && observer.devToolsKeys == [id],
+               "once it says its first panel, it switches to Network and takes the keys")
+        manager.browser(browser, devToolsShowsPanel: "network")
+        expect(browser.devToolsScripts.count == 1 && observer.devToolsKeys == [id], "the switch it reports asks nothing more")
+        manager.runDevTools(.console)
+        expect(browser.devToolsScripts.last == "InspectorFrontendAPI.showPanel('console')" && observer.devToolsKeys == [id, id],
+               "Console on open DevTools switches at once, with the keys")
+        manager.runDevTools(.toggle)
+        manager.browserDidCloseDevTools(browser)
+        manager.runDevTools(.inspect)
+        expect(browser.devToolsAction == "elements", "Inspect on closed DevTools opens them on Elements")
+        manager.browser(browser, didCreateDevToolsView: NSView())
+        manager.browser(browser, devToolsShowsPanel: "elements")
+        expect(browser.devToolsScripts.last == DevToolsFrontendCalls.armPicker && observer.devToolsKeys.count == 3,
+               "and arms the picker once the frontend is up")
+        manager.closeAll()
+    }
+
+    // promise: #778
+    /// The element picker letting go after a pick (the frontend's bringToFront, or the picker's action turning off)
+    /// gives DevTools the keys back from the page the pick clicked.
+    @MainActor
+    private static func devToolsPickerKeysCase() {
+        let store = SidebarStore()
+        let manager = BrowserManager(store: store, favicons: FaviconCache(), container: NSView())
+        let observer = Observer()
+        manager.delegate = observer
+        let id = store.createTab(url: "https://example.test/devtools").id
+        manager.show(id, focus: false)
+        let browser = manager.runtime(for: id)!.browser
+        manager.runDevTools(.inspect)
+        manager.browser(browser, didCreateDevToolsView: NSView())
+        manager.browser(browser, devToolsShowsPanel: "elements")
+        let before = observer.devToolsKeys
+        manager.browserDevToolsWantsKeys(browser)
+        expect(observer.devToolsKeys == before + [id], "the frontend asking for the keys gets them")
         manager.closeAll()
     }
 
@@ -2797,6 +2904,8 @@ private final class Observer: BrowserManagerDelegate {
     func browserManager(exclusiveAccessToast toast: ExclusiveAccessNotice.Toast, tabID: UUID) {}
     func browserManagerDevToolsHost(for tabID: UUID) -> NSView? { nil }
     func browserManagerDevToolsChanged() {}
+    var devToolsKeys: [UUID] = []
+    func browserManagerDevToolsTakeKeys(_ tabID: UUID) { devToolsKeys.append(tabID) }
     func browserManagerTabSharingChanged() {}
     func browserManagerDevToolsPageBoundsChanged() {}
     func browserManagerPageWindowsChanged(focus: Bool) { onPageWindowsChanged?() }
