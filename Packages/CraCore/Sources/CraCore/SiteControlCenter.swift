@@ -163,16 +163,13 @@ public enum SiteControlCenter {
     }
 }
 
-/// Arc's "Clear Cookies and Refresh" and "Clear Cache and Refresh": the DevTools call that
-/// clears this site's cookies, or the HTTP cache. The page reloads once it answers.
-public enum SiteDataClearing {
-    /// nil for a page with no scheme or host: there is nothing of a site's to clear.
+/// Compatibility for Windows' cookie/cache commands; all clearing decisions use the shared plan.
+extension SiteDataClearing {
     public static func request(url: String, cookies: Bool) -> (method: String, params: String)? {
-        guard let u = URL(string: url), let host = u.host, !host.isEmpty, let scheme = u.scheme else { return nil }
-        guard cookies else { return ("Network.clearBrowserCache", "{}") }
-        let params = ["origin": "\(scheme)://\(host)\(u.port.map { ":\($0)" } ?? "")", "storageTypes": "cookies"]
-        let json = (try? JSONSerialization.data(withJSONObject: params, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
-        return ("Storage.clearDataForOrigin", json)
+        guard let plan = plan(cookies ? .cookies : .cache, address: url) else { return nil }
+        let json = (try? JSONSerialization.data(withJSONObject: plan.call.params, options: [.sortedKeys]))
+            .map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+        return (plan.call.method, json)
     }
 }
 
