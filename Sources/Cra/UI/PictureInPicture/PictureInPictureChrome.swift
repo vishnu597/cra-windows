@@ -71,29 +71,32 @@ final class PictureInPictureChrome {
     /// final call.
     var browserWindowsComingForward: (() -> (_ last: Bool) -> Void)?
 
-    /// A press on `overlay` (its video or its controls), before the press does what it does.
-    func pressed(on overlay: PictureInPictureOverlay) {
-        guard front.pressed(craActive: NSApp.isActive) == .comeForward else { return }
+    /// A press on `overlay` (its video or its controls), before the press does what it does. With Cra in front the
+    /// press only gives the overlay the keyboard, for the playback keys (#886).
+    func pressed(on overlay: PictureInPictureOverlay, craActive: Bool = NSApp.isActive) {
+        guard front.pressed(craActive: craActive) == .comeForward else {
+            overlay.takePlaybackFocus()
+            return
+        }
         CraLog.note("pip: a press on the window brings Cra forward (#741)")
         // A test copy behind the user's apps never takes the front (HitchMonitor.background): it says it would.
         guard !HitchMonitor.background else { return front.craLeft() }
         // The overlay is made key only after the activation: a panel made key before made AppKit count Cra as active
         // while the window server didn't, and the activation did nothing.
-        overlay.takesKeyForGesture = true
         let landed = browserWindowsComingForward?()
         NSApp.activate(ignoringOtherApps: true)
         for delay in [0.15, 0.4] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak overlay] in
-                if let overlay, NSApp.isActive, PictureInPictureChrome.shared.isInFrontForWindow, !overlay.isKeyWindow { overlay.makeKey() }
+                if let overlay, NSApp.isActive, PictureInPictureChrome.shared.isInFrontForWindow, !overlay.isKeyWindow { overlay.takePlaybackFocus() }
                 landed?(delay == 0.4)
             }
         }
         if frontUseMonitor == nil {
             frontUseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { event in
                 MainActor.assumeIsolated {
-                    let w = event.window
-                    if !(w is PictureInPictureOverlay), !(w.map { PictureInPictureChrome.shared.overlays[ObjectIdentifier($0)] != nil } ?? false) {
-                        PictureInPictureChrome.shared.endFront { $0.craUsed() }
+                    let chrome = PictureInPictureChrome.shared
+                    if event.window.map(chrome.isVideoWindow) != true {
+                        chrome.endFront { $0.craUsed() }
                     }
                 }
                 return event
@@ -105,7 +108,6 @@ final class PictureInPictureChrome {
     private func endFront(_ change: (inout PictureInPictureFront) -> Void) {
         guard front.inFrontForWindow else { return }
         change(&front)
-        for o in overlays.values { o.takesKeyForGesture = false }
         frontUseMonitor.map(NSEvent.removeMonitor)
         frontUseMonitor = nil
     }
@@ -543,9 +545,8 @@ final class PictureInPictureChrome {
 /// Chrome's controls never show, and turns drags into moves and edge drags
 /// into aspect-locked resizes of the window underneath.
 ///
-/// A non-activating panel, like Arc's PiP: it stays on another app's full-screen
-/// Space with Chromium's window (#206), and a click on it doesn't bring Cra
-/// forward (which would leave that Space). Back to tab activates Cra itself.
+/// A non-activating panel stays on Chromium's full-screen Space (#206).
+/// The user can give the overlay the keyboard without focusing Chromium's window.
 final class PictureInPictureOverlay: NSPanel {
     init(over target: NSWindow) {
         super.init(contentRect: target.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -569,14 +570,20 @@ final class PictureInPictureOverlay: NSPanel {
 
     let controls = PictureInPictureControlsView(frame: .zero)
 
-    /// Cra came forward for a press on the window (#741): the overlay has the keyboard meanwhile, so AppKit doesn't
-    /// give it to a browser window, which would bring an automatic Picture in Picture's video back into its tab.
-    var takesKeyForGesture = false
-    override var canBecomeKey: Bool { takesKeyForGesture }
+    /// Showing PiP leaves the page key. Only an explicit press selects the overlay for playback.
+    private var takingPlaybackFocus = false
+    override var canBecomeKey: Bool { takingPlaybackFocus || isKeyWindow }
+
+    func takePlaybackFocus() {
+        takingPlaybackFocus = true
+        makeKey()
+        takingPlaybackFocus = false
+    }
 
     /// A press anywhere on the window, its controls too, brings Cra forward first (#741).
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown || event.type == .rightMouseDown { PictureInPictureChrome.shared.pressed(on: self) }
+        if event.type == .keyDown, isKeyWindow, controls.handlePlaybackKey(event) { return }
         super.sendEvent(event)
     }
     override var canBecomeMain: Bool { false }
@@ -693,6 +700,15 @@ final class PictureInPictureOverlayView: NSView {
         gesture = PictureInPictureGesture(mouse: Self.screenLocation(of: event), frame: target.frame)
     }
 
+    private func resizeLimits(for target: NSWindow, from start: NSRect) -> (visible: NSRect, min: NSSize, max: NSSize) {
+        let screen = target.screen ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? target.frame
+        let limits = PictureInPictureLayout.sizeLimits(aspect: start.width / max(start.height, 1),
+                                                       screen: screen?.frame ?? visible, visible: visible)
+        let minimum = NSSize(width: max(target.contentMinSize.width, limits.min.width), height: max(target.contentMinSize.height, limits.min.height))
+        return (visible, minimum, limits.max)
+    }
+
     override func mouseDragged(with event: NSEvent) {
         guard let target, var g = gesture else { return }
         // The button was let go without a mouse-up reaching this window.
@@ -700,16 +716,12 @@ final class PictureInPictureOverlayView: NSView {
         // The limits (#246): 224 × 126 for a 16:9 video at least, as in Arc, and the display's
         // visible frame at most. Chromium's own maximum (80 % of the work area, `contentMaxSize`)
         // only binds its native resize, which this window never gets.
-        let screen = target.screen ?? NSScreen.main
-        let visible = screen?.visibleFrame ?? target.frame
-        let limits = PictureInPictureLayout.sizeLimits(aspect: g.startFrame.width / max(g.startFrame.height, 1),
-                                                       screen: screen?.frame ?? visible, visible: visible)
+        let limits = resizeLimits(for: target, from: g.startFrame)
         // Up to the display's edges, not past them.
-        let room = g.room(in: visible)
+        let room = g.room(in: limits.visible)
         let maxSize = NSSize(width: min(limits.max.width, room.width), height: min(limits.max.height, room.height))
-        let minSize = NSSize(width: max(target.contentMinSize.width, limits.min.width), height: max(target.contentMinSize.height, limits.min.height))
         let wasDragging = g.isDragging
-        let frame = g.frame(mouse: Self.screenLocation(of: event), minSize: minSize, maxSize: maxSize)
+        let frame = g.frame(mouse: Self.screenLocation(of: event), minSize: limits.min, maxSize: maxSize)
         gesture = g
         guard let frame else { return }
         if !wasDragging { CraLog.note(g.edge == .none ? "pip: move" : "pip: resize \(g.edge) from \(Self.size(g.startFrame))") }
@@ -924,12 +936,8 @@ final class PictureInPictureOverlayView: NSView {
         guard let target else { return }
         if pinch == nil { beginPinch() }
         guard var p = pinch else { return }
-        let screen = target.screen ?? NSScreen.main
-        let visible = screen?.visibleFrame ?? target.frame
-        let limits = PictureInPictureLayout.sizeLimits(aspect: p.startFrame.width / max(p.startFrame.height, 1),
-                                                       screen: screen?.frame ?? visible, visible: visible)
-        let minSize = NSSize(width: max(target.contentMinSize.width, limits.min.width), height: max(target.contentMinSize.height, limits.min.height))
-        let frame = p.magnify(by: magnification, minSize: minSize, maxSize: limits.max, visible: visible)
+        let limits = resizeLimits(for: target, from: p.startFrame)
+        let frame = p.magnify(by: magnification, minSize: limits.min, maxSize: limits.max, visible: limits.visible)
         if p.scale != 1, pinch?.scale == 1 { CraLog.note("pip: pinch from \(Self.size(p.startFrame))") }
         pinch = p
         guard frame != target.frame else { return }

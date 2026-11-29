@@ -1491,6 +1491,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if let label = dict["recordingDot"] {
                 CraLog.note("recording dot \(label): " + main.recordingDotReadout()); return
             }
+            if let label = dict["rowControls"], let part = dict["row"] {
+                main.rowControlsReadout(label, row: part, hover: dict["hover"] == "1") { CraLog.note($0) }
+                return
+            }
             if let label = dict["tabSharing"] {
                 main.tabSharingReadout(label, hover: dict["hover"], press: dict["press"] == "1") { CraLog.note($0) }
                 return
@@ -1707,6 +1711,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if let v = dict["nowPlayingTint"].flatMap(NowPlayingTint.init(rawValue:)) { store.settings.nowPlayingTint = v; return }
             // nowPlayingStyle=arc|island: Settings ▸ Tabs ▸ "Player with artwork" switched (Discussion #761).
             if let v = dict["nowPlayingStyle"].flatMap(NowPlayingStyle.init(rawValue:)) { store.settings.nowPlayingStyle = v; return }
+            // sidebarDensity=arc|compact: Settings ▸ Tabs ▸ "Compact tabs" switched (Discussions #637).
+            if let v = dict["sidebarDensity"].flatMap(SidebarDensity.init(rawValue:)) { store.settings.sidebarDensity = v; return }
+            // sidebarRowMetrics=<label>: "sidebar rows <label>: row=<h> pitch=<p> corner=<r> tile=<w>x<h>", the shown
+            // list's tab rows and favorite tiles as drawn (Discussions #637).
+            if let label = dict["sidebarRowMetrics"] {
+                let rows = SpaceListView.debugRowMetrics(ui: main.sidebarUI) ?? "row=none"
+                let tiles = FavoritesGridView.debugTileMetrics(ui: main.sidebarUI) ?? "tile=none"
+                CraLog.note("sidebar rows \(label): \(rows) \(tiles)")
+                return
+            }
             // sidebarSide=left|right: Settings ▸ Sidebar on the right, as its switch sets it (#464).
             if let v = dict["sidebarSide"].flatMap(SidebarSide.init(rawValue:)) { store.settings.sidebarSide = v; return }
             if let v = dict["instantLinksFail"] {
@@ -1811,6 +1825,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             // captureMenu=<typed>&run=<row>: the capture menu beside a capture of the page, <typed> in its
             // field; cra.log lists its rows, then the row titled <row> is chosen.
             if let typed = dict["captureMenu"] { main.debugCaptureMenu(typed: typed == "-" ? "" : typed, run: dict["run"]); return }
+            // captureOverlays=<label>: "capture overlays <label>: shown=<n> slowest=<ms> ms", the capture overlays built so far and
+            // the longest one took on the main thread (its page's pixels and grey copy are made off it, CapturePixels).
+            if let label = dict["captureOverlays"] {
+                let built = CaptureOverlay.built
+                CraLog.note("capture overlays \(label): shown=\(built.count) slowest=\(Int((built.slowest * 1000).rounded())) ms")
+                return
+            }
+            // easelThumbnails=<label>: "easel thumbnails <label>: drawn=<n> onMain=<n>", Library ▸ Easels' thumbnails drawn
+            // so far and how many of them on the main thread (none: EaselThumbnail draws on a queue of its own).
+            if let label = dict["easelThumbnails"] {
+                let c = EaselThumbnail.counts.withLock { $0 }
+                CraLog.note("easel thumbnails \(label): drawn=\(c.drawn) onMain=\(c.onMain)")
+                return
+            }
+            // easelLives=<label>: "easel lives <label>: running=<n> made=<n>", the live pages running on every open easel
+            // and how many were made this session (a page runs only while its easel is on screen).
+            if let label = dict["easelLives"] {
+                let running = EaselFiles.allCanvases.map(\.sheetView.liveCount).reduce(0, +)
+                CraLog.note("easel lives \(label): running=\(running) made=\(EaselLivePage.made)")
+                return
+            }
             // easels=list: the easels Library ▸ Easels and the capture menu list, the latest edited first;
             // easels=open (as=<label>): what the open easel shows and what its file holds; easels=tiles: how many
             // tiles Library ▸ Easels shows.
@@ -2471,6 +2506,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 let root = b?.hostWindow.flatMap { EmbeddedPages.pageViews(of: $0)?.last ?? $0.contentView } ?? b?.containerView
                 let page = root.flatMap { EmbeddedPages.renderView(in: $0) }
                 CraLog.note("page first mouse \(label): \(page.map { $0.acceptsFirstMouse(for: nil) ? "1" : "0" } ?? "no page")")
+                return
+            }
+            // renameSelection=<label>: the colours of the window's field editor's selection while a row's name is edited
+            // (#944: Arc's is the row's ink at 20 %, not the system's accent colour).
+            if let label = dict["renameSelection"] {
+                let editor = main.window?.firstResponder as? NSTextView
+                let fill = editor?.selectedTextAttributes[.backgroundColor] as? NSColor
+                let line = editor == nil ? "no field editor" : fill.map { c -> String in
+                    let system = c == NSColor.selectedTextBackgroundColor || c == NSColor.unemphasizedSelectedTextBackgroundColor
+                    return system ? "the system's accent" : "ink at \(Int((c.alphaComponent * 100).rounded())) %"
+                } ?? "none"
+                CraLog.note("rename selection \(label): \(line)")
                 return
             }
             // front=<label>: the Little Window that takes actions now (keyLittleWindow), and the windows in front-to-back
@@ -3420,7 +3467,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 NSLog("Cra nowPlaying%@ tint=%@ fill=%@", label, store.settings.nowPlayingTint.rawValue,
                       (main.shell.sidebarHost as? SidebarView)?.debugPlayerFill ?? "none")
                 // Tabs whose speaker shows, card or not: "Cra nowPlaying[<label>] sounding <host> uncontrollable=…" (#411).
-                for rt in main.browsers.runtimes.values where rt.browser.isAudible {
+                for rt in main.browsers.runtimes.values where rt.isAudible {
                     NSLog("Cra nowPlaying%@ sounding %@ uncontrollable=%d", label, CraLog.host(rt.browser.currentURL),
                           rt.browser.hasUncontrollableSound ? 1 : 0)
                 }
@@ -3528,6 +3575,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if let label = dict["siteControlsPress"] { main.debugSiteControlsPress(label, accessory: dict["accessory"] == "1"); return }
             // The sidebar's URL field (toolbar hidden): hovered, and a press on one of its buttons (#226).
             if let v = dict["urlFieldHover"] { main.debugURLFieldHover(v == "1"); return }
+            if let v = dict["sidebarHover"] { main.debugSidebarHover(v == "1"); return }
             if let name = dict["urlFieldPress"] { main.debugURLFieldPress(name); return }
             // The URL field edited in place (#344): a click on it, then typing and Return or Escape.
             if let step = dict["urlFieldEdit"] { main.debugURLFieldEdit(step); return }
@@ -3554,8 +3602,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 return
             }
             // tooltipShown=<label>: whether a tip is on screen.
+            // sidebarMenus=<label>: the rows of the right-click menus on the sidebar's top bar and on its URL field (#942).
+            if let label = dict["sidebarMenus"] {
+                let menus = (main.shell.sidebarHost as? SidebarView)?.debugTopMenus
+                CraLog.note("sidebar menus \(label): bar=\(menus?.bar.joined(separator: ";") ?? "-") field=\(menus?.field.joined(separator: ";") ?? "-")")
+                return
+            }
+            // devRefresh=<label>[&pick=reload|hardReload]: a row picked in Developer Mode's ⌄ menu as a click picks it (it
+            // sticks to the site), then the menu's checked row and the sidebar's ↻ (#942).
+            if let label = dict["devRefresh"] {
+                let a = main.sidebarActions
+                if let pick = dict["pick"] { a.setRefreshIgnoresCache(pick == "hardReload") }
+                let menu = ReloadMenu.make(a, developerMode: true, ignoresCache: a.refreshIgnoresCache(), choose: a.setRefreshIgnoresCache)
+                let checked = menu.items.filter { $0.state == .on }.map(\.title).joined(separator: ",")
+                let sidebar = main.shell.sidebarHost as? SidebarView
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    let glyph = sidebar?.debugReloadGlyph ?? "-"
+                    CraLog.note("dev refresh \(label): checked=\(checked) glyph=\(glyph)")
+                }
+                return
+            }
+            // developerGlyph=<label>: the focused pane's developer bar glyph (lock or "i") clicked, which opens the Site
+            // Control Center as Arc's does (#942, #944).
+            if let label = dict["developerGlyph"] {
+                let bar = main.shell.focusedCard?.toolbarHost as? PaneToolbarView
+                CraLog.note("developer glyph \(label): \(bar?.debugPressDeveloperGlyph() ?? "no bar")")
+                return
+            }
             if let label = dict["tooltipShown"] {
-                CraLog.note("tooltip \(label): shown=\(ArcTooltipController.shared.debugShown ? 1 : 0)")
+                CraLog.note("tooltip \(label): shown=\(ArcTooltipController.shared.debugShown ? 1 : 0) pointing=\(ArcTooltipController.shared.debugPointing)")
+                return
+            }
+            // tooltipRow=<url part>: that tab row's tip, as the pointer resting on it shows it (#944).
+            if let part = dict["tooltipRow"] {
+                if let row = main.debugTabRow(part) { _ = ArcTooltipController.shared.debugShow(for: row) }
                 return
             }
             if let t = dict["tooltip"], let content = main.window?.contentView {
@@ -4645,7 +4725,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case "toggleSidebar": main.toggleSidebar()
         case "toggleToolbar": store.settings.showToolbar.toggle()
         case "toggleDeveloperMode": if let url = store.selectedTab?.tab?.url { store.settings.toggleDeveloperMode(url: url) }
-        case "reload": main.currentBrowser?.reload()
+        // A site picked to refresh ignoring the cache in Developer Mode's ⌄ menu does so on ⌘R and ↻ too (#942).
+        case "reload":
+            if store.selectedTab?.tab.map({ store.settings.refreshesIgnoringCache(url: $0.url) }) == true {
+                CraLog.note("reload: ignoring the cache, as picked for this site")
+                main.currentBrowser?.reloadIgnoringCache()
+            } else {
+                main.currentBrowser?.reload()
+            }
         case "hardReload": main.currentBrowser?.reloadIgnoringCache()
         case "clearCache": main.currentBrowser?.clearSiteDataAndReload(.cache)
         case "clearCookies": main.currentBrowser?.clearSiteDataAndReload(.cookies)
