@@ -404,6 +404,18 @@ built release app with a test profile. Note anything that fails in the release's
   Full-page capture shows "Capture in Progress" first. Share keeps the control center open. On
   an https page with a certificate error the lock reads "Not Secure" and opens the certificate
   sheet.
+- **Windows auto-archive notice:** use an isolated `CRA_DATA_DIR` with old Today tabs due to
+  archive on startup. Launch behind Calculator: Cra does not activate itself and no toast shows;
+  bring its browser forward and move the pointer: within one second, “Auto archived N tabs”
+  shows once. View Archived Tabs opens the Archive with those tabs. Repeat with one tab for
+  singular wording. Leave Cra in front with no input for over 60 seconds during a timed pass:
+  the count waits until input returns. Minimize every browser, leave only a Little Window or
+  keep Cra in the notification area: the count stays in `auto-archive-notice.json` until a
+  browser is visible again. Quit with a waiting count and relaunch: it is still reported once;
+  relaunch after delivery: it stays gone. With a pending count and first-run onboarding, the
+  toast waits until the card closes. `AutoArchiveNoticesTests` pins accumulation, failed
+  presentation and restart persistence; focus, idle detection and the action need this native check.
+
 - **Windows Web Store install:** with an isolated test profile, install an extension from the
   Chrome Web Store (Add to Chrome, then Add extension). Cra stays open for at least 30 s after,
   no Chrome window or "extension added" dialog shows, the keyboard stays with Cra, and Ctrl+E

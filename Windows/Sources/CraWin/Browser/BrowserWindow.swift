@@ -3158,6 +3158,18 @@ final class BrowserWindow {
         toast.show(text, action: action, theme: store.focusedSpace(window: windowID).theme)
     }
 
+    /// The global archive count stays pending while no browser can display it, or onboarding
+    /// covers the window. Returning true means the existing toast window actually showed it.
+    @discardableResult
+    func showAutoArchiveNotice(_ text: String) -> Bool {
+        guard !closing, let host = HWND(bitPattern: hwnd), IsWindowVisible(host), !IsIconic(host),
+              onboardingWindow?.isVisible != true else { return false }
+        showToast(text, action: ToastView.Action(title: "View Archived Tabs") { [weak self] in
+            self?.showLibrary(.archive)
+        })
+        return toast.isShown
+    }
+
     /// A visible pane still waiting for its first response after ten seconds says so in the
     /// toast, with Stop Loading (SlowResponseNotice, GitHub #256). Runs on every page and store
     /// change and when any visible pane's notice falls due.
