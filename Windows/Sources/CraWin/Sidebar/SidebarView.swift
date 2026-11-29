@@ -245,6 +245,7 @@ final class SidebarView {
         // set from this setting): reading it here redraws the sidebar when it changes.
         _ = store.settings.websiteAppearance
         palette = SidebarPalette(space.theme, active: windowActive)
+        for case let hover as PinnedIconHoverRow in kept { hover.stop() }
         kept = []
         folderRows = [:]
         rowMeta = []
@@ -599,11 +600,14 @@ final class SidebarView {
             let developer = item.tab.map { store.settings.isDeveloperMode(url: $0.url) } ?? false
             // Arc: the favicon of a pinned tab away from its pinned page takes it back there (#139).
             let away = store.isPinned(item.id) && item.tab.map { $0.url != $0.savedURL } == true
+            // Resting on that favicon shows the pinned page's icon (PinnedIconHover).
+            let homeKey = item.tab.flatMap { PinnedIconHover.iconKey(overIcon: true, separating: false, own: $0.iconKey,
+                                                                     customIconKey: $0.customIconKey, savedURL: $0.savedURL) }
             appendRow(icon: .favicon(item.tab?.iconKey), title: item.displayTitle, subtitle: item.tab?.sidebarSubtitle(developerMode: developer),
                       depth: depth, selected: selected, ring: developer && selected, unread: item.isUnread, closable: closable,
                       sound: TabSound.button(muted: item.tab?.muted ?? false, audible: audibleTabIDs.contains(item.id), editing: renaming.itemID == item.id).map { (item.id, $0) },
                       peek: peekBadge?.tabID == item.id ? .favicon(peekBadge?.iconKey) : nil, menu: tabMenu(item), renames: item.id,
-                      homeIcon: away ? item.id : nil) { [weak self] in
+                      homeIcon: away ? (item.id, homeKey) : nil) { [weak self] in
                 self?.dragPressed(.item(item.id))
                 self?.clickTab(item.id, awayFromHome: away)
             }
@@ -823,7 +827,7 @@ final class SidebarView {
     @discardableResult
     private func appendRow(icon: RowIcon, title: String, subtitle: String? = nil, depth: Int, selected: Bool, ring: Bool = false,
                            unread: Bool, closable: UUID?, sound: (UUID, TabSound)? = nil, peek: RowIcon? = nil, menu: MenuFlyout?, renames: UUID? = nil,
-                           homeIcon: UUID? = nil, _ action: @escaping @MainActor () -> Void) -> Grid {
+                           homeIcon: (id: UUID, key: String?)? = nil, _ action: @escaping @MainActor () -> Void) -> Grid {
         let row = Grid()
         row.columnDefinitions.append(UI.column(UI.star))
         row.columnDefinitions.append(UI.column(UI.auto))
@@ -832,11 +836,32 @@ final class SidebarView {
         let label = StackPanel()
         label.orientation = .horizontal
         label.spacing = 8
-        let lead = rowIcon(icon)
+        var lead = rowIcon(icon)
         lead.verticalAlignment = .center
+        // A pinned tab away from its page: its own icon and its pinned page's, swapped on hover.
+        var hoverIcons: (own: FrameworkElement, home: FrameworkElement, region: Border)?
+        if let home = homeIcon {
+            let cell = Grid()
+            let homeLead = rowIcon(.favicon(home.key))
+            homeLead.verticalAlignment = .center
+            cell.children.append(lead)
+            cell.children.append(homeLead)
+            cell.verticalAlignment = .center
+            // Arc's icon region: 36 DIPs from the pill's start, its full height (the row button's
+            // padding, taken back by the margin so nothing moves). It takes the pointer all over.
+            let (before, after) = (8.0, PinnedIconHoverRow.regionWidth - 8 - 16)
+            let region = Border()
+            region.child = cell
+            region.padding = Thickness(left: before, top: 5, right: after, bottom: 5)
+            region.margin = Thickness(left: -before, top: -5, right: -after, bottom: -5)
+            region.background = UI.brush(0, 0, 0, alpha: 0)
+            hoverIcons = (lead, homeLead, region)
+            lead = region
+        }
         label.children.append(lead)
+        var slashMark: TextBlock?
         // The press starts on the icon (it reaches the icon before the row's button takes it).
-        if let id = homeIcon {
+        if let id = homeIcon?.id {
             lead.pointerPressed.addHandler { [weak self] _, _ in self?.iconPress = (id, GetTickCount64()) }
             // Arc's slash after the icon of a pinned tab away from its page (SidebarSlashView):
             // 4 DIPs after the icon, the name 5 DIPs on.
@@ -847,6 +872,7 @@ final class SidebarView {
             slash.verticalAlignment = .center
             slash.margin = Thickness(left: -4, top: 0, right: -3, bottom: 0)
             label.children.append(slash)
+            slashMark = slash
         }
         if let id = renames, renaming.itemID == id {
             // Rename…: the row's name is a field until Return, Escape or a click elsewhere.
@@ -890,13 +916,19 @@ final class SidebarView {
         }
         let name = UI.text(title.isEmpty ? "New Tab" : title, color: palette.text)
         if unread { name.fontWeight = UWP.FontWeight(weight: 600) }
-        if let subtitle {
+        if subtitle != nil || hoverIcons != nil {
             let lines = StackPanel()
             lines.orientation = .vertical
             lines.verticalAlignment = .center
             lines.children.append(name)
-            lines.children.append(UI.text(subtitle, size: 11, color: palette.secondaryText))
+            let line = UI.text(subtitle ?? "", size: 11, color: palette.secondaryText)
+            lines.children.append(line)
             label.children.append(lines)
+            if let icons = hoverIcons, let slashMark {
+                kept.append(PinnedIconHoverRow(region: icons.region, ownIcon: icons.own, homeIcon: icons.home, slash: slashMark,
+                                               lines: lines, line: line, resting: subtitle, selected: selected,
+                                               fill: palette.selected, row: row))
+            }
         } else {
             label.children.append(name)
         }
