@@ -848,10 +848,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             openLittleWindow(url: url, space: space, fromOtherApp: true)
             return
         case .space(let id):
-            store.createTab(url: url, in: id, select: true)
-        case .space, .mostRecentSpace:
+            let tab = store.createTab(url: url, in: id, select: true)
+            main.browsers.beginRedirectRouting(for: tab.id, space: id)
+        case .mostRecentSpace:
             let tab = store.createTab(url: url, select: true)
             main.browsers.beginRedirectRouting(for: tab.id, space: store.focusedSpaceID(window: main.windowID))
+        case .internalURL, .ignored:
+            return
         }
         main.showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)

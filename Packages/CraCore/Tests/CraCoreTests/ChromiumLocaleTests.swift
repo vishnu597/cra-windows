@@ -40,13 +40,15 @@ struct ChromiumLocaleTests {
 
     /// The matcher Linux and Windows use, where Foundation can't match localizations, gives
     /// macOS's answers too.
-    @Test(arguments: [
+    private static let portableCases: [([String], String)] = [
         (["zh-Hans-CN"], "zh-CN"), (["zh-Hans"], "zh-CN"), (["zh-Hant-TW"], "zh-TW"), (["zh-Hant-HK"], "zh-TW"),
         (["zh-HK"], "zh-TW"), (["zh"], "zh-CN"), (["en-US"], "en"), (["en"], "en"), (["en-DK", "da-DK"], "en-GB"),
         (["en-AU"], "en-GB"), (["en-GB"], "en-GB"), (["da-DK"], "da"), (["pt-PT"], "pt-PT"), (["pt"], "pt-BR"),
         (["pt_AO"], "pt-PT"), (["es-MX"], "es-419"), (["es-ES"], "es"), (["es"], "es"), (["nb-NO"], "nb"),
         (["no"], "nb"), (["iw"], "he"), (["is-IS", "de-DE"], "de"), (["is-IS"], "en"), ([], "en"), ([""], "en"),
-    ])
+    ]
+
+    @Test(arguments: portableCases)
     func portableMatcher(preferred: [String], match: String) {
         let candidates = ["af", "da", "de", "en", "en-GB", "es", "es-419", "he", "nb", "pt-BR", "pt-PT", "zh-CN", "zh-TW"]
         #expect(ChromiumLocale.portableMatch(candidates, preferred) == match)
