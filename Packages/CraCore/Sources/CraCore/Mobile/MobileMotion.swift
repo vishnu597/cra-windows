@@ -5,6 +5,33 @@ import Foundation
 
 /// The iPhone app's springs, fitted to Arc Search's footage (30 frames a second, docs/ios.md).
 public enum MobileMotion {
+    /// A cubic ease-out over `t` from 0 to 1: it leaves quickly and settles softly. The bottom
+    /// bar's snap, the pull's ring and a closing tab's drop share it.
+    public static func easeOut(_ t: CGFloat) -> CGFloat {
+        let t = min(1, max(0, t))
+        return 1 - pow(1 - t, 3)
+    }
+
+    /// How long the bottom bar takes to walk to an end once the finger lets go.
+    public static let barSnap: Double = 0.25
+
+    /// Which of a view's overlapping moves is the latest. Each move takes a ticket, and a delayed
+    /// step of a move (its end, a staggered second half) only lands while its ticket is still the
+    /// current one: toggled back quickly, an older move's end must not cut the newer one short.
+    public struct Ticket: Equatable, Sendable {
+        public private(set) var current = 0
+
+        public init() {}
+
+        /// Starts a move, leaving every earlier ticket stale.
+        public mutating func next() -> Int {
+            current += 1
+            return current
+        }
+
+        public func isCurrent(_ ticket: Int) -> Bool { ticket == current }
+    }
+
     /// A spring by how long one period would take and how damped it is; 1 is critically damped
     /// (no overshoot).
     public struct Spring: Equatable, Sendable {
@@ -20,11 +47,31 @@ public enum MobileMotion {
         public var stiffness: Double { pow(2 * .pi / response, 2) }
         public var damping: Double { 4 * .pi * dampingRatio / response }
 
+        /// How far past its rest the spring goes before it settles, as a share of the move: 0 when
+        /// critically damped or more.
+        public var overshoot: Double {
+            guard dampingRatio < 1 else { return 0 }
+            return exp(-.pi * dampingRatio / (1 - dampingRatio * dampingRatio).squareRoot())
+        }
+
         /// How far from rest the spring still is after `time`, as a share of where it began
         /// (released at rest). Only for a critically damped spring.
         public func remaining(after time: Double) -> Double {
             let omega = 2 * .pi / response
             return (1 + omega * time) * exp(-omega * time)
+        }
+
+        /// How long until the spring, released at rest, is within `share` of its rest: the
+        /// inverse of `remaining(after:)`. Only for a critically damped spring.
+        public func time(toWithin share: Double) -> Double {
+            guard share < 1 else { return 0 }
+            var low = 0.0, high = response
+            while remaining(after: high) > share { high *= 2 }
+            for _ in 0..<60 {
+                let middle = (low + high) / 2
+                if remaining(after: middle) > share { low = middle } else { high = middle }
+            }
+            return high
         }
 
         /// Where something let go `offset` from its rest at `velocity` is after `time`, still as
@@ -36,11 +83,16 @@ public enum MobileMotion {
         }
     }
 
-    /// The tab row settling when it is let go. In Arc Search the card's distance to its place
-    /// shrinks to 0.54 of itself every frame: a critically damped spring with a 0.34 s response.
+    /// The tab row settling as it opens out of the page. Fitted to Arc Search's row settling
+    /// (2024 footage, 30 fps): the card's distance to its place shrinks to 0.54 of itself every
+    /// frame, a critically damped spring with a 0.34 s response. Let go after a drag, the row
+    /// keeps the finger's speed instead (`MobileTabCarousel.Settle`).
     public static let tabRowSettle = Spring(response: 0.34, dampingRatio: 1)
     /// A card growing into its page: there within five frames.
     public static let tabOpen = Spring(response: 0.26, dampingRatio: 1)
+    /// A button at the field's end coming in as the field fills or empties, or the mic as
+    /// incognito goes off: a quick scale up with a clear overshoot.
+    public static let accessoryEnter = Spring(response: 0.27, dampingRatio: 0.6)
     /// The flick's arriving tab, let go, on its way into the page. Each axis of its place is on
     /// its own fully damped spring that starts at the hand's own speed, so a tab thrown sideways
     /// carries on sideways on one smooth arc before it comes in; its lean lets go on a spring of

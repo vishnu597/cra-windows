@@ -16,6 +16,8 @@ enum FloatingSidebarTests {
         let shell = ShellView(frame: NSRect(origin: .zero, size: window.frame.size))
         window.contentView = shell
         let sidebar = FloatingSidebarController(shell: shell, window: window, palette: { SpacePalette() })
+        // No mouse button held, whatever the Mac's real mouse is doing: another test's drag made the hide checks fail.
+        sidebar.pressedMouseButtons = { 0 }
         sidebar.sidebarHidden = { true }
         // Do not install the pointer timer or post input events. The real controller
         // and AppKit animation completions run with an offscreen disposable panel.
@@ -56,11 +58,26 @@ enum FloatingSidebarTests {
         edge?.onResize?(20, 15)
         expect(began && got.map { $0 == 20 && $1 == 15 } == true && shell.sidebarHost.frame.width == 348,
                "the floating edge hands the drag's start, translation and speed to the shell")
+        // Double-click restores Arc's default (228 pt snap) width through the shell (#819).
+        var reset = false
+        shell.resizeHandle.onDoubleClick = {
+            reset = true
+            shell.sidebarWidth = 228
+        }
+        shell.sidebarWidth = 400
+        edge?.onDoubleClick?()
+        let resetPanelWidth = panel.frame.width
+        expect(reset && shell.sidebarWidth == 228 && shell.sidebarHost.frame.width == 228
+               && abs(edge!.frame.maxX - shell.sidebarHost.frame.maxX) < 0.5,
+               "double-clicking the floating edge resets width through the shell")
+        expect(abs(resetPanelWidth - (228 + FloatingSidebarGeometry.margin)) < 0.5,
+               "the floating panel follows the reset width")
         shell.resizeHandle.onResize?(0, 0)
         shell.resizeHandle.onBegin = nil
         shell.resizeHandle.onResize = nil
         shell.resizeHandle.onDrag = nil
         shell.resizeHandle.onEnd = nil
+        shell.resizeHandle.onDoubleClick = nil
 
         // Multiple animation completions can be queued; only the latest show owns it.
         sidebar.hide(animated: true)
@@ -96,7 +113,7 @@ enum FloatingSidebarTests {
         expect(!sidebar.isShown && !shell.sidebarDetached && !shell.floatingSidebar,
                "an uninterrupted hide still reattaches the sidebar normally")
 
-        onlyTheKeyWindowReveals(window: window, sidebar: sidebar, panel: panel)
+        recognizesTheKeyWindow(window: window, sidebar: sidebar, panel: panel)
         pointerPastTheLeftEdge(window: window, sidebar: sidebar)
         theRevealSwingsPastItsEdge(window: window, sidebar: sidebar, panel: panel)
         thePanelsStayInsideTheWindow(window: window, sidebar: sidebar, panel: panel)
@@ -111,9 +128,11 @@ enum FloatingSidebarTests {
         aStillPointerWaitsToMove(window: window, sidebar: sidebar)
         aPointerInsideTheSidebarBringsNothingOut(window: window, sidebar: sidebar)
 
-        // #136: the pointer is sampled only while Cra is the active app.
+        // #136: the background timer runs only during an edge dwell.
+        sidebar.keyWindow = { nil }
         sidebar.install()
         expect(!sidebar.isPolling, "an inactive app installs no pointer timer")
+        anExposedEdgeRevealsWithoutFocus(sidebar: sidebar)
         NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
         expect(sidebar.isPolling, "becoming active starts the pointer timer")
         NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
@@ -221,12 +240,10 @@ enum FloatingSidebarTests {
         shell.sidebarSide = .left
     }
 
-    /// GitHub #82: like Arc, only the key window's hidden sidebar comes out on hover, so a window
-    /// behind another can't reveal over it. The key window may be one of its own children (the
-    /// page, DevTools, the floating panel); with Cra inactive, none reveals.
+    /// The key window may be one of the browser window's children (the page, DevTools or the panel).
     // promise: #82
     @MainActor
-    private static func onlyTheKeyWindowReveals(window: NSWindow, sidebar: FloatingSidebarController, panel: NSWindow) {
+    private static func recognizesTheKeyWindow(window: NSWindow, sidebar: FloatingSidebarController, panel: NSWindow) {
         let page = NSWindow(contentRect: NSRect(x: -9990, y: -9990, width: 1380, height: 860),
                             styleMask: [.borderless], backing: .buffered, defer: false)
         page.isReleasedWhenClosed = false
@@ -235,7 +252,10 @@ enum FloatingSidebarTests {
         front.isReleasedWhenClosed = false
         var key: NSWindow? = window
         sidebar.keyWindow = { key }
-        expect(sidebar.isKey, "the key window reveals")
+        expect(sidebar.isKey, "the browser window can be key directly")
+        let bounds = sidebar.shell.bounds
+        sidebar.pointerSample(at: CGPoint(x: bounds.minX + 2, y: bounds.midY), isOverWindow: false)
+        expect(!sidebar.staged, "a covered edge cannot stage even when the browser window is key")
         key = page
         expect(sidebar.isKey, "its page being key counts as the window")
         sidebar.show()
@@ -243,12 +263,64 @@ enum FloatingSidebarTests {
         expect(sidebar.isKey, "its floating panel being key counts as the window")
         sidebar.hide(animated: false)
         key = front
-        expect(!sidebar.isKey, "a window behind the key window does not reveal")
+        expect(!sidebar.isKey, "another window being key does not count as the browser window")
         key = nil
-        expect(!sidebar.isKey, "no key window (Cra inactive) does not reveal")
+        expect(!sidebar.isKey, "Cra has no key window while inactive")
         window.removeChildWindow(page)
         page.close()
         front.close()
+    }
+
+    // promise: #82
+    @MainActor
+    private static func anExposedEdgeRevealsWithoutFocus(sidebar: FloatingSidebarController) {
+        let bounds = sidebar.shell.bounds
+        var clock: TimeInterval = 1000
+        sidebar.now = { clock }
+        for side in [SidebarSide.left, .right] {
+            sidebar.shell.sidebarSide = side
+            let edge = CGPoint(x: side == .left ? bounds.minX + 2 : bounds.maxX - 2, y: bounds.midY)
+            let outside = CGPoint(x: side == .left ? bounds.minX - 2 : bounds.maxX + 2, y: bounds.midY)
+            sidebar.pointerSample(at: outside, isOverWindow: false)
+            expect(!sidebar.staged && !sidebar.isPolling, "an inactive window waits for an inside edge")
+            sidebar.pointerSample(at: edge, isOverWindow: false)
+            expect(!sidebar.staged && !sidebar.isPolling, "a covered edge cannot start a reveal behind another window (#82)")
+
+            sidebar.pointerSample(at: edge, isOverWindow: true)
+            expect(sidebar.staged && sidebar.isPolling && !sidebar.isShown, "an exposed edge starts the wait without focus")
+            clock += 0.05
+            sidebar.pointerSample(at: edge, isOverWindow: false)
+            expect(!sidebar.staged && !sidebar.isPolling, "covering the edge cancels the wait and stops the timer")
+
+            sidebar.pointerSample(at: edge, isOverWindow: true)
+            clock += 0.05
+            sidebar.pointerSample(at: edge, isOverWindow: true)
+            expect(!sidebar.isShown, "returning to an exposed edge starts a new wait")
+            clock += FloatingSidebarGeometry.revealDwell
+            sidebar.pointerSample(at: edge, isOverWindow: true)
+            expect(sidebar.isShown && !sidebar.isPolling, "the background sidebar reveals after the dwell and stops polling")
+            sidebar.pointerSample(at: CGPoint(x: bounds.midX, y: bounds.midY), isOverWindow: true)
+            expect(!sidebar.isShown, "moving toward the middle of the page retracts the background sidebar")
+            sidebar.hide(animated: false)
+        }
+        // Back at the edge while the background hide still slides: the panel is still out, so nothing stages, but the
+        // wait runs and a pointer that comes to rest there still brings the sidebar out (#936 review).
+        sidebar.shell.sidebarSide = .left
+        let edge = CGPoint(x: bounds.minX + 2, y: bounds.midY)
+        sidebar.show()
+        sidebar.hide(animated: true)
+        expect(sidebar.shell.sidebarDetached && !sidebar.isPolling, "the background hide is in flight")
+        sidebar.pointerSample(at: edge, isOverWindow: true)
+        expect(sidebar.isPolling, "a wait started during the hide keeps the timer running")
+        // The timer's next look, with the pointer resting at the edge.
+        clock += 0.05 + FloatingSidebarGeometry.revealDwell
+        sidebar.pointerSample(at: edge, isOverWindow: true)
+        expect(sidebar.isShown && !sidebar.isPolling, "the resting pointer brings it out once its wait is over")
+        sidebar.hide(animated: false)
+        drainAnimations()
+        sidebar.pointerSample(at: CGPoint(x: bounds.midX, y: bounds.midY), isOverWindow: true)
+        expect(!sidebar.isPolling, "away from the edge the timer stops")
+        sidebar.now = { ProcessInfo.processInfo.systemUptime }
     }
 
     // promise: #24
@@ -337,6 +409,12 @@ enum FloatingSidebarTests {
         sample(120, mid, at: 501.1)
         expect(sidebar.isShown, "coming back in over the sidebar keeps it")
         sample(-100, mid, at: 501.2)
+        // A held button keeps it out (a drag); this check used to read the Mac's real mouse, so another test's drag
+        // running at the same time made the next one fail.
+        sidebar.pressedMouseButtons = { 1 }
+        sample(-100, shell.bounds.maxY + 30, at: 501.25)
+        expect(sidebar.isShown, "while a button is held it stays out")
+        sidebar.pressedMouseButtons = { 0 }
         sample(-100, shell.bounds.maxY + 30, at: 501.3)
         expect(!sidebar.isShown, "above the window's top it goes, as in Arc")
         sidebar.hide(animated: false)
@@ -382,7 +460,7 @@ enum FloatingSidebarTests {
         sidebar.resignedActive(pointerAt: CGPoint(x: 120, y: mid))
         expect(sidebar.isShown, "with the pointer over the window it stays, as before")
         sidebar.hide(animated: false)
-        // Only the key window's sidebar comes out, out there as at the edge (#82).
+        // Only the key window's sidebar comes out when the pointer is thrown past the edge.
         sidebar.keyWindow = { nil }
         sample(300, mid, at: 540)
         for t in [540.03, 540.2, 540.4] { sample(-100, mid, at: t) }
@@ -801,6 +879,7 @@ final class ResizeHandleView: NSView {
     var onBegin: (() -> Void)?
     var onResize: ((_ translation: CGFloat, _ speed: CGFloat) -> Void)?
     var onEnd: (() -> Void)?
+    var onDoubleClick: (() -> Void)?
     var side: SidebarSide = .left
 }
 

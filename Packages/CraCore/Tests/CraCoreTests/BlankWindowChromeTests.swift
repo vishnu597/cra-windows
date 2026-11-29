@@ -39,6 +39,38 @@ struct BlankWindowChromeTests {
         #expect(!targets.contains { $0.id == own })
     }
 
+    @Test @MainActor func blankWindowPagesUseTheSourceSpacesProfile() {
+        let f = StoreFixture()
+        let source = f.store.focusedSpaceID
+        let work = f.store.createProfile(name: "Work")
+        f.store.setProfile(work.id, forSpace: source)
+        let window = f.store.addBlankWindow(frame: nil, profileID: f.store.profileID(space: source))
+        let tab = f.store.createTab(url: "https://example.com/signed-in", window: window.id)
+        #expect(f.store.profilePath(item: tab.id) == f.store.profilePath(profile: work.id))
+        #expect(f.store.profileDirectoryName(item: tab.id) == work.directoryName)
+        let missing = f.store.addBlankWindow(frame: nil, profileID: UUID())
+        #expect(f.store.profileDirectoryName(space: missing.focusedSpaceID!) == "Default")
+        #expect(f.sound)
+    }
+
+    @Test @MainActor func pinnedTearOffKeepsTheOriginalAndCopiesIntoItsProfile() {
+        let f = StoreFixture()
+        let source = f.store.focusedSpaceID
+        let work = f.store.createProfile(name: "Work")
+        f.store.setProfile(work.id, forSpace: source)
+        let original = f.store.createTab(url: "https://example.com/pinned")
+        f.store.togglePinned(original.id)
+        let parent = f.store.item(original.id)?.parentID
+        let window = f.store.addBlankWindow(frame: nil)
+        #expect(TabTearOff.copiesTab(pinned: f.store.isPinned(original.id)))
+        f.store.copyToBlankWindow(original.id, window: window.id)
+        let copy = f.store.selectedTab(window: window.id)
+        #expect(copy?.id != original.id && copy?.tab?.url == original.tab?.url)
+        #expect(f.store.item(original.id)?.parentID == parent)
+        #expect(f.store.profileDirectoryName(space: window.focusedSpaceID!) == work.directoryName)
+        #expect(f.sound)
+    }
+
     /// What the Windows app leans on: a Blank Window has its own "This Window" space, outside the
     /// space list, which goes with the window.
     @Test @MainActor func storeOpensAndClosesABlankWindow() {

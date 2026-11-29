@@ -38,6 +38,8 @@ public enum KeyBindingDefaults {
             // Arc: File ▸ Share…, the system's share list for the page (#279).
             KeyAction(id: "share", name: "Share…", section: .file, shortcuts: [], triggers: ["share", "airdrop"]),
             KeyAction(id: "capturePage", name: "Capture…", section: .file, shortcuts: [KeyChord("2", cmdShift)], triggers: ["capture", "screenshot"]),
+            KeyAction(id: ChatGPTCommandBar.actionID, name: ChatGPTCommandBar.actionName, section: .none, shortcuts: [KeyChord("g", cmdOpt)],
+                      triggers: ["chatgpt", "ask chatgpt", "gpt"]),
             // Arc: File ▸ Capture Full Page, Save Page As ⇧⌘S.
             KeyAction(id: "captureFullPage", name: "Capture Full Page", section: .file, shortcuts: [], triggers: ["full page", "screenshot"]),
             KeyAction(id: "capturePortrait", name: "Capture in Portrait Mode", section: .file, shortcuts: [], triggers: ["portrait", "mobile screenshot"]),
@@ -76,6 +78,10 @@ public enum KeyBindingDefaults {
             // Arc's command bar (1.171): "clear" lists both, cache first, with a trash glyph.
             KeyAction(id: "clearCache", name: "Clear Cache and Refresh", section: .view, shortcuts: [], symbol: "trash"),
             KeyAction(id: "clearCookies", name: "Clear Cookies and Refresh", section: .view, shortcuts: [], symbol: "trash"),
+            KeyAction(id: "clearSiteData", name: "Clear Site Data and Refresh", section: .view, shortcuts: [],
+                      triggers: ["clear storage", "clear local storage", "reset site", "site data"], symbol: "trash"),
+            KeyAction(id: "openPasswords", name: "Open Passwords", section: .none, shortcuts: [KeyChord("p", cmdOpt)],
+                      triggers: ["passwords", "password manager", "saved passwords", "logins", "keychain"], symbol: "key.fill"),
             // Arc: View ▸ Developer ▸ "Turn on/off Developer Mode for this site" (⌃D).
             KeyAction(id: "toggleDeveloperMode", name: "Toggle Developer Mode for this Site", section: .view, shortcuts: [KeyChord("d", KeyChord.Modifiers.control)], triggers: ["developer mode", "dev mode"]),
             KeyAction(id: "resetZoom", name: "Zoom to Actual Size", section: .view, shortcuts: [KeyChord("0", cmd)], triggers: ["reset zoom"]),
@@ -433,6 +439,9 @@ public enum ShortcutDescriptions {
     }
 
     private static let table: [String: String] = [
+        ChatGPTCommandBar.actionID: "Compose a ChatGPT message in the Command Bar.",
+        "clearSiteData": "Clear everything this site keeps and refresh the page past its cache.",
+        "openPasswords": "Open this space’s saved passwords, searched for the site you’re on.",
         // Upstream's Arc parity sweep (#28).
         "newEasel": "Create an Easel, a canvas for text, shapes, drawings and captures.",
         "captureFullPage": "Capture the whole page, top to bottom.",

@@ -1,3 +1,4 @@
+import CraCore
 import XCTest
 import UIKit
 
@@ -15,6 +16,21 @@ class BrowserTestCase: XCTestCase {
     func launch(_ arguments: [String] = []) {
         app.launchArguments = ["-CraDataDir", "fresh"] + arguments
         app.launch()
+    }
+
+    /// A slow drag on the page, `dy` points (negative is up, scrolling the page down and closing
+    /// the bar), held a moment before it lifts so it ends without a flick.
+    /// The fixture server `scripts/ios.sh test` starts (`iOS/Tests/popup_server.py`); run by hand,
+    /// start it yourself on port 18765.
+    var fixtureBase: String { ProcessInfo.processInfo.environment["CRA_POPUP_TEST_BASE_URL"] ?? "http://127.0.0.1:18765" }
+
+    /// A page far longer than the screen, so a drag has plenty to scroll and the bar can go.
+    static let longPage = page("Tall") + "<div/style=height:5000px></div>"
+
+    func dragThePage(_ web: XCUIElement, by dy: CGFloat) {
+        let start = web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: dy)),
+                    withVelocity: .slow, thenHoldForDuration: 0.3)
     }
 
     /// A page with `title` as its heading. No spaces in the address (typed text with a space is
@@ -53,6 +69,17 @@ class BrowserTestCase: XCTestCase {
         return nil
     }
 
+    /// The screenshot's colour at a point on the screen.
+    func colour(_ image: UIImage, at point: CGPoint) -> (r: Int, g: Int, b: Int) {
+        guard let cg = image.cgImage, let data = cg.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return (0, 0, 0) }
+        let x = Int(point.x * image.scale), y = Int(point.y * image.scale)
+        let i = y * cg.bytesPerRow + x * (cg.bitsPerPixel / 8)
+        // Simulator screenshots are BGRA.
+        let first = Int(bytes[i]), third = Int(bytes[i + 2])
+        let bgra = cg.bitmapInfo.contains(.byteOrder32Little)
+        return (bgra ? third : first, Int(bytes[i + 1]), bgra ? first : third)
+    }
+
     func keep(_ name: String) {
         guard let shot = capture() else { return }
         let attachment = XCTAttachment(screenshot: shot)
@@ -61,8 +88,29 @@ class BrowserTestCase: XCTestCase {
         add(attachment)
     }
 
+    /// The screen's colour at a fraction of its width and height, as the screenshot records it.
+    func screenColour(x: CGFloat, y: CGFloat) -> (r: Int, g: Int, b: Int) {
+        let shot = XCUIScreen.main.screenshot().image
+        guard let cg = shot.cgImage, let data = cg.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return (0, 0, 0) }
+        let column = min(cg.width - 1, max(0, Int(Double(cg.width) * x)))
+        let row = min(cg.height - 1, max(0, Int(Double(cg.height) * y)))
+        let i = row * cg.bytesPerRow + column * (cg.bitsPerPixel / 8)
+        // Simulator screenshots are BGRA.
+        let first = Int(bytes[i]), third = Int(bytes[i + 2])
+        let bgra = cg.bitmapInfo.contains(.byteOrder32Little)
+        return (bgra ? third : first, Int(bytes[i + 1]), bgra ? first : third)
+    }
+
     func waitForPage(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(app.webViews.staticTexts[title].waitForExistence(timeout: 20), "page \(title) never showed", file: file, line: line)
+    }
+
+    /// Waits until `element` reports `value`: a switch may move its look over a moment.
+    func waitForValue(_ value: String, of element: XCUIElement, timeout: TimeInterval = 5,
+                      file: StaticString = #filePath, line: UInt = #line) {
+        let met = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [met], timeout: timeout), .completed,
+                       "\(element) still says \(element.value ?? "nothing")", file: file, line: line)
     }
 
     func closeShareSheet(openedFrom button: XCUIElement) {
@@ -120,6 +168,12 @@ class BrowserTestCase: XCTestCase {
 
     /// The bottom bar is back on screen once the keyboard is gone (GitHub #505: a keyboard that
     /// faded out was still counted, so the bar stayed below the screen).
+    /// Waits for the bottom bar to be put away: its pill out of reach.
+    func waitForBarAway(file: StaticString = #filePath, line: UInt = #line) {
+        let away = expectation(for: NSPredicate(format: "isHittable == false"), evaluatedWith: app.buttons["bar-search"])
+        XCTAssertEqual(XCTWaiter().wait(for: [away], timeout: 5), .completed, "the bar stayed", file: file, line: line)
+    }
+
     func waitForBarOnScreen(file: StaticString = #filePath, line: UInt = #line) {
         let pill = app.buttons["bar-search"]
         let onScreen = NSPredicate { _, _ in pill.exists && pill.frame.maxY <= self.app.frame.maxY && pill.isHittable }
@@ -217,6 +271,78 @@ final class TabSwitcherTests: BrowserTestCase {
         app.buttons["tab-card-0"].coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
         waitForPage("First")
         XCTAssertTrue(app.buttons["bar-tabs"].waitForExistence(timeout: 5))
+    }
+
+    /// A picked card grows into the screen with its real page in it rather than its picture, and
+    /// the page is back on screen, working, once the row has gone.
+    func testAPickedCardGrowsWithItsLivePage() {
+        launch(["-CraOpenURL", Self.page("First", color: "%23ffe9d6"), "-CraSearch", "NO", "-CraTraceTabOpen", "YES"])
+        waitForPage("First")
+        app.buttons["bar-search"].tap()
+        app.textFields["search-field"].typeText(Self.page("Second", color: "%23d6ecff") + "\n")
+        waitForPage("Second")
+        app.buttons["bar-tabs"].tap()
+        XCTAssertTrue(app.buttons["tab-card-1"].waitForExistence(timeout: 5))
+        sleep(1)
+        app.buttons["tab-card-0"].coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
+        waitForPage("First")
+        XCTAssertEqual(app.descendants(matching: .any)["tab-open-trace"].value as? String, "live")
+        XCTAssertFalse(app.otherElements["tab-switcher"].exists)
+        // The page's view is in its own container again: the next row opens from it as usual.
+        app.buttons["bar-tabs"].tap()
+        XCTAssertTrue(app.buttons["tab-card-1"].waitForExistence(timeout: 5))
+        sleep(1)
+        // A picked tab moves to the row's end (#647): Second is the older card now.
+        app.buttons["tab-card-0"].coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
+        waitForPage("Second")
+        XCTAssertEqual(app.descendants(matching: .any)["tab-open-trace"].value as? String, "live")
+    }
+
+    /// A light tab picked from the row over a dark one takes the light bar as it starts to grow,
+    /// not once it has landed, in a dark app too, where the row's own bar is dark.
+    func testAPickedLightTabTakesTheLightBarAtOnce() {
+        launch(["-CraOpenURL", Self.page("First"), "-CraSearch", "NO", "-CraTraceTabOpen", "YES", "-CraAppearance", "dark"])
+        waitForPage("First")
+        app.buttons["bar-search"].tap()
+        app.textFields["search-field"].typeText(Self.page("Second", color: "%23101018") + "\n")
+        waitForPage("Second")
+        app.buttons["bar-tabs"].tap()
+        XCTAssertTrue(app.buttons["tab-card-1"].waitForExistence(timeout: 5))
+        sleep(1)
+        app.buttons["tab-card-0"].coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
+        waitForPage("First")
+        // The row has no slab to crossfade: the bar's slab comes back already light. It fades in
+        // with the grow rather than appearing whole, over the row's backdrop right to the screen's
+        // bottom edge: no solid strip of the page's colour under the home indicator, which showed
+        // light through a slab still coming in.
+        XCTAssertEqual(app.descendants(matching: .any)["grow-trace"].value as? String, "light at once, slab fading in")
+    }
+
+    /// After a relaunch only the tab on screen has a page: another one picked from the row grows
+    /// with its new page under its picture, which fades out as it grows, and the page loads.
+    func testAPickedTabWithNoPageYetGrowsUnderItsPicture() {
+        let data = FileManager.default.temporaryDirectory.appendingPathComponent("Cra-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: data) }
+        app.launchArguments = ["-CraDataDir", data.path, "-CraOpenURL", Self.page("First", color: "%23ffe9d6"), "-CraSearch", "NO"]
+        app.launch()
+        waitForPage("First")
+        app.buttons["bar-search"].tap()
+        app.textFields["search-field"].typeText(Self.page("Second", color: "%23d6ecff") + "\n")
+        waitForPage("Second")
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.terminate()
+
+        app.launchArguments = ["-CraDataDir", data.path, "-CraSearch", "NO", "-CraTraceTabOpen", "YES"]
+        app.launch()
+        waitForPage("Second")
+        app.buttons["bar-tabs"].tap()
+        XCTAssertTrue(app.buttons["tab-card-1"].waitForExistence(timeout: 5))
+        sleep(1)
+        app.buttons["tab-card-0"].coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
+        waitForPage("First")
+        XCTAssertEqual(app.descendants(matching: .any)["tab-open-trace"].value as? String, "live under picture")
+        XCTAssertFalse(app.otherElements["tab-switcher"].exists)
     }
 
     /// Throwing a card upwards closes its tab; the last one gone leaves the search sheet.
@@ -485,7 +611,7 @@ final class SettingsTests: BrowserTestCase {
         sleep(1)
         keep("site-settings")
         ads.switches.firstMatch.tap()
-        XCTAssertEqual(ads.value as? String, "0")
+        waitForValue("0", of: ads)
         app.buttons["Done"].tap()
         app.buttons["menu-row-siteSettings"].tap()
         XCTAssertTrue(app.switches["setting-block-ads"].waitForExistence(timeout: 5))
@@ -515,12 +641,12 @@ final class SettingsTests: BrowserTestCase {
         XCTAssertTrue(app.buttons["setting-global-site-settings"].waitForExistence(timeout: 5))
         sleep(1)
         keep("app-settings-open")
-        if UIDevice.current.userInterfaceIdiom == .pad {
+        if MobileScreenClass.of(size: app.frame.size, isPad: UIDevice.current.userInterfaceIdiom == .pad).opensSheetsFull {
             XCTAssertLessThan(app.buttons["Done"].frame.minY, app.frame.height / 3,
-                              "App Settings opened as a short card on iPad")
+                              "App Settings opened as a short card on a pad or wide screen")
         } else {
             XCTAssertGreaterThan(app.buttons["Done"].frame.minY, app.frame.height * 0.4,
-                                 "App Settings did not open at medium height on iPhone")
+                                 "App Settings did not open at medium height on a phone screen")
         }
     }
 
@@ -848,6 +974,26 @@ final class GestureTests: BrowserTestCase {
         XCTAssertFalse(app.webViews.staticTexts["First"].exists)
     }
 
+    /// A swipe along the bar brings the neighbouring tab in as its live page, beside the page,
+    /// rather than as its picture; the page works once it is in place.
+    func testSwipingTheBarBringsTheNeighboursLivePage() {
+        launch(["-CraOpenURL", Self.page("First"), "-CraSearch", "NO", "-CraTraceTabOpen", "YES"])
+        waitForPage("First")
+        openSecondTab()
+        drag(fromX: 0.3, toX: 0.9, y: 0.95)
+        waitForPage("First")
+        XCTAssertEqual(app.descendants(matching: .any)["tab-open-trace"].value as? String, "swiped live")
+        // The status bar and the bar took the arriving tab's colour as it let go.
+        let fill = app.descendants(matching: .any)["swipe-status-trace"].value as? String
+        XCTAssertNotNil(fill)
+        XCTAssertNotEqual(fill, "none")
+        XCTAssertFalse(app.webViews.staticTexts["Second"].exists)
+        drag(fromX: 0.8, toX: 0.2, y: 0.95)
+        waitForPage("Second")
+        XCTAssertEqual(app.descendants(matching: .any)["tab-open-trace"].value as? String, "swiped live")
+        XCTAssertFalse(app.webViews.staticTexts["First"].exists)
+    }
+
     /// A swipe right across a tab's first page archives the tab and shows the one before it; the
     /// swipe back left reopens it.
     func testSwipingBackOnAFirstPageArchivesTheTabAndTheOppositeSwipeReopensIt() {
@@ -888,13 +1034,33 @@ final class GestureTests: BrowserTestCase {
         let cards = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tab-card-'"))
         XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 5))
         sleep(1)
-        // The focused card is the one whose left edge is 83 pt in: First, the tab to the left.
-        let focused = cards.allElementsBoundByIndex.first { abs($0.frame.minX - 83) < 3 }
+        // The focused card is the one in the middle of the screen: First, the tab to the left,
+        // which is also the first card of the row.
+        let middle = app.windows.firstMatch.frame.midX
+        let focused = cards.allElementsBoundByIndex.first { abs($0.frame.midX - middle) < 3 }
         XCTAssertEqual(focused?.label, "First")
         // The empty background returns to Second, the page that was open.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
         waitForPage("Second")
         XCTAssertFalse(app.buttons["tab-card-0"].exists)
+    }
+
+    /// After a swipe along the bar to a tab short of the row's newest end, the row opens on that
+    /// tab's own card rather than the one to its left.
+    func testTheTabRowOpensOnASwipedToTabsOwnCard() {
+        launch(["-CraOpenURL", Self.page("First"), "-CraSearch", "NO", "-CraReadCardTitles", "YES"])
+        waitForPage("First")
+        openTab("Second")
+        openTab("Third")
+        drag(fromX: 0.3, toX: 0.9, y: 0.95)
+        waitForPage("Second")
+        app.buttons["bar-tabs"].tap()
+        let cards = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tab-card-'"))
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 5))
+        sleep(1)
+        // Only the card in focus shows its title (`testOnlyTheFocusedCardIsTitled...`).
+        let focused = cards.allElementsBoundByIndex.first { ($0.value as? String)?.hasPrefix("title to ") == true }
+        XCTAssertEqual(focused?.label, "Second")
     }
 
     // promise: #537
@@ -1023,6 +1189,226 @@ final class CollapseBottomBarTests: BrowserTestCase {
         waitForBarOnScreen()
         keep("collapse-off")
     }
+
+    /// The bar rides with the finger: a drag that ends pointing down closes it however little the
+    /// bar itself got, and a drag back up opens it again.
+    func testTheBarFollowsTheDragAndSnapsOpenOrClosed() {
+        launch(["-CraOpenURL", Self.longPage, "-CraSearch", "NO"])
+        waitForPage("Tall")
+        let pill = app.buttons["bar-search"]
+        XCTAssertTrue(pill.isHittable)
+        let page = app.webViews.firstMatch
+        dragThePage(page, by: -200)
+        waitForBarAway()
+        keep("bar closed")
+        // Back up the page: the bar comes with the finger and the direction it was let go in.
+        dragThePage(page, by: 60)
+        let shown = expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: pill)
+        wait(for: [shown], timeout: 5)
+        keep("bar follows the drag")
+    }
+
+    /// Scrolling back up brings the bar only past the dead zone (`MobileBarCollapse.deadZone`,
+    /// 20 pt): a short drag down the page leaves a closed bar closed, and a longer one opens it.
+    func testAShortDragUpThePageLeavesTheBarAway() {
+        launch(["-CraOpenURL", Self.longPage, "-CraSearch", "NO"])
+        waitForPage("Tall")
+        let pill = app.buttons["bar-search"]
+        let web = app.webViews.firstMatch
+        dragThePage(web, by: -200)
+        XCTAssertTrue(app.buttons["bar-reveal"].waitForExistence(timeout: 5), "the drag down the page put the bar away")
+
+        dragThePage(web, by: 18)
+        sleep(1)
+        XCTAssertTrue(app.buttons["bar-reveal"].exists, "18 pt back up is inside the dead zone")
+        XCTAssertFalse(pill.isHittable)
+        keep("short drag, bar still away")
+
+        dragThePage(web, by: 80)
+        let shown = expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: pill)
+        wait(for: [shown], timeout: 5)
+        keep("past the dead zone, bar back")
+    }
+
+    /// A quick flick back up the page brings the bar back even when it is shorter than the dead
+    /// zone: the page carries on scrolling up, and the bar goes with it (`MobileBarCollapse.flickSpeed`).
+    func testAQuickFlickUpThePageBringsTheBarBack() {
+        launch(["-CraOpenURL", Self.longPage, "-CraSearch", "NO"])
+        waitForPage("Tall")
+        let pill = app.buttons["bar-search"]
+        let web = app.webViews.firstMatch
+        dragThePage(web, by: -200)
+        XCTAssertTrue(app.buttons["bar-reveal"].waitForExistence(timeout: 5), "the drag down the page put the bar away")
+
+        let start = web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        // A real flick: XCUITest's own `.fast` lets go of so short a drag at under 300 pt/s.
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 25)),
+                    withVelocity: XCUIGestureVelocity(4000), thenHoldForDuration: 0)
+        let shown = expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: pill)
+        wait(for: [shown], timeout: 5)
+        keep("flicked back, bar back")
+    }
+
+    /// Flinging to the very bottom of a page and letting its bounce run leaves the bar closed:
+    /// the page's own offset used to count as scrolling up, so the bounce brought the bar back
+    /// and the page jiggled as its inset changed under it.
+    func testABounceAtTheBottomDoesNotBringTheBarBack() {
+        launch(["-CraOpenURL", Self.page("End") + "<div/style=height:2400px></div>", "-CraSearch", "NO"])
+        waitForPage("End")
+        let pill = app.buttons["bar-search"]
+        let page = app.webViews.firstMatch
+        for _ in 0..<3 {
+            page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+                .press(forDuration: 0.05,
+                       thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)),
+                       withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        sleep(2)
+        XCTAssertFalse(pill.isHittable, "the bar came back from the bounce at the bottom")
+        keep("bottom of the page")
+    }
+
+    /// A page exactly one screen tall (100svh) has no scroll of its own, so its bar cannot be
+    /// put away: hiding it would reveal nothing the page could scroll to.
+    func testAFullHeightPageKeepsTheBar() {
+        let (pill, web) = openFullHeightPage()
+        dragThePage(web, by: -200)
+        sleep(1)
+        XCTAssertTrue(pill.isHittable, "the bar left a page with nothing to scroll")
+        keep("full height page keeps its bar")
+    }
+
+    /// A link from a page taller than the screen, its bar away, to one that fits its screen:
+    /// the bar comes back, since there is nothing left behind it to hide.
+    func testAPageThatFitsBringsTheBarBack() {
+        let base = fixtureBase
+        launch(["-CraOpenURL", base + "/tall", "-CraSearch", "NO"])
+        waitForPage("Tall Fixture")
+        let pill = app.buttons["bar-search"]
+        let web = app.webViews.firstMatch
+        dragThePage(web, by: -80)
+        waitForBarAway()
+        let link = web.links["Short page"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        link.tap()
+        waitForPage("Plain HTTP Fixture")
+        let shown = expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: pill)
+        wait(for: [shown], timeout: 5)
+        keep("short page brings the bar back")
+    }
+
+    /// A page whose own content shrinks until it fits, under a bar that was away, brings it
+    /// back: the same rule, without a new address.
+    func testAPageThatShrinksToFitBringsTheBarBack() {
+        launch(["-CraOpenURL", "data:text/html,<meta/name=viewport/content=width=device-width><title>Shrinking</title>"
+                + "<h1>Shrinking</h1>"
+                + "<div/style=height:200px></div>"
+                + "<details/open><summary/style=font-size:32px>Shrink</summary>"
+                + "<div/style=height:4000px></div></details>", "-CraSearch", "NO"])
+        waitForPage("Shrinking")
+        let pill = app.buttons["bar-search"]
+        let web = app.webViews.firstMatch
+        dragThePage(web, by: -80)
+        waitForBarAway()
+        web.buttons["Shrink"].tap()
+        let shown = expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: pill)
+        wait(for: [shown], timeout: 5)
+        keep("shrinking page brings the bar back")
+    }
+
+    /// A page that starts one screen tall keeps its bar; grown taller it scrolls and the bar
+    /// can go with it; shrunk back to one screen, the bar returns and stays. Its summary is
+    /// fixed, so it adds no height while the page is closed and stays reachable once scrolled.
+    func testAGrowingPageLetsTheBarHideAndFitsAgainToLockIt() {
+        launch(["-CraOpenURL", "data:text/html,<meta/name=viewport/content=width=device-width><title>Grow</title>"
+                + "<body/style=margin:0>"
+                + "<section/style=height:100svh><h1>Grow</h1></section>"
+                + "<details><summary/style=position:fixed;top:300px;left:24px;font-size:32px>More</summary>"
+                + "<div/style=height:2000px></div></details>", "-CraSearch", "NO"])
+        waitForPage("Grow")
+        let pill = app.buttons["bar-search"]
+        let web = app.webViews.firstMatch
+        // One screen tall: nothing to scroll, so the bar stays.
+        dragThePage(web, by: -200)
+        sleep(1)
+        XCTAssertTrue(pill.isHittable, "the bar left a page with nothing to scroll")
+        // Grown taller than the screen: the page scrolls again and the bar goes with the drag.
+        web.buttons["More"].tap()
+        sleep(1)
+        dragThePage(web, by: -120)
+        waitForBarAway()
+        // Back to one screen: the bar returns, and a drag leaves it in place.
+        web.buttons["More"].tap()
+        let shown = expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: pill)
+        wait(for: [shown], timeout: 5)
+        dragThePage(web, by: -200)
+        sleep(1)
+        XCTAssertTrue(pill.isHittable, "the bar left a page that fits again")
+        keep("grown and shrunk page")
+    }
+
+    /// A page only 60 points longer than its screen keeps its bar: there is too little to scroll
+    /// for hiding it to show anything.
+    func testAPageOnlySlightlyLongerKeepsTheBar() {
+        launch(["-CraOpenURL", "data:text/html,<meta/name=viewport/content=width=device-width><title>Barely</title>"
+                + "<body/style=margin:0><section/style=height:100svh>"
+                + "<h1/style=margin:0;padding:24px>Barely</h1></section><div/style=height:60px></div>", "-CraSearch", "NO"])
+        waitForPage("Barely")
+        let pill = app.buttons["bar-search"]
+        XCTAssertTrue(pill.isHittable)
+        dragThePage(app.webViews.firstMatch, by: -200)
+        sleep(1)
+        XCTAssertTrue(pill.isHittable, "the bar left a page with only 60 points to scroll")
+        keep("barely scrollable")
+    }
+
+    /// A page that keeps its bar but runs past it can still scroll its bottom clear: the last
+    /// 44 points are not trapped under the bar.
+    func testALockedPagesBottomScrollsClear() {
+        launch(["-CraOpenURL", "data:text/html,<meta/name=viewport/content=width=device-width><title>Barely</title>"
+                + "<body/style=margin:0><section/style=height:100svh>"
+                + "<h1/style=margin:0;padding:24px>Barely</h1></section>"
+                + "<button/style=display:block;width:100vw;height:44px;font-size:20px>Bottom</button>", "-CraSearch", "NO"])
+        waitForPage("Barely")
+        let pill = app.buttons["bar-search"]
+        XCTAssertTrue(pill.isHittable)
+        let bottom = app.webViews.buttons["Bottom"]
+        XCTAssertTrue(bottom.waitForExistence(timeout: 5))
+        app.webViews.firstMatch.swipeUp()
+        sleep(1)
+        XCTAssertTrue(pill.isHittable, "the bar stays on a page only 44 points longer")
+        XCTAssertTrue(bottom.isHittable, "the bottom scrolls clear of the bar: \(bottom.frame)")
+        XCTAssertLessThanOrEqual(bottom.frame.maxY, pill.frame.minY - 12 + 4,
+                                 "the bottom sits above the bar: \(bottom.frame)")
+    }
+
+    /// Flicks that land while the bar is still settling from the last one, up and down in turn,
+    /// leave it at one of its ends every time.
+    func testFlicksLandingOnASettleLeaveTheBarAtAnEnd() {
+        launch(["-CraOpenURL", Self.longPage, "-CraSearch", "NO"])
+        waitForPage("Tall")
+        let web = app.webViews.firstMatch
+        let start = web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        for _ in 0..<6 {
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -20)),
+                        withVelocity: .fast, thenHoldForDuration: 0)
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 20)),
+                        withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        sleep(1)
+        let pill = app.buttons["bar-search"]
+        XCTAssertTrue(pill.isHittable || app.buttons["bar-reveal"].exists, "the bar was left between its ends")
+    }
+
+    /// A page exactly one screen tall (100svh), opened, its bar in place.
+    private func openFullHeightPage() -> (pill: XCUIElement, web: XCUIElement) {
+        launch(["-CraOpenURL", "data:text/html,<meta/name=viewport/content=width=device-width><title>Full</title>"
+                + "<body/style=margin:0><section/style=height:100svh;background:%23eef><h1>Full</h1></section>", "-CraSearch", "NO"])
+        waitForPage("Full")
+        let pill = app.buttons["bar-search"]
+        XCTAssertTrue(pill.isHittable)
+        return (pill, app.webViews.firstMatch)
+    }
 }
 
 final class ReadingTests: BrowserTestCase {
@@ -1111,6 +1497,45 @@ final class BrowseForMeTests: BrowserTestCase {
         app.buttons["bar-tabs"].tap()
         XCTAssertTrue(app.buttons["tab-card-0"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons["tab-card-0"].label, "About pizza ovens")
+    }
+}
+
+final class BrowseSwipeTests: BrowserTestCase {
+    /// A swipe along the bar towards a Browse for Me tab whose answer was never saved, let go
+    /// short, leaves the page on screen clear: the answer's loading screen belongs to its own tab
+    /// and does not stay over this one.
+    func testACancelledSwipeTowardsAnUnsavedAnswerLeavesThePageClear() {
+        let data = FileManager.default.temporaryDirectory.appendingPathComponent("Cra-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: data) }
+        app.launchArguments = ["-CraDataDir", data.path, "-CraFakeModel", "YES", "-CraOpenURL", Self.page("First"), "-CraSearch", "NO"]
+        app.launch()
+        waitForPage("First")
+        app.buttons["bar-search"].tap()
+        let field = app.textFields["search-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.typeText("pizza ovens")
+        let chip = app.buttons["browse-for-me"].firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        chip.tap()
+        XCTAssertTrue(app.staticTexts["browse-query"].waitForExistence(timeout: 5))
+        // Back to First while the answer is still being made, and away before it is saved.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.95))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.95)),
+                   withVelocity: .fast, thenHoldForDuration: 0)
+        waitForPage("First")
+        XCUIDevice.shared.press(.home)
+        app.terminate()
+
+        app.launchArguments = ["-CraDataDir", data.path, "-CraFakeModel", "YES", "-CraSearch", "NO"]
+        app.launch()
+        waitForPage("First")
+        // Towards the answer's tab, let go short of switching.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.95))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.95)),
+                   withVelocity: .slow, thenHoldForDuration: 0.2)
+        sleep(1)
+        XCTAssertTrue(app.webViews.staticTexts["First"].exists, "still on First")
+        XCTAssertFalse(app.staticTexts["browse-query"].exists, "the answer's loading screen stays with its own tab")
     }
 }
 
@@ -1229,7 +1654,7 @@ final class IncognitoTests: BrowserTestCase {
         app.buttons["search-incognito"].tap()
         XCTAssertTrue(app.staticTexts["incognito-note"].waitForExistence(timeout: 3))
         XCTAssertEqual(app.staticTexts["incognito-note"].label, "You're browsing Incognito")
-        XCTAssertEqual(app.buttons["search-incognito"].value as? String, "On")
+        waitForValue("On", of: app.buttons["search-incognito"])
         sleep(1)
         keep("incognito")
         field.typeText(Self.page("Secret") + "\n")
@@ -1247,6 +1672,88 @@ final class IncognitoTests: BrowserTestCase {
 }
 
 final class SpacesTests: BrowserTestCase {
+    // promise: #839
+    /// Each sheet background reaches both window edges, including the side safe area.
+    func testSpacesBackgroundsReachTheWindowEdges() throws {
+        func waitForStableFrame(_ element: XCUIElement) {
+            var previous: CGRect?
+            let settled = expectation(for: NSPredicate { _, _ in
+                guard element.exists, element.isHittable else {
+                    previous = nil
+                    return false
+                }
+                let frame = element.frame
+                defer { previous = frame }
+                return !frame.isEmpty && frame == previous
+            }, evaluatedWith: element)
+            wait(for: [settled], timeout: 5)
+        }
+
+        func checkEdges(_ state: String, at windowY: CGFloat? = nil) throws {
+            let shot = try XCTUnwrap(capture()?.image,
+                                     "\(state): XCTest screen capture is blank on this display; the edge check cannot judge Cra here")
+            let window = app.windows.firstMatch.frame
+            let pixels = try XCTUnwrap(shot.cgImage)
+            let width = CGFloat(pixels.width) / shot.scale
+            let height = CGFloat(pixels.height) / shot.scale
+            // Inner-screen fallback captures can be portrait-shaped for a landscape window.
+            XCTAssertEqual(width / height, window.width / window.height, accuracy: 0.01,
+                           "\(state): XCTest capture pixel layout does not match the window; the edge check cannot judge this display")
+            let y = windowY.map { ($0 - window.minY) / window.height * height } ?? height * 0.72
+            let left = colour(shot, at: CGPoint(x: 4, y: y))
+            let right = colour(shot, at: CGPoint(x: width - 4, y: y))
+            XCTAssertTrue(abs(left.r - right.r) <= 6 && abs(left.g - right.g) <= 6 && abs(left.b - right.b) <= 6,
+                          "\(state): left \(left), right \(right)")
+        }
+
+        launch(["-CraOpenURL", Self.page("First"), "-CraSearch", "NO"])
+        waitForPage("First")
+        app.buttons["bar-tabs"].tap()
+        let card = app.buttons["sync-card-open"]
+        XCTAssertTrue(card.waitForExistence(timeout: 8))
+        card.tap()
+        XCTAssertTrue(app.staticTexts["sync-title"].waitForExistence(timeout: 10))
+        waitForStableFrame(app.staticTexts["sync-title"])
+        try checkEdges("Sync intro")
+
+        app.terminate()
+        launch(["-CraOpenURL", Self.page("First"), "-CraSearch", "NO", "-CraSyncDir", "demo", "-CraHoldConnecting", "YES"])
+        waitForPage("First")
+        app.buttons["bar-tabs"].tap()
+        XCTAssertTrue(app.buttons["bar-spaces"].waitForExistence(timeout: 5))
+        app.buttons["bar-spaces"].tap()
+        XCTAssertTrue(app.staticTexts["spaces-connecting"].waitForExistence(timeout: 2))
+        waitForStableFrame(app.staticTexts["spaces-connecting"])
+        try checkEdges("Connecting")
+        XCTAssertTrue(app.staticTexts["spaces-connecting"].exists, "captured while Connecting is visible")
+
+        app.terminate()
+        launch(["-CraOpenURL", Self.page("First"), "-CraSearch", "NO", "-CraSyncDir", "demo"])
+        waitForPage("First")
+        app.buttons["bar-tabs"].tap()
+        XCTAssertTrue(app.buttons["bar-spaces"].waitForExistence(timeout: 5))
+        app.buttons["bar-spaces"].tap()
+        XCTAssertTrue(app.buttons["share-prompt-no-thanks"].waitForExistence(timeout: 10))
+        waitForStableFrame(app.buttons["share-prompt-no-thanks"])
+        try checkEdges("Share prompt")
+
+        app.terminate()
+        launch(["-CraOpenURL", Self.page("First"), "-CraSearch", "NO", "-CraSyncDir", "demo", "-CraAppearance", "dark"])
+        waitForPage("First")
+        app.buttons["bar-tabs"].tap()
+        XCTAssertTrue(app.buttons["bar-spaces"].waitForExistence(timeout: 5))
+        app.buttons["bar-spaces"].tap()
+        let noThanks = app.buttons["share-prompt-no-thanks"]
+        XCTAssertTrue(noThanks.waitForExistence(timeout: 10))
+        waitForStableFrame(noThanks)
+        noThanks.tap()
+        let icon = app.buttons["space-icon-Personal"]
+        XCTAssertTrue(icon.waitForExistence(timeout: 5))
+        waitForStableFrame(icon)
+        // The icon centre is inside the bar, below its hairline and above the bottom safe area.
+        try checkEdges("Dark Spaces icon bar", at: icon.frame.midY)
+    }
+
     /// The tab row's left button shows the Mac's Spaces: the pinned tabs and folders of each,
     /// folders shut until a tap opens them (Arc Search), and a tap on a tab that opens it here.
     func testTheMacsSpacesOpenFromTheTabRow() {
@@ -1275,6 +1782,43 @@ final class SpacesTests: BrowserTestCase {
         app.buttons["space-icon-Personal"].tap()
         app.buttons["space-tab-Inbox"].tap()
         waitForPage("Inbox")
+    }
+
+    // promise: #885
+    /// Twelve Spaces' icons are wider than a phone: the bar scrolls and the sheet stays on screen,
+    /// its title at the 29 pt margin and its close button in the corner. The bar was a row that
+    /// didn't scroll, so on an iPhone 13 mini with eight Spaces the whole sheet grew past both edges,
+    /// cutting off the start of every row and the close button.
+    func testManySpacesKeepTheSheetOnScreen() {
+        launch(["-CraOpenURL", Self.page("First"), "-CraSearch", "NO", "-CraSyncDir", "demo", "-CraDemoSpaces", "10"])
+        waitForPage("First")
+        app.buttons["bar-tabs"].tap()
+        XCTAssertTrue(app.buttons["bar-spaces"].waitForExistence(timeout: 5))
+        app.buttons["bar-spaces"].tap()
+        let noThanks = app.buttons["share-prompt-no-thanks"]
+        XCTAssertTrue(noThanks.waitForExistence(timeout: 5))
+        noThanks.tap()
+        let title = app.staticTexts["space-title"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        sleep(1)
+        keep("many-spaces")
+        let window = app.windows.firstMatch.frame
+        XCTAssertEqual(title.frame.minX - window.minX, 29, accuracy: 2, "the title starts at the sheet's margin")
+        let close = app.buttons["spaces-close"]
+        XCTAssertTrue(close.exists)
+        XCTAssertLessThanOrEqual(close.frame.maxX, window.maxX + 0.5, "the close button is on screen")
+        XCTAssertGreaterThan(close.frame.minX, window.midX)
+        let first = app.buttons["space-icon-Personal"]
+        XCTAssertTrue(first.isHittable, "the open Space's icon is in view")
+        XCTAssertGreaterThanOrEqual(first.frame.minX, window.minX)
+        // The last Space, picked by swiping the pages, brings its icon into view.
+        for _ in 0..<11 { app.swipeLeft() }
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == 'Extra 10'")).firstMatch.waitForExistence(timeout: 3))
+        sleep(1)
+        let last = app.buttons["space-icon-Extra 10"]
+        XCTAssertTrue(last.isHittable, "the open Space's icon scrolls into view")
+        XCTAssertLessThanOrEqual(last.frame.maxX, window.maxX)
+        XCTAssertEqual(title.frame.minX - window.minX, 29, accuracy: 2)
     }
 
     // promise: #670
@@ -1416,7 +1960,8 @@ final class SpacesTests: BrowserTestCase {
     }
     """#
 
-    /// Without iCloud the Spaces view says where Spaces come from.
+    /// Without iCloud the Spaces view says where Spaces come from, and where the Mac's switch is.
+    // promise: #897
     func testWithoutSyncTheSpacesViewExplains() {
         launch(["-CraOpenURL", Self.page("First"), "-CraSearch", "NO"])
         waitForPage("First")
@@ -1434,6 +1979,10 @@ final class SpacesTests: BrowserTestCase {
         app.buttons["sync-have-mac"].tap()
         XCTAssertTrue(app.staticTexts["sync-detail-title"].waitForExistence(timeout: 3))
         XCTAssertEqual(app.staticTexts["sync-detail-title"].label, "Turn on Sync on your Mac")
+        // Sync is on the Mac's first Settings tab, not General (#897).
+        let steps = app.staticTexts["sync-detail-body"].label
+        XCTAssertTrue(steps.contains("on its first tab (the one with your name), turn on Sync with iCloud"), steps)
+        XCTAssertFalse(steps.contains("General"), steps)
         app.buttons["sync-go-back"].tap()
         app.buttons["sync-no-mac"].tap()
         XCTAssertTrue(app.staticTexts["Get Cra on your computer first"].waitForExistence(timeout: 3))
@@ -2067,6 +2616,7 @@ final class ShareExtensionTests: BrowserTestCase {
         XCTAssertTrue(app.staticTexts["Shared page"].waitForExistence(timeout: 5))
     }
 
+    // promise: #829
     /// The extension itself, from the page menu's share sheet: "Saved", the place picker, Done.
     func testTheShareSheetSavesThroughTheExtension() {
         // A page that loads (the network is needed): the share sheet shares the page's address.
@@ -2084,6 +2634,9 @@ final class ShareExtensionTests: BrowserTestCase {
         XCTAssertTrue(app.staticTexts["Saved"].waitForExistence(timeout: 8))
         sleep(1)
         keep("share-saved")
+        // #829: the place says it's the iPhone's, not a Mac Space.
+        let place = app.buttons["share-destination"]
+        XCTAssertTrue(place.label.contains("iPhone"), "the picker names the iPhone: \(place.label)")
         app.buttons["share-done"].tap()
         sleep(1)
         XCUIDevice.shared.press(.home)
@@ -2203,12 +2756,12 @@ final class AppIconDockTests: BrowserTestCase {
         }
         sleep(1)
         keep("app-icon-picker-open")
-        if UIDevice.current.userInterfaceIdiom == .pad {
+        if MobileScreenClass.of(size: app.frame.size, isPad: UIDevice.current.userInterfaceIdiom == .pad).opensSheetsFull {
             XCTAssertLessThan(navigationBar.frame.minY, app.frame.height / 3,
-                              "the App Icon picker opened as a short card on iPad")
+                              "the App Icon picker opened as a short card on a pad or wide screen")
         } else {
             XCTAssertGreaterThan(navigationBar.frame.minY, app.frame.height * 0.4,
-                                 "the App Icon picker did not open at medium height on iPhone")
+                                 "the App Icon picker did not open at medium height on a phone screen")
         }
     }
 

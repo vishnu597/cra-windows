@@ -103,8 +103,10 @@ final class WindowList: BrowserWindowHost {
         if let current, let area = current.workArea {
             frame = current.frame.cascaded(step: Self.cascadeStep * current.scale, within: area)
         }
+        let fromSpace = current.map { store.focusedSpaceID(window: $0.windowID) }
+            ?? store.focusedSpaceID(window: store.lastNormalWindowID)
         let session = incognito ? store.addIncognitoWindow(frame: frame?.string)
-            : blank ? store.addBlankWindow(frame: frame?.string)
+            : blank ? store.addBlankWindow(frame: frame?.string, profileID: store.profileID(space: fromSpace))
             : store.addWindow(spaceID: store.focusedSpaceID(window: store.lastNormalWindowID), frame: frame?.string)
         open(session, frame: frame, newWindow: true)?.activate()
     }
