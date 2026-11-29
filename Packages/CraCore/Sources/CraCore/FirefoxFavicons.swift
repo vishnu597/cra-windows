@@ -12,20 +12,41 @@ public enum FirefoxFavicons {
     /// The width Firefox stores an SVG icon with (UINT16_MAX).
     public static let svgWidth = 65535
 
-    /// The query for `host`'s largest icon, on the site or its www. name. With `bitmapsOnly`
-    /// SVG icons are left out.
-    public static func query(host: String, bitmapsOnly: Bool) -> String {
-        let h = host.replacingOccurrences(of: "'", with: "")
-        let bitmaps = bitmapsOnly ? " AND i.width < \(svgWidth)" : ""
-        return """
-            SELECT i.data FROM moz_icons i JOIN moz_icons_to_pages ip ON ip.icon_id = i.id JOIN moz_pages_w_icons p ON p.id = ip.page_id
-            WHERE (p.page_url LIKE 'https://\(h)/%' OR p.page_url LIKE 'https://www.\(h)/%')\(bitmaps) ORDER BY i.width DESC LIMIT 1
-            """
-    }
-
     /// The favicon cache's key for a page: its lowercased host.
     public static func host(_ url: String) -> String? {
         URL(string: url)?.host.flatMap { $0.isEmpty ? nil : $0.lowercased() }
+    }
+
+    /// The host itself and its www. counterpart; sibling subdomains never share an icon.
+    public static func names(of host: String) -> [String] {
+        [host, host.hasPrefix("www.") ? String(host.dropFirst(4)) : "www." + host]
+    }
+
+    /// HTTP and HTTPS pages share their host's icon, regardless of the port.
+    public static func webHost(_ page: String) -> String? {
+        guard let scheme = URL(string: page)?.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
+        return host(page)
+    }
+
+    /// The largest icon per host, in one pass over pages (page_url has no index), then one
+    /// lookup for their bytes. Only the chosen icons' bytes are loaded, as on the Mac.
+    public static func read(hosts: [String], bitmapsOnly: Bool, rows: (String) -> [[String: Any]]) -> [String: Data] {
+        guard !hosts.isEmpty else { return [:] }
+        var wanted: [String: [String]] = [:]
+        for host in hosts { for name in names(of: host) { wanted[name, default: []].append(host) } }
+        var best: [String: (icon: Int64, width: Int64)] = [:]
+        for row in rows("SELECT p.page_url, i.id, i.width FROM moz_pages_w_icons p JOIN moz_icons_to_pages ip ON ip.page_id = p.id JOIN moz_icons i ON i.id = ip.icon_id") {
+            guard let page = row["page_url"] as? String, let icon = row["id"] as? Int64, let width = row["width"] as? Int64,
+                  !bitmapsOnly || width < Int64(svgWidth), let owners = webHost(page).flatMap({ wanted[$0] }) else { continue }
+            for host in owners where width > best[host]?.width ?? -1 { best[host] = (icon, width) }
+        }
+        guard !best.isEmpty else { return [:] }
+        let ids = Set(best.values.map(\.icon)).sorted().map(String.init).joined(separator: ",")
+        var images: [Int64: Data] = [:]
+        for row in rows("SELECT id, data FROM moz_icons WHERE id IN (\(ids))") {
+            if let id = row["id"] as? Int64, let data = row["data"] as? Data, !data.isEmpty { images[id] = data }
+        }
+        return best.compactMapValues { images[$0.icon] }
     }
 
     /// Every tab's host in the spaces (favorites, pinned and Today, inside folders too), once each, sorted.
@@ -40,10 +61,13 @@ public enum FirefoxFavicons {
     /// host. Hosts without an icon are left out, and the folder is made only when one has.
     public static func write(hosts: [String], into folder: URL, bitmapsOnly: Bool,
                              rows: (String) -> [[String: Any]]) -> [String: String] {
+        let icons = read(hosts: hosts, bitmapsOnly: bitmapsOnly, rows: rows)
+        // Plans may coexist before apply copies their files; a later import must not overwrite one.
+        let folder = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
         var files: [String: String] = [:]
         var madeFolder = false
         for host in hosts {
-            guard let data = rows(query(host: host, bitmapsOnly: bitmapsOnly)).first?["data"] as? Data, !data.isEmpty else { continue }
+            guard let data = icons[host] else { continue }
             if !madeFolder {
                 try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 madeFolder = true
@@ -61,7 +85,7 @@ public enum FirefoxFavicons {
             items.map {
                 var it = $0
                 it.children = withIcons(it.children)
-                it.faviconPath = it.url.flatMap(host).flatMap { files[$0] } ?? it.faviconPath
+                if it.faviconPath == nil { it.faviconPath = it.url.flatMap(host).flatMap { files[$0] } }
                 return it
             }
         }
