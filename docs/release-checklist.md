@@ -801,3 +801,8 @@ issue when a change touches that code anyway.
 | #8 | Move `ExtensionPopupWindow.placement(anchor:width:)` and the drag offset into CraCore |
 | #137 | A cra.log line when the permission sheet shows (`permission sheet <host>: <kinds> (tab\|little)`), so a scenario can show a Little Window asks for notifications |
 | #5 | A `processes` hook logging each helper's `--type=` and whether it runs under the sandbox |
+
+- **Windows #166, theme swatch hover:** open Edit Theme Color, move onto and off each swatch,
+  page to the next set and back, close and reopen the editor. Each swatch grows on hover and
+  returns to its original size on exit. This exercises the Swift/WinRT transform wrapper
+  lifetime after the swatches are built; the CraCore scale test does not retain UI wrappers.
