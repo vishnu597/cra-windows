@@ -49,8 +49,10 @@ struct KeyBindingsTests {
         #expect(mac["newWindow"]?.inCommandBar == false)
         #expect(mac["recentTabAllSpaces"]?.shortcuts == [Self.chord(KeyChord.tab, [.control, .option])])
         #expect(mac["pauseAllMedia"]?.shortcuts == [])
-        // 109 built-in commands, four split-pane actions and 27 numbered tab/space actions.
-        #expect(KeyBindingDefaults.mac.count == 110 + 4 + 27)
+        // 111 built-in commands (Clear Site Data and Refresh, #853, is the newest), four split-pane actions
+        // and 27 numbered tab/space actions.
+        #expect(mac["clearSiteData"]?.name == "Clear Site Data and Refresh")
+        #expect(KeyBindingDefaults.mac.count == 111 + 4 + 27)
     }
 
     /// Windows' table names only actions the Mac has, in the Mac's order, and its keys don't
