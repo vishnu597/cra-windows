@@ -5,6 +5,24 @@ import Testing
 /// The Windows archive timer's real pending-count store, across idle passes and relaunches.
 @MainActor
 struct AutoArchiveNoticesTests {
+    @Test func theRealArchivePassReportsExactlyTheTabsItRemoved() {
+        let f = StoreFixture()
+        f.store.settings.autoArchiveEnabled = true
+        f.store.settings.autoArchive = .twelveHours
+        let first = f.store.createTab(url: "https://example.com/old-one")
+        let second = f.store.createTab(url: "https://example.com/old-two")
+        f.store.selectTab(nil)
+        f.clock.advance(by: 13 * 3600)
+        let notices = AutoArchiveNotices(directory: f.directory)
+        notices.archived(f.store.runAutoArchive())
+        #expect(Set(f.store.archive.map(\.id)) == [first.id, second.id])
+        #expect(notices.pending == 2)
+        // Another timer pass removes nothing; it must not change the waiting count.
+        notices.archived(f.store.runAutoArchive())
+        #expect(notices.deliver(userPresent: true) { $0 == "Auto archived 2 tabs" })
+        #expect(f.sound)
+    }
+
     @Test func idlePassesAddUpAndAreDeliveredOnce() {
         let f = StoreFixture()
         let notices = AutoArchiveNotices(directory: f.directory)
