@@ -37,6 +37,8 @@ public enum CraCEFRuntime {
 /// `open`: the app subclasses it (WebKitBrowser, faked in AppServices.swift).
 @MainActor
 open class CraBrowser {
+    /// The canvas before a page's first frame (the real bridge: black while websites are dark); white here.
+    public class var pageCanvasColor: NSColor { .white }
     public weak var delegate: CraBrowserDelegate?
     public let containerView: NSView
     public var hostWindow: NSWindow?
@@ -140,6 +142,11 @@ open class CraBrowser {
     /// Scripts run in the page's own world (a Boost's JavaScript), in order.
     public private(set) var scripts: [String] = []
     public func executeJavaScript(_ script: String) { scripts.append(script) }
+    /// Scripts run in the page's DevTools frontend, in order.
+    public private(set) var devToolsScripts: [String] = []
+    public func executeJavaScript(_ script: String, inDevTools: Bool) {
+        if inDevTools { devToolsScripts.append(script) } else { scripts.append(script) }
+    }
     public private(set) var lastIsolatedParams = ""
     /// Recorded as "<world>:Runtime.evaluate".
     public func evaluate(inIsolatedWorld world: String, params: String, completion: @escaping (String?, String?) -> Void) {

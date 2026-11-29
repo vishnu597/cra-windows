@@ -12,6 +12,9 @@ built release app with a test profile. Note anything that fails in the release's
 
 ### Themes and window chrome
 
+- **#739:** with Settings ▸ App Icon on Segments, System Settings ▸ Appearance ▸ Icon & widget style set to Dark, then Clear and Tinted,
+  turns Cra's Dock icon dark, clear and tinted like the other apps' (resources/AppIcon.icns is on Apple's grid, AppIconGridTests). A picked
+  icon stays as drawn.
 - **#372:** Settings opens at 684 × 650 pt on the first tab (your first name, "Cra" without one) every time, whatever tab it was closed on, and ⌘W closes it. Go through the
   ten tabs in dark and in light: the window is the system's window colour (not Arc's navy, Victor 12 Nov 2026), the chosen tab's pill
   (white 10 % with a hairline in dark, white with a shadow in light), 36 × 16 pt switches, the cards, Max's banner (Cra's mark and "Max"),
@@ -69,6 +72,12 @@ built release app with a test profile. Note anything that fails in the release's
   Settings' Back/Forward buttons and sidebar never receive focus. When the extra space menu
   appears or disappears, focus returns to the corresponding destination button. Re-selecting
   Little Window keeps its named space. Escape closes the sheet and focuses its opener.
+- **#701:** open an extension's popup from the toolbar (Element Remover or 1Password) on macOS 26 and 27: the page
+  sits inside the window's thin border on both sides and the bottom, and its bottom corners follow the window's
+  rounded ones (no square corner past the border). The scenario checks the geometry and the mask; the pixels need an eye.
+- **#701, Inspect:** right-click inside an extension's popup (Bitwarden, 1Password) and choose Inspect: Chromium's
+  DevTools window opens on the popup and the popup stays open while you click around DevTools; a click in a Cra
+  window then closes it. The harness covers the focus rule with a stand-in window; the real Inspect needs a hand.
 - **#400 (macOS 27 only):** a white page with DevTools docked right and set to dark, toolbar shown,
   Edge to edge on and off: no white shows at any corner of the page or DevTools. This Mac runs
   macOS 26, where the test stands in for 27 with AppKit's own window radius; ask the reporter to confirm.
@@ -83,6 +92,8 @@ built release app with a test profile. Note anything that fails in the release's
 
 ### Sidebar, tabs and the command bar
 
+- **#794:** with Japanese (Romaji) input on, the Kana key (or Karabiner's ⌘ tap that sends it) switches to Japanese and Eisu back,
+  in the command bar, a tab's rename field and the find bar as on a web page (kana-key-cra-fields checks the routing).
 - **#483:** with no selected tab and the sidebar saved hidden, it comes straight out floating and
   stays visible when the pointer leaves and when another app comes to the front. Its button switches
   between docked and floating. Open a page: it remains while the pointer is over it, then slides away
@@ -183,6 +194,12 @@ built release app with a test profile. Note anything that fails in the release's
   holds: Console logs `Cra: mouse swipe back:`. In Split View the pane under the pointer goes back,
   not the focused one, and a tab a link opened closes back to its opener. A test can't make a swipe
   event, so only this check proves the swipe monitor.
+- **#714:** ⌥← / ⌥→ typed on the keyboard reach the page: on a YouTube video with chapters they skip to the
+  previous and next chapter, and the tab stays (Console: `Cra: mouse key back: left for the page, typed on the
+  keyboard`). Then the #233 check above with Logi Options+'s ⌥← / ⌥→ keystrokes: they must still go back and
+  forward, which proves Options+ posts them from its own process (an event from the keyboard has source process 0).
+  If Options+ types them as a keyboard does, they reach the page instead and #233's keystroke assignment needs
+  another tell.
 - **#260:** on a built-in trackpad, every space change by a two-finger swipe over the sidebar
   ticks once: a short flick, a slow drag past half (the tick comes at half), and a swipe into
   the Library and back out. A short drag that settles back is silent; a sideways wheel never
@@ -223,6 +240,11 @@ built release app with a test profile. Note anything that fails in the release's
 
 ### Peek, Little Window, Picture in Picture, split view, Capture
 
+- **#741:** with a video in Picture in Picture and another app in front, pinch over the window: nothing happens, as in
+  Arc (macOS gives a pinch only to the app in front). Click the window once: Cra comes forward (its menu bar), no
+  browser window shows even for a moment, and a pinch now resizes it, again and again. The other app's windows stay
+  in front of Cra's browser window. Do it once from another app's full-screen Space too (#206): you stay on that Space.
+  (`pip-pinch-background` checks the click's decision in a test copy, which never comes forward.)
 - **#373:** with Settings ▸ Links ▸ "⌥⌘-click opens a Little Window" on (it is off by default), hold ⌥ and ⌘ and
   click a link on a page with the pointer: the link opens in a Little Window and the page stays where it is, from
   a normal tab, a pinned tab, a target=_blank link and a WebKit tab (a DRM site, whose page gets no posted click). With the switch off, ⌥⌘-click opens Split View (#298);
@@ -310,6 +332,12 @@ built release app with a test profile. Note anything that fails in the release's
   of youtube.com"; Google's stay in Chromium), the film goes on from where it was, and its quality menu offers
   more than 480p. An ordinary video opened in that tab is Chromium's again, extensions and all.
   The Chromium session is still signed in afterwards.
+- **Widevine that fails** (docs/protected-media.md; it takes an account, which widevine-fails.scenario's Clear Key
+  fixture can't stand in for): signed in in Chromium to a DRM service that isn't listed (Viaplay, Zattoo or RTL+),
+  play a film. Within seconds the tab opens again in WebKit, signed in (cra.log: "Widevine failed on <site>: moves the
+  site to Safari's engine", then "copies N cookies"), "<site> plays with Safari's engine" shows, and the film plays.
+  The Site Control Center's switch off takes it back to Chromium, and playing there again leaves it there. Shaka
+  Player's Widevine demo (shaka-player-demo.appspot.com), which plays in Chromium, doesn't move.
 - **#172:** with a space on its own profile, a Little Window from that space and a Peek from its
   tab see that profile's cookies. The chip names the profile; switching it reloads the page in
   the other profile.
@@ -437,6 +465,8 @@ built release app with a test profile. Note anything that fails in the release's
   then shows one "Couldn't open Windows Share" toast if it still cannot open. Invoke Share
   again while it retries, or close that window: an older request never opens later or shows
   a toast over another window.
+- **#723:** open the Site Control Center in dark and in light appearance. Its arrow has the panel's
+  colour, with no seam where they meet, and the popover's rounded corners show no square fill behind them.
 
 ### Extensions and developer mode
 
@@ -564,6 +594,9 @@ built release app with a test profile. Note anything that fails in the release's
 - **#5:** with Cra running, `ps -axo args | grep 'Cra Helper'`: the renderer, GPU, network,
   storage and audio helpers carry `--seatbelt-client`; only video capture runs without it.
 - **#66:** signed in, a Disney+ title and a Prime Video title both play, in Safari's engine.
+- **#705:** signed in to discord.com and web.whatsapp.com in sidebar tabs, close each with ⌘W, open it again
+  (and once with ⇧⌘T): still signed in. Discord takes its token out of storage while it thinks DevTools are open,
+  which Cra's sidebar makes it think, and puts it back as the tab closes (`site-saves-on-close` pins the mechanism).
 - **#167:** on a Mac whose first language is Simplified Chinese, cra.log says `chromium locale:
   zh-CN` and chrome://version shows `--lang=zh-CN`.
 - **#133:** pick Google in Settings ▸ Privacy ▸ Secure DNS. Without a relaunch, cra.log says
@@ -596,9 +629,22 @@ built release app with a test profile. Note anything that fails in the release's
   Cancel Download, and a paused row reads "Paused". ⌘Q while it runs asks "Downloads in progress";
   Keep browsing keeps it going. Once it finishes, a check replaces the arrow, and its row's menu
   reads Open / Copy <kind>, Show in Finder, Hide from Cra and Move to Trash.
+- **Screenshots in the downloads list:** on a Mac whose screenshots go to the Desktop (the default)
+  and where Cra hasn't been allowed the Desktop yet: launching asks nothing. Open the Library once:
+  macOS asks for Desktop access; allow it. Press ⇧⌘4 and take a screenshot: within a few seconds it is
+  the newest row when you hover the Library button, with its picture, and drags onto a page's upload
+  field. Unticking Screenshots in the Media button's "Show media" menu takes it out.
+  (`downloads-tray-screenshots` covers a screenshot in ~/Pictures; macOS's question needs a person.)
 - **PR #254:** with the release app as the default browser, open a page in Safari on an iPhone
   signed in to the same Apple Account and click the Handoff icon in the Dock. The page opens in
   Cra, in the space Air Traffic Control picks, and not in Safari.
+- **#753, dialog corners on macOS 15:** on a Mac with macOS 15, press ⌘Q (with Ask before quitting on) and open
+  New Profile. No white shows in the dialog's corners: the dark card rounds with the sheet. On macOS 26 they
+  keep Arc's rounder corners. `DialogCornerTests` pins the radius; only macOS 15's own sheet shows the fit.
+- **#745, Handoff to the iPhone:** with the release app in front on a web page, swipe up to the app
+  switcher on an iPhone signed in to the same Apple Account. A Handoff suggestion at the bottom opens
+  that page in the iPhone's default browser. Another tab's page replaces it; an incognito window or a
+  chrome:// page offers none. `handoff-offers-page` pins what Cra offers; only a phone shows it arrives.
 - **#261, #195:** with Stage Manager on, use Cra full screen with 20 or more visited tabs for ten
   minutes. No grey pane flashes and Stage Manager shows no window coming and going. After a
   minute pass, the GPU helper's footprint (`footprint -p <pid>`) still drops as the hidden tabs
@@ -631,9 +677,37 @@ built release app with a test profile. Note anything that fails in the release's
   there makes a link tapped in Messages open in Cra. Settings ▸ Apps ▸ Default Apps ▸ Browser App
   lists Cra too. Needs a real iPhone and Apple's signing: the policy test only sees the file.
 
-- **#675:** on a TestFlight build on a real iPhone with System Haptics on, press and hold the New Tab pill, the
-  tab stack and the up arrow: a light tick as the finger comes down, a softer one as it lets go, and nothing with
-  System Haptics off. The simulator plays no haptics; `BarHapticsTests` only counts them.
+- **Opening the search sheet (`MobileSearchMotion`):** on a real iPhone in dark mode beside Arc Search, over a
+  page: tap the pill. The sheet moves on the frame after the finger lifts, solid from the start, the plus at the
+  field's left with "Search..." to its right, and the mic and eyes come in over the second half. Needs a human eye:
+  the simulator's frame timing is not the phone's.
+
+- **#675:** on a TestFlight build on a real iPhone with System Haptics on, press the New Tab pill, the
+  tab stack and the up arrow: one very subtle tick as the finger comes down and nothing as it lets go. In
+  the page menu, tapping the address gives the same subtle tick; the tiles and rows a light one, Pin and
+  Summarize also on release, and the capsule only on release. Nothing with System Haptics off. The
+  simulator plays no haptics; `BarHapticsTests` and `MenuHapticsTests` only count them.
+
+- **The pill's press:** on a real iPhone beside Arc Search, tap the New Tab pill quickly, then press and
+  hold it: it presses in under the finger (94 %, Arc Search's about 94.5 %) and comes back out without
+  growing past its size (it puffed up to 106 %). `PillPressTests` covers a held press; a quick tap's way
+  back needs an eye.
+
+- **Pull to refresh:** on a TestFlight build on a real iPhone with System Haptics on, pull a page down
+  from its top: the page's whole view comes down with the pull (its content stays at the top inside it, so
+  the page does not scroll) and the coloured band behind the status bar grows edge to edge to meet it, its
+  bottom staying on the page's visible top; letting go springs the page back. The reload ring sits in the
+  band, filling clockwise from the top in the status bar's ink (white or dark grey), clear at its tail with
+  the end ink fading in to 90 % opaque, and only the tip rounded; at the 128 pt line a solid second lap
+  springs out over its seam, further and bouncier the faster the pull (a slow pull barely nudges it).
+  Ticks start at 24 pt, one every 2 pt, faint and strengthening, and the strongest lands on that line as
+  a heavier tick; pushing the pull back up ticks down through them again, and past the line the pull can
+  go further in silence. Pushing it back past the top hands the drag to the page's scrolling, so it
+  continues without lifting. Letting go plays one medium impact as the page reloads; on a full pull the
+  solid second lap turns 108° in 0.3 s as it fades, and short of the line it unwinds back to the top. A
+  short pull and one dragged back up before letting go are silent. Nothing with System Haptics off.
+  `MobilePullHapticsTests` pins the sequence; `PullHapticsTests` counts the ticks and checks the band
+  meets the page.
 
 - **#536:** on a TestFlight build, sign in to a site with a passkey saved in iCloud Keychain and
   one saved in 1Password (webauthn.io works for both): iOS's passkey sheet comes up and the sign-in
@@ -661,6 +735,23 @@ built release app with a test profile. Note anything that fails in the release's
   and rests about 0.28 s after letting go, with no sink towards the bar and no overshoot. The
   simulator records at a variable rate, so only a phone settles the timing; CraCore's
   `aLetGoSheetWaitsForTheKeyboardWhereItWasLeft` pins the hold.
+
+- **Closing the search sheet:** on a real iPhone beside Arc Search, open the sheet over a page and tap
+  above it: the field rides down on the keyboard into the + pill, and the bar's buttons come back as it
+  lands (`MobileSearchSheet.Settling`; the sheet vanished on the close's first frame).
+
+- **#572, the address turning editable:** on a real iPhone, tap the address in the page menu: the
+  menu does not visibly close first. The editable field takes the capsule's place in the same
+  panel and the keyboard lifts it from there, and the page behind does not zoom out or move: only
+  the + button's search pushes it back, and dragging this panel down leaves the page still. The
+  simulator records animations at a variable rate, so
+  only a phone settles the handoff; `testTheMenusAddressIsEditedInThisTab` pins the end state.
+
+- **A choice in the search sheet (`MobileSheetLeave`):** on a real iPhone in dark mode beside Arc Search, with
+  google.com's dark theme on, search for google.com from a page and from the empty home screen. The sheet rises and
+  fades, the screen goes black without lightening on the way (the band under the Dynamic Island included), and the
+  page appears without a white frame. `testAPageOpenedFromTheSheetIsCoveredUntilItHasDrawn` checks the page and the
+  band are out of sight under the cover; the timing needs a human eye.
 
 ## Not pinned yet
 

@@ -30,6 +30,8 @@ final class SidebarView: NSView {
     var debugURLFieldState: String { topBar.debugURLFieldState }
     /// The URL field edited in place puts the address back (#344).
     func endAddressEditing() { topBar.endAddressEditing() }
+    /// The URL field is being edited in place (#344).
+    var isEditingAddress: Bool { topBar.isEditingAddress }
     func debugURLFieldType(_ text: String, commit: Bool) -> Bool { topBar.debugURLFieldType(text, commit: commit) }
     /// Scenario hooks (#648): the header's address row, and a press on its ← → ↻.
     var debugAddressRow: String { topBar.debugAddressRow }
@@ -38,6 +40,9 @@ final class SidebarView: NSView {
     private let trayHost: DownloadsTrayView
     private let player: NowPlayingTrayView
     private let trayMask = CAGradientLayer()
+    /// Whether the space pages' mask is still catching up with the column's size, which shows the next space's
+    /// column past the column's edge (PagerMask, #679), for cra.log.
+    var pagesMaskTrails: Bool { PagerMask.trails(trayMask) }
     private let bannerHost = UpdateBannerView()
     private let dock: SpaceDockView
     /// Arc's "+" past the last space, over the column (NewSpaceSwipe).
@@ -57,6 +62,12 @@ final class SidebarView: NSView {
         guard let libraryHost else { return done("no library") }
         libraryHost.debugRail(page: page, hover: hover, press: press, done: done)
     }
+    /// The Library rail's back arrow (#726); false with no Library up.
+    func debugLibraryBack() -> Bool {
+        guard let libraryHost else { return false }
+        libraryHost.debugBack()
+        return true
+    }
     /// Arc's Create a Space page, over the space's column while one is being made.
     private var creationHost: SpaceCreationView?
     var debugSpaceCreation: String { creationHost?.debugLine ?? "none" }
@@ -74,6 +85,8 @@ final class SidebarView: NSView {
     private(set) var palette: SpacePalette
     private var lastSpaceID: UUID?
     private var shownTheme: SpaceTheme?
+    /// The player's colour setting and the glass it was drawn for (Ideas #366), to recolour it on a change.
+    private var shownPlayerLook: (tint: NowPlayingTint, glass: Bool)?
     private var shownLibrary: LibraryPage?
 
     init(store: SidebarStore, ui: SidebarUIState, actions: SidebarActions, favicons: FaviconCache) {
@@ -160,6 +173,9 @@ final class SidebarView: NSView {
         v.tailX = bin.midX - 8
     }
 
+    /// cra://debug's readout of the now-playing cards' fill (Ideas #366).
+    var debugPlayerFill: String { player.debugFillHex }
+
     required init?(coder: NSCoder) { fatalError() }
 
     override var isFlipped: Bool { true }
@@ -169,13 +185,18 @@ final class SidebarView: NSView {
         let (space, library, trayOpen, recentCount) = withObservationTracking {
             let space = store.focusedSpace(window: ui.windowID)
             _ = SystemAppearance.shared.isDark
+            _ = store.settings.nowPlayingTint
+            _ = SidebarGlassSetting.shared.isOn
             bannerHeight = UpdateBannerView.preferredHeight
             return (space, ui.libraryPage, ui.downloadsListOpen, DownloadHistory.shared.recent.count)
         } onChange: { [weak self] in
             Task { @MainActor in self?.observe() }
         }
+        let playerLook = (tint: store.settings.nowPlayingTint, glass: SidebarGlassSetting.shared.isOn)
         let paletteChanged = lastSpaceID == nil || space.theme.shown != shownTheme || space.id != lastSpaceID
+            || shownPlayerLook.map { $0 != playerLook } ?? true
         shownTheme = space.theme.shown
+        shownPlayerLook = playerLook
         if space.id != lastSpaceID {
             // A drag that hovered another space's icon carries the picks there; its end clears them.
             if lastSpaceID != nil, ui.draggingID == nil { ui.clearPicks() }
@@ -188,7 +209,8 @@ final class SidebarView: NSView {
             bannerHost.colors = colors
             let shown = space.theme.shown
             bannerHost.themeColor = shown.accent ?? shown.colors.first
-            player.setTheme(shown.accent ?? shown.colors.first, dark: palette.isDark)
+            player.setTheme(shown.accent ?? shown.colors.first, dark: palette.isDark, tint: playerLook.tint,
+                            ground: NSColor(palette.playerGround))
             libraryHost?.palette = palette
             creationHost?.palette = palette
             newSpacePlus.ink = colors.textPrimary
@@ -291,14 +313,11 @@ final class SidebarView: NSView {
         let clearTop = max(0, h - DownloadsTrayMetrics.listHeight(rows: rows) - 1)
         let fadeTop = max(0, clearTop - DownloadsTrayMetrics.fade)
         let over = MusicNotes.overhang
-        CATransaction.begin()
-        CATransaction.setAnimationDuration(open ? 0.18 : 0.13)
-        if !open { CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut)) }
-        trayMask.frame = NSRect(x: 0, y: -over, width: pager.bounds.width, height: pager.bounds.height + over)
-        trayMask.locations = [0, NSNumber(value: Double((fadeTop + over) / (h + over))), NSNumber(value: Double((clearTop + over) / (h + over))), 1]
         let opaque = NSColor.black.cgColor, clear = NSColor.clear.cgColor
-        trayMask.colors = open ? [opaque, opaque, clear, clear] : [opaque, opaque, opaque, opaque]
-        CATransaction.commit()
+        // Its size follows the column at once; only the fade eases (PagerMask, #679).
+        PagerMask.place(trayMask, frame: NSRect(x: 0, y: -over, width: pager.bounds.width, height: pager.bounds.height + over),
+                        locations: [0, NSNumber(value: Double((fadeTop + over) / (h + over))), NSNumber(value: Double((clearTop + over) / (h + over))), 1],
+                        colors: open ? [opaque, opaque, clear, clear] : [opaque, opaque, opaque, opaque], opening: open)
         if pager.layer?.mask !== trayMask { pager.layer?.mask = trayMask }
         trayHost.isHidden = rows == 0
     }
@@ -309,6 +328,7 @@ final class SidebarView: NSView {
         guard page != shownLibrary, ui.libraryReveal == nil else { return }
         let opening = shownLibrary == nil && page != nil
         shownLibrary = page
+        if opening { ScreenshotWatcher.shared.libraryOpened() }
         if let page {
             let host = libraryHost ?? makeLibraryHost(page)
             host.page = page
@@ -535,6 +555,7 @@ final class SidebarTopBarView: NSView {
     }
     func debugURLFieldType(_ text: String, commit: Bool) -> Bool { !pill.isHidden && pill.debugType(text, commit: commit) }
     func endAddressEditing() { pill.endEditing(commit: false) }
+    var isEditingAddress: Bool { !pill.isHidden && pill.isEditing }
     var debugURLFieldState: String { pill.isHidden ? "hidden" : pill.editingText.map { "editing \($0)" } ?? "not editing" }
 
     /// Scenarios (#648): the address row as it stands, "url=<the field's address> back=1 forward=0".
@@ -699,6 +720,7 @@ final class SidebarTopBarView: NSView {
             let popups = tab.map { ui.navState(for: $0.id).blockedPopups } ?? 0
             let line = popups > 0 ? BlockedPopups.buttonTitle(count: popups)
                 : translation?.offersTranslation == true ? (narrowWidth ? "Translate" : "Translation Available") : nil
+            pill.pinsProfile = profile
             pill.show(text: text, url: url, hasTab: tab != nil, colors: colors, active: active,
                       pinned: pinned, protectedMedia: tab.flatMap { ui.navState(for: $0.id).protectedMedia },
                       translate: line,
@@ -855,6 +877,8 @@ enum ReloadMenu {
 /// The URL pill on the sidebar's second row while the toolbar is hidden.
 final class SidebarURLPill: NSView, NSTextFieldDelegate {
     var actions: SidebarActions?
+    /// The Chromium profile folder its pinned extensions are listed for, for their menus' Unpin (#695).
+    var pinsProfile = "Default"
     var showAccessories = false { didSet { if showAccessories != oldValue { refreshAccessories(animated: true) } } }
     private let label = NSTextField.sidebarLabel(size: 13)
     private let tip: ArcTooltipAnchorView
@@ -868,7 +892,7 @@ final class SidebarURLPill: NSView, NSTextFieldDelegate {
     /// The address the field stands for (its tip), for scenarios.
     var shownURL: String { url }
     private var tabID: UUID?
-    /// Settings ▸ Tabs "Edit the address in the sidebar" (#344): a click edits in place.
+    /// Settings ▸ Tabs "Edit the address in place" (#344): a click edits in place.
     private var editInPlace = false
     /// The address field while it is edited in place (#344), and the tab it edits.
     private var field: NSTextField?
@@ -969,7 +993,12 @@ final class SidebarURLPill: NSView, NSTextFieldDelegate {
                 b.configure(symbol: nil, image: icons[id] ?? nil, help: protectedMedia.map(ExtensionStore.offOnProtectedMedia) ?? "",
                             enabled: protectedMedia == nil, width: 28, iconSize: 16, tint: colors.textSecondary)
                 b.action = { actions.runExtension(id) }
-                b.menuProvider = { ExtensionStore.shared.entries.first { $0.extensionID == id }.map(ExtensionsMenu.iconMenu) }
+                // Arc's menu for the pinned extension (#695).
+                b.menuProvider = { [weak self] in
+                    ExtensionStore.shared.entries.first { $0.extensionID == id }.map {
+                        ExtensionsMenu.actionMenu(for: $0, profile: self?.pinsProfile ?? "Default", open: { actions.openURL($0) })
+                    }
+                }
                 accessories.append(b)
             case .copyURL:
                 let copy = SidebarGlyphButton(symbol: "link", size: 28, height: 28, iconSize: 14, weight: .regular, help: "Copy URL (⇧⌘C)", colors: colors) {}

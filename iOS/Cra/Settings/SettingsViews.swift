@@ -19,6 +19,8 @@ final class SettingsModel: ObservableObject {
     var showSpaces: () -> Void = {}
     var shareCra: (CGRect) -> Void = { _ in }
     var done: () -> Void = {}
+    /// Something changed: the browser lays out again.
+    var changed: () -> Void = {}
 
     init(store: MobileSettingsStore, host: String?, canSummarize: Bool) {
         self.store = store
@@ -30,6 +32,7 @@ final class SettingsModel: ObservableObject {
     func update(_ change: (inout MobileSettings) -> Void) {
         store.update(change)
         settings = store.value
+        changed()
     }
 
     /// The options of the sheet's site.
@@ -285,6 +288,15 @@ struct AppSettingsList: View {
                          options: [nil] + MobileLanguages.codes.map(Optional.some),
                          title: { code in code.map { Locale.current.localizedString(forLanguageCode: $0)?.capitalized ?? $0 } ?? "Same as iPhone" })
                     .accessibilityIdentifier("setting-languages")
+                // #792, not in Arc Search: where Apple Intelligence can't be turned on, Browse for Me and
+                // Summarize can go. Only on a phone that could run them.
+                if BrowseForMe.deviceState.offersSwitch {
+                    Toggle(isOn: model.binding(\.appleIntelligence)) {
+                        SettingLabel(title: "Apple Intelligence", symbol: "sparkles", color: .pink,
+                                     subtitle: "Browse for Me and Summarize")
+                    }
+                    .accessibilityIdentifier("setting-apple-intelligence")
+                }
             }
             .settingsRow()
             Section {

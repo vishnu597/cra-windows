@@ -45,10 +45,10 @@ enum AppLinkPrompt {
         redirectGuards.object(forKey: browser)?.value.pageLoaded()
     }
 
-    /// Only another app's address spends the page's one question; a refused scheme doesn't, and a
+    /// Only another app's address or mail spends the page's one go (#684); a refused scheme doesn't, and a
     /// boost still needs a click.
     private static func mayAskWithoutClick(_ url: String, from browser: CraBrowser) -> Bool {
-        guard AppLinks.kind(of: url) == .asksFirst, !BoostInstall.isBoostLink(url) else { return false }
+        guard AppLinks.mayGoWithoutClick(url), !BoostInstall.isBoostLink(url), !EaselShare.isEaselLink(url) else { return false }
         return redirectGuard(for: browser).value.mayAsk(userGesture: false)
     }
 
@@ -74,6 +74,13 @@ enum AppLinkPrompt {
             else { CraLog.note("page \(page) can't offer a boost (no click)") }
             return true
         }
+        // An easel's Open in Cra, the same way: only on a click, asked about first.
+        if EaselShare.isEaselLink(url) {
+            let page = browser.isIncognito ? "(incognito)" : CraLog.host(browser.currentURL)
+            if userGesture { EaselShare.offer(url, over: browser.containerView.window, from: page) }
+            else { CraLog.note("page \(page) can't offer an easel (no click)") }
+            return true
+        }
         let kind = AppLinks.kind(of: url)
         if kind == .page { return false }
         let page = browser.isIncognito ? "(incognito)" : CraLog.host(browser.currentURL)
@@ -85,12 +92,25 @@ enum AppLinkPrompt {
         // No app for it: nothing happens, as in Chrome.
         guard let app = NSWorkspace.shared.urlForApplication(toOpen: target) else {
             CraLog.note("page \(page) wants \(scheme), no app opens it")
+            closeIfBlank(browser, scheme: scheme)
             return true
         }
         let name = FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")
+        // What the engine knows about the origin that started it, while it asks (#785): Chrome's dialog names that
+        // origin, and an origin the user always allowed opens the app without asking. An older engine says nothing.
+        let context = (CraCEFRuntime.self as AnyObject).responds(to: NSSelectorFromString("appLinkInitiatingOrigin"))
+        let origin = context ? CraCEFRuntime.appLinkInitiatingOrigin() : nil
+        let rememberable = context && CraCEFRuntime.appLinkOriginIsRememberable()
+        if kind == .asksFirst, context, CraCEFRuntime.appLinkAllowedWithoutAsking() {
+            CraLog.note("page \(page) opens \(name) for \(scheme): always allowed")
+            NSWorkspace.shared.open(target)
+            closeIfBlank(browser, scheme: scheme)
+            return true
+        }
         if kind == .opens {
             CraLog.note("page \(page) opens \(name) for \(scheme)")
             NSWorkspace.shared.open(target)
+            closeIfBlank(browser, scheme: scheme)
             return true
         }
         // One question at a time: a page asking again while it is up gets nothing.
@@ -98,13 +118,29 @@ enum AppLinkPrompt {
             CraLog.note("page \(page) asks for \(name) again, already asking")
             return true
         }
-        CraLog.note("page \(page) asks to open \(name) for \(scheme)")
-        let alert = AppDialog(title: "Open \(name)?",
-                              message: "\(URL(string: browser.currentURL)?.host ?? "This site") wants to open this application.",
-                              actions: [DialogAction("Open \(name)"), .cancel])
+        let ask = AppLinks.ask(app: name, initiator: origin, rememberable: rememberable, pageHost: URL(string: browser.currentURL)?.host)
+        CraLog.note("page \(page) asks to open \(name) for \(scheme)" + (ask.alwaysAllow == nil ? "" : ", always allow offered for \(origin ?? "?")"))
+        let alert = AppDialog(title: ask.title, message: ask.message, actions: [DialogAction("Open \(name)"), .cancel],
+                              suppressionTitle: ask.alwaysAllow)
         alert.present(over: window) { response in
-            if response == .alertFirstButtonReturn { NSWorkspace.shared.open(target) }
+            guard response == .alertFirstButtonReturn else { return }
+            // "Always allow": kept in the page's profile as Chrome keeps it, so this origin opens the app from now on.
+            if alert.isSuppressed, let origin, browser.responds(to: #selector(CraBrowser.allowAppLink(scheme:fromOrigin:))) {
+                browser.allowAppLink(scheme: String(scheme.dropLast()), fromOrigin: origin)
+                CraLog.note("page \(page) always allows \(scheme) for its origin")
+            }
+            NSWorkspace.shared.open(target)
+            closeIfBlank(browser, scheme: scheme)
         }
         return true
+    }
+
+    /// A new tab or window that never showed a page and was only sent to the app's address goes, as Chrome
+    /// closes it (AppLinks.closesRequester, #684). It closes itself, as a finished sign-in pop-up does, so its
+    /// tab or Little Window goes the way window.close() takes it.
+    private static func closeIfBlank(_ browser: CraBrowser, scheme: String) {
+        guard AppLinks.closesRequester(currentURL: browser.currentURL, canGoBack: browser.canGoBack) else { return }
+        CraLog.note("blank page closes: it only took \(scheme) to an app")
+        browser.executeJavaScript("window.close()")
     }
 }

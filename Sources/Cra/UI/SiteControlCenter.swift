@@ -95,7 +95,51 @@ final class SiteControlCenterView: NSView {
 
     override var isFlipped: Bool { true }
 
+    /// The popover's frame draws its arrow in the popover's own material, a lighter grey than this view's
+    /// fill, so the arrow read as a separate shape with a seam (GitHub #723). The same fill behind the frame,
+    /// which keeps the popover's shape, makes arrow and body one, as Arc's are.
+    private(set) var arrowFill: NSView?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let frame = window?.contentView?.superview, arrowFill?.superview !== frame else { return }
+        arrowFill?.removeFromSuperview()
+        let fill = NSView(frame: frame.bounds)
+        fill.wantsLayer = true
+        fill.layer?.backgroundColor = colors.background.cgColor
+        fill.autoresizingMask = [.width, .height]
+        frame.addSubview(fill, positioned: .below, relativeTo: nil)
+        arrowFill = fill
+    }
+
     var onResize: (NSSize) -> Void = { _ in }
+
+    /// The extension ringed by ⌘E's picker (ExtensionPicker, #709), by its place in the grid; nil: none.
+    var picked: Int? { didSet { if picked != oldValue { showPicked() } } }
+
+    /// The extensions the grid shows, in its order: none while a WebKit page's card takes their place.
+    var extensionCount: Int { protectedMedia == nil ? orderedExtensions.count : 0 }
+
+    /// The ringed extension's name, for `cra://debug?siteControlsRead`.
+    var pickedName: String? { pickedEntry?.name }
+
+    private var pickedEntry: ExtensionStore.Entry? {
+        guard let i = picked, protectedMedia == nil else { return nil }
+        let all = orderedExtensions
+        return all.indices.contains(i) ? all[i] : nil
+    }
+
+    /// ⌘ let go: the ringed extension runs, as a click on its tile does. False when nothing is ringed.
+    func runPicked() -> Bool {
+        guard let e = pickedEntry else { return false }
+        actions.runExtension(e.extensionID)
+        return true
+    }
+
+    private func showPicked() {
+        let id = pickedEntry?.extensionID
+        for (tileID, tile) in extensionTiles { tile.ringed = tileID == id }
+    }
 
     /// Arc: pinned extensions in toolbar order, then the rest by name.
     private var orderedExtensions: [ExtensionStore.Entry] {
@@ -170,6 +214,7 @@ final class SiteControlCenterView: NSView {
                 ext.addSubview(t)
             }
             for case let t as SiteExtensionTile in tiles { ext.addSubview(t.badge) }
+            showPicked()
             let rows = (tiles.count + 3) / 4
             let extH = 27 + CGFloat(rows) * M.tile.height + CGFloat(rows - 1) * M.gap
             ext.frame = NSRect(x: x, y: y, width: w, height: extH)
@@ -450,6 +495,32 @@ private final class SiteExtensionTile: SiteTile {
     override func setFrameOrigin(_ newOrigin: NSPoint) {
         super.setFrameOrigin(newOrigin)
         badge.frame = NSRect(x: newOrigin.x + 37, y: newOrigin.y + 21, width: 14, height: 14)
+    }
+
+    /// Ringed by ⌘E's picker (#709). Arc 1.172: a 2 pt line in the accent colour (the pinned badge's) centred
+    /// on the tile's edge, 1 pt outside it and 1 pt in; the tile's fill stays as it is.
+    var ringed = false {
+        didSet {
+            guard ringed != oldValue else { return }
+            ring.isHidden = !ringed
+            setAccessibilityValue(ringed ? "Selected" : nil)
+        }
+    }
+
+    private lazy var ring: CALayer = {
+        let r = CALayer()
+        r.borderWidth = 2
+        r.borderColor = colors.accent.cgColor
+        r.cornerRadius = 8
+        r.cornerCurve = .continuous
+        r.isHidden = true
+        layer?.addSublayer(r)
+        return r
+    }()
+
+    override func layout() {
+        super.layout()
+        ring.frame = bounds.insetBy(dx: -1, dy: -1)
     }
 
     override func refresh() {
@@ -828,8 +899,8 @@ final class SiteControlCenterPopover: NSObject, NSPopoverDelegate {
     func show(relativeTo rect: NSRect, of view: NSView, url: String, secure: Bool, dark: Bool, profile: String, incognito: Bool = false, tab: UUID?,
               protectedMedia: String? = nil, safariEngine: SafariEngineRow? = nil, toggleChecked: Bool = false,
               store: SidebarStore, actions: SiteControlCenterActions) {
-        if !toggleChecked, closesInstead() { return }
-        if let popover, popover.isShown { popover.performClose(nil) }
+        if !toggleChecked, closesInstead() { endPicking(); return }
+        if let popover, popover.isShown { replacing = true; popover.performClose(nil); replacing = false }
         let p = NSPopover()
         p.behavior = .transient
         p.animates = true
@@ -864,12 +935,89 @@ final class SiteControlCenterPopover: NSObject, NSPopoverDelegate {
         p.contentViewController = host
         popover = p
         p.show(relativeTo: rect, of: view, preferredEdge: .minY)
+        showPicked()
+        if letGoBeforeShown { letGo() }
     }
+
+    /// An old popover closing for a new one: a picker started for the new one goes on.
+    private var replacing = false
 
     func close() { popover?.performClose(nil) }
 
+    // MARK: ⌘E's picker (#709)
+
+    private var picker: ExtensionPicker?
+    private var pickerMonitors: [Any] = []
+    /// ⌘ was let go before the popover was up (it waits up to 0.3 s on the page): it runs once it is.
+    private var letGoBeforeShown = false
+
+    var isPicking: Bool { picker != nil }
+
+    private var content: SiteControlCenterView? { popover?.contentViewController?.view as? SiteControlCenterView }
+
+    /// Rings the first extension and follows the keyboard: `isPickerKey` (the Open Extensions shortcut) rings the
+    /// next one, letting go of ⌘ runs the ringed one, Esc closes. The popover is up or about to be.
+    func startPicking(isPickerKey: @escaping (NSEvent) -> Bool) {
+        endPicking()
+        picker = ExtensionPicker()
+        letGoBeforeShown = false
+        showPicked()
+        pickerMonitors = [
+            NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                MainActor.assumeIsolated {
+                    guard let self, self.picker != nil else { return event }
+                    if event.keyCode == 53 { self.endPicking(); self.close(); return nil }
+                    guard isPickerKey(event) else { return event }
+                    self.step()
+                    return nil
+                }
+            },
+            NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+                MainActor.assumeIsolated {
+                    if !event.modifierFlags.contains(.command) { self?.letGo() }
+                    return event
+                }
+            },
+        ].compactMap { $0 }
+    }
+
+    /// The shortcut again, ⌘ still held: the next extension.
+    func step() {
+        picker?.press()
+        showPicked()
+    }
+
+    private func showPicked() {
+        guard let picker, let content else { return }
+        content.picked = picker.picked(among: content.extensionCount)
+    }
+
+    private func letGo() {
+        guard picker != nil else { return }
+        guard let content, popover?.isShown == true else {
+            // Shown within the page's 0.3 s, it runs then; a popover that never came (no window) ends the picker.
+            letGoBeforeShown = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                guard let self, self.letGoBeforeShown, self.popover?.isShown != true else { return }
+                self.endPicking()
+            }
+            return
+        }
+        endPicking()
+        // Nothing ringed (no extensions): the Site Control Center stays up, as opened by its button.
+        let name = content.pickedName
+        if content.runPicked() { CraLog.note("extension picker: runs \(name ?? "?")") } else { content.picked = nil }
+    }
+
+    private func endPicking() {
+        pickerMonitors.forEach(NSEvent.removeMonitor)
+        pickerMonitors = []
+        picker = nil
+        letGoBeforeShown = false
+    }
+
     /// cra://debug?siteControlsRead=1 (#478): "site controls: actions=Share|New Boost|… boosts=My Boost, Enabled|…".
-    func debugRead() {
+    func debugRead(label: String = "1") {
         guard let root = popover?.contentViewController?.view, popover?.isShown == true else { return CraLog.note("site controls: closed") }
         var actions: [String] = [], rows: [String] = []
         func walk(_ v: NSView) {
@@ -879,6 +1027,8 @@ final class SiteControlCenterPopover: NSObject, NSPopoverDelegate {
         }
         walk(root)
         CraLog.note("site controls: actions=\(actions.joined(separator: "|")) boosts=\(rows.joined(separator: "|"))")
+        // The extension ⌘E's picker rings (#709), under the read's label.
+        CraLog.note("site controls picked \(label): \((root as? SiteControlCenterView)?.pickedName ?? "none")")
         // The Settings rows, each "title, state" ("Safari’s Engine, This Video").
         var settings: [String] = []
         func rowsOf(_ v: NSView) {
@@ -887,6 +1037,17 @@ final class SiteControlCenterPopover: NSObject, NSPopoverDelegate {
         }
         rowsOf(root)
         CraLog.note("site controls settings: \(settings.joined(separator: "|"))")
+        // The arrow's fill (#723): the colour behind the popover's frame, which draws the arrow, against the body's.
+        let view = root as? SiteControlCenterView
+        let hex = { (c: CGColor?) -> String in
+            guard let rgb = c.flatMap({ NSColor(cgColor: $0)?.usingColorSpace(.sRGB) }) else { return "none" }
+            let byte = { (v: CGFloat) -> Int in Int((v * 255).rounded()) }
+            return String(format: "#%02X%02X%02X", byte(rgb.redComponent), byte(rgb.greenComponent), byte(rgb.blueComponent))
+        }
+        let frame = view?.arrowFill?.superview
+        CraLog.note("site controls arrow \(label): fill=\(hex(view?.arrowFill?.layer?.backgroundColor)) body=\(hex(root.layer?.backgroundColor))"
+                    + " behindFrame=\(frame != nil && frame === root.window?.contentView?.superview && frame?.subviews.first === view?.arrowFill ? 1 : 0)"
+                    + " window=\(root.window?.windowNumber ?? 0)")
     }
 
     /// cra://debug?siteControlsPress=<label>[&accessory=1] (#478): the button or row with that
@@ -912,7 +1073,11 @@ final class SiteControlCenterPopover: NSObject, NSPopoverDelegate {
         if let e = NSApp.currentEvent, e.type == .leftMouseDown { closingClick = e.timestamp }
     }
 
-    func popoverDidClose(_ notification: Notification) { popover = nil }
+    func popoverDidClose(_ notification: Notification) {
+        guard (notification.object as? NSPopover) === popover else { return }
+        popover = nil
+        if !replacing { endPicking() }
+    }
 }
 
 /// The Site Control Center's share list (GitHub #90). macOS finds the share extensions the

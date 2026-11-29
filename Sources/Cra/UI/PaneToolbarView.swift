@@ -48,17 +48,33 @@ final class PaneToolbarView: NSView {
         var closeTint = NSColor.secondaryLabelColor
         var hairline: NSColor?
         var dividerColor = NSColor.clear
-        /// Icon hover fill. White everywhere, as in Arc, where it doesn't show on a white bar either;
-        /// the developer bar is no longer white (GitHub #42).
+        /// Icon hover fill: white 10 % on a dark bar, black 5 % on a light one, Arc's 242 on white (ToolbarColor.hover, #694);
+        /// the developer bar's own white 8 % (GitHub #42).
         var hover = NSColor.white.withAlphaComponent(0.1)
+        /// The address's hover: white 8 % on a dark bar, the icons' black 5 % on a light one (#694).
+        var urlHover = NSColor.white.withAlphaComponent(0.08)
         /// Arc's diagonal stripes behind the developer bar.
         var stripes = false
         /// The developer address field's selected text.
         var selection = NSColor.selectedTextBackgroundColor
         var tabID: UUID?
+        /// The Chromium profile folder the bar's pinned extensions are listed for ("Default", "Profile <id>").
+        var extensionProfile = "Default"
     }
 
     private var model = Model()
+
+    /// The developer bar as the panel Arc's ⌘L opens covers it (#663 follow-up): the card's top 40 pt and the bar's glyph
+    /// centre and address start, on screen; nil unless this pane shows the developer bar.
+    var developerBarOnScreen: (bar: NSRect, glyphCenterX: CGFloat, textX: CGFloat, glyph: NSImage?, tint: NSColor?, cardRadius: CGFloat)? {
+        guard model.kind == .developer, !isHiddenOrHasHiddenAncestor, let window, let card = superview as? PaneCardView,
+              let parts = urlButton.developerParts else { return nil }
+        let cardFrame = window.convertToScreen(card.convert(card.bounds, to: nil))
+        let h = CGFloat(DeveloperBarPanel.inputHeight)
+        let bar = NSRect(x: cardFrame.minX, y: cardFrame.maxY - h, width: cardFrame.width, height: h)
+        let icon = window.convertToScreen(parts.icon), text = window.convertToScreen(parts.text)
+        return (bar, icon.midX, text.minX + SidebarText.inset, parts.image, parts.tint, card.layer?.cornerRadius ?? 8)
+    }
     private var syncQueued = false
     private var buttons: [String: ToolbarGlyphButton] = [:]
     /// Left group, then trailing items, as laid out.
@@ -96,8 +112,16 @@ final class PaneToolbarView: NSView {
         urlButton.action = { [weak self] in self?.editURL() }
         urlButton.onCopy = { [weak self] in self?.copyURL() }
         urlButton.menuProvider = { [weak self] in self?.addressMenu() }
-        urlButton.onCommit = { [weak self] in self?.actions.loadTyped($0) }
-        urlButton.onEditingChange = { [weak self] in self?.editVeil.isHidden = !$0 }
+        urlButton.onCommit = { [weak self] typed in
+            guard let self else { return }
+            // The normal bar edits in place only with Settings ▸ Tabs' switch (SidebarAddressEdit),
+            // and Return goes where the sidebar's would; the developer bar loads in the tab (#42).
+            if self.model.kind == .normal, let id = self.model.tabID { self.actions.commitTabAddress(id, typed) } else { self.actions.loadTyped(typed) }
+        }
+        urlButton.onEditingChange = { [weak self] in
+            self?.editVeil.isHidden = !$0
+            self?.needsLayout = true
+        }
         editVeil.wantsLayer = true
         editVeil.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.09).cgColor
         for v in [hairline, editVeil, devDivider, devTrailingDivider, urlButton, placeholderLabel] as [NSView] {
@@ -189,6 +213,7 @@ final class PaneToolbarView: NSView {
             ?? store.profileDirectoryName(space: store.focusedSpaceID(window: ui.windowID))
         let incognito = item.map { store.isIncognito(item: $0.id) } ?? store.isIncognito(space: store.focusedSpaceID(window: ui.windowID))
         let entries = extensions.entries(inProfile: profile, incognito: incognito)
+        m.extensionProfile = profile
         m.pinned = extensions.pinnedIDs(inProfile: profile).compactMap { id in
             entries.first { $0.extensionID == id }.map {
                 Model.Ext(id: id, name: $0.name, icon: extensions.toolbarIcon(for: $0, profile: profile, tab: m.tabID),
@@ -200,7 +225,11 @@ final class PaneToolbarView: NSView {
         // The tab's own colour counts until its page is live: retarget builds this before it is.
         let onCard = m.kind == .normal || m.kind == .developer
         let cardHex = ToolbarColor.hex(reported: nav.themeColor, remembered: item?.tab?.themeColor)
-        let light = (cardHex.flatMap(HexColor.luminance) ?? 1) > 0.6
+        let light = ToolbarColor.isLight(hex: cardHex)
+        // The hover shows on the bar it's on: dark on a light bar, where white didn't show (#694).
+        let hover = ToolbarColor.hover(light: onCard ? light : !palette.isDark)
+        m.hover = NSColor(white: hover.white, alpha: hover.alpha)
+        if hover.white == 0 { m.urlHover = m.hover }
         if onCard {
             m.fill = cardHex.map { NSColor(hex: $0) } ?? .white
             m.fg = light ? NSColor.black.withAlphaComponent(0.8) : NSColor(hex: "#E4E0D4")
@@ -231,6 +260,52 @@ final class PaneToolbarView: NSView {
             m.stripes = true
         }
         return m
+    }
+
+    /// Scenarios: a press on the address, as a click does, then the field's state.
+    func debugAddressClick() -> String {
+        guard !urlButton.isHidden else { return "hidden" }
+        urlButton.action()
+        return debugAddressState
+    }
+    /// "editing <text>, wide" while the address is edited in place (wide: the field takes the bar's
+    /// middle, not the host's width), "not editing", or "hidden" with no address on the bar.
+    var debugAddressState: String {
+        guard !urlButton.isHidden else { return "hidden" }
+        layoutSubtreeIfNeeded()
+        guard let text = urlButton.editingText else { return "not editing" }
+        return "editing \(text), " + (urlButton.frame.width >= bounds.width / 2 ? "wide" : "narrow")
+    }
+    /// Scenarios: replace the edited text, then Return (commit) or Escape.
+    func debugAddressType(_ text: String, commit: Bool) -> Bool { urlButton.debugType(text, commit: commit) }
+
+    /// Scenarios (#694): "hover=black 5% url=black 5%", the fills under the pointer on this bar.
+    var debugHover: String {
+        func name(_ c: NSColor) -> String {
+            guard let g = c.usingColorSpace(.genericGray) else { return "?" }
+            return "\(g.whiteComponent > 0.5 ? "white" : "black") \(Int((g.alphaComponent * 100).rounded()))%"
+        }
+        return "hover=\(name(model.hover)) url=\(name(model.urlHover))"
+    }
+
+    /// Scenarios (#695): a pinned extension's right-click menu as its rows ("-" a separator, "▸" a
+    /// submenu, "(off)" a row that does nothing), then the row titled `press` chosen, if any.
+    /// `submenu`: the rows of the menu's row with that title instead (✓ on the chosen one), `press` among them.
+    func debugExtensionMenu(_ id: String, press: String?, submenu: String? = nil) -> String {
+        guard let top = buttons["ext:" + id]?.menuProvider?() else { return "no menu" }
+        let menu: NSMenu
+        if let submenu {
+            guard let sub = top.items.first(where: { $0.title == submenu })?.submenu else { return "no submenu" }
+            menu = sub
+        } else {
+            menu = top
+        }
+        let rows = menu.items.map { item -> String in
+            if item.isSeparatorItem { return "-" }
+            return item.title + (item.submenu != nil ? " ▸" : item.action == nil ? " (off)" : "") + (item.state == .on ? " ✓" : "")
+        }
+        if let press, let i = menu.items.firstIndex(where: { $0.title == press }) { menu.performActionForItem(at: i) }
+        return rows.joined(separator: " | ")
     }
 
     /// A pinned extension's button (screen rect), for popups opened from the menu bar or a shortcut.
@@ -357,7 +432,13 @@ final class PaneToolbarView: NSView {
                 b.action = { [weak self] in
                     if let pane { self?.actions.paneRunExtension(pane, id) } else { self?.actions.runExtension(id) }
                 }
-                b.menuProvider = { ExtensionStore.shared.entries.first { $0.extensionID == id }.map(ExtensionsMenu.iconMenu) }
+                // Arc's menu for the pinned extension (#695), Cra's icon choices in it.
+                let profile = m.extensionProfile
+                b.menuProvider = { [weak self] in
+                    ExtensionStore.shared.entries.first { $0.extensionID == id }.map {
+                        ExtensionsMenu.actionMenu(for: $0, profile: profile, open: { self?.actions.openURL($0) })
+                    }
+                }
                 return b
             case .blockedPopups:
                 // Chrome's blocked pop-ups icon in the address bar: a window crossed out (#357).
@@ -404,13 +485,15 @@ final class PaneToolbarView: NSView {
         left = l
         right = r
 
-        if m.kind != .developer || m.tabID != old.tabID { urlButton.endEditing(commit: false) }
+        if m.kind != old.kind || m.tabID != old.tabID || m.kind == .normal && !store.settings.editAddressInPlace {
+            urlButton.endEditing(commit: false)
+        }
         switch m.kind {
         case .normal, .developer:
             urlButton.isHidden = false
             placeholderLabel.isHidden = true
             // Arc's developer URL has no hover fill (it edits in place on a click).
-            let urlHover = m.kind == .developer ? NSColor.clear : NSColor.white.withAlphaComponent(0.08)
+            let urlHover = m.kind == .developer ? NSColor.clear : m.urlHover
             urlButton.show(host: m.host, path: m.path, url: m.url, developer: m.kind == .developer,
                            fg: m.fg, fgDim: m.fgDim, hover: urlHover, copyHover: m.hover)
             urlButton.selection = m.selection
@@ -530,6 +613,9 @@ final class PaneToolbarView: NSView {
         // The middle, between the groups with the HStack's 6 pt spacing around it.
         let a = leftEnd + (left.isEmpty ? 0 : 6), b = rightStart - (right.isEmpty ? 0 : 6)
         switch m.kind {
+        case .normal where urlButton.isEditing:
+            // Edited in place: the field takes the room between the groups, as the developer bar's does.
+            urlButton.frame = NSRect(x: a + 8, y: (h - 28) / 2, width: max(0, b - a - 16), height: 28)
         case .normal:
             // Spacer(min 8) either side, the URL centred between them.
             let room = max(0, b - a - 2 * (8 + 6))
@@ -561,9 +647,16 @@ final class PaneToolbarView: NSView {
     }
 
     /// Arc: the developer bar edits its full URL in place (ContentPanelTextField, GitHub #42); every
-    /// other bar opens the command bar.
+    /// other bar opens the command bar, unless Settings ▸ Tabs' "Edit the address in place" is on.
     private func editURL() {
-        if model.kind == .developer, !urlButton.isHidden { urlButton.beginEditing(); return }
+        let hasTab = (model.kind == .normal || model.kind == .developer) && !urlButton.isHidden
+        if SidebarAddressEdit.toolbarClick(developer: model.kind == .developer, editInPlace: store.settings.editAddressInPlace,
+                                           hasTab: hasTab) == .editInPlace {
+            // A split pane's bar edits its own tab: the pane takes the focus first, as Copy does.
+            if let id = paneTabID { actions.focusPane(id) }
+            urlButton.beginEditing()
+            return
+        }
         if let id = paneTabID { actions.editPaneURL(id) } else { actions.openCommandBar(model.kind == .noTab ? .newTab : .editURL) }
     }
 
@@ -633,6 +726,10 @@ final class PaneToolbarView: NSView {
         guard press.finish() else { return }
         if !placeholderLabel.isHidden, placeholderLabel.frame.contains(convert(event.locationInWindow, from: nil)) {
             editURL()
+        } else if TitleBarDoubleClick.runs(clickCount: event.clickCount, dragged: false) {
+            // The bar stands in for the hidden title bar: a double click on its empty part zooms (or minimizes) the
+            // window as macOS is set to, as the sidebar's top and the strip above the card do (#685).
+            (window as? CraWindow)?.performTitleDoubleClickAction()
         } else if let id = paneTabID {
             actions.focusPane(id)
         }
@@ -853,6 +950,12 @@ final class ToolbarURLButton: NSView, NSTextFieldDelegate {
     private let tip: ArcTooltipAnchorView
     private let copyTip: ArcTooltipAnchorView
     private var developer = false
+
+    /// The developer bar's glyph and address in window coordinates, for the panel ⌘L opens over them (#663 follow-up).
+    var developerParts: (icon: NSRect, text: NSRect, image: NSImage?, tint: NSColor?)? {
+        guard developer, window != nil, field == nil else { return nil }
+        return (icon.convert(icon.bounds, to: nil), label.convert(label.bounds, to: nil), icon.image, icon.contentTintColor)
+    }
     private var hover = NSColor.white.withAlphaComponent(0.08)
     private var copyHover = NSColor.white.withAlphaComponent(0.1)
     /// Arc's normal bar (1.171, #88): the glyph is a 24 pt button of its own and the host has its
@@ -1000,6 +1103,7 @@ final class ToolbarURLButton: NSView, NSTextFieldDelegate {
             let textStart = lead + Self.textStart - Self.pillStart
             label.frame = NSRect(x: textStart - SidebarText.inset, y: (h - lh) / 2,
                                  width: max(0, bounds.width - textStart - Self.pillPad) + 2 * SidebarText.inset, height: lh)
+            field?.frame = label.frame
             copyTip.frame = NSRect(x: 0, y: 0, width: lead, height: h)
             tip.frame = NSRect(x: lead, y: 0, width: max(0, bounds.width - lead), height: h)
             return
@@ -1016,6 +1120,16 @@ final class ToolbarURLButton: NSView, NSTextFieldDelegate {
     }
 
     var isEditing: Bool { field != nil }
+    /// The text in the address field while it is edited in place.
+    var editingText: String? { field?.stringValue }
+
+    /// Scenarios: the field's text replaced, then Return (commit) or Escape.
+    func debugType(_ text: String, commit: Bool) -> Bool {
+        guard let f = field else { return false }
+        f.stringValue = text
+        endEditing(commit: commit)
+        return true
+    }
 
     /// The full URL becomes editable where it is drawn, all of it selected, in Arc's selection tint.
     func beginEditing() {
@@ -1024,7 +1138,7 @@ final class ToolbarURLButton: NSView, NSTextFieldDelegate {
         f.isBordered = false
         f.drawsBackground = false
         f.focusRingType = .none
-        f.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        f.font = developer ? NSFont.monospacedSystemFont(ofSize: 12, weight: .regular) : NSFont.systemFont(ofSize: 13)
         f.textColor = ink
         f.cell?.isScrollable = true
         f.cell?.wraps = false
