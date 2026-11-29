@@ -15,6 +15,23 @@ struct MobileChromeTests {
         #expect(MobileSearchSheet.top(screenHeight: 852, keyboardHeight: 291) == 259)
     }
 
+    /// The sheet is put away only when the last of the chrome's moves has ended. Closing, the keyboard's second
+    /// notice moves nothing and its move ends first, at once; it used to put the sheet away on the close's first frame.
+    @Test func theSheetIsPutAwayWhenTheLastMoveEnds() {
+        var settling = MobileSearchSheet.Settling()
+        settling.began() // the keyboard's frame change: the sheet goes down into the pill
+        settling.began() // its will-hide, which moves nothing
+        let willHideEnded = settling.ended()
+        #expect(!willHideEnded)
+        #expect(settling.running == 1)
+        let closeEnded = settling.ended()
+        #expect(closeEnded)
+        // An end with nothing running leaves it settled.
+        let extraEnded = settling.ended()
+        #expect(extraEnded)
+        #expect(settling.running == 0)
+    }
+
     /// In landscape the keyboard leaves little room: fewer rows, the field still on screen.
     @Test func theSheetKeepsItsFieldOnScreenInLandscape() {
         #expect(MobileSearchSheet.rowsInView(screenHeight: 852, keyboardHeight: 291, safeTop: 59) == 4)
@@ -74,6 +91,52 @@ struct MobileChromeTests {
         let strip = MobileBottomBar.revealStrip(in: CGSize(width: 393, height: 852), safeBottom: 34)
         #expect(strip == CGRect(x: 0, y: 818, width: 393, height: 34))
         #expect(MobileBottomBar.revealStrip(in: CGSize(width: 375, height: 667), safeBottom: 0).isEmpty)
+    }
+}
+
+/// The search sheet coming up from the pill, matched to Arc Search at 60 fps.
+struct MobileSearchMotionTests {
+    /// The sheet sets off on the tap, eased out, and the keyboard takes it over; it no longer waits for the keyboard.
+    @Test func theSheetSetsOffBeforeTheKeyboardComes() {
+        #expect(MobileSearchMotion.leadDuration == 0.25)
+    }
+
+    /// The pill's plus keeps to the field's leading end as it grows, the placeholder to its right; it no longer
+    /// sits in the field's middle over the placeholder.
+    @Test func thePlusKeepsToTheLeadingEndAsThePillGrows() {
+        let pill: CGFloat = 76
+        #expect(MobileSearchMotion.plusCenter(closedWidth: pill, openness: 0) == 38)
+        #expect(MobileSearchMotion.plusCenter(closedWidth: pill, openness: 1) == 2)
+        #expect(MobileSearchMotion.plusCenter(closedWidth: pill, openness: 0.5) == 20)
+        // Open, the text starts where the field's always has; on the way, right of the plus.
+        #expect(MobileSearchMotion.textInset(closedWidth: pill, openness: 1) == 24.5)
+        for step in 0...10 {
+            let open = CGFloat(step) / 10
+            let gap = MobileSearchMotion.textInset(closedWidth: pill, openness: open)
+                - MobileSearchMotion.plusCenter(closedWidth: pill, openness: open)
+            #expect(abs(gap - 22.5) < 0.001)
+        }
+        #expect(MobileSearchMotion.plusCenter(closedWidth: pill, openness: 2) == 2)
+    }
+
+    /// The sheet is solid early, its field's buttons come late, under a finger and in an animated move.
+    @Test func theSurfaceIsSolidEarlyAndTheButtonsComeLate() {
+        let surface = MobileSearchMotion.surfaceSpan, buttons = MobileSearchMotion.accessorySpan
+        #expect(MobileSearchMotion.opacity(openness: 0, over: surface) == 0)
+        #expect(MobileSearchMotion.opacity(openness: 0.25, over: surface) == 1)
+        #expect(MobileSearchMotion.opacity(openness: 0.6, over: surface) == 1)
+        #expect(MobileSearchMotion.opacity(openness: 0.5, over: buttons) == 0)
+        #expect(MobileSearchMotion.opacity(openness: 0.75, over: buttons) == 0.5)
+        #expect(MobileSearchMotion.opacity(openness: 1, over: buttons) == 1)
+        // Opening: the surface in the first quarter of the move, the buttons in the second half.
+        #expect(MobileSearchMotion.fadeWindow(from: 0, to: 1, over: surface) == 0...0.25)
+        #expect(MobileSearchMotion.fadeWindow(from: 0, to: 1, over: buttons) == 0.5...1)
+        // Closing: the buttons go first, the surface stays solid until the last quarter.
+        #expect(MobileSearchMotion.fadeWindow(from: 1, to: 0, over: buttons) == 0...0.5)
+        #expect(MobileSearchMotion.fadeWindow(from: 1, to: 0, over: surface) == 0.75...1)
+        // From halfway open, the surface is already solid: nothing left to fade.
+        #expect(MobileSearchMotion.fadeWindow(from: 0.5, to: 1, over: surface) == 0...0)
+        #expect(MobileSearchMotion.fadeWindow(from: 1, to: 1, over: surface) == 0...0)
     }
 }
 
@@ -366,6 +429,39 @@ struct MobileTabsTests {
         #expect(loaded.tabs.first?.displayTitle == "a.example")
         #expect(loaded.selected == nil)
     }
+
+    /// The tab row opens focused on the card behind the page, to its left; the first or only
+    /// card focuses itself, and with no page the newest card does.
+    @Test func theRowFocusesTheCardBehindThePage() {
+        var document = MobileTabsDocument()
+        let tabs = ["a", "b", "c"].map { Self.tab($0, hoursAgo: 1) }
+        tabs.forEach { document.open($0) }
+        document.select(tabs[1].id, now: Self.start)
+        #expect(document.switcherFocus?.id == tabs[0].id)
+        document.select(tabs[0].id, now: Self.start)
+        #expect(document.switcherFocus?.id == tabs[0].id, "the first card focuses itself")
+        document.select(tabs[2].id, now: Self.start)
+        #expect(document.switcherFocus?.id == tabs[1].id)
+        document.selected = nil
+        #expect(document.switcherFocus?.id == tabs[2].id, "no page: the newest card")
+        document.tabs = [tabs[0]]
+        document.selected = tabs[0].id
+        #expect(document.switcherFocus?.id == tabs[0].id, "one tab focuses itself")
+    }
+
+    /// The tab button previews the two tabs behind the page, never the page itself: the previous
+    /// tab on top and the tab behind it underneath.
+    @Test func theButtonPreviewsTheTwoTabsBehindThePage() {
+        let tabs = (1...4).map { Self.tab("\($0)", hoursAgo: Double($0)) }
+        let document = MobileTabsDocument(tabs: tabs, selected: tabs[1].id)
+        #expect(document.tabsBehindCurrent.map(\.title) == ["1", "3", "4"])
+        #expect(document.previousTab?.title == "1")
+        #expect(!document.tabsBehindCurrent.contains { $0.id == tabs[1].id }, "the page itself is left out")
+        let tied = ["a", "b", "c"].map { Self.tab($0, hoursAgo: 1) }
+        let even = MobileTabsDocument(tabs: tied, selected: tied[0].id)
+        #expect(even.tabsBehindCurrent.map(\.title) == ["c", "b"], "ties go to the newer tab in the row")
+        #expect(even.previousTab?.title == "c")
+    }
 }
 
 struct MobileSettingsTests {
@@ -487,6 +583,33 @@ struct MobileTabCarouselTests {
         #expect(MobileTabCarousel.restingIndex(position: -0.2, velocity: 2000, count: 4, in: Self.phone) == 0)
     }
 
+    /// Titles above the cards ran into each other (#816): every card showed its title across its
+    /// whole width, under the card in front of it. Arc Search (MacStories' v1.0 picture) titles
+    /// only the card in focus; the cards behind and in front show their favicon alone.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/816")) func onlyTheCardInFocusShowsItsTitle() {
+        #expect(MobileTabCarousel.titleAlpha(relative: 0) == 1)
+        #expect(MobileTabCarousel.titleAlpha(relative: -1) == 0, "the card behind: favicon alone")
+        #expect(MobileTabCarousel.titleAlpha(relative: 1) == 0, "the card in front: favicon alone")
+        #expect(MobileTabCarousel.titleAlpha(relative: 2.4) == 0 && MobileTabCarousel.titleAlpha(relative: -3) == 0)
+        #expect(MobileTabCarousel.titleAlpha(relative: 0.25) == 0.5, "it fades out over half a card of drag")
+        #expect(MobileTabCarousel.titleAlpha(relative: -0.5) == 0)
+    }
+
+    /// The focused card's title ran under the next card's favicon (#816's screenshot: the
+    /// Paramount title over the Shopify icon). It stops before the card in front of it.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/816")) func theFocusedTitleStopsBeforeTheCardInFront() {
+        let focus = MobileTabCarousel.placement(relative: 0, in: Self.phone).frame
+        let next = MobileTabCarousel.placement(relative: 1, in: Self.phone)
+        let nextLeft = next.frame.minX + next.frame.width * (1 - next.scale) / 2
+        let titleLeft = focus.minX + MobileTabCarousel.headerInset + MobileTabCarousel.headerIconSide + 7.5
+        let width = MobileTabCarousel.titleWidth(titleLeft: titleLeft, cardRight: focus.maxX, nextCardLeft: nextLeft)
+        #expect(titleLeft + width <= nextLeft - 8, "clear of the card in front, and of its favicon")
+        #expect(width > 120, "room for a title still")
+        let alone = MobileTabCarousel.titleWidth(titleLeft: titleLeft, cardRight: focus.maxX, nextCardLeft: nil)
+        #expect(titleLeft + alone == focus.maxX - 16, "the newest card's title runs to its own edge")
+        #expect(MobileTabCarousel.titleWidth(titleLeft: 300, cardRight: 310, nextCardLeft: 200) == 0)
+    }
+
     @Test func aCardIsThrownAwayByDistanceOrByAFlick() {
         #expect(MobileTabCarousel.closes(translation: -130, velocity: 0))
         #expect(MobileTabCarousel.closes(translation: -40, velocity: -900))
@@ -495,23 +618,96 @@ struct MobileTabCarouselTests {
     }
 }
 
-struct MobilePageMenuTests {
-    /// Victor's recording of Arc Search 1.49 on an iPhone 16 Pro Max (440 × 956 pt): the closed
-    /// menu's sheet starts at 508 pt, the address capsule at 524.7 pt; Display Options opens to
-    /// four more rows.
-    @Test func heightMatchesArcSearch() {
-        #expect(abs(MobilePageMenu.height(safeBottom: 34) - (956 - 508.3)) < 1)
-        #expect(MobilePageMenu.height(displayOptionsOpen: true, safeBottom: 34) - MobilePageMenu.height(safeBottom: 34) == CGFloat(192))
+/// The row's cards as they are thrown out of it, faster than each one flies off.
+struct MobileTabRowTests {
+    static let ids = (0..<4).map { _ in UUID() }
+
+    /// Closing tabs quickly crashed the iPhone app (Pri's screen recording, 25 Nov 2026). A card
+    /// flies off for 0.28 s before it leaves the row, and the next flick can come before that.
+    /// Each throw removed the card by the place it had when its flight began, so the second one
+    /// to land took its neighbour or a place past the end of the row.
+    @Test(.bug(id: "crash-tab-row-quick-throws"))
+    func aCardLeavesTheRowByItsIDWhateverLandedBeforeIt() {
+        let a = Self.ids[0], b = Self.ids[1], c = Self.ids[2]
+        // The focused card, then the newer one on its right while the first still flies.
+        var row = MobileTabRow(cards: [a, b, c])
+        let threwB = row.startThrow(b), threwC = row.startThrow(c)
+        #expect(threwB && threwC)
+        let afterB = row.finishThrow(b, position: 1)
+        #expect(afterB == .init(position: 1, settle: 1))
+        let afterC = row.finishThrow(c, position: 1)
+        #expect(afterC == .init(position: 1, settle: 0))
+        #expect(row.cards == [a])
+        // Oldest first: the second card's old place now holds its right-hand neighbour.
+        row = MobileTabRow(cards: [a, b, c])
+        row.startThrow(a)
+        row.startThrow(b)
+        let afterA = row.finishThrow(a, position: 2)
+        #expect(afterA == .init(position: 1, settle: 1))
+        let thenB = row.finishThrow(b, position: 1)
+        #expect(thenB == .init(position: 0, settle: 0))
+        #expect(row.cards == [c])
     }
 
-    /// The tiles there: 85.7 pt wide from 18.3 pt in, 20 pt apart, their tops 81 pt down the sheet.
+    /// A flying card is out of reach: a finger can't take it again, and it leaves only once.
+    @Test(.bug(id: "crash-tab-row-quick-throws"))
+    func aFlyingCardCantBeThrownTwice() {
+        let a = Self.ids[0], b = Self.ids[1]
+        var row = MobileTabRow(cards: [a, b])
+        #expect(row.canTake(b))
+        let first = row.startThrow(b)
+        #expect(first)
+        #expect(!row.canTake(b))
+        let second = row.startThrow(b)
+        #expect(!second)
+        #expect(row.canTake(a))
+        let landed = row.finishThrow(b, position: 1)
+        #expect(landed != nil)
+        let again = row.finishThrow(b, position: 0)
+        #expect(again == nil)
+        #expect(row.cards == [a])
+        #expect(!row.canTake(b))
+    }
+
+    /// The row closes the gap. A card gone from behind the focus leaves the focus on its card
+    /// (the row shifts one place at once); the focused card hands it to the one after it, or to
+    /// the one before when it was the newest.
+    @Test func theRowClosesTheGapAroundTheFocus() {
+        let ids = Self.ids
+        func close(_ index: Int, at position: CGFloat) -> MobileTabRow.Gap? {
+            var row = MobileTabRow(cards: ids)
+            row.startThrow(ids[index])
+            return row.finishThrow(ids[index], position: position)
+        }
+        #expect(close(0, at: 2) == .init(position: 1, settle: 1))
+        #expect(close(1, at: 1) == .init(position: 1, settle: 1))
+        #expect(close(3, at: 3) == .init(position: 3, settle: 2))
+        #expect(close(3, at: 1) == .init(position: 1, settle: 1))
+        #expect(!MobileTabRow(cards: []).canTake(ids[0]))
+    }
+}
+
+struct MobilePageMenuTests {
+    /// Victor's recording of Arc Search 1.49 on an iPhone 16 Pro Max (440 × 956 pt): the closed
+    /// menu's sheet starts at 508 pt with the recording's 85.6 × 88.7 tiles. Square tiles with
+    /// slightly less horizontal padding (Victor's call) put it at 508.0 pt. The address capsule
+    /// is at 524.7 pt; Display Options opens to four more rows.
+    @Test func heightMatchesTheSquareTiles() {
+        #expect(abs(MobilePageMenu.height(width: 440, safeBottom: 34) - (956 - 508.0)) < 1)
+        #expect(abs(MobilePageMenu.height(displayOptionsOpen: true, width: 440, safeBottom: 34)
+            - MobilePageMenu.height(width: 440, safeBottom: 34) - 192) < 0.001)
+    }
+
+    /// The tiles: 88.1 pt square from 16.3 pt in, 18.3 pt apart, their tops 81 pt down the sheet.
     @Test func fourTilesFillTheWidthAndThreeStayCentred() {
         let four = MobilePageMenu.tileFrames(count: 4, width: 440)
-        // 55, 373, 691 and 1008 px in the recording.
-        let measured: [CGFloat] = [55, 373, 691, 1008].map { $0 / 3 }
-        #expect(zip(four, measured).allSatisfy { abs($0.minX - $1) < 0.4 })
-        #expect(abs(four[0].width - 85.6) < 0.1 && four[0].height == 88.7)
+        #expect(abs(four[0].minX - 16.33) < 0.01)
+        #expect(abs(four[3].maxX - (440 - 16.33)) < 0.01)
+        #expect(abs(four[1].minX - four[0].maxX - 18.33) < 0.01)
+        #expect(abs(four[0].width - 88.0875) < 0.01 && four[0].height == four[0].width)
         #expect(abs(four[0].minY - 80.9) < 0.01)
+        let wide = MobilePageMenu.tileFrames(count: 4, width: 540)
+        #expect(wide.allSatisfy { $0.width == $0.height }, "every sheet width keeps the buttons square")
         let three = MobilePageMenu.tileFrames(count: 3, width: 440)
         #expect(abs(three[1].midX - 220) < 0.01)
         #expect(MobilePageMenu.tiles(canSummarize: false) == [.findOnPage, .pin, .share])
@@ -691,7 +887,7 @@ struct MobileSwipeTests {
         #expect(!MobileSwipe.switchesToPreviousTab(dragUp: 10, velocityUp: 2000))
         #expect(!MobileSwipe.switchesToPreviousTab(dragUp: 120, velocityUp: -800), "pulled back down before letting go")
         #expect(MobileSwipe.previousTabProgress(dragUp: 0) == 0)
-        #expect(MobileSwipe.previousTabProgress(dragUp: 250) == 0.5)
+        #expect(MobileSwipe.previousTabProgress(dragUp: 200) == 0.5)
         #expect(MobileSwipe.previousTabProgress(dragUp: 900) == 1)
         #expect(MobileSwipe.previousTabProgress(dragUp: -40) == 0)
     }
@@ -766,8 +962,36 @@ struct MobileSwipeTests {
     }
 
     @Test func pullToRefreshActsOnRelease() {
-        #expect(MobileSwipe.refreshes(pullAtRelease: 100))
-        #expect(!MobileSwipe.refreshes(pullAtRelease: 60))
+        #expect(MobileSwipe.refreshes(pullAtRelease: 130))
+        #expect(!MobileSwipe.refreshes(pullAtRelease: 100))
+    }
+
+    /// Pushing a pull back past the top hands the rest of the drag to the page's scrolling,
+    /// instead of making the finger lift and start a second gesture.
+    @Test func pushingAPullBackPastTheTopHandsOffToScrolling() {
+        #expect(MobileSwipe.pullHandsOff(pull: 0))
+        #expect(MobileSwipe.pullHandsOff(pull: -4))
+        #expect(!MobileSwipe.pullHandsOff(pull: 6))
+    }
+
+    /// #655: the open sheet dragged down keeps its top under the finger (the keyboard goes as the drag starts) and
+    /// sinks into the pill when let go far enough down or flicked; a short, slow drag lets it rise back open.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/655"))
+    func theOpenSheetGoesDownTheWayItCameUp() {
+        #expect(MobileSwipe.sheetDragDownPull(startPull: 420, dragDown: 0) == 420)
+        #expect(MobileSwipe.sheetDragDownPull(startPull: 420, dragDown: 150) == 270)
+        #expect(MobileSwipe.sheetDragDownPull(startPull: 420, dragDown: 600) == 0)
+        #expect(MobileSwipe.sheetDragDownPull(startPull: 420, dragDown: -30) == 450, "back up past where it started")
+        #expect(MobileSwipe.sheetDragDownCloses(dragDown: 120, velocityDown: 0))
+        #expect(MobileSwipe.sheetDragDownCloses(dragDown: 30, velocityDown: 900))
+        #expect(!MobileSwipe.sheetDragDownCloses(dragDown: 40, velocityDown: 100))
+    }
+
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/655"))
+    func aSheetBelowTheKeyboardsTopIsOutOfSight() {
+        #expect(MobileSwipe.sheetUnderKeyboard(sheetTop: 600, keyboardTop: 583))
+        #expect(!MobileSwipe.sheetUnderKeyboard(sheetTop: 300, keyboardTop: 583))
+        #expect(!MobileSwipe.sheetUnderKeyboard(sheetTop: 700, keyboardTop: nil), "no keyboard: nothing covers it")
     }
 }
 
@@ -1116,9 +1340,230 @@ struct MobileMotionTests {
         #expect(MobileMotion.opensSwitcher(dragUp: 40, velocityUp: 800))
         #expect(!MobileMotion.opensSwitcher(dragUp: 40, velocityUp: 100))
     }
+
+    /// The page card on a flick up shrinks straight with the hand, all the way to the top of the
+    /// screen, rounded at the device's corners from its first frame.
+    @Test func theFlickedPageShrinksStraightWithTheHand() {
+        let startY: CGFloat = 800
+        #expect(MobileMotion.flickCardProgress(dragUp: 0, startY: startY) == 0)
+        #expect(abs(MobileMotion.flickCardProgress(dragUp: 400, startY: startY) - 0.5) < 0.001, "straight, no easing")
+        #expect(MobileMotion.flickCardProgress(dragUp: 800, startY: startY) == 1)
+        #expect(MobileMotion.flickCardProgress(dragUp: 900, startY: startY) == 1)
+        let steps = (1...8).map { MobileMotion.flickCardProgress(dragUp: CGFloat($0) * 100, startY: startY) }
+        #expect(zip(steps, steps.dropFirst()).allSatisfy { $0 < $1 }, "never goes back up")
+
+        #expect(MobileMotion.flickCornerRadius == 44, "the device's own corners, from the first frame")
+    }
+
+    /// The page shrinks into the bottom-left with the screen's own shape, so the tab's top colour
+    /// and what lies under the bar are in it: 60 % of the screen's width, 10 pt above the bar.
+    @Test func theFlickedPageBecomesACardInTheBottomLeft() {
+        let screen = CGRect(x: 0, y: 0, width: 393, height: 852)
+        let card = MobileMotion.flickCardFrame(in: screen, aboveBar: 776, safeTop: 59)
+        #expect(abs(card.height - (776 - 59) * 0.5) < 0.001, "half the tab area's height")
+        #expect(abs(card.width - card.height * screen.width / screen.height) < 0.001, "the screen's own shape")
+        #expect(card.minX == screen.minX + 16)
+        #expect(abs(card.maxY - 752) < 0.001, "16 pt from the left, 24 pt above the bar")
+        #expect(card.minY > screen.minY, "anchored above the bar, growing up")
+        let start = MobileMotion.flickStartFrame(in: screen, aboveBar: 776)
+        #expect(start.minX == screen.minX + 20 && start.maxX == screen.maxX - 20, "20 pt at the sides")
+        #expect(start.minY == 20, "20 pt from the top of the screen")
+        #expect(abs(start.maxY - 756) < 0.001, "20 pt above the tab bar")
+    }
+
+    /// The tab being dragged up can grow only as far as its bottom reaching the screen's edge.
+    @Test func theDraggedTabNeverPassesTheScreensBottom() {
+        #expect(abs(MobileMotion.flickCardLimit(fingerY: 600, screenHeight: 852) - 252 / 0.55) < 0.001)
+        let height = MobileMotion.flickCardLimit(fingerY: 600, screenHeight: 852)
+        #expect(abs(600 + 0.55 * height - 852) < 0.001)
+        #expect(MobileMotion.flickCardLimit(fingerY: 900, screenHeight: 852) == 0)
+    }
+
+    /// The card hangs from the finger: a still hand leaves it straight, and a sideways pull sets
+    /// it rocking and settling straight again.
+    @Test func theFlickedCardSwingsFromTheFingerAndSettlesStraight() {
+        #expect(MobileMotion.flickSwingTarget(velocityX: 0) == 0)
+        #expect(MobileMotion.flickSwingTarget(velocityX: 6000) == MobileMotion.flickSwingTarget(velocityX: 60_000))
+        #expect(MobileMotion.flickSwingTarget(velocityX: -6000) == -MobileMotion.flickSwingTarget(velocityX: 6000))
+        var angle: CGFloat = 0, speed: CGFloat = 0
+        for _ in 0..<120 {
+            (angle, speed) = MobileMotion.flickSwingStep(angle: angle, speed: speed, target: 0, dt: 1.0 / 60)
+        }
+        #expect(angle == 0 && speed == 0, "a still hand never tips it")
+        var peak: CGFloat = 0, sides = 0
+        var last: CGFloat = 0
+        for frame in 0..<36 {
+            let target = MobileMotion.flickSwingTarget(velocityX: frame < 6 ? 900 : 0)
+            (angle, speed) = MobileMotion.flickSwingStep(angle: angle, speed: speed, target: target, dt: 1.0 / 60)
+            peak = max(peak, abs(angle))
+            if angle * last < 0 { sides += 1 }
+            last = angle
+        }
+        #expect(peak > 0.005 && peak < 0.1, "a sideways pull tips it, five degrees at most")
+        #expect(abs(MobileMotion.flickSwingTarget(velocityX: 60_000) - 5 * .pi / 180) < 0.0001)
+        #expect(sides >= 2, "it rocks back and forth, elastic rather than damped flat")
+        #expect(abs(angle) < 0.01, "and hangs straight again within half a second")
+    }
 }
 
 struct MobileOnboardingTests {
+
+    @Test func longPhonesKeepThePhoneMock() {
+        // Apple's published portrait sizes and landscape safe areas (spec 17a, 17b).
+        for (window, left, right) in [(CGSize(width: 393, height: 852), CGFloat(0), CGFloat(0)),
+                                      (CGSize(width: 852, height: 393), 59, 59),
+                                      (CGSize(width: 375, height: 667), 0, 0),
+                                      (CGSize(width: 667, height: 375), 0, 0)] {
+            let mock = MobileOnboarding.mock(window: window, safeLeft: left, safeRight: right)
+            #expect(mock.shape == .phone)
+            #expect(mock.size == CGSize(width: 330, height: 640)) // Existing phone design.
+            #expect(mock.logicalSize == CGSize(width: 330, height: 640)) // Existing phone design.
+            #expect(mock.columnWidth == 330)
+            #expect(mock.keyHeight == 30)
+            #expect(mock.keyWidth == 26)
+        }
+    }
+
+    @Test func iPadsKeepThePhoneMock() {
+        // Apple's published 11-inch iPad sizes and side safe areas (spec 17c).
+        for window in [CGSize(width: 834, height: 1194), CGSize(width: 1194, height: 834)] {
+            let mock = MobileOnboarding.mock(window: window, safeLeft: 0, safeRight: 0)
+            #expect(mock.shape == .phone)
+            #expect(mock.size == CGSize(width: 330, height: 640)) // Existing phone design.
+            #expect(mock.logicalSize == CGSize(width: 330, height: 640)) // Existing phone design.
+            #expect(mock.columnWidth == 330)
+            #expect(mock.keyHeight == 30)
+            #expect(mock.keyWidth == 26)
+        }
+    }
+
+    @Test func closedMockMatchesTheWindow() {
+        // Job 010 verify.md: closed window 466x678, side insets 0 and 84 (spec 17d).
+        let mock = MobileOnboarding.mock(window: CGSize(width: 466, height: 678), safeLeft: 0, safeRight: 84)
+        #expect(mock.shape == .duoClosed)
+        #expect(mock.size.width == 330) // Spec's retained phone width.
+        #expect(abs(mock.size.width / mock.size.height / (466.0 / 678) - 1) < 0.005)
+        // Job 010 window, at the existing mock's 330 / Apple's 393 pt phone width.
+        #expect(abs(mock.logicalSize.width - 466 * 330 / 393.0) < 0.01)
+        #expect(abs(mock.logicalSize.height - 678 * 330 / 393.0) < 0.01)
+        #expect(abs((mock.size.width / mock.logicalSize.width) / (mock.size.height / mock.logicalSize.height) - 1) < 0.005)
+        #expect(mock.columnWidth == mock.logicalSize.width)
+        #expect(mock.keyWidth == (mock.logicalSize.width - 52) / 10) // Existing keyboard margins.
+        #expect(mock.keyHeight == 30) // Existing phone keyboard height.
+    }
+
+    @Test func openMockMatchesTheWindow() {
+        // Job 010 verify.md: open window 951x669, side insets 0 and 84 (spec 17e).
+        let mock = MobileOnboarding.mock(window: CGSize(width: 951, height: 669), safeLeft: 0, safeRight: 84)
+        #expect(mock.shape == .duoOpen)
+        #expect(mock.size.height == 450) // Spec's unfolded height above Next.
+        #expect(abs(mock.size.width / mock.size.height / (951.0 / 669) - 1) < 0.005)
+        // Job 010 window, at the existing mock's 330 / Apple's 393 pt phone width.
+        #expect(abs(mock.logicalSize.width - 951 * 330 / 393.0) < 0.01)
+        #expect(abs(mock.logicalSize.height - 669 * 330 / 393.0) < 0.01)
+        #expect(abs((mock.size.width / mock.logicalSize.width) / (mock.size.height / mock.logicalSize.height) - 1) < 0.005)
+        #expect(mock.columnWidth == 540) // SheetHost's wide content cap.
+        #expect(mock.keyWidth == (0.82 * mock.logicalSize.width - 36) / 10) // Research keyboard: 82% row, nine gaps.
+        #expect(mock.keyHeight == 36) // Research open keyboard, about 1.7:1 keys.
+    }
+
+    @Test func oneSidedInsetAloneDoesNotChooseAShortMock() {
+        // Apple's 852x393 landscape size; synthetic one-sided 59 pt inset (spec 17f).
+        let mock = MobileOnboarding.mock(window: CGSize(width: 852, height: 393), safeLeft: 0, safeRight: 59)
+        #expect(mock.shape == .phone)
+        #expect(mock.logicalSize == CGSize(width: 330, height: 640)) // Existing phone design.
+        #expect(mock.columnWidth == 330)
+        #expect(mock.keyWidth == 26)
+        #expect(mock.keyHeight == 30)
+    }
+
+    @Test func splitViewKeepsThePhoneMock() {
+        // Research's measured 469x669 Split View half; unmeasured insets supplied as 0 (spec 17g).
+        let mock = MobileOnboarding.mock(window: CGSize(width: 469, height: 669), safeLeft: 0, safeRight: 0)
+        #expect(mock.shape == .phone)
+        #expect(mock.logicalSize == CGSize(width: 330, height: 640)) // Existing phone design.
+        #expect(mock.columnWidth == 330)
+        #expect(mock.keyWidth == 26)
+        #expect(mock.keyHeight == 30)
+    }
+
+    @Test func postureMocksFitWithoutScaling() {
+        // Job 010 window/insets; spec's default headings 66 closed and 33 open (spec 17h).
+        for (window, available, heading) in [(CGSize(width: 466, height: 678), CGFloat(644), CGFloat(66)),
+                                            (CGSize(width: 951, height: 669), 635, 33)] {
+            let mock = MobileOnboarding.mock(window: window, safeLeft: 0, safeRight: 84)
+            #expect(MobileOnboarding.fitScale(available: available, topInset: 0, bottomInset: 34,
+                                             heading: heading, scalable: mock.size.height) == 1)
+        }
+    }
+    @Test func iPhone17KeepsItsOnboardingLayout() {
+        // Apple safe-area values for iPhone 17: 852 - 62 - 34 = 756; two-line heading from the spec, pending verifier measurement.
+        #expect(MobileOnboarding.fitScale(available: 756, topInset: 62, bottomInset: 34, heading: 66, scalable: 640) == 1)
+        // Spec: title 66, grid at 273 pt wide + 56 pt radios; reserve 18 + 50 + 16 for Next.
+        #expect(MobileOnboarding.fitScale(available: 756, topInset: 62, bottomInset: 34, heading: 66, scalable: 329,
+                                             topPadding: 50, spacing: 30, bottomReserved: 84) == 1)
+    }
+
+    @Test func closedScreenFitsTheDemo() {
+        // Cra Duo closed, build.md: safe height 644; heading 32 1/3 on base, 64 2/3 after fitting on head.
+        for heading: CGFloat in [32 + 1.0 / 3, 64 + 2.0 / 3] {
+            // Measured top inset 0 and bottom inset 34; design padding 40, gap 24, mock 640.
+            let fixed: CGFloat = 40 + heading + 24
+            let scale = MobileOnboarding.fitScale(available: 644, topInset: 0, bottomInset: 34, heading: heading, scalable: 640)
+            #expect(scale < 1)
+            #expect(fixed + 640 * scale <= 644)
+        }
+    }
+
+    @Test func openScreenFitsTheDemo() {
+        // Cra Duo open: 669 - 0 - 34 = 635, one-line heading 33 (spec; measurement left to verifier).
+        let fixed: CGFloat = 40 + 33 + 24
+        let scale = MobileOnboarding.fitScale(available: 635, topInset: 0, bottomInset: 34, heading: 33, scalable: 640)
+        #expect(scale < 1)
+        #expect(fixed + 640 * scale <= 635)
+    }
+
+    @Test func bottomInsetLimitsTheCentringAllowance() {
+        // Synthetic boundary: 100 + 640 - 671 = 69 pt overflow, between the 68 and 80 pt thresholds.
+        let fixed: CGFloat = 100, scalable: CGFloat = 640, available: CGFloat = 671
+        // Cra Duo closed insets measured in build.md: top 0, bottom 34; design top padding 40.
+        let top: CGFloat = 0, bottom: CGFloat = 34
+        let scale = MobileOnboarding.fitScale(available: available, topInset: top, bottomInset: bottom,
+                                             heading: fixed - 40 - 24, scalable: scalable)
+        #expect(scale < 1)
+        #expect(abs(fixed + scalable * scale - available) < 1e-9)
+    }
+
+    @Test func iconReservesTheNextBlockWithoutCentring() {
+        // Synthetic fit boundary: open screen's 635 pt safe height, two-line title 66, capped grid 360 + 56.
+        let scale = MobileOnboarding.fitScale(available: 635, topInset: 0, bottomInset: 34, heading: 66,
+                                             scalable: 416, topPadding: 50, spacing: 30, bottomReserved: 84)
+        #expect(scale < 1)
+        // Design Next block: 18 pt bottom spacer + 50 pt button + 16 pt gap.
+        #expect(abs(50 + 66 + 30 + 416 * scale + 84 - 635) < 1e-9)
+    }
+
+    @Test func otherIPhonesKeepTheirOnboardingLayout() {
+        // Apple safe-area values from the spec: 13 mini 812 - 50 - 34; 17 Pro Max 956 - 62 - 34.
+        for available: CGFloat in [728, 860] {
+            // Spec two-line heading 66 and 640 pt mock; narrowest grid 255 + 56, capped grid 360 + 56.
+            #expect(MobileOnboarding.fitScale(available: available, topInset: available == 728 ? 50 : 62, bottomInset: 34, heading: 66, scalable: 640) == 1)
+            #expect(MobileOnboarding.fitScale(available: available, topInset: available == 728 ? 50 : 62, bottomInset: 34, heading: 66,
+                                             scalable: available == 728 ? 311 : 416, topPadding: 50, spacing: 30, bottomReserved: 84) == 1)
+        }
+    }
+
+    @Test func fitScaleHonorsTheCentringBoundaryAndClamps() {
+        // Constructed boundary fixtures: fixed 100, scalable 640, allowance 34 as on the measured closed screen.
+        #expect(MobileOnboarding.fitScale(available: 740, topInset: 0, bottomInset: 34, heading: 36, scalable: 640) == 1)
+        #expect(MobileOnboarding.fitScale(available: 800, topInset: 0, bottomInset: 34, heading: 36, scalable: 640) == 1)
+        #expect(MobileOnboarding.fitScale(available: 672, topInset: 0, bottomInset: 34, heading: 36, scalable: 640) == 1)
+        let scale = MobileOnboarding.fitScale(available: 671, topInset: 0, bottomInset: 34, heading: 36, scalable: 640)
+        #expect(scale < 1)
+        #expect(abs(100 + 640 * scale - 671) < 1e-9)
+        #expect(MobileOnboarding.fitScale(available: 50, topInset: 0, bottomInset: 0, heading: 36, scalable: 640) == 0)
+    }
+
     @Test func theStepsFollowArcSearchsOrderAndSkipAIWhereThereIsNone() {
         #expect(MobileOnboarding.steps(canUseAI: true) == [.welcome, .meet, .browseForMe, .pinch, .icon, .blocking, .defaultBrowser])
         #expect(MobileOnboarding.steps(canUseAI: false) == [.welcome, .meet, .icon, .blocking, .defaultBrowser])
@@ -1136,11 +1581,37 @@ struct MobileOnboardingTests {
     }
 
     @Test func iconsMapToTheirAlternateNames() {
-        #expect(MobileAppIcon.allCases.map(\.alternateName) == [nil, "AppIcon-Midnight", "AppIcon-Mono", "AppIcon-Violet"])
+        #expect(MobileAppIcon.allCases.map(\.alternateName) == [
+            nil, "AppIcon-Midnight", "AppIcon-Mono", "AppIcon-Violet", "AppIcon-Original", "AppIcon-Candy", "AppIcon-Hologram",
+            "AppIcon-Neon", "AppIcon-FlutedGlass", "AppIcon-Schoolbook", "AppIcon-Colorful", "AppIcon-Canary", "AppIcon-EarlyBirds",
+        ])
         #expect(MobileAppIcon(alternateName: "AppIcon-Violet") == .violet)
         #expect(MobileAppIcon(alternateName: nil) == .segments)
         #expect(MobileAppIcon(alternateName: "Gone") == .segments)
         #expect(MobileAppIcon.mono.previewName == "AppIcon-Mono-Preview")
+        #expect(MobileAppIcon(alternateName: "AppIcon-FlutedGlass") == .flutedGlass)
+    }
+
+    /// The iPhone offers the Mac's icons under the Mac's names (Settings ▸ Icon): Arc's set by Provok came to the Mac
+    /// on 23 Nov 2026 and was asked for on the iPhone on X (Chanan Krivisky). Cra's own four come first, so the ones
+    /// onboarding offers are in reach on the sheet's sideways row; Arc's set follows in the Mac's order.
+    @Test func iPhoneHasTheMacsIconsWithCrasOwnFirst() {
+        #expect(MobileAppIcon.allCases.map(\.rawValue) == [
+            "segments", "midnight", "mono", "violet", "original", "candy", "hologram", "neon", "fluted-glass",
+            "schoolbook", "colorful", "canary", "early-birds",
+        ])
+        #expect(MobileAppIcon.allCases.map(\.label) == [
+            "Cra", "Midnight", "Mono", "Violet", "Original", "Candy", "Hologram", "Neon", "Fluted Glass", "Schoolbook",
+            "Colorful", "Canary", "Early Birds",
+        ])
+        #expect(Array(MobileAppIcon.allCases.prefix(4)) == MobileAppIcon.onboardingChoices)
+        #expect(MobileAppIcon.earlyBirds.previewName == "AppIcon-EarlyBirds-Preview")
+    }
+
+    /// Onboarding's icon step keeps its two-by-two grid of Cra's own icons; the pickers in Settings have all of them.
+    @Test func onboardingOffersCrasOwnFour() {
+        #expect(MobileAppIcon.onboardingChoices == [.segments, .midnight, .mono, .violet])
+        #expect(Set(MobileAppIcon.onboardingChoices).isSubset(of: MobileAppIcon.allCases))
     }
 }
 
@@ -1211,7 +1682,9 @@ struct MobileFidgetTests {
         #expect(MobileFidget.restAngle(from: -1, speed: -1) == -2 * Double.pi)
         #expect(MobileFidget.quarterTurns(from: 0, to: 3.3) == 2)
     }
+}
 
+struct MobilePageBehindSearchTests {
     /// Arc Search pushes the page back as a card under the status bar while the sheet is up:
     /// 10 pt in from each side on a 393 pt screen.
     @Test func thePageSitsBehindTheSearchSheetAsACard() {
@@ -1222,6 +1695,42 @@ struct MobileFidgetTests {
         #expect(abs(top - 59) < 1e-9)
         // White under the dim comes out #cccccc, the screenshot's colour.
         #expect(Int(((1 - MobilePageBehindSearch.dim) * 255).rounded()) == 0xcc)
+    }
+
+    /// The page follows the search drawer: closed it is the page itself, open the card, and
+    /// halfway its top is halfway to the status bar.
+    @Test func thePageFollowsTheDrawerAsItOpens() {
+        let size = CGSize(width: 393, height: 852)
+        let closed = MobilePageBehindSearch.transform(in: size, safeTop: 59, progress: 0)
+        #expect(closed.scale == 1 && closed.shiftDown == 0)
+        let half = MobilePageBehindSearch.transform(in: size, safeTop: 59, progress: 0.5)
+        let top = size.height * (1 - half.scale) / 2 + half.shiftDown
+        #expect(abs(top - 29.5) < 1e-9, "the page's top follows the drawer halfway")
+        let open = MobilePageBehindSearch.transform(in: size, safeTop: 59, progress: 1)
+        let card = MobilePageBehindSearch.transform(in: size, safeTop: 59)
+        #expect(abs(open.scale - card.scale) < 1e-9 && abs(open.shiftDown - card.shiftDown) < 1e-9)
+        #expect(MobilePageBehindSearch.transform(in: size, safeTop: 59, progress: 2).scale == card.scale)
+    }
+}
+
+/// What the screen does once something is chosen in the search sheet.
+struct MobileSheetLeaveTests {
+    /// The sheet rises and fades out over a quarter of a second, as Arc Search's, instead of sinking into the pill.
+    @Test func theSheetRisesAndFadesForAChoice() {
+        #expect(MobileSheetLeave.leaveRise == 160)
+        #expect(MobileSheetLeave.leaveDuration == 0.25)
+    }
+
+    /// A new tab from the sheet stays under the canvas colour until it has drawn, and not past the longest hold.
+    @Test func aNewPageIsCoveredUntilItHasDrawn() {
+        #expect(!MobileSheetLeave.liftsCover(elapsed: 0.1, sinceDrawn: 0.1))
+        #expect(MobileSheetLeave.liftsCover(elapsed: 0.25, sinceDrawn: 0.1))
+        #expect(!MobileSheetLeave.liftsCover(elapsed: 1.0, sinceDrawn: nil))
+        #expect(MobileSheetLeave.liftsCover(elapsed: 1.5, sinceDrawn: nil))
+        // Drawn, it waits for that paint to reach the screen: lifted at once, two white frames showed first.
+        #expect(!MobileSheetLeave.liftsCover(elapsed: 0.6, sinceDrawn: 0))
+        #expect(!MobileSheetLeave.liftsCover(elapsed: 0.6, sinceDrawn: 0.05))
+        #expect(MobileSheetLeave.liftsCover(elapsed: 0.6, sinceDrawn: 0.1))
     }
 }
 
@@ -1499,6 +2008,28 @@ struct MobileFaviconLinkTests {
                           "https://cdn.example/touch.png"])
         #expect(MobileFavicons.iconLinks(inHTML: "<p>none</p>", page: URL(string: "https://x.example/")!) == ["https://x.example/favicon.ico"])
     }
+
+    /// The tab switcher showed every site's icon as a square: an open page's touch icon, listed
+    /// first and largest by most sites, came first. It is an app icon, an opaque square; the
+    /// site's own favicon, round or see-through, comes before it, and so does an unnamed
+    /// `/favicon.ico`. The touch icon is used only when the site has nothing else.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/793")) func anOpenPagesOwnFaviconComesBeforeItsTouchIcon() {
+        let page = URL(string: "https://news.example/story")!
+        let touch = MobileFavicons.IconLink(rel: "apple-touch-icon", href: "https://news.example/touch-180.png", sizes: "180x180")
+        let links = [
+            touch,
+            MobileFavicons.IconLink(rel: "icon", href: "https://news.example/round-32.png", sizes: "32x32", type: "image/png"),
+            MobileFavicons.IconLink(rel: "stylesheet", href: "https://news.example/site.css"),
+            MobileFavicons.IconLink(rel: "icon", href: "https://news.example/mark.svg", sizes: "any", type: "image/svg+xml"),
+        ]
+        #expect(MobileFavicons.bestFirst(links, page: page)
+            == ["https://news.example/round-32.png", "https://news.example/favicon.ico", "https://news.example/touch-180.png"])
+        #expect(MobileFavicons.bestFirst([touch], page: page) == ["https://news.example/favicon.ico", "https://news.example/touch-180.png"])
+        // A page's HTML ranks the same way.
+        let html = #"<head><link rel="apple-touch-icon" href="/t.png" sizes="180x180"><link rel="icon" href="/i.png" sizes="16x16"></head>"#
+        #expect(MobileFavicons.iconLinks(inHTML: html, page: page)
+            == ["https://news.example/i.png", "https://news.example/favicon.ico", "https://news.example/t.png"])
+    }
 }
 
 /// The query capsule on a Browse for Me page edits the question.
@@ -1726,20 +2257,206 @@ struct MobileRecentTabsTests {
     }
 }
 
-/// The bottom bar's buttons tick under the finger as Arc Search's do (#675).
+/// The bottom bar's buttons and the page menu's controls tick under the finger (#675).
 struct MobilePressHapticsTests {
     @Test(.bug("https://github.com/VictorKildahl/cra/issues/675"))
-    func aButtonTicksAsTheFingerComesDownAndAgainAsItLetsGo() {
-        #expect(MobilePressHaptics.tick(from: false, to: true) == .press)
-        #expect(MobilePressHaptics.tick(from: true, to: false) == .release)
-        // A finger moving on the button sets the highlight again: no tick for that.
-        #expect(MobilePressHaptics.tick(from: true, to: true) == nil)
-        #expect(MobilePressHaptics.tick(from: false, to: false) == nil)
+    func theBarsButtonsTickOnlyAsTheFingerComesDown() {
+        #expect(MobilePressHaptics.barButtons == ["bar-tabs", "bar-search", "bar-menu", "bar-spaces", "bar-settings"])
+        for id in MobilePressHaptics.barButtons {
+            #expect(MobilePressHaptics.tick(for: id, edge: .down) == .selection)
+            #expect(MobilePressHaptics.tick(for: id, edge: .up) == nil)
+        }
     }
 
     @Test(.bug("https://github.com/VictorKildahl/cra/issues/675"))
-    func everyBarButtonTicksTheNewTabPillToo() {
-        #expect(MobilePressHaptics.barButtons == ["bar-tabs", "bar-search", "bar-menu", "bar-spaces", "bar-settings"])
-        #expect(MobilePressHaptics.barButtons.contains("bar-search"))
+    func theMenusTilesAndRowsTickOnPress() {
+        // Find on Page and Share tick once; Pin and Summarize again as the finger lets go.
+        for id in ["menu-tile-findOnPage", "menu-tile-share"] {
+            #expect(MobilePressHaptics.tick(for: id, edge: .down) == .press)
+            #expect(MobilePressHaptics.tick(for: id, edge: .up) == nil)
+        }
+        for id in ["menu-tile-pin", "menu-tile-summarize"] {
+            #expect(MobilePressHaptics.tick(for: id, edge: .down) == .press)
+            #expect(MobilePressHaptics.tick(for: id, edge: .up) == .release)
+        }
+        for id in [
+            "menu-row-displayOptions", "menu-row-translate", "menu-row-readerMode",
+            "menu-row-requestDesktopSite", "menu-row-siteSettings",
+            "menu-zoom-in", "menu-zoom-out", "menu-zoom-value",
+            "menu-reload-without-blockers",
+        ] {
+            #expect(MobilePressHaptics.tick(for: id, edge: .down) == .press)
+            #expect(MobilePressHaptics.tick(for: id, edge: .up) == nil)
+        }
+        // The address gives one very subtle selection tick instead of an impact.
+        #expect(MobilePressHaptics.tick(for: "menu-host", edge: .down) == .selection)
+        #expect(MobilePressHaptics.tick(for: "menu-host", edge: .up) == nil)
+        // The zoom row itself has no action: only its stepper ticks.
+        #expect(MobilePressHaptics.tick(for: "menu-row-pageZoom", edge: .down) == nil)
+        #expect(MobilePressHaptics.policy(for: "nothing") == nil)
+    }
+
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/675"))
+    func theCapsulesButtonsTickOnlyAsTheFingerLetsGo() {
+        for id in ["menu-back", "menu-forward", "menu-reload", "menu-copy-link"] {
+            #expect(MobilePressHaptics.tick(for: id, edge: .down) == nil)
+            #expect(MobilePressHaptics.tick(for: id, edge: .up) == .release)
+        }
+    }
+}
+
+struct MobileSnapshotTests {
+    /// A capture that came back black is not kept as the tab's picture, and is not shown on a
+    /// flick's card, while a dark page still is: the black flash after a quick flick.
+    @Test func aBlackCaptureIsBlankButADarkPageIsNot() {
+        #expect(MobileSnapshot.looksBlank(red: 0, green: 0, blue: 0))
+        #expect(MobileSnapshot.looksBlank(red: 0.01, green: 0.01, blue: 0.02))
+        // iOS's dark background, #1c1c1e, with nothing on it.
+        #expect(!MobileSnapshot.looksBlank(red: 0.11, green: 0.11, blue: 0.118))
+        #expect(!MobileSnapshot.looksBlank(red: 1, green: 1, blue: 1))
+    }
+}
+
+struct MobileFlickLandingTests {
+    static let landing = MobileMotion.FlickLanding(from: CGPoint(x: 120, y: 300), to: CGPoint(x: 196, y: 426),
+                                                   velocity: CGPoint(x: -1500, y: -800), angle: 0.08, spin: 0.4,
+                                                   scale: 0.6)
+    static let frames = stride(from: 0.0, through: 2.0, by: 1.0 / 120).map { landing.frame(after: $0) }
+
+    /// Let go thrown left, the tab carries on left before it comes in: an arc, not a straight
+    /// line to its place.
+    @Test func aTabThrownSidewaysCarriesOnSidewaysFirst() {
+        let leftmost = Self.frames.map(\.center.x).min() ?? 0
+        #expect(leftmost < 120 - 20, "it keeps going the way it was thrown")
+        #expect(Self.frames.last?.center == CGPoint(x: 196, y: 426))
+        let offLine = Self.frames.map { frame -> CGFloat in
+            let dx: CGFloat = 76, dy: CGFloat = 126
+            return abs((frame.center.x - 120) * dy - (frame.center.y - 300) * dx) / hypot(dx, dy)
+        }.max() ?? 0
+        #expect(offLine > 20, "off the straight line from where it was let go to its place")
+    }
+
+    /// One smooth arc: each axis turns home at most once, never rocking back and forth.
+    @Test func theLandingNeverRocksBackAndForth() {
+        func crossings(_ values: [CGFloat]) -> Int { zip(values, values.dropFirst()).filter { $0 * $1 < 0 }.count }
+        #expect(crossings(Self.frames.map { $0.center.x - 196 }) <= 1)
+        #expect(crossings(Self.frames.map { $0.center.y - 426 }) <= 1)
+        #expect(crossings(Self.frames.map(\.angle)) <= 1)
+    }
+
+    /// Worked out ahead, the landing is the same frames, ending on the one where it lands.
+    @Test func theLandingWorkedOutAheadIsTheSameFrames() {
+        let frames = Self.landing.frames(every: 1.0 / 120)
+        #expect(frames.last?.done == true)
+        #expect(frames.dropLast().allSatisfy { !$0.done })
+        #expect(frames[10] == Self.landing.frame(after: 10.0 / 120))
+        #expect(frames.count <= 2 * 120 + 1, "never longer than its two-second cap")
+    }
+
+    /// It lands straight, at the page's size, in its place.
+    @Test func itLandsStraightAtThePagesSizeInItsPlace() {
+        let landed = Self.frames.first { $0.done }
+        #expect(landed?.angle == 0 && landed?.scale == 1 && landed?.center == CGPoint(x: 196, y: 426))
+    }
+
+    /// It grows to 101 % of the page and settles back on it, once.
+    @Test func itGrowsJustPastThePageAndSettles() {
+        let sizes = stride(from: 0.0, through: MobileMotion.flickGrow, by: 0.005)
+            .map { MobileMotion.flickGrowth(from: 0.6, after: $0) }
+        let peak = sizes.max() ?? 0
+        #expect(peak > 1.005 && peak <= 1.0101)
+        let top = sizes.firstIndex(of: peak) ?? 0
+        #expect(zip(sizes[..<top], sizes[1...top]).allSatisfy { $0 <= $1 }, "it only rises to the top")
+        #expect(zip(sizes[top...], sizes[(top + 1)...]).allSatisfy { $0 >= $1 }, "then only falls")
+        #expect(abs((sizes.last ?? 0) - 1) < 0.0001)
+        // Not all at once: a fifth of the way in it has done well under half its growth.
+        let early = MobileMotion.flickGrowth(from: 0.6, after: MobileMotion.flickGrow * 0.2)
+        #expect(early > 0.6 && (early - 0.6) / 0.41 < 0.45)
+    }
+
+    /// It leaves the hand at the hand's own speed, the sideways part counting more, always rising
+    /// a little, straight up when the hand was still, and no faster than a hard flick.
+    @Test func itLeavesTheHandAtTheHandsSpeed() {
+        let gain = MobileMotion.flickSidewaysGain
+        #expect(gain > 1, "a sideways throw shows more than an upward one")
+        #expect(MobileMotion.flickLaunch(velocity: CGPoint(x: 700, y: -900)) == CGPoint(x: 700 * gain, y: -900))
+        #expect(MobileMotion.flickLaunch(velocity: CGPoint(x: 0, y: 500)).y == -100)
+        #expect(MobileMotion.flickLaunch(velocity: .zero) == CGPoint(x: 0, y: -600))
+        #expect(MobileMotion.flickLaunch(velocity: CGPoint(x: 9000, y: -9000)) == CGPoint(x: 4000 * gain, y: -4000))
+    }
+}
+
+struct MobileSideInsetsTests {
+    // Measured in BrowserViewController.layoutChrome on Cra Duo, closed, iOS 27.1:
+    // bounds 466 × 678, safeAreaInsets (top: 0, left: 0, bottom: 34, right: 84).
+    @Test func closedDuoKeepsTheFieldAndFocusedCardLeftOfTheStatusColumn() {
+        let size = CGSize(width: 466, height: 678)
+        let sides = MobileSideInsets.applied(size: size, safeLeft: 0, safeRight: 84)
+        #expect(sides.left == 0 && sides.right == 84)
+        let field = MobileSearchSheet.openFieldFrame(width: size.width, sideInsets: sides)
+        #expect(field == CGRect(x: 16, y: 16, width: 350, height: 48))
+        #expect(field.maxX <= 382)
+        #expect(MobileSearchSheet.accessoryFrame(field: field).maxX <= 382)
+        #expect(MobileSearchSheet.incognitoToggleFrame(field: field).maxX <= 382)
+        #expect(MobileSearchSheet.incognitoToggleFrame(field: field, labelledWidth: 130).maxX <= 382)
+        let usable = CGSize(width: 382, height: size.height)
+        #expect(MobileTabCarousel.placement(relative: 0, in: size, sideInsets: sides).frame.maxX <= 382)
+        for relative: CGFloat in [-1, 0, 1] {
+            #expect(MobileTabCarousel.placement(relative: relative, in: size, sideInsets: sides)
+                == MobileTabCarousel.placement(relative: relative, in: usable))
+        }
+        #expect(MobileTabCarousel.pitch(in: size, sideInsets: sides) == MobileTabCarousel.pitch(in: usable))
+        #expect(MobileTabCarousel.position(start: 1, translation: -100, count: 4, in: size, sideInsets: sides)
+            == MobileTabCarousel.position(start: 1, translation: -100, count: 4, in: usable))
+        #expect(MobileTabCarousel.restingIndex(position: 1.2, velocity: -900, count: 4, in: size, sideInsets: sides)
+            == MobileTabCarousel.restingIndex(position: 1.2, velocity: -900, count: 4, in: usable))
+        // The same usable width with a left column shifts every card right by that inset.
+        let left = MobileSideInsets.applied(size: size, safeLeft: 84, safeRight: 0)
+        #expect(MobileTabCarousel.placement(relative: 0, in: size, sideInsets: left).frame
+            == MobileTabCarousel.placement(relative: 0, in: usable).frame.offsetBy(dx: 84, dy: 0))
+    }
+
+    @Test func portraitIPhoneKeepsItsFieldAndCarousel() {
+        let size = CGSize(width: 393, height: 852)
+        let sides = MobileSideInsets.applied(size: size, safeLeft: 0, safeRight: 0)
+        #expect(sides.left == 0 && sides.right == 0)
+        #expect(MobileSearchSheet.openFieldFrame(width: size.width, sideInsets: sides)
+            == CGRect(x: 16, y: 16, width: 361, height: 48))
+        expectUnchangedCarousel(size: size, sides: sides)
+    }
+
+    @Test func landscapeIPhoneIgnoresItsSideSafeAreas() {
+        // The spec's iPhone landscape fixture: 852 × 393 with 59 pt side insets.
+        let size = CGSize(width: 852, height: 393)
+        let sides = MobileSideInsets.applied(size: size, safeLeft: 59, safeRight: 59)
+        #expect(sides.left == 0 && sides.right == 0)
+        #expect(MobileSearchSheet.openFieldFrame(width: size.width, sideInsets: sides)
+            == CGRect(x: 16, y: 16, width: 820, height: 48))
+        expectUnchangedCarousel(size: size, sides: sides)
+    }
+
+    @Test func openDuoIgnoresAnySideSafeAreas() {
+        // 951 × 669 is the research's open-screen size. Insets here are synthetic:
+        // this builder keeps Cra Duo closed; open-posture measurement belongs to verification.
+        let size = CGSize(width: 951, height: 669)
+        for inset: CGFloat in [0, 59, 84] {
+            let sides = MobileSideInsets.applied(size: size, safeLeft: inset, safeRight: inset)
+            #expect(sides.left == 0 && sides.right == 0)
+            #expect(MobileSearchSheet.openFieldFrame(width: size.width, sideInsets: sides)
+                == CGRect(x: 16, y: 16, width: 919, height: 48))
+            expectUnchangedCarousel(size: size, sides: sides)
+        }
+    }
+
+    private func expectUnchangedCarousel(size: CGSize, sides: (left: CGFloat, right: CGFloat)) {
+        for relative: CGFloat in [-1, 0, 1] {
+            #expect(MobileTabCarousel.placement(relative: relative, in: size, sideInsets: sides)
+                == MobileTabCarousel.placement(relative: relative, in: size))
+        }
+        #expect(MobileTabCarousel.pitch(in: size, sideInsets: sides) == MobileTabCarousel.pitch(in: size))
+        #expect(MobileTabCarousel.position(start: 1, translation: -100, count: 4, in: size, sideInsets: sides)
+            == MobileTabCarousel.position(start: 1, translation: -100, count: 4, in: size))
+        #expect(MobileTabCarousel.restingIndex(position: 1.2, velocity: -900, count: 4, in: size, sideInsets: sides)
+            == MobileTabCarousel.restingIndex(position: 1.2, velocity: -900, count: 4, in: size))
     }
 }

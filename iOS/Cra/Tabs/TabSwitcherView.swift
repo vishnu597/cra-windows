@@ -4,6 +4,8 @@ import UIKit
 protocol TabSwitcherDelegate: AnyObject {
     func tabSwitcher(_ switcher: TabSwitcherView, didSelect id: UUID)
     func tabSwitcher(_ switcher: TabSwitcherView, didClose id: UUID)
+    /// A tap on the row's background, away from the cards.
+    func tabSwitcherDidTapOutside(_ switcher: TabSwitcherView)
 }
 
 /// The tab switcher: every open tab as a card in one row (`MobileTabCarousel` places them).
@@ -14,15 +16,23 @@ final class TabSwitcherView: UIView, UIGestureRecognizerDelegate {
     weak var delegate: TabSwitcherDelegate?
 
     private let background = CAGradientLayer()
-    private var cards: [TabCardView] = []
+    /// The cards in order, and which are flying off (`MobileTabRow`).
+    private var row = MobileTabRow(cards: [])
+    private var views: [UUID: TabCardView] = [:]
+    private var cards: [TabCardView] { row.cards.compactMap { views[$0] } }
     private(set) var position: CGFloat = 0
     private var dragStart: CGFloat = 0
     private var draggedCard: TabCardView?
     private var draggedOffset: CGFloat = 0
 
+    private var sideInsets: (left: CGFloat, right: CGFloat) {
+        MobileSideInsets.applied(size: bounds.size, safeLeft: safeAreaInsets.left, safeRight: safeAreaInsets.right)
+    }
     var expansion: CGFloat = 0 { didSet { setNeedsLayout() } }
     /// The card that fills the screen at `expansion` 1.
     var expandedID: UUID?
+    /// The status band's height at full size: each card's own band is that, scaled with the card.
+    var bandHeight: CGFloat = 0 { didSet { setNeedsLayout() } }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -59,15 +69,19 @@ final class TabSwitcherView: UIView, UIGestureRecognizerDelegate {
     var isEmpty: Bool { cards.isEmpty }
 
     /// Shows `tabs`, oldest first, focused on `focus`.
-    func setTabs(_ tabs: [MobileTab], focus: UUID?, snapshot: (UUID) -> UIImage?, favicon: (MobileTab) -> UIImage?) {
-        cards.forEach { $0.removeFromSuperview() }
-        cards = tabs.enumerated().map { index, tab in
+    func setTabs(_ tabs: [MobileTab], focus: UUID?, snapshot: (UUID) -> UIImage?, favicon: (MobileTab) -> UIImage?,
+                 band: (MobileTab) -> UIColor?) {
+        views.values.forEach { $0.removeFromSuperview() }
+        views = [:]
+        for (index, tab) in tabs.enumerated() {
             let card = TabCardView(tabID: tab.id)
-            card.configure(title: tab.displayTitle, snapshot: snapshot(tab.id), favicon: favicon(tab), incognito: tab.isIncognito)
+            card.configure(title: tab.displayTitle, snapshot: snapshot(tab.id), favicon: favicon(tab),
+                           incognito: tab.isIncognito, band: band(tab))
             card.accessibilityIdentifier = "tab-card-\(index)"
             addSubview(card)
-            return card
+            views[tab.id] = card
         }
+        row = MobileTabRow(cards: tabs.map(\.id))
         position = CGFloat(tabs.firstIndex { $0.id == focus } ?? max(0, tabs.count - 1))
         setNeedsLayout()
     }
@@ -87,12 +101,18 @@ final class TabSwitcherView: UIView, UIGestureRecognizerDelegate {
         let screen = bounds.size
         guard screen.width > 0 else { return }
         let expandedIndex = cards.firstIndex { $0.tabID == expandedID }
+        var frames: [(frame: CGRect, placement: MobileTabCarousel.Placement)] = []
+        var fills: [CGFloat] = []
         for (index, card) in cards.enumerated() {
             let relative = CGFloat(index) - position
-            let placement = MobileTabCarousel.placement(relative: relative, in: screen)
+            let placement = MobileTabCarousel.placement(relative: relative, in: screen, sideInsets: sideInsets)
             var frame = placement.frame
             frame = frame.insetBy(dx: frame.width * (1 - placement.scale) / 2, dy: frame.height * (1 - placement.scale) / 2)
-            if card === draggedCard { frame.origin.y += draggedOffset }
+            if row.isThrown(card.tabID) {
+                frame.origin.y -= screen.height
+            } else if card === draggedCard {
+                frame.origin.y += draggedOffset
+            }
             var fill: CGFloat = 0
             if let expandedIndex, expansion > 0 {
                 if index == expandedIndex {
@@ -102,20 +122,32 @@ final class TabSwitcherView: UIView, UIGestureRecognizerDelegate {
                     frame.origin.x += (index < expandedIndex ? -1 : 1) * expansion * screen.width * 0.7
                 }
             }
-            card.layout(frame: frame, screen: screen, fill: fill, dim: placement.dim * (1 - expansion),
-                        headerAlpha: 1 - min(1, expansion * 2), scale: placement.scale)
+            frames.append((frame, placement))
+            fills.append(fill)
+        }
+        for (index, card) in cards.enumerated() {
+            let (frame, placement) = frames[index]
+            // The card in front covers this one's right part: the title stops before it (#816).
+            let next = index + 1 < cards.count && !row.isThrown(cards[index + 1].tabID) ? frames[index + 1].frame.minX : nil
+            card.layout(frame: frame, screen: screen, bandHeight: bandHeight, fill: fills[index],
+                        dim: placement.dim * (1 - expansion), headerAlpha: 1 - min(1, expansion * 2),
+                        titleAlpha: MobileTabCarousel.titleAlpha(relative: CGFloat(index) - position),
+                        nextCardLeft: next, scale: placement.scale)
         }
     }
 
     // MARK: Gestures
 
     private func card(at point: CGPoint) -> TabCardView? {
-        // Newer cards are on top.
-        cards.reversed().first { $0.cardFrame.contains(point) }
+        // Newer cards are on top. One flying off is out of reach.
+        cards.reversed().first { row.canTake($0.tabID) && ($0.cardFrame.contains(point) || $0.headerFrame.contains(point)) }
     }
 
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
-        guard let card = card(at: tap.location(in: self)) else { return }
+        guard let card = card(at: tap.location(in: self)) else {
+            delegate?.tabSwitcherDidTapOutside(self)
+            return
+        }
         delegate?.tabSwitcher(self, didSelect: card.tabID)
     }
 
@@ -140,7 +172,11 @@ final class TabSwitcherView: UIView, UIGestureRecognizerDelegate {
                 layoutCards()
             case .ended, .cancelled:
                 let closes = pan.state == .ended && MobileTabCarousel.closes(translation: translation.y, velocity: velocity.y)
-                if closes { throwAway(card, velocity: velocity.y) } else { settleDraggedCard() }
+                // The finger lets go of the card now, not when it lands: the next flick can come
+                // before that.
+                draggedCard = nil
+                draggedOffset = 0
+                if closes, row.startThrow(card.tabID) { throwAway(card) } else { settleCards() }
             default: break
             }
             return
@@ -149,10 +185,10 @@ final class TabSwitcherView: UIView, UIGestureRecognizerDelegate {
         case .began:
             dragStart = position
         case .changed:
-            position = MobileTabCarousel.position(start: dragStart, translation: translation.x, count: cards.count, in: bounds.size)
+            position = MobileTabCarousel.position(start: dragStart, translation: translation.x, count: cards.count, in: bounds.size, sideInsets: sideInsets)
             layoutCards()
         case .ended, .cancelled:
-            let target = MobileTabCarousel.restingIndex(position: position, velocity: velocity.x, count: cards.count, in: bounds.size)
+            let target = MobileTabCarousel.restingIndex(position: position, velocity: velocity.x, count: cards.count, in: bounds.size, sideInsets: sideInsets)
             UIView.animate(spring: MobileMotion.tabRowSettle) {
                 self.position = CGFloat(target)
                 self.layoutCards()
@@ -161,39 +197,30 @@ final class TabSwitcherView: UIView, UIGestureRecognizerDelegate {
         }
     }
 
-    private func settleDraggedCard() {
+    /// A card let go without being thrown springs back into the row.
+    private func settleCards() {
         UIView.animate(withDuration: 0.4, delay: 0, usingSpringWithDamping: 0.8, initialSpringVelocity: 0,
                        options: [.allowUserInteraction, .beginFromCurrentState]) {
-            self.draggedOffset = 0
             self.layoutCards()
-        } completion: { _ in self.draggedCard = nil }
+        }
     }
 
-    private func throwAway(_ card: TabCardView, velocity: CGFloat) {
-        guard let index = cards.firstIndex(where: { $0 === card }) else { return }
+    /// Flies a card thrown in `row` off the top, then takes it out of the row by its id: other
+    /// cards thrown meanwhile may have landed first and moved it.
+    private func throwAway(_ card: TabCardView) {
         UISelectionFeedbackGenerator().selectionChanged()
         let id = card.tabID
-        let distance = bounds.height
         UIView.animate(withDuration: 0.28, delay: 0, options: [.curveEaseIn, .beginFromCurrentState]) {
-            self.draggedOffset = -distance
             self.layoutCards()
             card.alpha = 0
         } completion: { _ in
             card.removeFromSuperview()
-            self.cards.remove(at: index)
-            self.draggedCard = nil
-            self.draggedOffset = 0
-            // The row closes the gap. A card thrown from behind the focus leaves the focus where
-            // it was; throwing the focused card hands the focus to the one after it.
-            var target = self.position.rounded()
-            if CGFloat(index) < target {
-                target -= 1
-                self.position -= 1
-            }
-            target = min(max(0, target), CGFloat(max(0, self.cards.count - 1)))
+            if self.views[id] === card { self.views[id] = nil }
+            guard let gap = self.row.finishThrow(id, position: self.position) else { return }
+            self.position = gap.position
             UIView.animate(withDuration: 0.45, delay: 0, usingSpringWithDamping: 0.86, initialSpringVelocity: 0,
                            options: [.allowUserInteraction]) {
-                self.position = target
+                self.position = CGFloat(gap.settle)
                 self.layoutCards()
             }
             self.delegate?.tabSwitcher(self, didClose: id)
@@ -207,11 +234,14 @@ final class TabCardView: UIView {
     let tabID: UUID
     private let shadow = UIView()
     private let clip = UIView()
+    private let band = UIView()
     private let picture = UIImageView()
     private let dimmer = UIView()
     private let icon = UIImageView()
     private let title = UILabel()
     private(set) var cardFrame: CGRect = .zero
+    /// The favicon and title above the card, which belong to it for a tap or a throw.
+    private(set) var headerFrame: CGRect = .zero
 
     init(tabID: UUID) {
         self.tabID = tabID
@@ -231,10 +261,14 @@ final class TabCardView: UIView {
         dimmer.backgroundColor = Palette.rgb(0x1a1a3a)
         dimmer.alpha = 0
         clip.addSubview(dimmer)
+        band.isHidden = true
+        clip.insertSubview(band, belowSubview: dimmer)
+        // The favicon keeps its own shape, round or see-through, unclipped; the corners round
+        // only the plain square that stands in while there is none.
         icon.layer.cornerRadius = 4
         icon.layer.cornerCurve = .continuous
-        icon.clipsToBounds = true
         icon.contentMode = .scaleAspectFit
+        icon.tintColor = Palette.primaryText
         addSubview(icon)
         title.font = .systemFont(ofSize: 13, weight: .medium)
         title.textColor = Palette.primaryText
@@ -244,8 +278,8 @@ final class TabCardView: UIView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    // The view covers the screen so the card can grow to fill it; VoiceOver and the UI tests
-    // get the card's own frame.
+    // The view covers the page's content area so the card can grow to fill it; VoiceOver and the
+    // UI tests get the card's own frame.
     override var isAccessibilityElement: Bool { get { true } set {} }
     override var accessibilityTraits: UIAccessibilityTraits { get { .button } set {} }
     override var accessibilityFrame: CGRect {
@@ -253,30 +287,42 @@ final class TabCardView: UIView {
         set {}
     }
 
-    func configure(title text: String, snapshot: UIImage?, favicon: UIImage?, incognito: Bool) {
+    func configure(title text: String, snapshot: UIImage?, favicon: UIImage?, incognito: Bool, band colour: UIColor?) {
         title.text = text
         picture.image = snapshot
-        icon.image = favicon
+        // A dark colourless mark (GitHub's octocat) would vanish on the dark row: it takes the
+        // title's colour instead (`MobileFavicons.drawsAsMark`), as in the Spaces sheet.
+        if let favicon, !favicon.isSymbolImage, FaviconStore.isMark(favicon) {
+            icon.image = favicon.withRenderingMode(.alwaysTemplate)
+        } else {
+            icon.image = favicon
+        }
         icon.backgroundColor = favicon == nil ? Palette.barControlFill : .clear
+        band.backgroundColor = colour
+        band.isHidden = colour == nil
         accessibilityLabel = text
     }
 
     /// Places the card. `frame` is its place in the row; `fill` (0…1) grows it to the whole
-    /// `screen`, where the picture shows from its very top instead of from under the status bar.
-    func layout(frame row: CGRect, screen: CGSize, fill: CGFloat, dim: CGFloat, headerAlpha: CGFloat, scale: CGFloat) {
+    /// `screen`, where its band takes the status bar's strip and its picture the rest.
+    func layout(frame row: CGRect, screen: CGSize, bandHeight: CGFloat, fill: CGFloat, dim: CGFloat,
+                headerAlpha: CGFloat, titleAlpha: CGFloat, nextCardLeft: CGFloat?, scale: CGFloat) {
         let full = CGRect(origin: .zero, size: screen)
         let frame = CGRect(x: row.minX + (full.minX - row.minX) * fill, y: row.minY + (full.minY - row.minY) * fill,
                            width: row.width + (full.width - row.width) * fill, height: row.height + (full.height - row.height) * fill)
         cardFrame = frame
         self.frame = full
         clip.frame = frame
-        // The card is cut from the bottom of the page picture: the strip under the status bar
-        // stays out of the row and slides in as the card grows.
-        let pictureHeight = frame.width * screen.height / max(1, screen.width)
-        picture.frame = CGRect(x: 0, y: frame.height - pictureHeight, width: frame.width, height: pictureHeight)
+        // The card is the page: its own band at the top, then the content. The band belongs to
+        // the page only, so it shrinks to nothing as the tab settles into the row; choosing a
+        // tab grows its band back with it.
+        let cardBand = bandHeight * frame.width / max(1, screen.width) * fill
+        band.frame = CGRect(x: 0, y: 0, width: frame.width, height: cardBand)
+        picture.frame = CGRect(x: 0, y: cardBand, width: frame.width, height: max(0, frame.height - cardBand))
         dimmer.frame = clip.bounds
         dimmer.alpha = dim
-        let radius = MobileTabCarousel.cornerRadius + (UIScreen.main.displayCornerRadius - MobileTabCarousel.cornerRadius) * fill
+        // Rounded in the row, square where it meets the page's content at the band's bottom.
+        let radius = MobileTabCarousel.cornerRadius * (1 - fill)
         clip.layer.cornerRadius = radius
         shadow.frame = frame
         shadow.layer.shadowPath = UIBezierPath(roundedRect: shadow.bounds, cornerRadius: radius).cgPath
@@ -284,18 +330,20 @@ final class TabCardView: UIView {
 
         let side = MobileTabCarousel.headerIconSide * scale
         let headerY = frame.minY - MobileTabCarousel.headerGap * scale - side
+        headerFrame = CGRect(x: frame.minX, y: headerY - 1, width: frame.width, height: side + 2)
         icon.frame = CGRect(x: frame.minX + MobileTabCarousel.headerInset * scale, y: headerY, width: side, height: side)
-        title.frame = CGRect(x: icon.frame.maxX + 7.5, y: headerY - 1, width: max(0, frame.maxX - icon.frame.maxX - 16), height: side + 2)
+        let titleLeft = icon.frame.maxX + 7.5
+        // Only the card in focus is titled, and its title stops before the card in front (#816).
+        let titleWidth = MobileTabCarousel.titleWidth(titleLeft: titleLeft, cardRight: frame.maxX, nextCardLeft: nextCardLeft)
+        title.frame = CGRect(x: titleLeft, y: headerY - 1, width: titleWidth, height: side + 2)
         icon.alpha = headerAlpha
-        title.alpha = headerAlpha
+        title.alpha = headerAlpha * titleAlpha
+        if Self.readsTitles {
+            accessibilityValue = title.alpha > 0.01 && titleWidth > 0 ? "title to \(Int(title.frame.maxX.rounded()))" : "favicon alone"
+        }
     }
-}
 
-extension UIScreen {
-    /// The display's own corner radius, for a card that grows to fill it. There is no public
-    /// number for it; 47 pt is close to every phone with rounded corners, 0 fits the rest.
-    var displayCornerRadius: CGFloat {
-        let insets = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.safeAreaInsets }.first
-        return (insets?.bottom ?? 0) > 0 ? 47 : 0
-    }
+    /// `-CraReadCardTitles YES`: each card says in its accessibility value whether its title shows
+    /// and where it ends, for the UI tests (#816).
+    private static let readsTitles = LaunchOptions.value("CraReadCardTitles") == "YES"
 }
