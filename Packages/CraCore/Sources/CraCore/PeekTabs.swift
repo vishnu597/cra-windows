@@ -8,10 +8,11 @@ extension SidebarStore {
     /// tab (Arc), otherwise where new tabs go. With backgroundTabsBelowCurrent on, background
     /// tabs go after the earlier tabs it opened. A background tab is left unread.
     @discardableResult
-    public func openLinkTab(_ url: String, from source: UUID?, inBackground background: Bool, window: UUID? = nil) -> SidebarItem {
-        let space = source.flatMap { spaceID(ofItem: $0) }
+    public func openLinkTab(_ url: String, from source: UUID?, inBackground background: Bool, window: UUID? = nil,
+                            afterEarlierLinks: Bool? = nil, sourceSpace: UUID? = nil) -> SidebarItem {
+        let space = sourceSpace ?? source.flatMap { spaceID(ofItem: $0) }
         let slot = source.flatMap {
-            linkTabSlot(below: $0, afterEarlierLinks: background && settings.backgroundTabsBelowCurrent)
+            linkTabSlot(below: $0, afterEarlierLinks: afterEarlierLinks ?? (background && settings.backgroundTabsBelowCurrent))
         }
         return createTab(url: url, in: space, select: !background, parent: slot?.parent, index: slot?.index, window: window, referrer: source)
     }
