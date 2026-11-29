@@ -16,6 +16,10 @@ final class BottomBar: UIView {
 
     enum Mode { case page, tabs }
     var mode: Mode = .page { didSet { applyMode() } }
+    /// Over the empty home screen's dots: no slab, the buttons float as they do over the tab row.
+    var overBackdrop = false {
+        didSet { if overBackdrop != oldValue { applyMode() } }
+    }
     private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
     private let hairline = UIView()
     /// The white ring Arc Search draws round the menu button while its blocker tip points at it.
@@ -66,9 +70,12 @@ final class BottomBar: UIView {
         spacesButton.alpha = tabs ? visible : 0
         settingsButton.alpha = tabs ? visible : 0
         // Over the switcher the bar has no slab of its own: the buttons float on the backdrop,
-        // tinted with its lavender (Arc Search: pill #dfddf2, circles #f0effd on #fcfafd).
-        blur.alpha = tabs ? 0 : visible
-        pill.backgroundColor = tabs ? Palette.switcherPillFill : Palette.barControlFill
+        // tinted with its lavender (Arc Search: pill #dfddf2, circles #f0effd on #fcfafd). The
+        // empty home screen's bar floats the same way.
+        let floats = tabs || overBackdrop
+        blur.alpha = floats ? 0 : visible
+        pill.backgroundColor = tabs ? Palette.switcherPillFill : overBackdrop ? Palette.homeButtonFill : Palette.barControlFill
+        menuButton.backgroundColor = overBackdrop ? Palette.homeButtonFill : Palette.barControlFill
         pill.setSymbol("plus", pointSize: tabs ? 20.5 : 16, weight: .semibold)
         pill.glyphTint = tabs ? Palette.switcherGlyph : Palette.glyph
         spacesButton.glyphTint = Palette.switcherGlyph
@@ -96,7 +103,11 @@ final class BottomBar: UIView {
         let transforms = [tabsButton, menuButton, spacesButton, settingsButton].map(\.transform)
         [tabsButton, menuButton, spacesButton, settingsButton].forEach { $0.transform = .identity }
         tabsButton.frame = frames.tabs.insetBy(dx: -6, dy: -6)
-        pill.frame = frames.pill
+        // By bounds and centre, which its scale leaves alone: the bar is laid out again during a press, and a frame set
+        // while the pill was pressed in (BarButton) grew its bounds to make up for the scale, so it swelled back under
+        // the finger and puffed up past its size on a tap.
+        pill.bounds = CGRect(origin: .zero, size: frames.pill.size)
+        pill.center = CGPoint(x: frames.pill.midX, y: frames.pill.midY)
         menuButton.frame = frames.menu
         // The switcher's round buttons are 33.5 pt (IMG_1896), a little smaller than the page's
         // menu button.
@@ -156,7 +167,7 @@ final class BarButton: UIControl {
 
     override var isHighlighted: Bool {
         didSet {
-            PressHaptics.play(for: self, from: oldValue, to: isHighlighted)
+            PressHaptics.highlightChanged(for: self, from: oldValue, to: isHighlighted)
             UIView.animate(withDuration: isHighlighted ? 0.08 : 0.25, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
                 self.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.94, y: 0.94) : .identity
             }
@@ -178,6 +189,11 @@ final class BarButton: UIControl {
 final class TabStackButton: UIControl {
     private let back = UIImageView()
     private let front = UIImageView()
+    private var frontImage: UIImage?
+    private var showsFront = true
+    /// A page card that flew into the button, standing in for the front card until a snapshot
+    /// takes its place.
+    private var keptFront: UIView?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -204,16 +220,50 @@ final class TabStackButton: UIControl {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    /// The tab on screen in front, the one looked at before it behind.
+    /// The tabs the button previews: the previous tab in front, the one behind it under.
     func setSnapshots(front: UIImage?, back: UIImage?) {
-        self.front.image = front
+        frontImage = front
         self.back.image = back
+        // A picture of its own takes the slot back from a card that landed there.
+        if front != nil {
+            keptFront?.removeFromSuperview()
+            keptFront = nil
+            self.front.isHidden = false
+        }
+        self.front.image = showsFront ? frontImage : nil
     }
 
-    /// The card behind, unturned and in `view`'s coordinates: where the previous tab grows from
-    /// on a flick up.
-    func backCard(in view: UIView) -> CGRect {
-        guard let holder = back.superview else { return convert(bounds, to: view) }
+    /// Keeps the page card that flew into the button as the front picture, until a snapshot
+    /// takes its place. The card is already the size and shape of the slot.
+    func keepFrontCard(_ card: UIView) {
+        guard let holder = front.superview else { return }
+        keptFront?.removeFromSuperview()
+        card.transform = .identity
+        card.frame = holder.bounds
+        card.layer.cornerRadius = 5
+        holder.addSubview(card)
+        keptFront = card
+        front.isHidden = true
+    }
+
+    /// While a flick up has the front card's tab in hand, its frame is hidden too: the tab is
+    /// out of the button. It comes back when that tab returns to it.
+    func setFrontEmpty(_ empty: Bool) {
+        showsFront = !empty
+        if empty {
+            keptFront?.removeFromSuperview()
+            keptFront = nil
+            front.image = nil
+        } else {
+            front.image = frontImage
+        }
+        front.isHidden = empty
+    }
+
+    /// The card in front, unturned and in `view`'s coordinates: the previous tab, where a flick
+    /// up starts and where the page left behind lands.
+    func frontCard(in view: UIView) -> CGRect {
+        guard let holder = front.superview else { return convert(bounds, to: view) }
         let center = convert(holder.center, to: view)
         return CGRect(x: center.x - holder.bounds.width / 2, y: center.y - holder.bounds.height / 2,
                       width: holder.bounds.width, height: holder.bounds.height)
@@ -224,50 +274,25 @@ final class TabStackButton: UIControl {
         // Arc Search's stack, relative to the button's centre: a 26 pt card leaning left behind,
         // a 26.5 × 30 pt card leaning right in front, up and to the right of it.
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
-        for (card, size, offset, degrees) in [(back, CGSize(width: 26, height: 26), CGPoint(x: 1, y: 5.5), CGFloat(-14)),
-                                              (front, CGSize(width: 26.5, height: 30), CGPoint(x: 15.5, y: -4.5), 8)] {
+        for (card, size, offset, angle) in [(back, CGSize(width: 26, height: 26), CGPoint(x: 1, y: 5.5), -14 * CGFloat.pi / 180),
+                                            (front, CGSize(width: 26.5, height: 30), CGPoint(x: 15.5, y: -4.5), MobileMotion.frontCardTilt)] {
             guard let holder = card.superview else { continue }
             holder.transform = .identity
             holder.bounds = CGRect(origin: .zero, size: size)
             holder.center = CGPoint(x: center.x + offset.x, y: center.y + offset.y)
             card.frame = holder.bounds
-            holder.transform = CGAffineTransform(rotationAngle: degrees * .pi / 180)
+            holder.transform = CGAffineTransform(rotationAngle: angle)
         }
     }
 
     override var isHighlighted: Bool {
         didSet {
-            PressHaptics.play(for: self, from: oldValue, to: isHighlighted)
+            PressHaptics.highlightChanged(for: self, from: oldValue, to: isHighlighted)
             alpha = isHighlighted ? 0.6 : 1
         }
     }
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         bounds.insetBy(dx: -6, dy: -6).contains(point)
-    }
-}
-
-/// Arc Search's ticks under a finger on the bar's buttons (MobilePressHaptics, #675): a light one as the finger comes
-/// down, a soft one as it lets go. iOS leaves them out when System Haptics is off. With `-CraCountHaptics YES` a
-/// button also counts the ticks it played in its accessibility value ("ticks 2"), for a UI test: the simulator plays none.
-@MainActor
-enum PressHaptics {
-    private static let counts = LaunchOptions.value("CraCountHaptics") == "YES"
-    private static let press = UIImpactFeedbackGenerator(style: .light)
-    private static let release = UIImpactFeedbackGenerator(style: .soft)
-
-    static func play(for control: UIControl, from was: Bool, to now: Bool) {
-        guard let id = control.accessibilityIdentifier, MobilePressHaptics.barButtons.contains(id),
-              let tick = MobilePressHaptics.tick(from: was, to: now) else { return }
-        switch tick {
-        case .press:
-            press.impactOccurred()
-            release.prepare()
-        case .release:
-            release.impactOccurred()
-        }
-        guard counts else { return }
-        let played = control.accessibilityValue.flatMap { Int($0.split(separator: " ").last ?? "") } ?? 0
-        control.accessibilityValue = "ticks \(played + 1)"
     }
 }

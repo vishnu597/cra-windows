@@ -116,6 +116,13 @@ final class WindowList: BrowserWindowHost {
         let frame = TabTearOff.frame(width: size.width, height: size.height, droppedAtX: Double(x), y: Double(y),
                                      workArea: area, scale: source.scale)
         let session = store.addBlankWindow(frame: frame.string)
+        // Pinned tabs (favorites included) stay in their space with their live page. Arc and the
+        // Mac open a copy in the new Blank Window; only a Today tab moves (upstream #219).
+        if TabTearOff.copiesTab(pinned: store.isPinned(id)) {
+            store.copyToBlankWindow(id, window: session.id)
+            open(session, frame: frame, newWindow: false)?.activate()
+            return
+        }
         store.moveToBlankWindow(id, window: session.id)
         // Handed over before the new window makes a page of its own for the tab.
         let page = source.releasePage(id)
@@ -142,6 +149,9 @@ final class WindowList: BrowserWindowHost {
 
     func windowDidClose(_ window: BrowserWindow) {
         windows.removeAll { $0 === window }
+        // Standalone sessions always end, even when this was the last on-screen window. A normal
+        // session may still be kept in the store while Cra has no browser window open.
+        if window.isStandalone { store.removeWindow(window.windowID) }
         guard !windows.isEmpty else {
             if window.isIncognito { cra_cef_end_incognito_session() }
             // The last window: Cra quits and the session stays for the next launch, once no
@@ -152,7 +162,7 @@ final class WindowList: BrowserWindowHost {
         // The last normal window keeps its session while private ones stay open, so the next
         // launch still has it; any other ends (an incognito one's tabs go with it).
         // A Blank Window's session goes with it, its space too (SidebarStore.removeWindow).
-        if window.isStandalone || windows.contains(where: { !$0.isStandalone }) {
+        if !window.isStandalone, windows.contains(where: { !$0.isStandalone }) {
             store.removeWindow(window.windowID)
         }
         if window.isIncognito, !windows.contains(where: \.isIncognito) {

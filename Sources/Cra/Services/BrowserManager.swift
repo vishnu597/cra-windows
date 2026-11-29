@@ -59,11 +59,15 @@ final class TabRuntime {
     var sleepHold: TabSleepPolicy.Hold?
     /// Whether this page's DevTools are open, closing or asked for (DevToolsToggle).
     var devTools = DevToolsToggle()
+    /// What its DevTools frontend is asked once it is up, and when it takes the keys (CraCore DevToolsFrontendCalls).
+    var devToolsCalls = DevToolsFrontendCalls()
     /// Loads of an extension's page Chromium blocked because the extension wasn't up yet
     /// (ExtensionPageRetry); back to 0 once a page loads.
     var extensionPageRetries = 0
     /// Which ask of the page for its next Widevine request is the live one (BrowserManager.watchProtectedVideo).
     var protectedVideoWatch: UInt = 0
+    /// Which ask of the page for its next Widevine failure is the live one (BrowserManager.watchWidevineFailure).
+    var widevineFailureWatch: UInt = 0
     /// The page is on its way to WebKit for a protected video (its sign-in is being copied).
     var movingToWebKit = false
     /// The next of those loads (LiveScheduler runs work only while its handle is kept).
@@ -110,6 +114,8 @@ protocol BrowserManagerDelegate: AnyObject {
     func browserManagerDevToolsHost(for tabID: UUID) -> NSView?
     /// A DevTools pane appeared or closed; the shell decides whether to show the dock.
     func browserManagerDevToolsChanged()
+    /// The tab's DevTools take the keys: they opened, or a command keeps them shown (DevToolsFrontendCalls).
+    func browserManagerDevToolsTakeKeys(_ tabID: UUID)
     /// A call's tab sharing changed on one of the pages (CraBrowser.isBeingShared, canShareInstead).
     func browserManagerTabSharingChanged()
     /// Chrome's docked frontend moved its page placeholder (streamed while its splitter is dragged).
@@ -385,7 +391,14 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
             host.parent?.removeChildWindow(host)
             host.orderOut(nil)
         }
-        rt.browser.containerView.removeFromSuperview()
+        // A WebKit page in (or on its way into) its own full screen keeps its view where it is: taken out of the
+        // window then, WebKit's full-screen controller went with an entry pending and WebKit trapped. Closing,
+        // WebKitBrowser takes it down once WebKit is out; moving, the new window's add() takes it.
+        if PageEngines.isInOwnFullscreen(rt.browser) {
+            rt.browser.containerView.isHidden = true
+        } else {
+            rt.browser.containerView.removeFromSuperview()
+        }
         delegate?.browserManagerDevToolsChanged()
         return rt
     }
@@ -395,7 +408,9 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     }
 
     /// Show several tabs at once (split view); `focused` gets keyboard focus.
-    func show(_ tabIDs: [UUID], focused: UUID?, focus: Bool) {
+    /// `autoPictureInPicture` false: the pages going out of sight don't open their automatic Picture in Picture
+    /// (another space came on screen, #703).
+    func show(_ tabIDs: [UUID], focused: UUID?, focus: Bool, autoPictureInPicture: Bool = true) {
         let started = Perf.now()
         let previousFocus = visibleTabID
         let newSet = Set(tabIDs)
@@ -405,7 +420,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
             saveHistory(previous)
             if tabIDs.contains(where: { !visibleTabIDs.contains($0) && isSplitCopy($0, of: previous) }) {
                 hibernate(previous)
-            } else {
+            } else if autoPictureInPicture {
                 leaveTab(previous)
             }
         }
@@ -1655,6 +1670,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         log(id, "loaded \(site(url, id, browser)) (HTTP \(statusCode))")
         if statusCode != 0 { runtimes[id]?.extensionPageRetries = 0 }
         watchProtectedVideo(id, browser)
+        watchWidevineFailure(id, browser)
         guard !browser.isIncognito else { return }
         // The profile's extensions are up: imported Web Store copies become store installs (#203).
         ExtensionStore.shared.installFromWebStore(using: browser, profile: store.profileDirectoryName(item: id))
@@ -1698,7 +1714,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         guard let rt = runtimes[id], rt.toolbarSamplePending, !rt.discarded, visibleTabIDs.contains(id) else { return }
         rt.toolbarSamplePending = false
         let revision = rt.navigationRevision
-        ToolbarSampler.sample(rt.browser) { [weak self, weak rt] hex in
+        ToolbarSampler.sample(rt.browser, background: { [weak rt] in rt?.backgroundColor }) { [weak self, weak rt] hex in
             // A reading that lands after the page moved on isn't the new page's colour.
             guard let self, let rt, self.runtimes[id] === rt, rt.navigationRevision == revision, !rt.browser.isLoading else { return }
             self.browser(rt.browser, didReportThemeColor: hex)
@@ -1929,6 +1945,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         PageEngines.videoPages.navigated(tab: id, to: url, sites: PageEngines.sites)
         delegate?.browserManagerProtectedVideoPromptChanged(id)
         watchProtectedVideo(id, browser)
+        watchWidevineFailure(id, browser)
     }
 
     /// Asks a mixed site's Chromium page to answer when it next asks for Widevine
@@ -2037,15 +2054,80 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     /// An incognito page's go to the incognito session's throwaway store and nowhere else. Which
     /// cookies: ProtectedVideoHandoff.cookies. A copy that fails moves the page all the same.
     private func copySignIn(of mixed: MixedMediaSite, from browser: CraBrowser, tab id: UUID, then: @escaping () -> Void) {
+        copyCookies(named: mixed.host, from: browser, tab: id, then: then) { ProtectedVideoHandoff.cookies(fromProtocolAnswer: $0, for: mixed) }
+    }
+
+    /// The cookies `select` takes from the page's Chromium profile go to the same profile's WebKit
+    /// store (an incognito page's to the incognito session's throwaway store), then `then`.
+    private func copyCookies(named name: String, from browser: CraBrowser, tab id: UUID, then: @escaping () -> Void,
+                             select: @escaping (String) -> [HTTPCookie]) {
         let incognito = browser.isIncognito
         let profilePath = incognito ? nil : store.profilePath(item: id)
         browser.sendDevToolsMethod("Network.getAllCookies", params: "{}") { [weak self] result, error in
             DispatchQueue.main.async {
-                let cookies = ProtectedVideoHandoff.cookies(fromProtocolAnswer: result ?? "", for: mixed)
-                self?.log(id, "copies \(cookies.count) cookies of \(incognito ? "(incognito)" : mixed.host) to WebKit\(error.map { " (\($0))" } ?? "")")
+                let cookies = select(result ?? "")
+                self?.log(id, "copies \(cookies.count) cookies of \(incognito ? "(incognito)" : name) to WebKit\(error.map { " (\($0))" } ?? "")")
                 WebKitStores.add(cookies, profilePath: profilePath, incognito: incognito, done: then)
             }
         }
+    }
+
+    // MARK: Widevine that fails (docs/protected-media.md)
+
+    /// Asks a Chromium page whose site may move (ProtectedMediaSites.movesWhenWidevineFails) to
+    /// answer when Widevine fails there (PageScript.widevineFailure): an answer left waiting in the
+    /// page, so nothing polls. Asked again whenever the page's address changes or it finishes
+    /// loading; a newer ask takes an older one's place, and a page that navigates away ends its own.
+    private func watchWidevineFailure(_ id: UUID, _ browser: CraBrowser) {
+        guard let rt = runtimes[id], rt.browser === browser, !(browser is NativePage), PageEngines.engine(of: browser) == .chromium,
+              PageEngines.sites.movesWhenWidevineFails(at: browser.currentURL, choices: PageEngines.choices, incognito: browser.isIncognito)
+        else { return }
+        rt.widevineFailureWatch &+= 1
+        let watch = rt.widevineFailureWatch
+        let params = Self.jsonObjectString(["expression": PageScript.widevineFailure, "returnByValue": true, "awaitPromise": true])
+        browser.evaluate(inIsolatedWorld: PageScript.world, params: params) { [weak self, weak browser] result, _ in
+            let failedAt = Self.stringResult(result) ?? ""
+            DispatchQueue.main.async {
+                guard let self, let browser, let rt = self.runtimes[id], rt.browser === browser, rt.widevineFailureWatch == watch,
+                      !failedAt.isEmpty else { return }
+                self.widevineFailed(id, browser, at: failedAt)
+            }
+        }
+    }
+
+    /// Widevine failed on the page while it was at `failedAt`: the site plays in Safari's engine
+    /// from now on, and the page moves there. The "plays with Safari's engine" toast tells the
+    /// user when it shows; the Site Control Center's switch takes the site back for good.
+    private func widevineFailed(_ id: UUID, _ browser: CraBrowser, at failedAt: String) {
+        let url = browser.currentURL
+        // It went to another site since, or the site was chosen meanwhile.
+        guard URL(string: failedAt)?.host?.lowercased() == URL(string: url)?.host?.lowercased(),
+              PageEngines.sites.movesWhenWidevineFails(at: url, choices: PageEngines.choices, incognito: browser.isIncognito) else { return }
+        log(id, "Widevine failed on \(site(url, id, browser)): moves the site to Safari's engine")
+        moveSiteToSafariEngine(id, url: url)
+    }
+
+    /// The Site Control Center's switch turned on, or Widevine that failed: `url`'s site plays in
+    /// WebKit from now on (PageEngines.choose), and the tab's page opens there at its address,
+    /// signed in. The cookies the page sends go to the profile's WebKit store first
+    /// (ProtectedVideoHandoff.cookies(forPageAt:)); a copy that fails or takes over 2 seconds
+    /// moves the page all the same.
+    func moveSiteToSafariEngine(_ id: UUID, url: String) {
+        PageEngines.choose(.webKit, for: url)
+        guard let rt = runtimes[id], !rt.movingToWebKit, PageEngines.engine(of: rt.browser) == .chromium,
+              PageEngines.engine(for: rt.browser.currentURL, tab: id) == .webKit else { return reopenInItsEngine(id) }
+        let browser = rt.browser
+        rt.movingToWebKit = true
+        var moved = false
+        let move = { [weak self, weak rt] in
+            guard !moved else { return }
+            moved = true
+            rt?.movingToWebKit = false
+            guard let self, self.runtimes[id]?.browser === browser else { return }
+            self.reopenInItsEngine(id)
+        }
+        copyCookies(named: site(url, id, browser), from: browser, tab: id, then: move) { ProtectedVideoHandoff.cookies(fromProtocolAnswer: $0, forPageAt: url) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: move)
     }
 
     /// The tab's page closes and opens again at `url`, in the engine the address gets, on screen
@@ -2105,11 +2187,20 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     /// (DevToolsToggle.Command).
     func runDevTools(_ command: DevToolsToggle.Command) {
         guard let rt = visibleRuntime else { return }
+        let open = rt.devTools.state == .open
         let (effect, frontend) = rt.devTools.run(command)
         // A press made while DevTools close is done when they reopen (DevToolsToggle.didClose),
         // one made while they open once the frontend is up.
-        rt.browser.devToolsAction = frontend
+        let (engineAction, now) = rt.devToolsCalls.command(frontend, shows: effect == .show || effect == .frontend, frontendUp: open)
+        rt.browser.devToolsAction = engineAction
         perform(effect, on: rt)
+        take(now, on: rt)
+    }
+
+    /// Runs a DevToolsFrontendCalls step in the page's frontend.
+    private func take(_ step: DevToolsFrontendCalls.Step, on rt: TabRuntime) {
+        if let script = step.script { rt.browser.executeJavaScript(script, inDevTools: true) }
+        if step.takesKeys, let id = tabID(of: rt.browser) { delegate?.browserManagerDevToolsTakeKeys(id) }
     }
 
     private func perform(_ effect: DevToolsToggle.Effect, on rt: TabRuntime) {
@@ -2148,8 +2239,16 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     }
 
     func browser(_ browser: CraBrowser, devToolsShowsPanel panel: String) {
-        guard let id = tabID(of: browser) else { return }
-        runtimes[id]?.devTools.didShowPanel(panel)
+        guard let id = tabID(of: browser), let rt = runtimes[id] else { return }
+        let first = rt.devTools.panel == nil
+        rt.devTools.didShowPanel(panel)
+        // A closing frontend's report is dropped (DevToolsToggle.didShowPanel).
+        guard rt.devTools.state == .open || rt.devTools.state == .opening else { return }
+        take(rt.devToolsCalls.frontendShowsPanel(first: first), on: rt)
+    }
+
+    func browserDevToolsWantsKeys(_ browser: CraBrowser) {
+        if let id = tabID(of: browser) { delegate?.browserManagerDevToolsTakeKeys(id) }
     }
 
     /// CEF's window for the visible tab's DevTools, if any.
