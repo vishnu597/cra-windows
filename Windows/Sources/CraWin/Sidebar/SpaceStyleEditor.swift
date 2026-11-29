@@ -433,8 +433,9 @@ final class SpaceStyleEditorView {
             grow.centerX = 12
             grow.centerY = 12
             dot.renderTransform = grow
-            b.pointerEntered.addHandler { [weak grow] _, _ in Self.scale(grow, hovered: true) }
-            b.pointerExited.addHandler { [weak grow] _, _ in Self.scale(grow, hovered: false) }
+            // XAML retains the COM transform, not its Swift wrapper. The handlers keep the wrapper alive.
+            b.pointerEntered.addHandler { [grow] _, _ in Self.scale(grow, hovered: true) }
+            b.pointerExited.addHandler { [grow] _, _ in Self.scale(grow, hovered: false) }
             // Arc: "Set space color to Catalog color: … ColorPickerBrandN".
             try? AutomationProperties.setName(b, "Set space color to \(page.name(i))")
             swatches.children.append(b)
