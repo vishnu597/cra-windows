@@ -4,8 +4,8 @@ Every feature of the Mac app, what the Windows app has of it, and where the code
 can share lives. The goal is the Mac app's features on Windows, built on the Mac's own logic:
 what decides something goes in CraCore once and both shells call it (CLAUDE.md, rule 1).
 
-<!-- upstream-reviewed: ff4f6d6c -->
-Upstream reviewed through **ff4f6d6c** (VictorKildahl/cra main, 26 Nov 2026), every commit triaged
+<!-- upstream-reviewed: 5dd4f318 -->
+Upstream reviewed through **5dd4f318** (VictorKildahl/cra main, 27 Nov 2026), every commit triaged
 under Waiting in upstream (sync #26: 16 commits after 15ae9afc). The Windows gaps below remain explicit rather
 than inheriting the Mac's status.
 
@@ -1016,6 +1016,45 @@ PR #791 rewrote the Mac's `BlockLists` (filter syntax, element hiding, Chromium'
 | 30180333 | Scenarios: a # with text after it stays in the line | Mac scenarios. ➖ |
 | 6050f766, ff4f6d6c | Code of Conduct, GOVERNANCE.md and sponsors; the Easels row says sharing is done | Docs. ➖ |
 | 4d2ea6c5, eafab001, b07dd235, b87b2992, f585c45b, b4bf27aa, 8ad61794, 9ddb4820, 87880b1a, 009da696, e7fbc60c, 8c92063a, 77bf41b7, 1b5404d3, 30ce8f58, f3b83f4b, e5d87b3a, b91b7f1b | iPhone: the tab bar rides the finger and takes the page's colour (PR #814, `MobileChrome`), a lone tab's card is centred (#816), share sheet names (#829), version 0.1.3 | iPhone. ➖ |
+
+### Sync #37: 92 commits after ff4f6d6c, through 5dd4f318
+
+Upstream has 200 new commits; this sync takes the first 92, and #38 takes the rest. Changes to the fork's CraCore copies were ported by hand:
+- **SidebarStore.** `selectTab(_:in:window:)` takes the space a shared Favorite returns to (#843), and `closeSuccessor(ofDeselectedFavorite:window:)` is `public` (#870).
+- **KeyBindingDefaults.** It has Clear Site Data and Refresh (`clearSiteData`), with no Windows key and a description (#853).
+- **ChromiumImport.** `isProfileFolder` knows Crest's `Crest-<id>` folders (#688).
+- **SiteDataClearing.** Upstream's new CraCore type replaces the fork's. Windows' `request(url:cookies:)` is now an extension over `plan`.
+- **Link tabs.** `BrowserManager.openLinkTab` still goes through the shared `SidebarStore.openLinkTab`, and it marks the tab for Air Traffic Control (#868).
+- **Portability.** The CoreGraphics imports in `CaptureEditorLayout`, `LittlePageHealth`, `MobileNewTabDrawer`, `MobileSpaceBar` and their tests are guarded. `AppIconCatalogTests` runs on macOS only, because it calls `xcrun`.
+
+| Commits | What | Windows |
+|---|---|---|
+| f9eb6a06, ab90edf1, 7893fcca, 033daad7, f5352bdf, a8c59028, 251377e6, a4409536, 1f1318a4, 02613c0c, 7e692ac1, 5a09db87, 934e770a, cf5bd9ac | Filter lists: groups in Advanced (`FilterListGroupCard.swift`), rule counts (`BlockListCounts`), collapsed ad slots and `:has` rules (`FilterConditions`), scroll unlocks, scriptlets and procedural hiding (`Scriptlets`, `ProceduralHiding`, `FilterPageScripts.swift`); the filter helper is hidden from chrome://extensions (#827, #845, #849, #861) | Block lists row. Windows has domain lists only. 🟡 |
+| 6323a69c, 4860e908 | Settings ▸ Privacy: DNS over HTTPS menu with each provider's endpoint (`DNSProviderMenu.swift`, #826, #133) | Privacy settings row. ❌ |
+| 88962e0f | Site menu: Clear Site Data and Refresh (#853, `SiteDataClearing`, `SiteMoreMenu`) | Site Control Center row. Windows' More menu still has only Arc's two clears. ❌ |
+| 0415f990, 45e01a62 | Page zoom: ⌘0 undoes a pinch, ⌘+ ⌘− take Chrome's steps, and a toast shows the percentage (#825, #856, `PageZoomSteps`, `PageZoom.swift`) | Zoom row. ❌ |
+| 28124a4a, 1ab3489b, b35c1585, 40a3f029, b1e53587, 0b3d5263, 7e64961a, 14c9cdd6 | Capture in Little Windows (#835) and Capture ▸ Edit, Arc's image editor (#851, `CaptureEditor.swift`, `CaptureEditing.swift`, `CaptureEditorLayout`); the ring stays Arc's on dark pages (#850) | Capture row. ❌ |
+| 32975e53, d93a0a28 | Import: Crest (#688, `CrestImporter.swift`), and the picked browser's plan is read off the main thread (#836, `ImportPlanLoader.swift`) | Import row. Windows has no Crest (it's Mac only). ➖ |
+| 103dc52d, 8d869b37 | Settings ▸ Extensions: Remove… opens the page in a profile that has it (#842); 1Password reaches its app (#847, `KnownNativeHosts`) | Extensions row. ❌ |
+| 11261806, c4d020e6 | Air Traffic Control: a link's new tab follows it to its space (#868), and a routed address counts in its profile (#864, `TypedDestination`) | Air Traffic Control row. ❌ |
+| 0f1f589c, d02a88a1, f84c345d | Favorites: repeated ⌘W walks back through the Favorites visited before (#870); ⌘W deselects a Favorite (#841); Picture in Picture returns to the origin space (#843) | Favorites row. The shared store does it; Windows' ⌘W path doesn't call it yet. ❌ |
+| 86709835, 70c30c1a | Player with artwork: a slim sidebar player bar, and the og:image when there's no artwork (`NowPlayingIsland`, `NowPlayingIsland.swift`, `NowPlayingArtwork.swift`) | Media row. ❌ |
+| 910de8dc | Task Manager opens with no tab in front, and End task ends a frozen page (`TaskManagerAccess.swift`, `ChromeCommandPages`) | Task Manager row. ❌ |
+| 8dc78b5b | Agents: how long the agent stays on screen, and its face only while out of sight (discussions #862, #579) | Agents row (❌ on Windows). ➖ |
+| c040b67e | GitHub live folder: hover a pull request for its checks (#837, `PullRequestPreview`) | Live folders row. ❌ |
+| b487fb95 | Sidebar: a dragged folder ticks the trackpad (#883, `SidebarReorderHaptics`) | macOS haptics. ➖ |
+| a305a27e | Sidebar: the toggle and ← → ↻ line up with the traffic lights (#876) | macOS traffic lights. ➖ |
+| 196e9da6 | Dialogs: a text field in a Cra dialog is focused and takes paste (#873) | Mac dialogs. ➖ |
+| 042eba0f, c0fda48c | Little Window: a page that comes up white is shown again (#848, `LittlePageHealth`); Chrome's occlusion checker is off on macOS 27 | macOS window server. ➖ |
+| 100600ae | Little Window: Open in <space> keeps the page (#852) | Little Windows row (test). ➖ |
+| 06f9cc64 | Crash: View ▸ Appearance after a favorite's preview closed its page | Mac crash fix. ➖ |
+| 30e41868, 10918cdc, 71034920, 93de8873, 9ee3c1ed, bc50ebc1, 5e6f762b, dac2433a, f8e6e3a6, ff3212ff, 62c94a7b, 28c96fae, 584809dc, a3ab8b12, 872f765f | Boosts: the Canvas fallback keeps a page's own background (#846); a page opened from a link, popup or redirect gets its boost (#869); gallery boosts for Fandom, MDN and YouTube | Boosts row. ❌ |
+| b2ef67f2, 17f720e7 | Tests: site searches take Tab in ⌘T, and added engines get keywords (#828, #854) | Command bar row (tests). ➖ |
+| ca5eb721, 3225cbae, 10315f57, 5b94eb58, 1c67580b | App icon: an Icon Composer icon with Dark, Clear and Tinted looks, built on Xcode 27 (#739, #863, #865, #884) | macOS Dock. ➖ |
+| 471a7ec4, 5dd4f318 | Extension popups: the #786 drag test runs on the visible screen, and Cra drags the popup by its title bar itself | Mac popup window. ➖ |
+| 00f061a9 | promises.lock update | Mac tests. ➖ |
+| 1fc63e6b, 1e1bb549, 825648c4, 5b40f971, a4ccfaf7, c80eb813, e5e20a0c, aae1579f, f682fc4b, 64f2ecb6, 0afd0713, 7371df1d, 3531073e, 6060665b, 508a5ae2, bfe9cb6f, 20427e71, af28f1c6, 95bbb4de | iPhone and iPad: Spaces sheets reach the edge (#839), switcher cards keep the top-left (#878), keyboard ⌘T and ⌘L (#867, `MobileKeyCommands`), the search sheet grows from the tab bar (#875, `MobileNewTabDrawer`), the Spaces icon bar scrolls (#885, `MobileSpaceBar`) | iPhone. ➖ |
+| (engine) | `ChromiumStartFeatures` holds the Chrome features Cra starts with (the occlusion shutoff, #848) | Windows starts CEF with its own switches. ➖ |
 
 ## Keeping this current
 
