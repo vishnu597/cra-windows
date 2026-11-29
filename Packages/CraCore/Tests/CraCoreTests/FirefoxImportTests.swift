@@ -211,4 +211,114 @@ struct FirefoxImportTests {
         #expect(plan.spaces[0].pinned.map(\.pageTitle) == ["Docs", "Reading", "Bookmarks Menu"])
         #expect(plan.spaces[0].today.map(\.url) == ["https://b.example", "https://c.example", "http://d.example"])
     }
+    @Test func zensFaviconsComeFromFaviconsSqlite() throws {
+        let folder = ImportedItem(pageTitle: "F", isFolder: true, children: [ImportedItem(pageTitle: "B", url: "https://B.example/x")])
+        var spaces = [ImportedSpace(title: "One", emoji: "1", favorites: [ImportedItem(pageTitle: "A", url: "https://a.example")],
+                                    pinned: [folder], today: [ImportedItem(pageTitle: "Kept", url: "https://none.example", faviconPath: "/old.png")]),
+                      ImportedSpace(title: "Two", emoji: "2", today: [ImportedItem(pageTitle: "A again", url: "https://a.example/page")])]
+        #expect(FirefoxFavicons.hosts(in: spaces) == ["a.example", "b.example", "none.example"], "lowercased, once, folders included")
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        #expect(FirefoxFavicons.write(hosts: ["none.example"], into: dir, bitmapsOnly: true) { _ in [] }.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: dir.path), "no folder without an icon")
+        let icons = ["a.example": Data([1, 2, 3]), "b.example": Data([4, 5])]
+        let files = FirefoxFavicons.write(hosts: FirefoxFavicons.hosts(in: spaces), into: dir, bitmapsOnly: true) { query in
+            if query.contains("p.page_url") {
+                return [["page_url": "https://a.example/", "id": Int64(1), "width": Int64(32)],
+                        ["page_url": "https://b.example/", "id": Int64(2), "width": Int64(16)]]
+            }
+            return [["id": Int64(1), "data": icons["a.example"]!], ["id": Int64(2), "data": icons["b.example"]!]]
+        }
+        #expect(Set(files.keys) == ["a.example", "b.example"])
+        let written = try files.mapValues { try Data(contentsOf: URL(fileURLWithPath: $0)) }
+        #expect(written == icons, "the bytes as Zen kept them")
+
+        FirefoxFavicons.attach(files, to: &spaces)
+        #expect(spaces[0].favorites[0].faviconPath == files["a.example"] && spaces[1].today[0].faviconPath == files["a.example"])
+        #expect(spaces[0].pinned[0].children[0].faviconPath == files["b.example"], "a tab in a folder")
+        #expect(spaces[0].today[0].faviconPath == "/old.png", "an icon it had stays when Zen has none")
+    }
+
+    /// Zen on Windows brings each tab's favicon from favicons.sqlite (the Mac's ZenImporter).
+    @Test func windowsBringsZensFavicons() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let folders = WindowsImportSource.Folders(local: root.appendingPathComponent("Local", isDirectory: true),
+                                                  roaming: root.appendingPathComponent("Roaming", isDirectory: true))
+        let zen = folders.roaming.appendingPathComponent("zen", isDirectory: true)
+        let profile = zen.appendingPathComponent("Profiles/abc.default-release", isDirectory: true)
+        try fm.createDirectory(at: profile, withIntermediateDirectories: true)
+        try Data("[Profile0]\nIsRelative=1\nPath=Profiles/abc.default-release\nDefault=1\n".utf8).write(to: zen.appendingPathComponent("profiles.ini"))
+        try Data().write(to: profile.appendingPathComponent("places.sqlite"))
+        let sessions = """
+            {"spaces":[{"uuid":"w","name":"Work","icon":"💼","position":1}],
+             "tabs":[{"zenEssential":true,"entries":[{"url":"https://mail.example","title":"Mail"}]},
+                     {"pinned":true,"zenWorkspace":"w","entries":[{"url":"https://board.example","title":"Board"}]}]}
+            """
+        try Self.mozLz4(sessions).write(to: profile.appendingPathComponent("zen-sessions.jsonlz4"))
+        let source = try #require(WindowsImportSource.available(in: folders).first)
+        #expect(source.id == "zen")
+
+        let icons = root.appendingPathComponent("icons", isDirectory: true)
+        var asked: [String] = []
+        let plan = try source.plan(in: folders, sqlite: { file, query in
+            asked.append(file.lastPathComponent)
+            guard file.lastPathComponent == "favicons.sqlite" else { return [] }
+            if query.contains("p.page_url") { return [["page_url": "http://mail.example:8080/", "id": Int64(1), "width": Int64(32)]] }
+            return [["id": Int64(1), "data": Data([9, 9])]]
+        }, iconFolder: icons)
+        #expect(asked.filter { $0 == "favicons.sqlite" }.count == 2, "one metadata pass and one lookup of the chosen icons")
+        let mail = try #require(plan.spaces.first?.favorites.first)
+        let path = try #require(mail.faviconPath)
+        let bytes = try Data(contentsOf: URL(fileURLWithPath: path))
+        #expect(path.hasPrefix(icons.path) && bytes == Data([9, 9]))
+        #expect(plan.spaces[0].pinned.first?.faviconPath == nil, "a site Zen has no icon for")
+    }
+
+    @Test func faviconLookupUsesWebHostsAndLargestSupportedIcons() {
+        let metadata: [[String: Any]] = [
+            ["page_url": "http://a.example:8080/page", "id": Int64(1), "width": Int64(16)],
+            ["page_url": "https://www.a.example/other", "id": Int64(2), "width": Int64(64)],
+            ["page_url": "https://a.example/", "id": Int64(3), "width": Int64(65535)],
+            ["page_url": "https://b.example:443/", "id": Int64(4), "width": Int64(32)],
+            ["page_url": "https://sibling.b.example/", "id": Int64(5), "width": Int64(128)],
+            ["page_url": "ftp://b.example/", "id": Int64(6), "width": Int64(256)],
+            ["page_url": "https://bad.example/", "width": Int64(32)]
+        ]
+        let images = (1...6).map { ["id": Int64($0), "data": Data([UInt8($0)])] as [String: Any] }
+        var queries: [String] = []
+        let bitmaps = FirefoxFavicons.read(hosts: ["a.example", "www.b.example", "bad.example"], bitmapsOnly: true) { query in
+            queries.append(query)
+            return query.contains("p.page_url") ? metadata : images
+        }
+        #expect(bitmaps == ["a.example": Data([2]), "www.b.example": Data([4])], "HTTP, ports and either www. name work without accepting a sibling or non-web page")
+        #expect(queries.count == 2 && queries.last == "SELECT id, data FROM moz_icons WHERE id IN (2,4)", "scan unindexed page addresses once and load only selected icons")
+        let all = FirefoxFavicons.read(hosts: ["a.example"], bitmapsOnly: false) { $0.contains("p.page_url") ? metadata : images }
+        #expect(all == ["a.example": Data([3])], "the Mac can draw the widest SVG")
+        #expect(FirefoxFavicons.names(of: "www.a.example") == ["www.a.example", "a.example"])
+        #expect(FirefoxFavicons.webHost("HTTPS://A.example:443/page") == "a.example")
+        #expect(FirefoxFavicons.webHost("file:///a.example") == nil)
+        #expect(FirefoxFavicons.read(hosts: [], bitmapsOnly: true) { _ in Issue.record("empty hosts must not read a database"); return [] }.isEmpty)
+    }
+
+    @Test func faviconPlansKeepTheirFilesAndExistingTabIcons() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        func files(_ byte: UInt8) -> [String: String] {
+            FirefoxFavicons.write(hosts: ["a.example"], into: root, bitmapsOnly: true) { query in
+                query.contains("p.page_url") ? [["page_url": "https://a.example/", "id": Int64(1), "width": Int64(32)]] : [["id": Int64(1), "data": Data([byte])]]
+            }
+        }
+        let first = try #require(files(1)["a.example"])
+        let second = try #require(files(2)["a.example"])
+        #expect(first != second, "two plans must not overwrite icons a pending import still owns")
+        #expect(try Data(contentsOf: URL(fileURLWithPath: first)) == Data([1]))
+        #expect(try Data(contentsOf: URL(fileURLWithPath: second)) == Data([2]))
+        var spaces = [ImportedSpace(title: "One", emoji: "1", favorites: [ImportedItem(pageTitle: "Own icon", url: "https://a.example", faviconPath: "/own.png")])]
+        FirefoxFavicons.attach(["a.example": first], to: &spaces)
+        #expect(spaces[0].favorites[0].faviconPath == "/own.png", "the tab's own icon takes precedence, as on the Mac")
+    }
+
 }
