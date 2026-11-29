@@ -122,11 +122,13 @@ final class TabSwitcherView: UIView, UIGestureRecognizerDelegate {
         guard screen.width > 0 else { return }
         let bottom = pageBottom ?? screen.height
         let expandedIndex = cards.firstIndex { $0.tabID == expandedID }
+        let centring = MobileTabCarousel.endCentring(position: position, count: cards.count)
         var frames: [(frame: CGRect, placement: MobileTabCarousel.Placement)] = []
         var fills: [CGFloat] = []
         for (index, card) in cards.enumerated() {
             let relative = CGFloat(index) - position
-            let placement = MobileTabCarousel.placement(relative: relative, in: screen, sideInsets: sideInsets, alone: cards.count == 1)
+            let placement = MobileTabCarousel.placement(relative: relative, in: screen, sideInsets: sideInsets,
+                                                        alone: cards.count == 1, centring: centring)
             var frame = placement.frame
             frame = frame.insetBy(dx: frame.width * (1 - placement.scale) / 2, dy: frame.height * (1 - placement.scale) / 2)
             if row.isThrown(card.tabID) {
@@ -277,7 +279,7 @@ final class TabCardView: UIView {
         clip.layer.cornerCurve = .continuous
         clip.backgroundColor = Palette.dynamic(light: .white, dark: Palette.rgb(0x2a2a2e))
         addSubview(clip)
-        picture.contentMode = .scaleAspectFill
+        picture.contentMode = .scaleToFill
         clip.addSubview(picture)
         dimmer.backgroundColor = Palette.rgb(0x1a1a3a)
         dimmer.alpha = 0
@@ -340,7 +342,8 @@ final class TabCardView: UIView {
         // tab grows its band back with it.
         let cardBand = bandHeight * frame.width / max(1, screen.width) * fill
         band.frame = CGRect(x: 0, y: 0, width: frame.width, height: cardBand)
-        picture.frame = CGRect(x: 0, y: cardBand, width: frame.width, height: max(0, frame.height - cardBand))
+        let area = CGRect(x: 0, y: cardBand, width: frame.width, height: max(0, frame.height - cardBand))
+        picture.frame = MobileTabCarousel.pictureFrame(image: picture.image?.size ?? .zero, in: area)
         dimmer.frame = clip.bounds
         dimmer.alpha = dim
         // Rounded in the row, square where it meets the page's content at the band's bottom.

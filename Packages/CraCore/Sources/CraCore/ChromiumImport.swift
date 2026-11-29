@@ -41,9 +41,9 @@ public enum ChromiumImporter {
         return out
     }
 
-    /// Chrome's "Default" and "Profile <n>" (Ardia's "Profile <id>"), and Yab's "space-<id>".
+    /// Chrome's "Default" and "Profile <n>" (Ardia's "Profile <id>"), Yab's "space-<id>" and Crest's "Crest-<id>".
     public static func isProfileFolder(_ name: String) -> Bool {
-        name == "Default" || name.hasPrefix("Profile ") || name.hasPrefix("space-")
+        name == "Default" || name.hasPrefix("Profile ") || name.hasPrefix("space-") || name.hasPrefix("Crest-")
     }
 
     /// Default first, then "Profile 2" before "Profile 10".

@@ -76,6 +76,10 @@ public enum KeyBindingDefaults {
             // Arc's command bar (1.171): "clear" lists both, cache first, with a trash glyph.
             KeyAction(id: "clearCache", name: "Clear Cache and Refresh", section: .view, shortcuts: [], symbol: "trash"),
             KeyAction(id: "clearCookies", name: "Clear Cookies and Refresh", section: .view, shortcuts: [], symbol: "trash"),
+            // Cra's (#853): everything this site keeps (storage, IndexedDB, service workers, cookies), then a reload
+            // past the cache. After Arc's two, so "clear" still lists Clear Cache first.
+            KeyAction(id: "clearSiteData", name: "Clear Site Data and Refresh", section: .view, shortcuts: [],
+                      triggers: ["clear storage", "clear local storage", "reset site", "site data"], symbol: "trash"),
             // Arc: View ▸ Developer ▸ "Turn on/off Developer Mode for this site" (⌃D).
             KeyAction(id: "toggleDeveloperMode", name: "Toggle Developer Mode for this Site", section: .view, shortcuts: [KeyChord("d", KeyChord.Modifiers.control)], triggers: ["developer mode", "dev mode"]),
             KeyAction(id: "resetZoom", name: "Zoom to Actual Size", section: .view, shortcuts: [KeyChord("0", cmd)], triggers: ["reset zoom"]),
@@ -371,6 +375,7 @@ public enum KeyBindingDefaults {
             "toggleDeveloperMode": [KeyChord("d", ctrlShift)],
             "clearCache": [],
             "clearCookies": [],
+            "clearSiteData": [],
             // Arc for Windows' Little Arc key. Where AltGr+N types a letter (Polish ń), Cra lets it
             // type (WinKeyboard.typesCharacter) and doesn't take it from other apps.
             "newLittleWindow": [KeyChord("n", ctrlAlt)],
@@ -491,6 +496,7 @@ public enum ShortcutDescriptions {
         "hardReload": "Reload the page, ignoring cached content.",
         "clearCache": "Clear the browser cache and reload the page.",
         "clearCookies": "Clear this site’s cookies and reload the page.",
+        "clearSiteData": "Clear everything this site stores and reload the page.",
         "toggleDeveloperMode": "Show the full URL and developer tools for this site.",
         "resetZoom": "Return the page to its actual size.",
         "zoomIn": "Make the page larger.",
