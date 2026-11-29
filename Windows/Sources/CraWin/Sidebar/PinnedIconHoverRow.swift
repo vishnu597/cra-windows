@@ -97,7 +97,8 @@ final class PinnedIconHoverRow {
         homeIcon.visibility = home ? .visible : .collapsed
         ownIcon.visibility = home ? .collapsed : .visible
         let shows = PinnedIconHover.showsSlash(navigatedAway: true, overIcon: overIcon, rowHovered: rowHovered, highlighted: selected)
-        slash.visibility = shows ? .visible : .collapsed
+        // Keep the slash slot: hiding it must not shift the title sideways during its vertical slide.
+        slash.opacity = shows ? 1 : 0
         region.background = overIcon ? fill : UI.brush(0, 0, 0, alpha: 0)
     }
 
