@@ -16,9 +16,9 @@ enum PressHoldButton {
     static func press(_ action: @escaping @MainActor () -> Void, hold: (@MainActor () -> Void)?) {
         try? timer?.stop()
         timer = nil
-        let start = Date()
+        let start = GetTickCount64()
         func step() -> PressHold.Step {
-            PressHold.step(elapsed: Date().timeIntervalSince(start), down: mouseDown(), holds: hold != nil)
+            PressHold.step(elapsed: Double(GetTickCount64() &- start) / 1000, down: mouseDown(), holds: hold != nil)
         }
         switch step() {
         case .click: return action()

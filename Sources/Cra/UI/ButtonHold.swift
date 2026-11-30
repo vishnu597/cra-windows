@@ -6,7 +6,7 @@ import AppKit
 @MainActor
 final class ButtonHold {
     /// Arc 1.172 (LongPressButton): its menu showed 0.79–0.85 s after the press, live 13 Nov 2026.
-    static let delay: TimeInterval = 0.75
+    static let delay: TimeInterval = PressHold.delay
     /// Runs the block after the delay; returns what cancels it. A test passes its own clock.
     typealias Schedule = (TimeInterval, @escaping @MainActor () -> Void) -> () -> Void
     private let schedule: Schedule
