@@ -407,6 +407,13 @@ built release app with a test profile. Note anything that fails in the release's
   Full-page capture shows "Capture in Progress" first. Share keeps the control center open. On
   an https page with a certificate error the lock reads "Not Secure" and opens the certificate
   sheet.
+- **Windows held Back/Forward:** in an isolated profile with at least three history entries,
+  test the sidebar buttons and the optional toolbar buttons. A quick click navigates once;
+  holding about 0.75 seconds opens history without navigating, and releasing adds no navigation.
+  Repeat after the toolbar rebuilds (navigate to another page or change its state). Return/Space
+  on the focused button navigates at once; disabled directions do nothing. `PressHoldTests` pins
+  the timing decisions; the WinUI handler lifetime and menu anchor require this native check.
+
 - **Windows Web Store install:** with an isolated test profile, install an extension from the
   Chrome Web Store (Add to Chrome, then Add extension). Cra stays open for at least 30 s after,
   no Chrome window or "extension added" dialog shows, the keyboard stays with Cra, and Ctrl+E
