@@ -70,6 +70,7 @@ cra-alerts-helper-launch.patch
 webstore-installer-own-install.patch
 cra-file-picker-window.patch
 cra-page-dialogs.patch
+cra-native-page-dialogs.patch
 cra-browser-element-checks.patch
 cra-page-hang.patch
 cra-payments-window.patch
@@ -85,3 +86,8 @@ cra-history-no-expiry.patch
 cra-page-window-bounds.patch
 cra-download-started-animation.patch
 extension-managed-by-cra.patch
+cra-hidden-filter-helper.patch
+extension-shared-storage.patch
+extension-shared-remove-hint.patch
+cra-page-host-tab-strip.patch
+cra-allocator-zone-fallback.patch

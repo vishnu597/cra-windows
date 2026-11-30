@@ -45,6 +45,21 @@ extension SettingsArt {
         }
     }
 
+    /// Discussions #637: the tabs closer together, more of them in the same sidebar.
+    static var compactTabs: some View {
+        let t = ArtTint.mint
+        let rows: [(Color, CGFloat)] = [(blue, 0.7), (red, 0.5), (yellow, 0.8), (green, 0.45), (purple, 0.65), (blue, 0.55)]
+        return ArtCanvas(tint: t) {
+            ArtSidebar(tint: t) {
+                ArtTabRow(favicon: green, title: 0.6, selected: true, height: 7)
+                ForEach(rows.indices, id: \.self) { i in
+                    ArtTabRow(favicon: rows[i].0, title: rows[i].1, height: 6)
+                }
+            }
+            .at(18, 3)
+        }
+    }
+
     /// The open favorite's rim in its logo's colours.
     static var favoriteLogoOutline: some View {
         let t = ArtTint.lemon
@@ -136,6 +151,36 @@ extension SettingsArt {
                 }
             }
             .frame(width: 13, height: 6)
+            .at(11.5, 42)
+        }
+    }
+
+    /// The island player at the bottom of the sidebar: a bar with a tab row's corners in the player's own white, its
+    /// artwork, a line of title and level bars (Discussion #761).
+    static var nowPlayingIsland: some View {
+        let t = ArtTint.mauve
+        let cover = ArtTint.peach.theme
+        return ArtCanvas(tint: t) {
+            ArtWindow(tint: t, rows: 3) {
+                ArtLines(count: 5, width: 36).padding(.leading, 4).padding(.top, 4)
+            }
+            .at(9, 5)
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 1.2, style: .continuous).fill(t.theme.blendedToward(.white, 0.9))
+                HStack(spacing: 1) {
+                    RoundedRectangle(cornerRadius: 0.7, style: .continuous).fill(cover).frame(width: 3.4, height: 3.4)
+                    Capsule().fill(t.ink.opacity(0.6)).frame(width: 3.6, height: 1)
+                    Spacer(minLength: 0)
+                    HStack(alignment: .bottom, spacing: 0.45) {
+                        ForEach([1.8, 2.8, 1.3, 2.3], id: \.self) { h in
+                            Capsule().fill(t.ink.opacity(0.6)).frame(width: 0.6, height: h)
+                        }
+                    }
+                }
+                .padding(.horizontal, 0.9)
+            }
+            .frame(width: 13, height: 5.4)
+            .clipShape(RoundedRectangle(cornerRadius: 1.2, style: .continuous))
             .at(11.5, 42)
         }
     }

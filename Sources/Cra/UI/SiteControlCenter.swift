@@ -21,6 +21,8 @@ struct SiteControlCenterActions {
     var manageExtensions: () -> Void = {}
     var clearCache: () -> Void = {}
     var clearCookies: () -> Void = {}
+    /// Cra's "Clear Site Data" (#853): everything the page's origin keeps, then a reload past the cache.
+    var clearSiteData: () -> Void = {}
     var siteSettings: () -> Void = {}
     /// The lock: the page's certificate. nil without one (http, Chromium's pages).
     var showCertificate: (() -> Void)?
@@ -59,8 +61,7 @@ final class SiteControlCenterView: NSView {
     private let incognito: Bool
     /// The page's tab, whose extension icons the tiles show.
     private let tab: UUID?
-    /// A WebKit page's service ("Spotify"): the card that says why takes the extensions' place,
-    /// and the ad blocker's switch goes (it is Chromium's).
+    /// A WebKit page's service ("Spotify"): the card that says why takes the extensions' place.
     private let protectedMedia: String?
     /// The Safari's Engine row, nil without it (a page that uses no DRM).
     private let safariEngine: SafariEngineRow?
@@ -82,7 +83,9 @@ final class SiteControlCenterView: NSView {
         self.store = store
         super.init(frame: NSRect(x: 0, y: 0, width: M.width, height: 100))
         wantsLayer = true
-        layer?.backgroundColor = colors.background.cgColor
+        // The popover's own material shows through, blurred over what is behind it, as Arc's panel is (#942); the
+        // arrow is drawn in that material too, so arrow and panel stay one shape (#723).
+        layer?.backgroundColor = NSColor.clear.cgColor
         observe()
         // An extension changing its icon redraws only its tile, so the one under the pointer
         // keeps its hover. Ends with the view: then nothing observable is read.
@@ -95,22 +98,11 @@ final class SiteControlCenterView: NSView {
 
     override var isFlipped: Bool { true }
 
-    /// The popover's frame draws its arrow in the popover's own material, a lighter grey than this view's
-    /// fill, so the arrow read as a separate shape with a seam (GitHub #723). The same fill behind the frame,
-    /// which keeps the popover's shape, makes arrow and body one, as Arc's are.
+    /// The popover's frame draws its arrow in the popover's own material. With the panel painted over it, the
+    /// arrow read as a separate shape (GitHub #723), so a fill behind the frame matched them; now the panel is
+    /// the material too (#942), and nothing sits behind the frame.
     private(set) var arrowFill: NSView?
 
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        guard let frame = window?.contentView?.superview, arrowFill?.superview !== frame else { return }
-        arrowFill?.removeFromSuperview()
-        let fill = NSView(frame: frame.bounds)
-        fill.wantsLayer = true
-        fill.layer?.backgroundColor = colors.background.cgColor
-        fill.autoresizingMask = [.width, .height]
-        frame.addSubview(fill, positioned: .below, relativeTo: nil)
-        arrowFill = fill
-    }
 
     var onResize: (NSSize) -> Void = { _ in }
 
@@ -248,8 +240,8 @@ final class SiteControlCenterView: NSView {
             ("gearshape.fill", "Automatic Picture-In-Picture", autoPiP ? "Allowed" : "Disabled",
              autoPiP, { store.settings.toggleAutoPictureInPicture(url: url) }),
         ]
-        // Chromium's blocker doesn't see a WebKit page: no switch that does nothing there.
-        if protectedMedia == nil, let host = AppSettings.filterHost(url) {
+        // WebKit pages block with the same lists (WebKitContentBlocking), so the switch is on both engines.
+        if let host = AppSettings.filterHost(url) {
             let active = store.settings.pausedFilterHosts?.contains(host) != true
             rowsSpec.insert(("shield.fill", "Ad Blocking", active ? "On" : "Off · Reload page",
                              active, { store.settings.toggleFilters(on: host) }), at: 1)
@@ -815,12 +807,15 @@ private final class SiteSecurityPill: SiteHoverView {
     }
 }
 
-/// Arc's footer "…": Clear Cache, Clear Cookies, Manage Extensions, Add Extension, All Site Settings.
+/// Arc's footer "…": Clear Cache, Clear Cookies, Manage Extensions, Add Extension, All Site Settings, with Cra's
+/// Clear Site Data after Arc's two clearing rows (CraCore SiteMoreMenu, #853).
 private final class SiteMoreButton: SiteHoverView {
     private let colors: SiteControlCenterColors
+    private let actions: SiteControlCenterActions
 
     init(colors: SiteControlCenterColors, actions: SiteControlCenterActions) {
         self.colors = colors
+        self.actions = actions
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = 16
@@ -832,33 +827,50 @@ private final class SiteMoreButton: SiteHoverView {
         _ = ArcTooltipAnchorView.attach(to: self, help: "More")
         setAccessibilityLabel("More")
         setAccessibilityRole(.button)
-        onClick = {
-            let menu = NSMenu()
-            func add(_ title: String, _ action: @escaping () -> Void) { menu.addItem(BlockMenuItem(title: title, action: action)) }
-            menu.autoenablesItems = false
-            for (i, group) in SiteControlCenter.moreMenu(extensions: true, boosts: true).enumerated() {
-                if i > 0 { menu.addItem(.separator()) }
-                for item in group {
-                    switch item {
-                    case .clearCache: add(item.title, actions.clearCache)
-                    case .clearCookies: add(item.title, actions.clearCookies)
-                    case .manageBoosts: add(item.title, actions.manageBoosts)
-                    case .newBoost:
-                        let newBoost = BlockMenuItem(title: item.title, action: { actions.newBoost?() })
-                        newBoost.isEnabled = actions.newBoost != nil
-                        menu.addItem(newBoost)
-                    case .manageExtensions: add(item.title, actions.manageExtensions)
-                    case .addExtension: add(item.title, actions.addExtension)
-                    case .siteSettings: add(item.title, actions.siteSettings)
-                    }
-                }
-            }
+        onClick = { [weak self] in
+            guard let self else { return }
+            let menu = Self.menu(self.actions)
             menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
         }
         refresh()
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    /// The menu, its rows from SiteMoreMenu. New Boost… is off without a page that takes a boost.
+    static func menu(_ actions: SiteControlCenterActions) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for group in SiteMoreMenu.groups {
+            if menu.numberOfItems > 0 { menu.addItem(.separator()) }
+            for row in group {
+                let run: () -> Void
+                switch row {
+                case .clearCache: run = actions.clearCache
+                case .clearCookies: run = actions.clearCookies
+                case .clearSiteData: run = actions.clearSiteData
+                case .manageBoosts: run = actions.manageBoosts
+                case .newBoost: run = { actions.newBoost?() }
+                case .manageExtensions: run = actions.manageExtensions
+                case .addExtension: run = actions.addExtension
+                case .allSiteSettings: run = actions.siteSettings
+                }
+                let item = BlockMenuItem(title: row.title, action: run)
+                if row == .newBoost { item.isEnabled = actions.newBoost != nil }
+                menu.addItem(item)
+            }
+        }
+        return menu
+    }
+
+    /// cra://debug?siteControlsPress=More:<row>: the "…" menu's row run as a pick would, or its rows listed.
+    func debugPick(_ title: String) -> String {
+        let menu = Self.menu(actions)
+        let titles = menu.items.map { $0.isSeparatorItem ? "-" : $0.title }.joined(separator: "|")
+        guard let item = menu.items.first(where: { $0.title == title }) as? BlockMenuItem else { return "more menu: \(titles)" }
+        item.perform()
+        return "more menu picked \(title): \(titles)"
+    }
 
     override func refresh() {
         // SwiftUI's .brightness(0.04) on hover.
@@ -877,6 +889,8 @@ final class BlockMenuItem: NSMenuItem {
     }
     required init(coder: NSCoder) { fatalError() }
     @objc private func run() { block() }
+    /// What a pick runs (SiteMoreButton.debugPick).
+    func perform() { block() }
 }
 
 /// Shows the Site Control Center in an NSPopover under a toolbar or pill button.
@@ -927,6 +941,7 @@ final class SiteControlCenterPopover: NSObject, NSPopoverDelegate {
         acts.siteSettings = closing(actions.siteSettings)
         acts.clearCache = closing(actions.clearCache)
         acts.clearCookies = closing(actions.clearCookies)
+        acts.clearSiteData = closing(actions.clearSiteData)
         acts.showCertificate = actions.showCertificate.map(closing)
         acts.learnAboutProtectedMedia = closing(actions.learnAboutProtectedMedia)
         // The page opens again in the other engine: the popover's content would be the old page's.
@@ -1053,7 +1068,8 @@ final class SiteControlCenterPopover: NSObject, NSPopoverDelegate {
             return String(format: "#%02X%02X%02X", byte(rgb.redComponent), byte(rgb.greenComponent), byte(rgb.blueComponent))
         }
         let frame = view?.arrowFill?.superview
-        CraLog.note("site controls arrow \(label): fill=\(hex(view?.arrowFill?.layer?.backgroundColor)) body=\(hex(root.layer?.backgroundColor))"
+        let body = (root.layer?.backgroundColor).flatMap { $0.alpha == 0 ? "material" : nil } ?? hex(root.layer?.backgroundColor)
+        CraLog.note("site controls arrow \(label): fill=\(view?.arrowFill == nil ? "material" : hex(view?.arrowFill?.layer?.backgroundColor)) body=\(body)"
                     + " behindFrame=\(frame != nil && frame === root.window?.contentView?.superview && frame?.subviews.first === view?.arrowFill ? 1 : 0)"
                     + " window=\(root.window?.windowNumber ?? 0)")
     }
@@ -1067,6 +1083,11 @@ final class SiteControlCenterPopover: NSObject, NSPopoverDelegate {
             if (v is SiteActionButton || v is SiteSettingRow || v is SiteExtensionTile), v.accessibilityLabel() == label { return v }
             for s in v.subviews { if let f = find(s) { return f } }
             return nil
+        }
+        // "More:<row>" (or "More:" to list them): a row of the "…" menu, which a scenario can't pop up (#853).
+        if label.hasPrefix("More:") {
+            func more(_ v: NSView) -> SiteMoreButton? { (v as? SiteMoreButton) ?? v.subviews.lazy.compactMap(more).first }
+            return CraLog.note("site controls \(more(root)?.debugPick(String(label.dropFirst(5))) ?? "more menu: no button")")
         }
         guard let v = find(root) else { return CraLog.note("site controls press: no \(label)") }
         if accessory, let row = v as? SiteSettingRow { row.pressAccessory() } else { _ = v.accessibilityPerformPress() }

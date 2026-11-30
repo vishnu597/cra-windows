@@ -128,12 +128,13 @@ public final class DownloadHistory {
     /// ended, the full size with no .crdownload beside it means it's done. The app reports
     /// each one back as Chromium would have.
     public func settledStalled(among ids: Set<UInt32>, now: Date, fileSize: (String) -> Int64?,
-                               partialExists: (String) -> Bool) -> [(live: Live, settled: Settled)] {
+                               chromiumEngine: Bool = false, partialExists: (String) -> Bool) -> [(live: Live, settled: Settled)] {
         live.compactMap { t in
             guard t.running, !t.paused, ids.contains(t.id), !t.path.isEmpty, now.timeIntervalSince(t.updated) > 5,
                   !partialExists(t.path) else { return nil }
-            guard let size = fileSize(t.path) else { return (t, .cancelled) }
-            return t.total > 0 && size >= t.total ? (t, .complete(size: size)) : nil
+            let size = fileSize(t.path)
+            guard let ending = DownloadList.quietEnding(total: t.total, partialBesideIt: false, size: size, chromiumEngine: chromiumEngine) else { return nil }
+            return ending == .complete ? (t, .complete(size: size ?? 0)) : (t, .cancelled)
         }
     }
 

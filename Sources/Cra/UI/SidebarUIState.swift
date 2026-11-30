@@ -31,7 +31,7 @@ final class SidebarUIState {
     /// The tabs calls share (Arc's yellow ring, TabSharing), and the ones a call can switch to instead.
     var sharedTabIDs: Set<UUID> = []
     var shareInsteadTabIDs: Set<UUID> = []
-    /// Tabs an MCP agent works in (MCPServer, MCPAgentPresence.lingers after its last call): a face on the row.
+    /// Tabs an MCP agent works in (MCPServer, MCPServer.linger after its last call): a face on the row.
     var agentTabIDs: Set<UUID> = []
     /// Recently audible tabs, held for 2 s after sound stops so the speaker stays steady.
     var audibleTabIDs: Set<UUID> = []
@@ -233,6 +233,9 @@ final class SidebarActions {
     /// (#416). The tab is a split pane's, or nil for the one in front.
     var showBackForwardMenu: (UUID?, BackForwardMenu.Direction, NSView) -> Void = { _, _, _ in }
     var reload: () -> Void = {}
+    /// Whether the focused page's site refreshes ignoring the cache, and picking it in Developer Mode's ⌄ menu (#942).
+    var refreshIgnoresCache: () -> Bool = { false }
+    var setRefreshIgnoresCache: (Bool) -> Void = { _ in }
     var editSpace: (Space?) -> Void = { _ in }
     /// Move to ▸ New Space… on picked tabs: the new space sheet, and the tabs go to the space it makes.
     var newSpaceWith: ([UUID]) -> Void = { _ in }

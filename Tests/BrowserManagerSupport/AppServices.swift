@@ -7,7 +7,12 @@ import CraCEF
     let title: String
     private(set) var completion: ((NSApplication.ModalResponse) -> Void)?
     var isUp: Bool { completion != nil }
-    init(title: String, actions: [DialogAction]) { self.title = title }
+    init(title: String, actions: [DialogAction], question: String? = nil, symbol: String = "") { self.title = title }
+    /// The prompt from the site controls (#943), recorded as the card is.
+    var onEnd: (() -> Void)?
+    func present(from anchor: NSRect, in window: NSWindow, completion: @escaping (NSApplication.ModalResponse) -> Void) {
+        present(over: window, completion: completion)
+    }
     func present(over window: NSWindow, completion: @escaping (NSApplication.ModalResponse) -> Void) {
         self.completion = completion
         Self.presented.append(self)
@@ -23,6 +28,9 @@ import CraCEF
     func answer(_ response: NSApplication.ModalResponse) {
         let done = completion
         completion = nil
+        let ended = onEnd
+        onEnd = nil
+        ended?()
         done?(response)
     }
 }
@@ -47,6 +55,11 @@ enum TestRoot { case today }
     static let shared = BlockLists()
     func isPaused(url: String) -> Bool { false }
     func style(for host: String) -> String { "" }
+    func procedural(for host: String) -> [String] { [] }
+}
+/// The filter lists' page scripts (#845): no procedural hiding in the harness.
+@MainActor enum FilterPageScripts {
+    static func proceduralExpression(_ selectors: [String]) -> String? { nil }
 }
 
 @MainActor final class SidebarStore {
@@ -59,6 +72,7 @@ enum TestRoot { case today }
             autoPictureInPicture && !autoPictureInPictureOff.contains(URL(string: url)?.host ?? "")
         }
         var shareThemeWithWebsites = true
+        var removesAdblockWarnings = false
         var blockCookieBanners = false
         var blockAdsAndTrackers = true
         var littleWindowOnOptionCommandClick = false
@@ -66,9 +80,15 @@ enum TestRoot { case today }
         var splitMiddleClickAddsPane = false
         /// Settings ▸ Links ▸ "Open background tabs below the current tab" (#532), off by default.
         var backgroundTabsBelowCurrent = false
+        /// Settings ▸ Tabs ▸ "New tabs at the top", on by default.
+        var newTabsAtTop = true
         /// Settings ▸ Tabs ▸ "Always keep these sites active" (#458), by host; AppSettings matches subdomains.
         var keepActiveHosts: Set<String> = []
+        /// Settings ▸ Tabs ▸ "Player with artwork" (Discussion #761): only the island reads what plays.
+        var nowPlayingStyle: NowPlayingStyle = .arc
         func keepsActive(url: String) -> Bool { keepActiveHosts.contains(URL(string: url)?.host ?? "") }
+        var defaultLinkDestination: LinkDestination = .littleWindowInUse
+        var linkRoutes: [LinkRoute] = []
     }
     func cookieBannerCSS(item: UUID) -> String? { settings.blockCookieBanners ? "#onetrust-banner-sdk { display: none !important; }" : nil }
     func themeDataCSS(item: UUID, systemDark: Bool) -> String? {
@@ -77,15 +97,34 @@ enum TestRoot { case today }
     var settings = Settings()
     var items: [UUID: TestItem] = [:]
     func item(_ id: UUID) -> TestItem? { items[id] }
-    private let focusedAskSpace = UUID()
-    func focusedSpaceID(window: UUID?) -> UUID { focusedAskSpace }
+    var focusedSpace = UUID()
+    func focusedSpaceID(window: UUID?) -> UUID { focusedSpace }
+    var spaces: Set<UUID> = []
+    func space(_ id: UUID) -> UUID? { (spaces.contains(id) || id == focusedSpace) ? id : nil }
+    var standaloneSpaces: Set<UUID> = []
+    var standaloneWindows: Set<UUID> = []
+    func isStandalone(space id: UUID?) -> Bool { id.map { standaloneSpaces.contains($0) || incognitoItems.contains($0) } ?? false }
+    func isStandalone(window id: UUID?) -> Bool { id.map(standaloneWindows.contains) ?? false || isStandalone(space: focusedSpace) }
+    var pinnedItems: Set<UUID> = []
+    var favoriteItems: Set<UUID> = []
+    func isPinned(_ id: UUID) -> Bool { pinnedItems.contains(id) || favoriteItems.contains(id) }
+    func isFavorite(_ id: UUID) -> Bool { favoriteItems.contains(id) }
     var incognitoItems: Set<UUID> = []
     func isIncognito(item: UUID) -> Bool { incognitoItems.contains(item) }
     var profilePaths: [UUID: String] = [:]
-    func profilePath(item: UUID) -> String? { profilePaths[item] }
+    var spaceProfiles: [UUID: String] = [:]
+    func profilePath(space sid: UUID) -> String? { spaceProfiles[sid] }
+    func profilePath(item: UUID) -> String? {
+        if let path = profilePaths[item] { return path }
+        return itemSpaces[item].flatMap { spaceProfiles[$0] }
+    }
     func profileDirectoryName(item: UUID) -> String { "Default" }
     func profileID(item: UUID) -> UUID? { nil }
-    func spaceID(ofItem: UUID) -> UUID? { nil }
+    var itemSpaces: [UUID: UUID] = [:]
+    /// Favorites every space shares (#154): as SidebarStore's, one is in the window's space.
+    var sharedFavoriteItems: Set<UUID> = []
+    func spaceID(ofItem id: UUID) -> UUID? { sharedFavoriteItems.contains(id) ? focusedSpace : itemSpaces[id] }
+    var selectedTabPerSpace: [UUID: UUID] = [:]
     func splitContaining(_ id: UUID) -> TestItem? {
         guard let p = items[id]?.parentID, let parent = items[p], parent.isSplit else { return nil }
         return parent
@@ -118,22 +157,64 @@ enum TestRoot { case today }
     var visits: [String] = []
     func recordVisit(url: String, title: String, profile: UUID?) { visits.append(url) }
     func clearHistory(_ range: BrowsingDataClear.Range) {}
-    /// The tabs selected, in order (Picture in Picture's Back to Tab selects; Minimize doesn't).
+    /// The tabs selected, in order (Picture in Picture's Back to Tab selects; Minimize doesn't),
+    /// and the space each selection asked for (#843).
     private(set) var selections: [UUID] = []
-    func selectTab(_ id: UUID, window: UUID?) { selections.append(id) }
-    func markUnread(_ id: UUID, _ unread: Bool) {}
+    private(set) var selectedSpaces: [UUID?] = []
+    func selectTab(_ id: UUID, in space: UUID? = nil, window: UUID?) {
+        let sid = space ?? itemSpaces[id] ?? focusedSpace
+        focusedSpace = sid
+        selectedTabPerSpace[sid] = id
+        selections.append(id)
+        selectedSpaces.append(space)
+    }
+    var unreadItems: Set<UUID> = []
+    func markUnread(_ id: UUID, _ unread: Bool) {
+        if unread { unreadItems.insert(id) } else { unreadItems.remove(id) }
+    }
+    var movedTabs: [(id: UUID, toSpace: UUID, followed: Bool)] = []
+    func moveTab(_ id: UUID, toSpace sid: UUID) {
+        guard items[id]?.isTab == true, space(sid) != nil else { return }
+        itemSpaces[id] = sid
+        movedTabs.append((id, sid, false))
+    }
+    func selectedTabID(window: UUID?) -> UUID? { selectedTabPerSpace[focusedSpace] }
+    /// As the app's: the window follows only the tab it has selected; any other tab moves on its own.
+    func rerouteTab(_ id: UUID, toSpace sid: UUID, window: UUID?) {
+        guard items[id]?.isTab == true, !isPinned(id), space(sid) != nil, !isStandalone(space: sid) else { return }
+        guard selectedTabID(window: window) == id else { return moveTab(id, toSpace: sid) }
+        let from = itemSpaces[id]
+        let previous = items[id]?.tab?.activeTabBeforeCreationID
+        itemSpaces[id] = sid
+        if let from, from != sid, selectedTabPerSpace[from] == id {
+            selectedTabPerSpace[from] = previous.flatMap { itemSpaces[$0] == from ? $0 : nil }
+        }
+        focusedSpace = sid
+        selectedTabPerSpace[sid] = id
+        movedTabs.append((id, sid, true))
+    }
     @discardableResult
     func createTab(url: String, in space: UUID? = nil, select: Bool = false,
                    parent: UUID? = nil, index: Int? = nil, window: UUID? = nil, referrer: UUID? = nil) -> TestItem {
-        let item = TestItem(id: UUID(), tab: TestTab(url: url))
+        let sid = space ?? focusedSpace
+        spaces.insert(sid)
+        let previous = selectedTabPerSpace[sid]
+        let item = TestItem(id: UUID(), tab: TestTab(url: url, activeTabBeforeCreationID: previous))
         items[item.id] = item
+        itemSpaces[item.id] = sid
+        if select {
+            focusedSpace = sid
+            selectedTabPerSpace[sid] = item.id
+        }
         return item
     }
     /// CraCore's PeekTabs.openLinkTab, without the Today placement (these tests don't read it).
-    func openLinkTab(_ url: String, from source: UUID?, inBackground background: Bool, window: UUID? = nil) -> TestItem {
-        createTab(url: url, select: !background, window: window)
+    func openLinkTab(_ url: String, from source: UUID?, inBackground background: Bool, window: UUID? = nil,
+                     afterEarlierLinks: Bool? = nil, sourceSpace: UUID? = nil) -> TestItem {
+        createTab(url: url, in: sourceSpace ?? source.flatMap { spaceID(ofItem: $0) }, select: !background, window: window)
     }
 }
+typealias AppSettings = SidebarStore.Settings
 /// The extensions turned on in the Default profile.
 @MainActor final class ExtensionStore {
     struct Entry { let extensionID: String }

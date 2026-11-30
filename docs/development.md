@@ -64,7 +64,7 @@ and a Chromium profile folder. Delete it to
 start over.
 
 Settings ▸ General ▸ Sync keeps `sidebar.json`, `settings.json` (minus each Mac's own fields,
-`AppSettings.forSync`) and `keybindings.json` the same on the user's Macs, through iCloud
+`AppSettings.forSync`), `keybindings.json` and the easels the same on the user's Macs, through iCloud
 (`Documents/Cra` in the app's iCloud Documents container; docs/release.md says how the signed
 build gets the entitlement) or through a folder a file provider syncs: `SettingsSyncService`
 writes them with a `manifest.json` into a `Cra` folder there and applies a newer bundle another
@@ -78,8 +78,30 @@ bundle's manifest names the bundles its Mac had written or applied, newest first
 Mac that has one of them (`sync-history.json`, the last eight written or applied, `SyncHistory`)
 merges the bundle with what changed here since the newest it has (`SidebarMerge` in CraCore: a tab closed on either Mac stays
 closed, a tab opened on either is on both, an item both changed takes the other Mac's) and writes
-the merge back. A bundle from an older Cra, or from one too far back, is applied whole. `cra://debug?sync=<label>` logs what the last look found. `sync.json` in the data
-folder holds the location and the last bundle written or applied. To try it on one Mac, run a second instance on another
+the merge back. A bundle from an older Cra, or from one too far back, is applied whole. Easels go in
+the bundle's `Easels/` as in the data folder: `<id>.json` and the pictures its cards show in `<id>/`,
+each with its hash under the manifest's `easels` (not `files`, so an older Cra still finds the bundle
+whole). A picture the writing Mac lacks is left out, and one already in the folder stays only when its hash
+matches. A bundle applies whole, pictures first, then the easels, then the sidebar; a picture the bundle
+carries that this Mac lacks is copied whether or not its easel changed. Picture reads, hashes and copies run
+off the main thread before the rest of a write or an apply, one task at a time; Export… and Import… run theirs the same
+way, and Settings turns both off until they answer. A write whose pictures copied while another Mac wrote takes that
+bundle first, as a look does. Each easel merges three ways (`Easel.merge`) against the newest bundle the
+writer names under `easelParentIDs`, the parents it had easels for, and one deleted on either Mac
+goes. With none of them here, easels are added and overwritten and none is deleted, and a blank
+`Easel(id:)` (what an older Cra saves when a tab opens a row it has no file for) never replaces a real one. Import… and Use That Sidebar add and overwrite easels and delete none. A
+manifest without `easels` (an older Cra's) changes no easel, and the next write puts this Mac's back.
+After writing its manifest a Mac removes what `Easels/` holds that the manifest doesn't name. A Mac that
+can't list its data folder's `Easels/`, or can't read an easel file it has no other copy of, writes no bundle, and
+Settings names what it can't read. A
+watcher on the data folder's `Easels/` writes a change within seconds, as for the sidebar.
+The iPhone pins into a Space without writing the bundle: each phone keeps its own `phone-pins-<device>.json` in the
+folder, requests to pin or unpin (`PhonePins` in CraCore, #829). A Mac whose sidebar holds the folder's latest carries
+out the requests it hasn't handled at each look (`PhonePins.plan`, `SidebarStore.applyPhonePins`), remembers them in
+`sync.json` and lists them in its next manifest (`phonePins`), written at once when the folder's manifest doesn't list
+them yet. A pinned tab takes the request's id, so two Macs that carry out the same request make one tab.
+`cra://debug?sync=<label>` logs what the last look found. `sync.json` in the data
+folder holds the location, the last bundle written or applied and the phone requests handled. To try it on one Mac, run a second instance on another
 `CRA_DATA_DIR` with `CRA_SYNC_DEVICE=<name>` (a Mac is known in the folder by a hash of its
 hardware UUID, which two instances share);
 `CRA_SYNC_ICLOUD_DIR=<folder>` makes both treat that folder as the iCloud container.
@@ -116,6 +138,12 @@ CI runs the same tests on every pull request and push to main (no CEF download),
 `scripts/coverage.py` plus `scripts/lint.py`, and the smoke test on the app it builds. A change
 to Markdown or `docs/` alone runs nothing.
 
+A harness that needs CraCore sources `scripts/harness-cracore.sh` and puts `"${CRACORE[@]}"` on
+its `swiftc` line instead of CraCore's files. CraCore is then built once as a library, with the
+harness's `CRA_TEST_SWIFTC_FLAGS`, and kept in `build/harness-cracore/` until its sources, those
+flags or the compiler change. Compiling CraCore's 370 files inside each harness took most of CI's
+time, on one core.
+
 - `Packages/CraCore` (`swift test --package-path Packages/CraCore`): a package of its own, so
   its tests build without `vendor/cef`. Code that decides something without a window or a
   page belongs here, with a test: a layout rule, a mapping from Arc's or Chromium's files,
@@ -148,6 +176,10 @@ to Markdown or `docs/` alone runs nothing.
   cleanup. `scripts/test-tidy-titles-model.sh` checks Arc's answer schema; `--real` also asks the
   Mac's own model (needs Apple Intelligence) for 18 sample titles and prints the names a 230 pt row
   would pick.
+- `scripts/test-filter-group-card.sh`: opens and closes a filter group using its accessibility button and checks the visible rows and selected count. The harness accepts the standard coverage flags.
+- `scripts/test-dns-provider-menu.sh`: hosts the DNS over HTTPS popup in AppKit and checks
+  the selection binding, provider endpoint tooltips and managed (disabled) state. Runs from
+  `scripts/test.sh` and accepts `CRA_TEST_SWIFTC_FLAGS` and `CRA_TEST_KEEP` for coverage.
 - `scripts/test-policies.sh`: the decisions pulled out of the window controllers
   (`ExtensionLaunch`, `DevToolsToggle`, `FeatureFlags`).
 - `scripts/test-tab-sleep-probe.sh`: the production document-start recorder and sleep probe
@@ -261,7 +293,7 @@ thread), `perfReport=<path>` (the recorder's perf.json now), `systemAppearance=l
 (the appearance Auto space themes follow, without changing the Mac's), `themeEditor=1` (Edit
 Theme Color… for the focused space), `toolbar=out|in|sample|focus|blur|at:<x>,<y>|<label>` (the floating toolbar of Settings ▸ Tabs ▸ "Hide the toolbar until you need it": put it out or in, look at the pointer once, put the keyboard focus on its first button as Tab does with Full Keyboard Access or take it away, or say what a pointer at that point from the window's top left is to it, then log `toolbar <command>: floats=… out=… inset=… page=… hangs=… focus=…`; `littleToolbar=` takes the same for a Little Window's or Peek's bar, and `away` for one pointer sample off its bar), `findBar=<label>` (whether the find bar shows and how far its panel is from the focused page's top and trailing edges: `findBar <label>: visible=… top=… trailing=… size=…`), `littleFind=<label>` (the newest Little Window's or Peek's own find bar, #577: `little find <label>: visible=… top=… trailing=… child=… focused=… count=… active=… query=…`; `littleFindQuery=<text>` types into it, `key=…&target=littleFind` sends it a key), `littleRow=<text in an address>&typed=<text>` (the newest Little Window's ⌘L bar types `typed`, logs the row for that page, `little row <text>: kind=history|tab|archived trailing=…`, and picks it, #599), `littleKey=<n>` (the nth Little Window, oldest first, picked as Mission Control or App Exposé picks one: brought forward, made key, its page focused, #581), `littleOrder=<label>` (Cra's browser and Little Windows front to back as the window server has them: `little order <label>: little1 little0 main0`), `littleActivation=<label>` (whether the newest Little Window is a non-activating panel, its style and AppKit's own flag, and the kind of Space it is on: `little activation <label>: nonactivating=0 prevents=0 space=desktop`, #581), `appActivated=1` (AppKit's didBecomeActive, as when Cra comes forward; a background copy is refused the real thing), `sidebarShown=<label>` (whether the window shows its sidebar,
 and the View menu's Hide/Show Sidebar row: its title and the key it answers to, an App Shortcut's
-when one names it), `relaunch=1`, `quit=1`, and `nowPlaying=state|toggle|next|previous|pip|dismiss` (the sidebar player's
+when one names it), `sidebarDensity=arc|compact` (Settings ▸ Tabs ▸ "Compact tabs" switched, Discussions #637), `sidebarRowMetrics=<label>` (two tabs one under the other in the shown list and its first favorite tile as drawn: `sidebar rows <label>: row=… pitch=… corner=… tile=<w>x<h>`), `relaunch=1`, `quit=1`, and `nowPlaying=state|toggle|next|previous|pip|dismiss` (the sidebar player's
 newest card, then a `Cra nowPlaying[<label>] <host> playing=… prev=… next=… video=… pip=…` line per card
 on stdout; `&label=` tells checks apart).
 
