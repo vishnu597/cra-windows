@@ -118,78 +118,112 @@ public enum SiteKey {
     }
 }
 
-/// Arc's Air Traffic Control sheet (Settings ▸ Tabs ▸ Links ▸ "Air Traffic Control…"): its words
-/// and its destination menu, which the Mac's AirTrafficControlView and Windows' sheet both show.
-public enum AirTrafficControl {
-    public static let title = "Air Traffic Control"
-    public static let openInSpaceTitle = "Open in Space"
-    public static let littleWindowInTitle = "Little Window in"
-    public static let emptyNote = "Add a route to open matching links from other apps in a chosen space."
-    public static let placeholder = "crabrowser.app"
-    public static let settingsNote = "Choose which space links from other apps open in."
+// MARK: - Link tabs and redirects (#868)
 
-    /// Next to the Settings button: nothing, "1 route", "3 routes".
-    public static func summary(routes: Int) -> String {
-        switch routes {
-        case ...0: return ""
-        case 1: return "1 route"
-        default: return "\(routes) routes"
+/// Air Traffic Control for a tab a page's link, ⌘T or another app has just opened (#868, past Arc):
+/// until its first page has loaded, and for `clientRedirectGrace` after that, an address that matches a
+/// route to another space moves the tab there, once. The grace lets a redirector that answers 200 and
+/// moves on by script or `<meta refresh>` (google.com/url?q=…) still land in the routed space.
+/// Every other navigation stays in its tab and space, as in Arc, whose Air Traffic Control never
+/// routes a navigation inside a tab.
+public struct LinkRedirectState: Equatable, Sendable {
+    /// How long after its first page loads a new tab may still be routed by a client-side redirect.
+    public static let clientRedirectGrace: TimeInterval = 2.0
+
+    /// False once the tab has moved, or its first page has loaded and the grace has passed.
+    public private(set) var isTransient = true
+    /// When its first page finished loading (`nil` while it loads).
+    public private(set) var settledAt: Date?
+
+    public init() {}
+
+    /// Starts the grace once the first page has loaded.
+    public mutating func noteLoadFinished(at now: Date) {
+        if isTransient, settledAt == nil { settledAt = now }
+    }
+
+    /// True while the tab is still on its way to its first page, or inside the grace after it.
+    public func isWithinTransientWindow(at now: Date) -> Bool {
+        guard isTransient else { return false }
+        guard let settledAt else { return true }
+        return now.timeIntervalSince(settledAt) <= Self.clientRedirectGrace
+    }
+
+    /// The tab is done with Air Traffic Control: it moved, or the user took over its address (⌘L).
+    public mutating func retireTransient() {
+        isTransient = false
+        settledAt = nil
+    }
+}
+
+public enum LinkRedirectDecision: Equatable, Sendable {
+    case none
+    /// Move the new tab to `spaceID`; the window follows it when `follow` (the tab is the one in front).
+    case moveTab(toSpace: UUID, follow: Bool)
+}
+
+public enum LinkRedirectRouting {
+    /// The space an http(s) URL's first matching route sends it to, or nil: no match, Most Recent
+    /// Space, a Little Window, a space that's gone or standalone, or the space it is already in.
+    public static func targetSpace(for url: String,
+                                   currentSpaceID: UUID?,
+                                   isStandalone: Bool,
+                                   routes: [LinkRoute],
+                                   spaceAvailable: (UUID) -> Bool) -> UUID? {
+        guard !isStandalone, normalizedHost(of: url) != nil else { return nil }
+        guard case .space(let target)? = routes.first(where: { $0.matches(url) })?.destination else { return nil }
+        guard target != currentSpaceID, spaceAvailable(target) else { return nil }
+        return target
+    }
+
+    /// What a tab's address change (`didChangeURL`) does under Air Traffic Control. Only a new tab
+    /// inside its window moves; pinned, favorite and split tabs never do. `isInFront`: the tab is the one
+    /// the window shows, so the window follows it; otherwise it moves on its own, as one opened behind.
+    public static func decision(for url: String,
+                                currentSpaceID: UUID?,
+                                isStandalone: Bool,
+                                isPinnedOrFavorite: Bool,
+                                inSplit: Bool,
+                                isInFront: Bool,
+                                state: inout LinkRedirectState,
+                                routes: [LinkRoute],
+                                spaceAvailable: (UUID) -> Bool,
+                                now: Date) -> LinkRedirectDecision {
+        guard state.isWithinTransientWindow(at: now) else {
+            state.retireTransient()
+            return .none
         }
+        guard !isPinnedOrFavorite, !inSplit,
+              let target = targetSpace(for: url, currentSpaceID: currentSpaceID, isStandalone: isStandalone,
+                                       routes: routes, spaceAvailable: spaceAvailable) else { return .none }
+        // One move per tab: a redirect back from the routed space doesn't bounce it again.
+        state.retireTransient()
+        return .moveTab(toSpace: target, follow: isInFront)
     }
 
-    /// The description under the Links pane's Air Traffic Control row.
-    public static func routesDetail(routes: Int) -> String {
-        let lead = "Send links from other apps to the space you choose, by what their address contains."
-        guard routes > 0 else { return lead }
-        return lead + " \(routes) \(routes == 1 ? "route" : "routes") set."
+    /// Lowercased host for http(s) URLs with leading `www.` stripped; `nil` for non-web schemes
+    /// (`about:`, `data:`, `javascript:`, `blob:`, `cra:`, `chrome:`, `file:`, empty/invalid).
+    public static func normalizedHost(of url: String) -> String? {
+        guard let u = URL(string: url),
+              let scheme = u.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              var host = u.host?.lowercased(),
+              !host.isEmpty else { return nil }
+        if host.hasPrefix("www.") { host.removeFirst(4) }
+        return host.isEmpty ? nil : host
     }
+}
 
-    /// One entry of the destination menu.
-    public struct Choice: Equatable {
-        public let destination: LinkDestination
-        public let title: String
-        /// The first entry after Arc's separator (Little Window).
-        public let afterSeparator: Bool
-    }
-
-    /// Arc's menu: Most Recent Space and every space (under "Open in Space"), then Little Window
-    /// after a separator.
-    public static func choices(spaces: [Space]) -> [Choice] {
-        [Choice(destination: .mostRecentSpace, title: "Most Recent Space", afterSeparator: false)]
-            + spaces.map { Choice(destination: .space($0.id), title: $0.emoji.isEmpty ? $0.title : "\($0.emoji) \($0.title)", afterSeparator: false) }
-            + [Choice(destination: .littleWindowInUse, title: "Little Window", afterSeparator: true)]
-    }
-
-    /// The secondary space menu for a Little Window: the space in use or a named space.
-    public static func littleWindowChoices(spaces: [Space]) -> [Choice] {
-        choices(spaces: spaces).compactMap { choice in
-            switch choice.destination {
-            case .mostRecentSpace:
-                return Choice(destination: .littleWindowInUse, title: choice.title, afterSeparator: false)
-            case .space(let id):
-                return Choice(destination: .littleWindow(space: id), title: choice.title, afterSeparator: false)
-            case .littleWindow:
-                return nil
-            }
-        }
-    }
-
-    /// The named space a Little Window uses, nil for the space in use or one deleted since.
-    public static func littleWindowSpace(_ destination: LinkDestination, spaces: [Space]) -> UUID? {
-        guard case .littleWindow(let id) = destination else { return nil }
-        return id.flatMap { id in spaces.contains(where: { $0.id == id }) ? id : nil }
-    }
-
-    /// Re-selecting the primary Little Window entry keeps its secondary space selection.
-    public static func selecting(_ destination: LinkDestination, current: LinkDestination) -> LinkDestination {
-        destination.isLittleWindow && current.isLittleWindow ? current : destination
-    }
-
-    /// What the menu shows for `destination`: a route to a deleted space opens in the most recent
-    /// one, so it shows that way.
-    public static func shown(_ destination: LinkDestination, spaces: [Space]) -> LinkDestination {
-        if destination.isLittleWindow { return .littleWindowInUse }
-        if case .space(let id) = destination, !spaces.contains(where: { $0.id == id }) { return .mostRecentSpace }
-        return destination
+extension AppSettings {
+    /// The space an in-app link click should open in (#868), or `nil` to stay in `currentSpaceID`.
+    public func space(forLinkURL url: String,
+                      currentSpaceID: UUID?,
+                      isStandalone: Bool,
+                      spaceAvailable: (UUID) -> Bool) -> UUID? {
+        LinkRedirectRouting.targetSpace(for: url,
+                                        currentSpaceID: currentSpaceID,
+                                        isStandalone: isStandalone,
+                                        routes: linkRoutes,
+                                        spaceAvailable: spaceAvailable)
     }
 }

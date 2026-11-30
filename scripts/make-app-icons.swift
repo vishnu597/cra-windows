@@ -2,6 +2,7 @@
 // (brand/*.svg) into resources/app-icons/<id>.png, 512 px (Dock tiles top out at 128 pt), on Apple's icon grid:
 // the tile is 824 of 1024 px, centred, with a transparent margin round it.
 // segments.png is only the picker's preview of the bundled icon.
+// On macOS 26 the picker shows segments-glass.png instead, the Icon Composer icon: scripts/render-app-icon-preview.sh.
 // With --icns it renders segments the same way at 1024 px into resources/AppIcon.icns, the icon the app is
 // bundled with. On the grid, macOS can draw it in the Dark, Clear and Tinted icon styles; an icon that fills its
 // canvas edge to edge is drawn as it is in every style (#739).
@@ -9,8 +10,9 @@
 // WebKit draws them so the ribbons' multiply blending survives (see brand/README.md).
 //   swift scripts/make-app-icons.swift
 // With --ios it renders the same four for the iPhone app instead: 1024 px, square and opaque
-// (iOS cuts the corners itself), into iOS/Cra/Resources/Assets.xcassets as the app icon, its
-// alternates, and the pictures the in-app icon picker shows.
+// (iOS cuts the corners itself), into iOS/Cra/Resources/Assets.xcassets as the app icon's
+// alternates and the pictures the in-app icon picker shows. Segments isn't one of them: the iPhone
+// app's own icon is resources/AppIcon.icon (GitHub #952), pictured by scripts/render-app-icon-preview.sh.
 //   swift scripts/make-app-icons.swift --ios
 import AppKit
 import WebKit
@@ -54,7 +56,7 @@ let forIOS = CommandLine.arguments.contains("--ios")
 let forICNS = CommandLine.arguments.contains("--icns")
 let iosCatalog = root.appendingPathComponent("iOS/Cra/Resources/Assets.xcassets")
 /// The iOS icon set each id is: the app's own icon, and its alternates by name.
-let iosIconNames = ["segments": "AppIcon", "midnight": "AppIcon-Midnight", "mono": "AppIcon-Mono", "violet": "AppIcon-Violet"]
+let iosIconNames = ["midnight": "AppIcon-Midnight", "mono": "AppIcon-Mono", "violet": "AppIcon-Violet"]
 
 /// resources/AppIcon.icns from the 1024 px rendering: every size of the icon set, drawn down from it.
 func writeICNS(_ cg: CGImage) {
@@ -104,7 +106,9 @@ func writeIOS(_ id: String, _ cg: CGImage) {
 final class Renderer: NSObject, WKNavigationDelegate {
     let view = WKWebView(frame: NSRect(x: 0, y: 0, width: 256, height: 256))
     var queue: [(String, String)]
-    init(_ icons: [String: String]) { queue = icons.filter { !forICNS || $0.key == "segments" }.sorted { $0.key < $1.key } }
+    init(_ icons: [String: String]) {
+        queue = icons.filter { forICNS ? $0.key == "segments" : !forIOS || iosIconNames[$0.key] != nil }.sorted { $0.key < $1.key }
+    }
 
     func next() {
         guard let (_, svg) = queue.first else { exit(0) }

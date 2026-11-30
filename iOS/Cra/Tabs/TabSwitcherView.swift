@@ -2,6 +2,8 @@ import CraCore
 import UIKit
 
 protocol TabSwitcherDelegate: AnyObject {
+    /// A finger came down on `id`'s card: it may be picked when the finger lifts.
+    func tabSwitcher(_ switcher: TabSwitcherView, mayPick id: UUID)
     func tabSwitcher(_ switcher: TabSwitcherView, didSelect id: UUID)
     func tabSwitcher(_ switcher: TabSwitcherView, didClose id: UUID)
     /// A tap on the row's background, away from the cards.
@@ -28,9 +30,21 @@ final class TabSwitcherView: UIView, UIGestureRecognizerDelegate {
     private var dragStart: CGFloat = 0
     private var draggedCard: TabCardView?
     private var draggedOffset: CGFloat = 0
+    /// The row coming to rest after a drag, one `position` a frame, so every frame is the
+    /// row's own layout and a finger can catch it on the way.
+    private var settle: MobileTabCarousel.Settle?
+    private var settleStart: CFTimeInterval = 0
+    private var settleLink: CADisplayLink?
+    /// The card the row was settling on when a card was taken up from it.
+    private var heldTarget: UUID?
+    private let pan = UIPanGestureRecognizer()
+    /// Whether the row is under a finger or settling.
+    private var rowMoves: Bool { settle != nil || (draggedCard == nil && [.began, .changed].contains(pan.state)) }
 
     private var sideInsets: (left: CGFloat, right: CGFloat) {
-        MobileSideInsets.applied(size: bounds.size, safeLeft: safeAreaInsets.left, safeRight: safeAreaInsets.right)
+        // On the open iPhone Duo the row is laid out as on the widest iPhone, in the middle (#866).
+        let screen = MobileScreenClass.of(size: bounds.size, isPad: traitCollection.userInterfaceIdiom == .pad)
+        return screen.carouselInsets(size: bounds.size, insets: MobileSideInsets.applied(size: bounds.size, safeLeft: safeAreaInsets.left, safeRight: safeAreaInsets.right))
     }
     var expansion: CGFloat = 0 { didSet { setNeedsLayout() } }
     /// The card that fills the screen at `expansion` 1.
@@ -54,7 +68,7 @@ final class TabSwitcherView: UIView, UIGestureRecognizerDelegate {
         applyColors()
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: TabSwitcherView, _) in view.applyColors() }
 
-        let pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
+        pan.addTarget(self, action: #selector(panned(_:)))
         pan.delegate = self
         addGestureRecognizer(pan)
         addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
@@ -82,6 +96,7 @@ final class TabSwitcherView: UIView, UIGestureRecognizerDelegate {
     /// Shows `tabs`, oldest first, focused on `focus`.
     func setTabs(_ tabs: [MobileTab], focus: UUID?, snapshot: (UUID) -> UIImage?, favicon: (MobileTab) -> UIImage?,
                  band: (MobileTab) -> UIColor?) {
+        stopSettling()
         views.values.forEach { $0.removeFromSuperview() }
         views = [:]
         for (index, tab) in tabs.enumerated() {
@@ -96,6 +111,21 @@ final class TabSwitcherView: UIView, UIGestureRecognizerDelegate {
         position = CGFloat(tabs.firstIndex { $0.id == focus } ?? max(0, tabs.count - 1))
         setNeedsLayout()
     }
+
+    /// Grows `id`'s card with the live page (`LivePageCard`): the page's container, above the
+    /// row, takes the card's place and shape. The cards that lie over this one in the row move to
+    /// `front`, a layer above the page, after the card's own overlay; they are still laid out here.
+    func growLive(_ live: LivePageCard, for id: UUID, front: UIView) {
+        guard let card = views[id], let index = cards.firstIndex(where: { $0 === card }) else { return }
+        card.live = live
+        live.overlayPicture.image = card.pictureImage
+        front.addSubview(live.overlay)
+        for later in cards[(index + 1)...] { front.addSubview(later) }
+        setNeedsLayout()
+    }
+
+    /// Where `id`'s card is on screen now.
+    func cardFrame(for id: UUID) -> CGRect? { views[id]?.cardFrame }
 
     // MARK: Layout
 
@@ -117,16 +147,21 @@ final class TabSwitcherView: UIView, UIGestureRecognizerDelegate {
         bottomFill.alpha = alpha
     }
 
+    /// For the tab row's UI test: whether the strip below the page shows, or is on its way to.
+    var bottomFillShows: Bool { bottomFill.alpha > 0 }
+
     private func layoutCards() {
         let screen = bounds.size
         guard screen.width > 0 else { return }
         let bottom = pageBottom ?? screen.height
         let expandedIndex = cards.firstIndex { $0.tabID == expandedID }
+        let centring = MobileTabCarousel.endCentring(position: position, count: cards.count)
         var frames: [(frame: CGRect, placement: MobileTabCarousel.Placement)] = []
         var fills: [CGFloat] = []
         for (index, card) in cards.enumerated() {
             let relative = CGFloat(index) - position
-            let placement = MobileTabCarousel.placement(relative: relative, in: screen, sideInsets: sideInsets, alone: cards.count == 1)
+            let placement = MobileTabCarousel.placement(relative: relative, in: screen, sideInsets: sideInsets,
+                                                        alone: cards.count == 1, centring: centring)
             var frame = placement.frame
             frame = frame.insetBy(dx: frame.width * (1 - placement.scale) / 2, dy: frame.height * (1 - placement.scale) / 2)
             if row.isThrown(card.tabID) {
@@ -153,11 +188,17 @@ final class TabSwitcherView: UIView, UIGestureRecognizerDelegate {
             card.layout(frame: frame, screen: screen, bottom: bottom, bandHeight: bandHeight, fill: fills[index],
                         dim: placement.dim * (1 - expansion), headerAlpha: 1 - min(1, expansion * 2),
                         titleAlpha: MobileTabCarousel.titleAlpha(relative: CGFloat(index) - position),
-                        nextCardLeft: next, scale: placement.scale)
+                        nextCardLeft: next, scale: placement.scale, moving: rowMoves)
         }
     }
 
     // MARK: Gestures
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesBegan(touches, with: event)
+        guard isUserInteractionEnabled, let touch = touches.first, let card = card(at: touch.location(in: self)) else { return }
+        delegate?.tabSwitcher(self, mayPick: card.tabID)
+    }
 
     private func card(at point: CGPoint) -> TabCardView? {
         // Newer cards are on top. One flying off is out of reach.
@@ -188,6 +229,11 @@ final class TabSwitcherView: UIView, UIGestureRecognizerDelegate {
         let translation = pan.translation(in: self), velocity = pan.velocity(in: self)
         if let card = draggedCard {
             switch pan.state {
+            case .began:
+                // The row holds still under a card being taken up, and settles on where it was
+                // going once the card is let go.
+                heldTarget = settle.flatMap { cards.indices.contains(Int($0.target)) ? cards[Int($0.target)].tabID : nil }
+                stopSettling()
             case .changed:
                 draggedOffset = min(0, translation.y)
                 layoutCards()
@@ -197,6 +243,8 @@ final class TabSwitcherView: UIView, UIGestureRecognizerDelegate {
                 // before that.
                 draggedCard = nil
                 draggedOffset = 0
+                if let target = heldTarget { startSettling(to: row.resumeIndex(heading: target, position: position), velocity: 0) }
+                heldTarget = nil
                 if closes, row.startThrow(card.tabID) { throwAway(card) } else { settleCards() }
             default: break
             }
@@ -204,17 +252,55 @@ final class TabSwitcherView: UIView, UIGestureRecognizerDelegate {
         }
         switch pan.state {
         case .began:
-            dragStart = position
+            // A row still settling is caught where it is.
+            stopSettling()
+            dragStart = MobileTabCarousel.dragStart(caughtAt: position, count: cards.count)
         case .changed:
             position = MobileTabCarousel.position(start: dragStart, translation: translation.x, count: cards.count, in: bounds.size, sideInsets: sideInsets)
             layoutCards()
         case .ended, .cancelled:
-            let target = MobileTabCarousel.restingIndex(position: position, velocity: velocity.x, count: cards.count, in: bounds.size, sideInsets: sideInsets)
-            UIView.animate(spring: MobileMotion.tabRowSettle) {
-                self.position = CGFloat(target)
-                self.layoutCards()
-            }
+            let target = MobileTabCarousel.restingIndex(position: position, velocity: velocity.x, start: dragStart, count: cards.count, in: bounds.size, sideInsets: sideInsets)
+            let speed = MobileTabCarousel.velocity(velocity.x, at: position, count: cards.count, in: bounds.size, sideInsets: sideInsets)
+            startSettling(to: target, velocity: speed)
         default: break
+        }
+    }
+
+    /// Lets the row come to rest on card `target`, moving `velocity` cards a second as it starts.
+    private func startSettling(to target: Int, velocity: CGFloat) {
+        settle = MobileTabCarousel.Settle(from: position, velocity: velocity, target: CGFloat(target))
+        settleStart = CACurrentMediaTime()
+        guard settleLink == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(settleStep(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        settleLink = link
+    }
+
+    @objc private func settleStep(_ link: CADisplayLink) {
+        guard let settle else { return stopSettling() }
+        let time = link.targetTimestamp - settleStart
+        if settle.isDone(after: time) {
+            position = settle.target
+            stopSettling()
+        } else {
+            position = settle.position(after: time)
+        }
+        layoutCards()
+    }
+
+    private func stopSettling() {
+        settleLink?.invalidate()
+        settleLink = nil
+        settle = nil
+    }
+
+    override func willMove(toWindow newWindow: UIWindow?) {
+        super.willMove(toWindow: newWindow)
+        // The link holds the view; off screen there is nothing to settle.
+        if newWindow == nil, let settle {
+            position = settle.target
+            stopSettling()
         }
     }
 
@@ -235,14 +321,22 @@ final class TabSwitcherView: UIView, UIGestureRecognizerDelegate {
             self.layoutCards()
             card.alpha = 0
         } completion: { _ in
+            // A row settling after a flick keeps its card and its speed across the gap.
+            let heading = self.settle.flatMap { self.row.cards.indices.contains(Int($0.target)) ? self.row.cards[Int($0.target)] : nil }
+            let speed = self.settle?.velocity(after: CACurrentMediaTime() - self.settleStart) ?? 0
             card.removeFromSuperview()
             if self.views[id] === card { self.views[id] = nil }
-            guard let gap = self.row.finishThrow(id, position: self.position) else { return }
+            guard let gap = self.row.finishThrow(id, position: self.position, heading: heading) else { return }
+            self.stopSettling()
             self.position = gap.position
-            UIView.animate(withDuration: 0.45, delay: 0, usingSpringWithDamping: 0.86, initialSpringVelocity: 0,
-                           options: [.allowUserInteraction]) {
-                self.position = CGFloat(gap.settle)
-                self.layoutCards()
+            if heading != nil {
+                self.startSettling(to: gap.settle, velocity: speed)
+            } else {
+                UIView.animate(withDuration: 0.45, delay: 0, usingSpringWithDamping: 0.86, initialSpringVelocity: 0,
+                               options: [.allowUserInteraction]) {
+                    self.position = CGFloat(gap.settle)
+                    self.layoutCards()
+                }
             }
             self.delegate?.tabSwitcher(self, didClose: id)
         }
@@ -260,9 +354,16 @@ final class TabCardView: UIView {
     private let dimmer = UIView()
     private let icon = UIImageView()
     private let title = UILabel()
+    /// What dims a card further back in the row, over its picture or its live page.
+    static let dimColour = Palette.rgb(0x1a1a3a)
+    /// The live page that takes this card's place as it grows (`TabSwitcherView.growLive`).
+    var live: LivePageCard?
+    var pictureImage: UIImage? { picture.image }
     private(set) var cardFrame: CGRect = .zero
     /// The favicon and title above the card, which belong to it for a tap or a throw.
     private(set) var headerFrame: CGRect = .zero
+    /// What the shadow's path was last drawn for (`layoutShadow`).
+    private var shadowShape: (size: CGSize, radius: CGFloat)?
 
     init(tabID: UUID) {
         self.tabID = tabID
@@ -277,9 +378,9 @@ final class TabCardView: UIView {
         clip.layer.cornerCurve = .continuous
         clip.backgroundColor = Palette.dynamic(light: .white, dark: Palette.rgb(0x2a2a2e))
         addSubview(clip)
-        picture.contentMode = .scaleAspectFill
+        picture.contentMode = .scaleToFill
         clip.addSubview(picture)
-        dimmer.backgroundColor = Palette.rgb(0x1a1a3a)
+        dimmer.backgroundColor = Self.dimColour
         dimmer.alpha = 0
         clip.addSubview(dimmer)
         band.isHidden = true
@@ -328,7 +429,7 @@ final class TabCardView: UIView {
     /// `screen` down to `bottom`, where its band takes the status bar's strip and its picture the
     /// page's own area.
     func layout(frame row: CGRect, screen: CGSize, bottom: CGFloat, bandHeight: CGFloat, fill: CGFloat, dim: CGFloat,
-                headerAlpha: CGFloat, titleAlpha: CGFloat, nextCardLeft: CGFloat?, scale: CGFloat) {
+                headerAlpha: CGFloat, titleAlpha: CGFloat, nextCardLeft: CGFloat?, scale: CGFloat, moving: Bool) {
         let full = CGRect(x: 0, y: 0, width: screen.width, height: bottom)
         let frame = CGRect(x: row.minX + (full.minX - row.minX) * fill, y: row.minY + (full.minY - row.minY) * fill,
                            width: row.width + (full.width - row.width) * fill, height: row.height + (full.height - row.height) * fill)
@@ -340,14 +441,16 @@ final class TabCardView: UIView {
         // tab grows its band back with it.
         let cardBand = bandHeight * frame.width / max(1, screen.width) * fill
         band.frame = CGRect(x: 0, y: 0, width: frame.width, height: cardBand)
-        picture.frame = CGRect(x: 0, y: cardBand, width: frame.width, height: max(0, frame.height - cardBand))
+        let area = CGRect(x: 0, y: cardBand, width: frame.width, height: max(0, frame.height - cardBand))
+        picture.frame = MobileTabCarousel.pictureFrame(image: picture.image?.size ?? .zero, in: area)
+        live?.layout(card: frame, area: area, picture: picture.frame, radius: MobileTabCarousel.cornerRadius * (1 - fill),
+                     screen: screen, dim: dim)
         dimmer.frame = clip.bounds
         dimmer.alpha = dim
         // Rounded in the row, square where it meets the page's content at the band's bottom.
         let radius = MobileTabCarousel.cornerRadius * (1 - fill)
         clip.layer.cornerRadius = radius
-        shadow.frame = frame
-        shadow.layer.shadowPath = UIBezierPath(roundedRect: shadow.bounds, cornerRadius: radius).cgPath
+        layoutShadow(frame: frame, radius: radius, scale: scale)
         shadow.alpha = 1 - fill
 
         let side = MobileTabCarousel.headerIconSide * scale
@@ -361,11 +464,96 @@ final class TabCardView: UIView {
         icon.alpha = headerAlpha
         title.alpha = headerAlpha * titleAlpha
         if Self.readsTitles {
-            accessibilityValue = title.alpha > 0.01 && titleWidth > 0 ? "title to \(Int(title.frame.maxX.rounded()))" : "favicon alone"
+            accessibilityValue = (title.alpha > 0.01 && titleWidth > 0 ? "title to \(Int(title.frame.maxX.rounded()))" : "favicon alone")
+                + (moving ? ", moving" : "")
+        }
+    }
+
+    /// The shadow is the card at scale 1, drawn larger or smaller by a transform, so its path only
+    /// changes with the card's size or corners: a moving row doesn't rebuild it every frame
+    /// (docs/reviewing.md). Its corners scale with it, within 2 % of the card's under the blur.
+    private func layoutShadow(frame: CGRect, radius: CGFloat, scale: CGFloat) {
+        let size = CGSize(width: (frame.width / scale).rounded(), height: (frame.height / scale).rounded())
+        shadow.transform = CGAffineTransform(scaleX: scale, y: scale)
+        shadow.bounds = CGRect(origin: .zero, size: size)
+        shadow.center = CGPoint(x: frame.midX, y: frame.midY)
+        if shadowShape?.size != size || shadowShape?.radius != radius {
+            shadowShape = (size, radius)
+            shadow.layer.shadowPath = UIBezierPath(roundedRect: shadow.bounds, cornerRadius: radius).cgPath
         }
     }
 
     /// `-CraReadCardTitles YES`: each card says in its accessibility value whether its title shows
-    /// and where it ends, for the UI tests (#816).
+    /// and where it ends, for the UI tests (#816), and ", moving" while the row is dragged or settles.
     private static let readsTitles = LaunchOptions.value("CraReadCardTitles") == "YES"
+}
+
+/// A picked card's live page as it grows: the page's own container, never moved out of its place
+/// in the view tree (moving a web view blanks it for a frame and drops its touches), is scaled
+/// and moved so its page view sits exactly where the card's picture does, and masked to the
+/// card's page area, under the card's band. The page takes touches all the way. `overlay`, in the
+/// layer above the page, carries the card's dimming and its picture, which fades off the page
+/// (`fadePicture`).
+final class LivePageCard {
+    let container: UIView
+    /// The page view's frame in the container: the shape the tab's picture is taken in.
+    let page: CGRect
+    let overlay = UIView()
+    let overlayPicture = UIImageView()
+    private let overlayDim = UIView()
+    private let mask = UIView()
+    private let maskCard = UIView()
+    private let maskArea = UIView()
+
+    init(container: UIView, page: CGRect) {
+        self.container = container
+        self.page = page
+        overlay.isUserInteractionEnabled = false
+        overlay.clipsToBounds = true
+        overlay.layer.cornerCurve = .continuous
+        overlayPicture.contentMode = .scaleToFill
+        overlay.addSubview(overlayPicture)
+        overlayDim.backgroundColor = TabCardView.dimColour
+        overlay.addSubview(overlayDim)
+        maskCard.clipsToBounds = true
+        maskCard.layer.cornerCurve = .continuous
+        maskArea.backgroundColor = .black
+        maskCard.addSubview(maskArea)
+        mask.addSubview(maskCard)
+        container.mask = mask
+    }
+
+    /// `card` is the card's frame on screen; `area` and `picture` are its page area and picture
+    /// in the card.
+    func layout(card: CGRect, area: CGRect, picture: CGRect, radius: CGFloat, screen: CGSize, dim: CGFloat) {
+        let placed = MobileTabCarousel.livePage(page: page, screen: screen, area: area.offsetBy(dx: card.minX, dy: card.minY))
+        container.transform = CGAffineTransform(translationX: placed.center.x - screen.width / 2, y: placed.center.y - screen.height / 2)
+            .scaledBy(x: placed.scale, y: placed.scale)
+        mask.frame = CGRect(origin: .zero, size: screen)
+        maskCard.frame = MobileTabCarousel.containerRect(card, placed: placed, screen: screen)
+        maskCard.layer.cornerRadius = radius / max(placed.scale, 0.001)
+        maskArea.frame = CGRect(x: area.minX / placed.scale, y: area.minY / placed.scale,
+                                width: area.width / placed.scale, height: area.height / placed.scale)
+        overlay.frame = card
+        overlay.layer.cornerRadius = radius
+        overlayPicture.frame = picture
+        overlayDim.frame = area
+        overlayDim.alpha = dim
+    }
+
+    /// Fades the picture off the page over `duration`, eased in (`MobileTabCarousel.pictureFade`).
+    /// It may run on past the grow; `done` follows it.
+    func fadePicture(over duration: TimeInterval, done: @escaping () -> Void) {
+        overlayPicture.fadeOut(over: duration) {
+            self.overlay.removeFromSuperview()
+            done()
+        }
+    }
+
+    /// The page is in place: its container is itself again. A picture still fading over it stays
+    /// until its fade is done.
+    func end() {
+        container.transform = .identity
+        container.mask = nil
+    }
 }

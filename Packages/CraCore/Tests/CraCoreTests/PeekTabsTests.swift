@@ -32,6 +32,21 @@ struct PeekTabsTests {
         #expect(f.store.selectedTabID == source.id)
     }
 
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/955"))
+    func popupPlacementCanOverrideTheBackgroundPreference() {
+        let f = StoreFixture()
+        f.store.settings.backgroundTabsBelowCurrent = true
+        let source = f.store.createTab(url: "https://source.example", select: true)
+        let first = f.store.openLinkTab("https://first.example", from: source.id, inBackground: true)
+        let second = f.store.openLinkTab("https://second.example", from: source.id, inBackground: true,
+                                       afterEarlierLinks: false)
+        #expect(f.today() == [source.id, second.id, first.id], "the popup batch can place directly below the source")
+        let target = f.store.createSpace(title: "Target", emoji: "", focus: false)
+        let routed = f.store.openLinkTab("https://elsewhere.example", from: nil, inBackground: true,
+                                       sourceSpace: target.id)
+        #expect(f.store.spaceID(ofItem: routed.id) == target.id, "an earlier popup changing focus cannot change the saved source space")
+    }
+
     @Test func aLinkFromAPinnedTabGoesWhereNewTabsGo() {
         let f = StoreFixture()
         let pinned = f.store.createTab(url: "https://pinned.example", pinned: true, select: true)

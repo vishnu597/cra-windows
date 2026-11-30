@@ -127,7 +127,7 @@ final class SpaceHeaderView: NSView, NSTextFieldDelegate {
     private let title = NSTextField.sidebarLabel(size: 13, weight: .semibold)
     /// An Icon-tab glyph in the emoji's place.
     private let symbol = NSImageView()
-    private let chevron = NSImageView()
+    private let chevron = ChevronTurnView()
     /// Holds the chevron at a fixed 20 pt frame, so it turns about its own centre while layout
     /// moves the box.
     private let chevronBox = NSView()
@@ -165,8 +165,6 @@ final class SpaceHeaderView: NSView, NSTextFieldDelegate {
         layer?.cornerRadius = 12
         // Pixel-fitted to Arc's 2x capture (chevron.down 12.5 bold, ellipsis 13 semibold; #57).
         chevron.image = SidebarSymbols.image("chevron.down", size: 12.5, weight: .bold)
-        chevron.imageScaling = .scaleNone
-        chevron.wantsLayer = true
         chevron.frame = NSRect(x: 0, y: 0, width: 20, height: 20)
         chevronBox.addSubview(chevron)
         done.stringValue = "Done"
@@ -276,18 +274,14 @@ final class SpaceHeaderView: NSView, NSTextFieldDelegate {
     }
 
     /// Arc points the chevron down while the pinned tabs show and right while they are collapsed,
-    /// and turns it a quarter over about 0.12 s (a 60 fps capture, 1 Nov). The turn is AppKit's own
-    /// rotation: one set on the layer was reset by AppKit's layer geometry, so a space that opened
-    /// collapsed showed the chevron pointing down.
+    /// and turns it a quarter over about 0.12 s (a 60 fps capture, 1 Nov), about the chevron's own
+    /// centre (#944; ChevronTurnView).
     private func turnChevron() {
-        let degrees: CGFloat = collapsed ? 90 : 0
-        guard window != nil else { chevron.frameCenterRotation = degrees; return }
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.12
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            chevron.animator().frameCenterRotation = degrees
-        }
+        chevron.turn(to: collapsed ? .pi / 2 : 0, duration: window != nil ? 0.12 : nil)
     }
+
+    /// For the harness: the chevron's resting angle in radians and where it turns about (its layer's centre).
+    var debugChevronTurn: CGFloat { chevron.angle }
 
     /// Arc 1.171, 2x captures (1 Nov): a 14.5 pt emoji centred in the icon's 26 pt box 5 pt in (its
     /// line box sits 0.75 pt low), the chevron (13 pt semibold) in the icon's place, the name (13 pt
@@ -350,8 +344,24 @@ final class SpaceHeaderView: NSView, NSTextFieldDelegate {
             if done.frame.insetBy(dx: -6, dy: -6).contains(p) { commitRename() }
             return
         }
-        store.togglePinnedCollapsed(spaceID)
+        // The pair's first click toggled here only if it came within the double-click interval (the
+        // first could have been the •••'s, which keeps its clicks).
+        let firstToggled = toggledAt.map { event.timestamp - $0 <= NSEvent.doubleClickInterval } ?? false
+        switch ToggleRowClick.action(clickCount: event.clickCount, onName: p.x >= iconRect.maxX, firstClickToggled: firstToggled) {
+        case .toggle:
+            store.togglePinnedCollapsed(spaceID)
+            toggledAt = event.timestamp
+        case .rename(let undoToggle):
+            toggledAt = nil
+            if undoToggle { store.togglePinnedCollapsed(spaceID) }
+            CraLog.note("space header double-click: rename\(undoToggle ? ", pinned tabs put back" : "")")
+            beginRename()
+        }
     }
+
+    /// When this header's last click collapsed or expanded the pinned tabs, for a double-click's
+    /// second click to put them back.
+    private var toggledAt: TimeInterval?
 
     override func menu(for event: NSEvent) -> NSMenu? {
         renameField == nil ? makeSpaceMenu() : nil
@@ -611,6 +621,28 @@ enum MenuItems {
 /// every space has its own. While the toolbar is hidden the profile's pinned extensions sit
 /// over the tiles in a grid of their own (PinnedExtensionGrid), as in Arc.
 final class FavoritesGridView: NSView {
+    private static let all = NSHashTable<FavoritesGridView>.weakObjects()
+
+    /// Settings ▸ Tabs ▸ "Compact tabs" changed (Discussions #637): the tiles take their new
+    /// height, and the column moves the list under them.
+    static func densityChanged() {
+        for g in all.allObjects {
+            g.needsLayout = true
+            g.onHeightChange(false)
+        }
+    }
+
+    /// Scenarios (cra://debug?sidebarRowMetrics=<label>, Discussions #637): the shown grid's first tile, as
+    /// "tile=<width>x<height>", or nil without one.
+    static func debugTileMetrics(ui: SidebarUIState) -> String? {
+        for g in all.allObjects where g.ui === ui {
+            guard let w = g.window, w.isVisible, !g.isHiddenOrHasHiddenAncestor,
+                  let t = g.order.lazy.compactMap({ g.tiles[$0] }).first(where: { $0.frame.height > 0 }) else { continue }
+            return String(format: "tile=%.0fx%.0f", t.frame.width, t.frame.height)
+        }
+        return nil
+    }
+
     private let spaceID: UUID
     let store: SidebarStore
     let ui: SidebarUIState
@@ -650,6 +682,7 @@ final class FavoritesGridView: NSView {
         self.actions = actions
         self.favicons = favicons
         super.init(frame: .zero)
+        Self.all.add(self)
         strip.onDrop = { [weak self] id in
             guard let self else { return false }
             self.store.addToFavorites(id, in: self.spaceID)
@@ -721,7 +754,7 @@ final class FavoritesGridView: NSView {
                 let cells = panes.map { p in
                     let key = p.tab?.iconKey
                     let icon = favicons.image(forKey: key)
-                    if icon == nil, let tab = p.tab {
+                    if !favicons.hasOwnImage(forKey: key), let tab = p.tab {
                         // A favorite that never loaded here: its site's icon, after those of the space on screen
                         // when this space is paged out of view.
                         SiteIconLoader.shared.want(.init(
@@ -850,7 +883,7 @@ final class FavoritesGridView: NSView {
 
     /// Arc's columns and tile frames (FavoritesLayout, #29). A drag over the tiles counts the slot
     /// it holds open, so a tab brought in from the list can add a row.
-    private func grid(forWidth w: CGFloat) -> FavoritesLayout { FavoritesLayout(count: slotCount(drop), width: w) }
+    private func grid(forWidth w: CGFloat) -> FavoritesLayout { FavoritesLayout(count: slotCount(drop), width: w, density: SidebarDensitySetting.current) }
 
     /// The tiles that keep a place of their own: all but the one being dragged over the grid.
     private func restingOrder(_ drop: Drop?) -> [UUID] { drop.map { d in order.filter { $0 != d.id } } ?? order }
@@ -933,7 +966,7 @@ final class FavoritesGridView: NSView {
             placeTiles(grid, top: extensionGrid(forWidth: w).favoritesOffset, animated: true)
         }
         // A tab from the list can open a row, and leaving gives it back.
-        if grid.rows != FavoritesLayout(count: slotCount(old), width: w).rows { onHeightChange(true) }
+        if grid.rows != FavoritesLayout(count: slotCount(old), width: w, density: SidebarDensitySetting.current).rows { onHeightChange(true) }
     }
 
     // MARK: Drops (#176)
@@ -951,7 +984,7 @@ final class FavoritesGridView: NSView {
         let p = convert(info.draggingLocation, from: nil)
         // The pinned extensions over the tiles take nothing.
         guard p.y >= top - FavoritesLayout.gap / 2 else { return nil }
-        let grid = FavoritesLayout(count: order.filter { $0 != id }.count + 1, width: w)
+        let grid = FavoritesLayout(count: order.filter { $0 != id }.count + 1, width: w, density: SidebarDensitySetting.current)
         return Drop(id: id, slot: grid.slot(at: CGPoint(x: p.x, y: p.y - top)))
     }
 
@@ -1663,7 +1696,7 @@ final class FavoriteTileView: NSView, ArcTooltipTarget, NSDraggingSource {
         // Not while the Library covers the sidebar (the tile is still under the pointer's path there).
         guard let store = grid?.store, grid?.ui.libraryPage == nil, grid?.ui.libraryReveal == nil, !isHiddenOrHasHiddenAncestor,
               model?.selected != true, model?.cells.count == 1, let url = store.item(itemID)?.tab?.url,
-              SidebarTabPreview.kind(for: url, settings: store.settings) != nil else { return nil }
+              let kind = SidebarTabPreview.kind(for: url, settings: store.settings), kind != .pullRequest else { return nil }
         return url
     }
 
@@ -1952,3 +1985,4 @@ final class FavoriteTileView: NSView, ArcTooltipTarget, NSDraggingSource {
     var screenFrame: NSRect { window?.convertToScreen(convert(bounds, to: nil)) ?? .zero }
     var hostWindow: NSWindow? { window }
 }
+

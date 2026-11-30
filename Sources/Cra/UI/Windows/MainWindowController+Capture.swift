@@ -11,8 +11,9 @@ extension MainWindowController {
     /// is taken at once and moves to the middle of the page with the menu beside it, as in Arc.
     func capturePage(liftImageAt point: NSPoint? = nil, in peek: LittleWindowController? = nil) {
         if let open = captureOverlay, open.isOpen {
+            let sameWindow = open.parentWindow === (peek?.window ?? self.window)
             open.close()
-            if point == nil { return }
+            if point == nil && sameWindow { return }
         }
         guard captureRequest == nil, let source = captureSource(in: peek) else { return }
         let b = source.browser
@@ -87,29 +88,63 @@ extension MainWindowController {
         b.sendDevToolsMethod("Page.captureScreenshot", params: PageCapture.screenshotParams()) { [weak self, weak b] shot, error in
             MainActor.assumeIsolated {
                 guard let self, self.captureRequest?.id == request else { return }
-                self.captureRequest = nil
-                guard let b, let source = self.captureSource(in: peek), source.browser === b else { return }
-                guard let image = Self.screenshotImage(shot) else {
+                let failed = { [weak self] in
                     NSLog("Cra: capture failed: %@", error ?? "no data")
-                    if let peek { peek.showToast("Capture Failed") } else { self.showToast("Capture Failed") }
+                    self?.showCaptureToast("Capture Failed", in: peek)
+                }
+                // No picture: the capture ends now, so another can start straight away.
+                guard let shot else {
+                    self.captureRequest = nil
+                    if b != nil, self.captureSource(in: peek)?.browser === b { failed() }
                     return
                 }
-                let overlay = CaptureOverlay(over: source.window, pageRect: source.rect, shot: image, browser: b)
-                overlay.staysWithoutKeys = staysWithoutKeys
-                overlay.onFinish = { [weak self, weak overlay, weak b] action, png in
-                    let from = b.flatMap { b in overlay?.takenRect.map { (browser: b, rect: $0, page: overlay?.pageSize ?? .zero) } }
-                    self?.captureFinished(action, png, in: peek, from: from)
+                // The page's pixels and their grey copy are made off the main thread (CapturePixels); the request
+                // stays open until they're back, so a closed Little Window or a second capture still cancels it.
+                CapturePixels.prepare(shot) { [weak self, weak b] pixels in
+                    guard let self, self.captureRequest?.id == request else { return }
+                    self.captureRequest = nil
+                    guard let b, let source = self.captureSource(in: peek), source.browser === b else { return }
+                    guard let pixels else { return failed() }
+                    self.showCaptureOverlay(pixels, over: source, browser: b, lift: lift, in: peek, staysWithoutKeys: staysWithoutKeys)
                 }
-                self.captureOverlay = overlay
-                if let lift { overlay.lift(lift) }
             }
         }
+    }
+
+    private func showCaptureOverlay(_ pixels: CapturePixels, over source: (browser: CraBrowser, window: NSWindow, rect: NSRect),
+                                    browser b: CraBrowser, lift: CGRect?, in peek: LittleWindowController?, staysWithoutKeys: Bool) {
+        let started = CACurrentMediaTime()
+        let overlay = CaptureOverlay(over: source.window, pageRect: source.rect, pixels: pixels, browser: b)
+        CaptureOverlay.noteBuilt(seconds: CACurrentMediaTime() - started)
+        overlay.staysWithoutKeys = staysWithoutKeys
+        overlay.onFinish = { [weak self, weak overlay, weak b] action, png in
+            let from = b.flatMap { b in overlay?.takenRect.map { (browser: b, rect: $0, page: overlay?.pageSize ?? .zero) } }
+            self?.captureFinished(action, png, in: peek, from: from)
+        }
+        captureOverlay = overlay
+        if let lift { overlay.lift(lift) }
+    }
+
+    func hasCapture(in peek: LittleWindowController) -> Bool {
+        guard let window = peek.window else { return false }
+        return captureOverlay?.isOpen == true && captureOverlay?.parentWindow === window
     }
 
     func closeCapture(in peek: LittleWindowController) {
         guard let window = peek.window else { return }
         if captureRequest?.window === window { captureRequest = nil }
         if captureOverlay?.parentWindow === window { captureOverlay?.close() }
+    }
+
+    /// Reveals the host browser window if hidden when an ordinary Little Window sends a capture to
+    /// an easel, so the new or updated easel is visible (#835).
+    func revealForLittleWindowEasel(from peek: LittleWindowController?) {
+        if peek?.isPeek == false, window?.isVisible != true { showWindow(nil) }
+    }
+
+    /// Shows a Capture toast on the Little Window when Capture originated there, else on this window (#835).
+    func showCaptureToast(_ text: String, in peek: LittleWindowController?) {
+        if let peek { peek.showToast(text) } else { showToast(text) }
     }
 
     /// The focused page on screen, whether its view is embedded in the card or in its own window.
@@ -141,12 +176,5 @@ extension MainWindowController {
         let view = host.flatMap { EmbeddedPages.pageViews(of: $0)?.last } ?? browser.containerView
         guard let w = view.window, !view.isHiddenOrHasHiddenAncestor, view.bounds.width > 1, view.bounds.height > 1 else { return nil }
         return w.convertToScreen(view.convert(view.bounds, to: nil))
-    }
-
-    static func screenshotImage(_ shot: String?) -> CGImage? {
-        guard let shot, let o = try? JSONSerialization.jsonObject(with: Data(shot.utf8)) as? [String: Any],
-              let b64 = o["data"] as? String, let png = Data(base64Encoded: b64),
-              let source = CGImageSourceCreateWithData(png as CFData, nil) else { return nil }
-        return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 }
