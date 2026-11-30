@@ -1279,7 +1279,7 @@ Windows gaps for new Mac UI and engine work.
 | `4c6864a0` | Sidebar: a right-click on its top opens the space's menu, and one on the URL field Arc's address menu (#942) | Sidebar/tooltips/site-controls rows; Mac hover, motion and material refinements remain Windows gaps. |
 | `16c652af` | Merge remote-tracking branch 'origin/main' into pr-969 | Merge topology; behavior is triaged in the constituent commit rows. |
 
-### Sync #38: 67 commits after 16c652af, through 098b9c63
+### Sync #38: 67 commits after 16c652af, through 098b9c63 ([#182](https://github.com/vishnu597/cra-windows/pull/182))
 
 The snapshot is pinned for this parallel batch. Each new commit, including merge/test
 follow-ups, is assigned below; no Windows UI is inferred from a portable model alone.
