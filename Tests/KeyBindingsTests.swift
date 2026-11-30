@@ -70,7 +70,7 @@ enum KeyBindingsTests {
     @MainActor
     static func siteDataKey(_ registry: KeyBindingRegistry) {
         expect(registry.action("clearSiteData")?.shortcuts == [], "Clear Site Data and Refresh has no default shortcut")
-        let chord = Shortcut("r", [.command, .option, .shift])
+        let chord = Shortcut("r", [.command, .option, .shift] as KeyChord.Modifiers)
         registry.setShortcuts([chord], for: "clearSiteData")
         expect(registry.action("clearSiteData")?.shortcuts == [chord], "Clear Site Data and Refresh takes ⌥⇧⌘R when it's set")
         registry.resetShortcuts(for: "clearSiteData")
