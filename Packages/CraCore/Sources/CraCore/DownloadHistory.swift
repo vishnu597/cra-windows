@@ -25,12 +25,16 @@ public final class DownloadHistory {
     public private(set) var entries: [Entry]
     @ObservationIgnored private let file: JSONStore<[Entry]>?
     @ObservationIgnored private let fileExists: (String) -> Bool
+    @ObservationIgnored private let loadOrigins: (String) -> [String]
+    @ObservationIgnored private var origins: [String: [String]] = [:]
 
     /// `file` nil keeps nothing on disk (tests); `fileExists` decides which finished downloads
     /// are still listed.
-    public init(file: JSONStore<[Entry]>?, fileExists: @escaping (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) {
+    public init(file: JSONStore<[Entry]>?, fileExists: @escaping (String) -> Bool = { FileManager.default.fileExists(atPath: $0) },
+                whereFroms: @escaping (String) -> [String] = { _ in [] }) {
         self.file = file
         self.fileExists = fileExists
+        loadOrigins = whereFroms
         entries = file?.load(or: { [] }) ?? []
     }
 
@@ -45,30 +49,29 @@ public final class DownloadHistory {
     /// The hover list: newest downloads, oldest first: files still on disk, and running, failed
     /// or cancelled ones. A path shows once, with its newest download: Chromium reuses a name
     /// once its file is gone, and older downloads.json files can hold both.
-    public var recent: [Listed] {
-        DownloadList.tray(entries: newestPerPath, live: live, screenshots: screenshots, limit: Self.listLimit, fileExists: fileExists)
+    public var recent: [Listed] { recent(incognito: false) }
+
+    /// Incognito downloads stay in their own window for this session (#899).
+    public func recent(incognito: Bool = false) -> [Listed] {
+        DownloadList.tray(entries: entries, live: live, screenshots: screenshots, limit: Self.listLimit, incognito: incognito, fileExists: fileExists)
     }
 
     /// Library ▸ Downloads: every download, newest first, running ones included (#245).
-    public func library(query: String) -> [Listed] {
-        DownloadList.library(entries: newestPerPath, live: live, query: query, fileExists: fileExists)
-    }
-
-    /// The entries still on disk, each path once with its newest download.
-    private var newestPerPath: [Entry] {
-        var seen = Set<String>()
-        return entries.reversed().filter { fileExists($0.path) && seen.insert($0.path).inserted }.reversed()
+    public func library(query: String, incognito: Bool = false) -> [Listed] {
+        DownloadList.library(entries: entries, live: live, query: query, incognito: incognito, fileExists: fileExists)
     }
 
     public var hasRunningDownloads: Bool { live.contains(where: \.running) }
 
     /// The running downloads' combined progress, including paused downloads.
-    public var progress: Double? { DownloadList.progress(live) }
+    public var progress: Double? { progress(incognito: false) }
+
+    public func progress(incognito: Bool = false) -> Double? { DownloadList.progress(live.filter { $0.incognito == incognito }) }
 
     /// Chromium's report on a download: running ones update their row, a finished one leaves for
     /// `add(path:)`, a failed or cancelled one stays listed for this session.
     public func report(id: UInt32, name: String, path: String, received: Int64, total: Int64, percent: Int,
-                       complete: Bool, cancelled: Bool, failed: Bool, paused: Bool = false, now: Date = Date()) {
+                       complete: Bool, cancelled: Bool, failed: Bool, paused: Bool = false, incognito: Bool = false, now: Date = Date()) {
         if complete {
             if live.contains(where: { $0.id == id }) { lastEnded = now }
             live.removeAll { $0.id == id }
@@ -77,10 +80,11 @@ public final class DownloadHistory {
         if (failed || cancelled), live.first(where: { $0.id == id })?.running ?? true { lastEnded = now }
         var l = live.first { $0.id == id } ?? Live(id: id, name: name, path: path, started: now, received: received, total: total,
                                                     percent: percent, updated: now)
+        l.incognito = incognito
         if l.sampleAt == .distantPast {
             (l.sampleBytes, l.sampleAt) = (received, now)
         } else if let speed = DownloadRow.speed(fromBytes: l.sampleBytes, at: l.sampleAt, toBytes: received, at: now) {
-            l.bytesPerSecond = speed
+            l.bytesPerSecond = DownloadRow.smoothed(l.bytesPerSecond, speed)
             (l.sampleBytes, l.sampleAt) = (received, now)
         }
         l.updated = now
@@ -107,7 +111,7 @@ public final class DownloadHistory {
             hideScreenshot(entry.path)
         case .finished(let entry):
             entries.removeAll { $0.id == entry.id }
-            file?.save(entries)
+            file?.save(DownloadList.saved(entries))
         case .live(let download):
             live.removeAll { $0.id == download.id }
         }
@@ -144,14 +148,23 @@ public final class DownloadHistory {
     }
 
     @discardableResult
-    public func add(path: String, profile: String? = nil, now: Date = Date()) -> Entry {
-        let entry = Entry(path: path, date: now, profile: profile)
+    public func add(path: String, profile: String? = nil, incognito: Bool = false, now: Date = Date()) -> Entry {
+        let entry = Entry(path: path, date: now, profile: profile, incognito: incognito)
         // A path can be reused while an older rename still has a publication to reconcile by
         // ID. Keep both history entries; newestPerPath deduplicates only what the lists show.
         entries.append(entry)
         if entries.count > Self.keep { entries.removeFirst(entries.count - Self.keep) }
-        file?.save(entries)
+        origins[path] = nil
+        file?.save(DownloadList.saved(entries))
         return entry
+    }
+
+    /// File-origin metadata is supplied by the shell (macOS extended attributes), cached by path.
+    public func whereFroms(for path: String) -> [String] {
+        if let known = origins[path] { return known }
+        let read = loadOrigins(path)
+        origins[path] = read
+        return read
     }
 
     /// A renamed (or reverted) file keeps its place in the list; `id` picks the entry when two
@@ -159,14 +172,14 @@ public final class DownloadHistory {
     public func move(from old: String, to new: String, id: UUID? = nil) {
         guard let i = entries.lastIndex(where: { $0.path == old && (id == nil || $0.id == id) }) else { return }
         entries[i].path = new
-        file?.save(entries)
+        file?.save(DownloadList.saved(entries))
     }
 }
 
 extension DownloadList.Entry {
     /// A new download's entry.
-    public init(path: String, date: Date, profile: String? = nil) {
-        self.init(id: UUID(), path: path, date: date, profile: profile)
+    public init(path: String, date: Date, profile: String? = nil, incognito: Bool = false) {
+        self.init(id: UUID(), path: path, date: date, profile: profile, incognito: incognito)
     }
 }
 

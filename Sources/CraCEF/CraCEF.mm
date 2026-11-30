@@ -3103,6 +3103,7 @@ static BOOL g_makingSpare = NO;
 
 - (double)zoomLevel { return _browser ? _browser->GetHost()->GetZoomLevel() : 0; }
 - (void)setZoomLevel:(double)level { if (_browser) _browser->GetHost()->SetZoomLevel(level); }
+- (BOOL)chromeZoomBubbleShowing { return NO; }
 
 - (void)findText:(NSString*)text forward:(BOOL)forward matchCase:(BOOL)matchCase findNext:(BOOL)findNext
     generation:(NSUUID*)generation quote:(BOOL)quote {
@@ -4107,3 +4108,14 @@ static BOOL CraIsSystemHotKey(NSEvent* event) {
 - (void)cancelTerminate:(id)sender {}
 
 @end
+
+// CraCEF.h: Picture in Picture's overlay goes on with AppKit's exceptions caught (crash-pip-attach-exception).
+NSString *CraAttachChildWindow(NSWindow *parent, NSWindow *child, NSWindowOrderingMode place) {
+  @try {
+    [parent addChildWindow:child ordered:place];
+    [child orderFront:nil];
+    return nil;
+  } @catch (NSException *exception) {
+    return [NSString stringWithFormat:@"%@: %@", exception.name, exception.reason];
+  }
+}

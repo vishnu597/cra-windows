@@ -7,7 +7,7 @@ import Foundation
 /// under the title. When that line appears or goes, the title slides between its centred and
 /// two-line places over `duration` while the line fades, easing out.
 public enum PinnedIconHover {
-    public static let duration = 0.16
+    public static let duration = PinnedIconClick.hoverSubtitleSlide
     public static let reset = "Back to Pinned URL"
     public static let separate = "Separate From Pinned Tab"
 

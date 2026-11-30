@@ -11,7 +11,9 @@ extension SidebarStore {
     public func openLinkTab(_ url: String, from source: UUID?, inBackground background: Bool, window: UUID? = nil,
                             afterEarlierLinks: Bool? = nil, sourceSpace: UUID? = nil) -> SidebarItem {
         let space = sourceSpace ?? source.flatMap { spaceID(ofItem: $0) }
-        let slot = source.flatMap {
+        let grouped = background && !isStandalone(window: window) && !isStandalone(space: space)
+            ? source.flatMap { linkGroupSlot(for: $0) } : nil
+        let slot = grouped ?? source.flatMap {
             linkTabSlot(below: $0, afterEarlierLinks: afterEarlierLinks ?? (background && settings.backgroundTabsBelowCurrent))
         }
         return createTab(url: url, in: space, select: !background, parent: slot?.parent, index: slot?.index, window: window, referrer: source)

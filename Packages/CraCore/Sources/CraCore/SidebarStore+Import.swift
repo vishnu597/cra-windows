@@ -65,6 +65,27 @@ extension SidebarStore {
             for it in items {
                 if let live = it.liveFolder {
                     insertLiveFolder(it, live, into: parent, pinned: pinned)
+                } else if let layout = it.split {
+                    // Arc's split (#979): its panes as tabs, then one split of them in their place. Panes
+                    // already here (an earlier import) stay where they are.
+                    var ids: [UUID: Int] = [:]
+                    for (i, pane) in it.children.enumerated() {
+                        guard let url = pane.url, !skip.contains(url) else { continue }
+                        skip.insert(url)
+                        ids[insertTab(pane, into: parent, pinned: pinned)] = i
+                    }
+                    let order = ids.sorted { $0.value < $1.value }.map(\.key)
+                    guard order.count > 1, let split = createSplit(with: order, inPlace: true) else { continue }
+                    if it.customTitle != nil { rename(split.id, to: it.customTitle) }
+                    if var item = self.items[split.id], var data = item.split {
+                        data.orientation = layout.orientation
+                        data.widthFactors = Dictionary(uniqueKeysWithValues: ids.compactMap { id, i in
+                            layout.widthFactors.indices.contains(i) ? layout.widthFactors[i].map { (id, $0) } : nil
+                        })
+                        if let f = layout.focusIndex, let id = ids.first(where: { $0.value == f })?.key { data.focusTabID = id }
+                        item.data = .split(data)
+                        self.items[split.id] = item
+                    }
                 } else if it.isFolder {
                     let name = it.customTitle ?? it.pageTitle
                     // Re-importing must not duplicate folders: reuse one with the same name.
@@ -79,21 +100,27 @@ extension SidebarStore {
                     insert(it.children, into: folder.id, skip: existingURLs(under: folder.id), pinned: pinned)
                 } else if let url = it.url, !skip.contains(url) {
                     skip.insert(url)
-                    var tab = SidebarItem.tab(url, title: it.pageTitle, parent: parent)
-                    tab.title = it.customTitle
-                    tab.createdAt = it.createdAt
-                    // An open tab was alive in the other browser: auto-archive counts from the import,
-                    // not from when the tab was made (Dia keeps tabs for weeks with auto-clean off).
-                    if var t = tab.tab {
-                        t.timeLastActiveAt = pinned ? it.createdAt : clock.now
-                        if self.items[parent]?.isLiveFolder == true { t.liveItemURL = it.liveItemURL }
-                        if let key = ownIconKey(it.faviconPath, url: it.url, tabID: tab.id) { t.faviconKey = key }
-                        tab.data = .tab(t)
-                    }
-                    insertItem(tab, into: parent, at: nil)
-                    result.tabs += 1
+                    insertTab(it, into: parent, pinned: pinned)
                 }
             }
+        }
+
+        @discardableResult
+        func insertTab(_ it: ImportedItem, into parent: UUID, pinned: Bool) -> UUID {
+            var tab = SidebarItem.tab(it.url ?? "", title: it.pageTitle, parent: parent)
+            tab.title = it.customTitle
+            tab.createdAt = it.createdAt
+            // An open tab was alive in the other browser: auto-archive counts from the import,
+            // not from when the tab was made (Dia keeps tabs for weeks with auto-clean off).
+            if var t = tab.tab {
+                t.timeLastActiveAt = pinned ? it.createdAt : clock.now
+                if self.items[parent]?.isLiveFolder == true { t.liveItemURL = it.liveItemURL }
+                if let key = ownIconKey(it.faviconPath, url: it.url, tabID: tab.id) { t.faviconKey = key }
+                tab.data = .tab(t)
+            }
+            insertItem(tab, into: parent, at: nil)
+            result.tabs += 1
+            return tab.id
         }
 
         // A space has one GitHub live folder: importing again fills the one it has.

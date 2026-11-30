@@ -46,6 +46,26 @@ extension SettingsArt {
     }
 
     /// Discussions #637: the tabs closer together, more of them in the same sidebar.
+    /// GitHub #971, after Dia: an open folder and its tabs on Dia's card, closed rows flat around it.
+    static var folderCards: some View {
+        let t = ArtTint.sky
+        return ArtCanvas(tint: t) {
+            ArtSidebar(tint: t) {
+                ArtTabRow(favicon: red, title: 0.55, height: 7)
+                VStack(alignment: .leading, spacing: 1) {
+                    ArtTabRow(favicon: Color.white.opacity(0.85), width: 42, title: 0.5, symbol: "folder", height: 7)
+                    ArtTabRow(favicon: green, width: 42, title: 0.6, selected: true, height: 7)
+                    ArtTabRow(favicon: yellow, width: 42, title: 0.45, height: 7)
+                }
+                .padding(2)
+                .background(RoundedRectangle(cornerRadius: 3.5, style: .continuous).fill(Color.black.opacity(0.07))
+                    .overlay(RoundedRectangle(cornerRadius: 3.5, style: .continuous).stroke(Color.black.opacity(0.1), lineWidth: 0.5)))
+                ArtTabRow(favicon: purple, title: 0.65, height: 7)
+            }
+            .at(18, 3)
+        }
+    }
+
     static var compactTabs: some View {
         let t = ArtTint.mint
         let rows: [(Color, CGFloat)] = [(blue, 0.7), (red, 0.5), (yellow, 0.8), (green, 0.45), (purple, 0.65), (blue, 0.55)]

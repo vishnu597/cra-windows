@@ -166,6 +166,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         }
         window.delegate = self
         sidebarUI.windowID = session.id
+        sidebarUI.isIncognito = session.isIncognito
 
         let store = app.store
         SidebarGlassSetting.shared.isOn = store.settings.translucentSidebar
@@ -187,7 +188,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         // ⇧ over a link says "in Peek" only where a Shift-click peeks (browserManagerOpensPeek, #689).
         statusBubble.peekOnShiftClick = { [weak self] in
             guard let self else { return false }
-            return !self.isIncognito && self.app.store.settings.peekOnShiftClick
+            return self.app.store.settings.peekOnShiftClick
         }
         shell.sidebarWidth = CGFloat(store.prefs.sidebarWidth)
         shell.sidebarVisible = sidebarVisible
@@ -434,8 +435,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         sidebarActions.openAddressPanel = { [weak self] mode in
             if mode == .editURL, let peek = self?.sidebarPeek { peek.openCommandBar() } else { self?.openCommandBar(mode, fromSidebarAddress: true) }
         }
-        sidebarActions.closeTab = { [weak self] id in self?.closeTab(id) }
-        sidebarActions.closeTabFromItsMenu = { [weak self] id in self?.closeTab(id, fromItsMenu: true) }
+        sidebarActions.closeTab = { [weak self] id in self?.closeTab(id, asking: true) }
+        sidebarActions.closeTabFromItsMenu = { [weak self] id in self?.closeTab(id, fromItsMenu: true, asking: true) }
+        sidebarActions.archiveTab = { [weak self] id in self?.archiveTabAsking(id) }
         sidebarActions.moveBlankWindow = { [weak self] space in
             guard let self else { return }
             self.app.moveBlankWindow(self, toSpace: space)
@@ -591,6 +593,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
             guard let self else { return }
             self.focusPaneNow(pane)
             self.sidebarActions.runExtension(id)
+        }
+        sidebarActions.showDeveloperExtensions = { [weak self] pane, anchor in
+            if let pane { self?.focusPaneNow(pane) }
+            self?.showDeveloperExtensions(from: anchor)
         }
         sidebarActions.paneExtensionsMenu = { [weak self] pane in
             self?.focusPaneNow(pane)
@@ -1537,13 +1543,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         DownloadHistory.shared.report(id: download.identifier, name: name, path: download.fullPath, received: download.receivedBytes,
                                       total: download.totalBytes, percent: download.percent, complete: download.state == .complete,
                                       cancelled: download.state == .cancelled, failed: download.state == .interrupted,
-                                      paused: download.paused)
+                                      paused: download.paused, incognito: isIncognito)
         updateRecentDownload(download)
         if download.state == .cancelled || download.state == .interrupted || (download.state == .complete && download.fullPath.isEmpty) {
             TidyDownloadsService.shared.cancel(download.identifier, window: windowID)
         }
         if download.state == .complete, !download.fullPath.isEmpty, finishedDownloads.insert(download.identifier).inserted {
-            DownloadHistory.shared.add(path: download.fullPath, profile: browsers.downloadSourceTab.map(store.profileDirectoryName(item:)) ?? profileDirectoryName)
+            DownloadHistory.shared.add(path: download.fullPath, profile: browsers.downloadSourceTab.map(store.profileDirectoryName(item:)) ?? profileDirectoryName,
+                                       incognito: isIncognito)
             // The address's scheme only, never the file: scenarios wait for this line.
             CraLog.note("Download finished from a \(URL(string: download.url)?.scheme ?? "unknown"): address")
             let id = download.identifier
@@ -2784,7 +2791,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
 
     /// Arc's Peek (PeekTrigger): the link opens over the window and the tab stays put.
     func browserManagerOpensPeek(url: String, fromTab tabID: UUID, pageURL: String, shiftClick: Bool, newTab: Bool) -> Bool {
-        guard !isIncognito, PeekTrigger.opens(url, from: pageURL, shiftClick: shiftClick, newTab: newTab,
+        // Incognito windows peek too, on their off-the-record profile (Arc, #907).
+        guard PeekTrigger.opens(url, from: pageURL, shiftClick: shiftClick, newTab: newTab,
                                                fromPinned: store.isPinned(tabID), settings: store.settings) else { return false }
         app.openPeek(url: url, over: self, fromTab: tabID)
         return true
@@ -2903,8 +2911,21 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
     /// (GitHub #359); with neither, nil, and it grows from the whole area. No picture when the
     /// screenshot is late. `pointer` (screen coordinates) and `sinceMouseDown` stand in for the
     /// mouse's own for cra://debug?peekFrom.
-    func peekSource(fromTab tabID: UUID?, pointer: NSPoint? = nil, sinceMouseDown: Double? = nil,
+    func peekSource(fromTab tabID: UUID?, pointer: NSPoint? = nil, sinceMouseDown: Double? = nil, reopenedAt: NSPoint? = nil,
                     completion: @escaping (PeekSource?) -> Void) {
+        // ⇧⌘T brought it back: from the pointer, wherever it rests in the window, never a link (#944).
+        if let reopenedAt, let window {
+            let bounds = NSRect(origin: .zero, size: window.frame.size)
+            let at = window.convertPoint(fromScreen: reopenedAt)
+            if let origin = PeekLayout.reopenOrigin(pointer: at, in: bounds) {
+                CraLog.note("peek: from the pointer (reopened) at \(Int(origin.rect.minX)),\(Int(origin.rect.minY)) \(Int(origin.rect.width))×\(Int(origin.rect.height))")
+                completion(PeekSource(tabID: tabID ?? UUID(), rect: origin.rect, image: nil, fromLink: false))
+            } else {
+                CraLog.note("peek: from the whole area (reopened, the pointer is outside the window)")
+                completion(nil)
+            }
+            return
+        }
         guard let tabID, let window, let rt = browsers.runtimes[tabID], rt.pageWindow === window,
               let pageFrame = rt.pageScreenFrame, rt.browser.isCreated, !rt.browser.isClosed else {
             CraLog.note("peek: from the whole area (no page to find the link in)")
@@ -3143,7 +3164,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         let open = selectedTabID
         for id in ids.filter({ $0 != open }) + ids.filter({ $0 == open }) {
             if action == .keep || !store.isPinned(id) {
-                closeTab(id)
+                closeTab(id, asking: true)
             } else {
                 // A pinned split goes as one, as it closes as one.
                 for p in store.paneTabIDs(for: id) { store.archiveTab(p, reason: .manual) }
@@ -3307,8 +3328,17 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
     /// Today tabs are archived. Pinned tabs and favorites stay; they unload
     /// and return to their pinned page (Arc's close-on-pinned behaviour). A Favorite is only deselected, unless
     /// `fromItsMenu` (its right-click menu's Close Tab) or its page is making sound, as in Arc (#740, #803).
-    func closeTab(_ id: UUID, fromItsMenu: Bool = false) {
+    ///
+    /// `asking` (the user's ⌘W, the row's ✕, a menu's Close Tab): a page that wants to keep the user is asked
+    /// first, Chrome's "Leave site?", as in Arc (measured 30 Nov 2026, Arc 1.174): the tab stays until Leave, and
+    /// Cancel keeps it and shows it (#944). Its beforeunload, pagehide and unload run either way, so a site that
+    /// writes its sign-in back as it goes stays signed in (#705). A page with nothing to ask closes at once.
+    /// Archiving, auto-archive, a space or window closing, quitting, agents and AppleScript never ask.
+    func closeTab(_ id: UUID, fromItsMenu: Bool = false, asking: Bool = false) {
         guard let item = store.item(id), item.isTab else { return }
+        if asking, askPagesBeforeClosing(pagesClosing(id, fromItsMenu: fromItsMenu), then: { [weak self] in
+            self?.closeTab(id, fromItsMenu: fromItsMenu)
+        }) { return }
         if store.isPinned(id) {
             let panes = store.paneTabIDs(for: id)
             let wasSelected = selectedTabID.map(panes.contains) ?? false
@@ -3344,6 +3374,53 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
             if wasSelected { store.selectTab(store.closeSuccessor(ofPinned: id, window: windowID), window: windowID) }
         } else {
             store.archiveTab(id, reason: .manual)
+        }
+    }
+
+    /// The tabs whose pages `closeTab(id)` would close: a Today tab's, or a pinned tab's panes when it unloads
+    /// (a Favorite ⌘W only deselects keeps its page). Only pages that are loaded.
+    private func pagesClosing(_ id: UUID, fromItsMenu: Bool) -> [UUID] {
+        let pinned = store.isPinned(id)
+        let panes = pinned ? store.paneTabIDs(for: id) : [id]
+        let audible = panes.contains { app.runtime(for: $0)?.isAudible == true }
+        let away = panes.contains { p in store.item(p)?.tab.map { !$0.savedURL.isEmpty && $0.url != $0.savedURL } ?? false }
+        let unloads = pinned && CloseSuccessor.pinnedClose(isFavorite: store.isFavorite(id), fromItsMenu: fromItsMenu,
+                                                           audible: audible, awayFromPinnedPage: away) == .unloadToPinnedPage
+        return TabCloseQuestion.pages(tab: id, pinned: pinned, unloads: unloads, panes: panes, loaded: { self.app.runtime(for: $0) != nil })
+    }
+
+    /// The row's ✕ on a tab it archives (#944): its page is asked first, as for ⌘W.
+    func archiveTabAsking(_ id: UUID) {
+        let pages = app.runtime(for: id) == nil ? [] : [id]
+        if askPagesBeforeClosing(pages, then: { [weak self] in self?.store.archiveTab(id, reason: .manual) }) { return }
+        store.archiveTab(id, reason: .manual)
+    }
+
+    /// Asks `pages` one after another whether they may go (BrowserManager.askBeforeClosing, #944); `close` runs once
+    /// every one has let its page go. Cancel on one stops there: its tab stays and is shown. False when there was no
+    /// page to ask: the caller closes at once. True also when the first page is already being asked (a second ⌘W
+    /// before "Leave site?" is up): the first question's answer closes it.
+    @discardableResult
+    private func askPagesBeforeClosing(_ pages: [UUID], then close: @escaping () -> Void) -> Bool {
+        guard let page = pages.first else { return false }
+        let rest = Array(pages.dropFirst())
+        guard let manager = app.mainWindows.first(where: { $0.browsers.runtime(for: page) != nil })?.browsers else {
+            return askPagesBeforeClosing(rest, then: close)
+        }
+        let start = manager.askBeforeClosing(page) { [weak self] outcome in
+            guard let self else { return }
+            switch outcome {
+            case .stayed:
+                CraLog.note("close tab: the page asked, Cancel keeps the tab")
+                if self.store.item(page) != nil { self.store.selectTab(page, window: self.windowID) }
+            case .closed, .forced:
+                if !self.askPagesBeforeClosing(rest, then: close) { close() }
+            }
+        }
+        switch start {
+        case .asking: return true
+        case .alreadyAsking: return true
+        case .noPage: return askPagesBeforeClosing(rest, then: close)
         }
     }
 
@@ -3635,6 +3712,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
     /// The Library takes over the sidebar, which widens for its page rail (LibraryView).
     func showLibrary(_ page: LibraryPage) {
         guard hiddenLibrary == nil else { return }
+        let page = offeredLibraryPage(page)
         sidebarUI.lastLibraryPage = page
         let opening = sidebarUI.libraryPage == nil
         let resize = !opening && sidebarUI.libraryPage.map(libraryWidth) != libraryWidth(page)
@@ -3805,7 +3883,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
                 store.archiveTab(id, reason: .manual)
             } else {
                 let open = selectedTabID
-                for t in group.filter({ $0 != open }) + group.filter({ $0 == open }) { closeTab(t) }
+                for t in group.filter({ $0 != open }) + group.filter({ $0 == open }) { closeTab(t, asking: true) }
                 sidebarUI.multiSelection.subtract(group)
             }
         }
@@ -3873,7 +3951,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
                     self.swipeY += event.scrollingDeltaY
                     guard max(abs(self.swipeX), abs(self.swipeY)) > 6 else { return event }
                     // One space still swipes, in a floating sidebar too.
-                    guard abs(self.swipeX) > abs(self.swipeY) * 1.2, !self.isStandalone,
+                    guard abs(self.swipeX) > abs(self.swipeY) * 1.2, self.swipePages != .none,
                           // At the Spaces page's end a swipe back along the cards scrolls them.
                           !(self.sidebarUI.libraryPage == .spaces && self.swipeX > 0) else {
                         self.swipeAxis = .vertical
@@ -3955,39 +4033,52 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         if shell.floatingSidebar || hiddenLibrary != nil {
             // Hidden and out over the page: from the first space the Library comes in docked (Arc).
             if hiddenLibrary != nil || LibrarySwipe.startsFromHiddenSidebar(floatingShown: floatingSidebar?.isShown == true,
-                                                                            onFirstSpace: store.spaceOrder.first == focusedSpaceID) {
+                                                                            onFirstSpace: swipeSpaces.index == 0) {
                 // Its view is made once the fingers head that way (trackLibrarySwipe), not for every swipe.
                 if hiddenLibrary == nil {
-                    sidebarUI.libraryRevealPage = sidebarUI.lastLibraryPage
-                    sidebarUI.libraryRevealWidth = libraryWidth(sidebarUI.lastLibraryPage)
+                    sidebarUI.libraryRevealPage = offeredLibraryPage(sidebarUI.lastLibraryPage)
+                    sidebarUI.libraryRevealWidth = libraryWidth(sidebarUI.libraryRevealPage)
                     sidebarUI.libraryRevealBase = 0
                 }
                 librarySwipeFrom = shown ?? 0
             }
-            swipeHaptics = PageDetentHaptics(page: -Int((librarySwipeFrom ?? 0).rounded()))
+            swipeHaptics = PageDetentHaptics(page: LibrarySwipe.detentPage(reveal: librarySwipeFrom ?? 0))
             return
         }
         guard shell.sidebarVisible || sidebarUI.libraryPage != nil else { return }
         if let page = sidebarUI.libraryPage {
             prepareLibraryReveal(page)
             librarySwipeFrom = shown ?? 1
-        } else if shown != nil || store.spaceOrder.first == focusedSpaceID {
+        } else if shown != nil || swipeSpaces.index == 0 {
             // The Library button slides it in from any space.
             prepareLibraryReveal(sidebarUI.lastLibraryPage)
             librarySwipeFrom = shown ?? 0
         }
-        // The Library is the page before the first space; a swipe picked up in a settle starts
-        // from the page it was nearer.
-        swipeHaptics = PageDetentHaptics(page: -Int((librarySwipeFrom ?? 0).rounded()))
+        // The Library is the page before the first space, but no detent of its own: Arc's swipe into it and
+        // out gives no tick (#942).
+        swipeHaptics = PageDetentHaptics(page: LibrarySwipe.detentPage(reveal: librarySwipeFrom ?? 0))
     }
 
+    /// The spaces a sideways swipe pages between: the window's place among them and how many there are. An
+    /// incognito window has its one space, after its Library (LibrarySwipe.pages, #942).
+    private var swipeSpaces: (index: Int, count: Int) {
+        if swipePages == .libraryOnly { return (0, 1) }
+        return (store.spaceOrder.firstIndex(of: focusedSpaceID) ?? 0, store.spaceOrder.count)
+    }
+    private var swipePages: LibrarySwipe.Pages { LibrarySwipe.pages(incognito: isIncognito, blank: isBlank) }
+
+    /// The page an asked-for Library page is in this window: an incognito window's Library has three (#942).
+    private func offeredLibraryPage(_ page: LibraryPage) -> LibraryPage { LibraryPage.shown(page, incognito: isIncognito) }
+
     private func performSwipeHaptic() {
+        SidebarSwipeTick.count += 1
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
     }
 
     // MARK: Swiping into the Library (LibrarySwipe)
 
     private func prepareLibraryReveal(_ page: LibraryPage) {
+        let page = offeredLibraryPage(page)
         sidebarUI.libraryRevealPage = page
         sidebarUI.libraryRevealWidth = libraryWidth(page)
         // A Library that brought out a hidden sidebar has no tab list beside it to slide back to.
@@ -4006,6 +4097,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
 
     private func prepareHiddenLibraryReveal(_ page: LibraryPage) {
         guard hiddenLibrary == nil, let sidebar = shell.sidebarHost as? SidebarView else { return }
+        let page = offeredLibraryPage(page)
         let width = libraryWidth(page)
         let view = sidebar.makeDetachedLibrary(page)
         shell.addSubview(view, positioned: .below, relativeTo: shell.resizeHandle)
@@ -4079,6 +4171,25 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
             + " page x=\(Int(page.rounded())) floating back=\(floatingSidebar?.retreatReadout ?? 0)")
     }
 
+    /// Scenario hook (#942): the Library held at reveal `r` in a docked sidebar, as a swipe holds it, and where that
+    /// puts it, the space's content and the rail (SidebarView.debugLibraryReveal); `lift` lets go there.
+    func debugLibraryReveal(_ r: CGFloat, lift: Bool) {
+        if lift {
+            guard librarySwipeFrom != nil else { return CraLog.note("library reveal: none to let go") }
+            swipeSamples = []
+            endSpaceSwipe()
+            return
+        }
+        if librarySwipeFrom == nil { beginSpaceSwipe() }
+        guard librarySwipeFrom != nil, hiddenLibrary == nil, !shell.floatingSidebar else {
+            swipeTracking = false
+            return CraLog.note("library reveal: not offered")
+        }
+        setLibraryReveal(r)
+        shell.layoutSubtreeIfNeeded()
+        CraLog.note("library " + ((shell.sidebarHost as? SidebarView)?.debugLibraryReveal() ?? "no sidebar"))
+    }
+
     /// Shows reveal `r`, and like Arc the sidebar widens with it, from its own width to the
     /// Library's, so the Library lands at its width with nothing left to resize.
     private func setLibraryReveal(_ r: CGFloat) {
@@ -4133,7 +4244,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
             guard hiddenLibrary != nil else { return false }
         }
         setLibraryReveal(r)
-        if swipeHaptics.track(position: -r, pages: -1...0) { performSwipeHaptic() }
+        if swipeHaptics.track(position: CGFloat(LibrarySwipe.detentPage(reveal: r)), pages: -1...0) { performSwipeHaptic() }
         return true
     }
 
@@ -4143,7 +4254,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         let width = sidebarUI.libraryRevealWidth
         let velocity = LibrarySwipe.velocity(samples: swipeSamples, width: width)
         let target = LibrarySwipe.target(reveal: r, velocity: velocity)
-        if swipeHaptics.land(on: -Int(target.rounded())) { performSwipeHaptic() }
+        if swipeHaptics.land(on: LibrarySwipe.detentPage(reveal: target)) { performSwipeHaptic() }
         settleLibrary(from: r, velocity: velocity, to: target)
     }
 
@@ -4378,8 +4489,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         swipeSamples.append((time, dx))
         swipeSamples.removeAll { time - $0.time > 0.08 }
         if swipeSpent || trackLibrarySwipe() { return }
-        let index = CGFloat(store.spaceOrder.firstIndex(of: focusedSpaceID) ?? 0)
-        let first = -index, last = CGFloat(store.spaceOrder.count - 1) - index
+        let index = CGFloat(swipeSpaces.index)
+        let first = -index, last = CGFloat(swipeSpaces.count - 1) - index
         // Content follows the fingers (natural scrolling: fingers left = next space).
         var pages = max(-1, min(1, -swipeTravel / width))
         // Rubber band past either end, with the resistance curve AppKit scroll views use.
@@ -4638,10 +4749,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         let moved = swipeSamples.reduce(0) { $0 + $1.dx }
         // Pages per second; a lone sample carries no timing, so treat it as a slow lift.
         let velocity = span > 0.004 ? -moved / CGFloat(span) / width : 0
-        let index = store.spaceOrder.firstIndex(of: focusedSpaceID) ?? 0
+        let index = swipeSpaces.index
         var step = 0
         if abs(velocity) > 0.8 { step = velocity > 0 ? 1 : -1 } else if abs(pages) > 0.5 { step = pages > 0 ? 1 : -1 }
-        if !(0..<store.spaceOrder.count).contains(index + step) { step = 0 }
+        if !(0..<swipeSpaces.count).contains(index + step) { step = 0 }
         // A flick lands on a page it never dragged past half of: the tick comes now (#260).
         if swipeHaptics.land(on: step) { performSwipeHaptic() }
         let remaining = CGFloat(step) - pages
@@ -4667,6 +4778,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
     // MARK: Extensions
 
     private let siteControlCenter = SiteControlCenterPopover()
+    let developerExtensions = DeveloperExtensionsPopover()
     let translatePopover = TranslatePopover()
 
     /// Arc's translate popover (#310) under the button that was pressed (screen rect): the
@@ -4674,7 +4786,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
     /// come with the first one opened on the page.
     func showTranslate(_ id: UUID, from anchor: NSRect?) {
         guard let window, let content = window.contentView, let rt = browsers.runtime(for: id), let state = rt.translation,
-              let anchor = anchor ?? (shell.sidebarHost as? SidebarView)?.translateFrameOnScreen else { return }
+              let anchor = anchor ?? (shell.sidebarHost as? SidebarView)?.translatePopoverAnchorOnScreen else { return }
         let rect = content.convert(window.convertFromScreen(anchor), from: nil)
         var actions = TranslateActions()
         actions.translate = { [weak self] target in self?.browsers.translatePage(id, to: target) }
@@ -4938,6 +5050,19 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         showToolbarExtensionsMenu(from: button, inToolbar: false)
     }
 
+    /// Arc's Extensions popover from the developer bar's puzzle piece (#944): the page's profile and its extensions.
+    private func showDeveloperExtensions(from anchor: NSRect?) {
+        guard let window, let content = window.contentView, let anchor else { return }
+        ExtensionStore.shared.reload()
+        let rect = content.convert(window.convertFromScreen(anchor), from: nil)
+        let profileID = selectedTabID.flatMap { id in
+            store.profileList(ofItem: id)?.profileID ?? store.spaceID(ofItem: id).flatMap { store.spaces[$0]?.profileID }
+        } ?? store.spaces[focusedSpaceID]?.profileID
+        developerExtensions.show(relativeTo: rect, of: content, profile: profileDirectoryName, profileName: store.profileName(profileID),
+                                 incognito: pageIsIncognito, tab: selectedTabID, dark: SystemAppearance.shared.isDark,
+                                 run: { [weak self] id in self?.runExtensionAction(id) })
+    }
+
     private func showToolbarExtensionsMenu(from anchor: NSRect? = nil, inToolbar: Bool = false) {
         // Decided now, while the click is the current event: the page is asked a question below.
         if siteControlCenter.closesInstead() { return }
@@ -5089,6 +5214,24 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
     /// scope, "state" only reads; then logs "command bar scope <step>: <scope name or none>, fill <#RRGGBB
     /// or default>, panel <#RRGGBB at alpha>" (the tint over the material, #502) once the bar has drawn.
     func debugCommandBarScope(_ step: String) {
+        // space / pastedSpace: Space after the bar's text, typed or pasted (#944), then the scope and the field's text.
+        if step == "space" || step == "pastedSpace" {
+            let before = commandBar.fieldText
+            let entered = commandBar.enterScopeBySpace(before: before, after: before + " ", typed: step == "space")
+            if !entered { commandBar.update(query: before + " ", allowCompletion: false) }
+            CraLog.note("command bar \(step) after \"\(before)\": scope=\(commandBar.scope?.name ?? "none") field=\"\(entered ? commandBar.fieldText : before + " ")\"")
+            return
+        }
+        // field: what the bar's field shows (⌘L's address on a Chromium page reads cra://, #944).
+        if step == "field" {
+            CraLog.note("command bar field: \"\(commandBar.fieldText)\"")
+            return
+        }
+        if step == "leaveText" {
+            commandBar.leaveScope()
+            CraLog.note("command bar left the scope: scope=\(commandBar.scope?.name ?? "none") field=\"\(commandBar.fieldText)\"")
+            return
+        }
         if step == "enter" { _ = commandBar.enterScope() } else if step == "leave" { commandBar.leaveScope() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
             guard let self else { return }
@@ -5173,7 +5316,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
     }
 
     /// Scenario hooks (#310). "line": the sidebar URL field's translate line ("translate line:
-    /// Translation Available", or "none"). "open": a press on it (or on the toolbar's button), then
+    /// Translation Available", or "none"). "layout": the field with it (#942). "open": a press on it (or on the toolbar's button), then
     /// "translate popover: <prompt> | <buttons>". "press:<title>": a press on a popover button.
     /// "menu": the Options menu's items.
     func debugTranslate(_ step: String) {
@@ -5181,10 +5324,20 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         switch step {
         case "line":
             CraLog.note("translate line: " + (sidebar?.debugTranslateLine ?? "none"))
+        case "layout":
+            // #942: the field keeps 36 pt, the address dims and moves up, the line underlines on hover.
+            guard let sidebar, let layout = sidebar.debugTranslateLayout else { return CraLog.note("translate layout: none") }
+            let underline = (sidebar.debugTranslateHover(false) ? "rest" : "") + (sidebar.debugTranslateHover(true) ? "hover" : "")
+            _ = sidebar.debugTranslateHover(false)
+            CraLog.note("translate layout: \(layout) underline=\(underline.isEmpty ? "none" : underline)")
         case "open":
             guard let id = browsers.visibleTabID else { return CraLog.note("translate popover: no tab") }
             let toolbar = (shell.focusedCard?.toolbarHost as? PaneToolbarView)?.buttonFrameOnScreen("translate")
-            showTranslate(id, from: toolbar ?? sidebar?.translateFrameOnScreen)
+            let anchor = toolbar ?? sidebar?.translatePopoverAnchorOnScreen
+            // #942: from the sidebar, under the whole URL field.
+            let place = toolbar != nil ? "toolbar" : anchor != nil && anchor == sidebar?.urlFieldFrameOnScreen ? "url field" : anchor == nil ? "none" : "line"
+            CraLog.note("translate anchor: \(place)")
+            showTranslate(id, from: anchor)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
                 guard let v = self?.translatePopover.content, self?.translatePopover.isShown == true else {
                     return CraLog.note("translate popover: not shown")
@@ -5549,7 +5702,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         }
         // An empty split pane gets Arc's "Search or Enter URL…" bar; the result fills the pane.
         let fillingEmptyPane = selectedTab?.isEmptyTab == true
-        let prefill = mode == .editURL && !fillingEmptyPane ? selectedTab?.tab?.url : nil
+        // A Chromium page's address is shown as cra:// (#944); Return opens it again as chrome://.
+        let prefill = mode == .editURL && !fillingEmptyPane ? selectedTab?.tab.map { ChromePageAddress.display($0.url) } : nil
         let effectiveMode: CommandBarMode = (mode == .editURL && (selectedTab == nil || fillingEmptyPane)) ? .newTab : mode
         commandBarAnchor = fromSidebarAddress ? (shell.sidebarHost as? SidebarView)?.addressFrameOnScreen : nil
         commandBar.compact = commandBarAnchor != nil
@@ -6917,4 +7071,10 @@ final class CraWindow: NSWindow {
             }
         }
     }
+}
+
+/// A sidebar swipe's detent tick (performSwipeHaptic). It counts for scenarios, as `SidebarReorderTick` does (#942).
+@MainActor
+enum SidebarSwipeTick {
+    static var count = 0
 }

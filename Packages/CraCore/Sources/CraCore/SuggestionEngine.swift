@@ -120,6 +120,7 @@ public final class SuggestionEngine {
     /// Chromium's search engines for a profile folder (nil: Default): its default, with the app's
     /// older setting standing in until it has one, and its keywords (SearchEngines on the Mac).
     private let readEngines: SearchEngineReader
+    private let readSpaceTriggers: @MainActor (String?) -> Bool
     private let remote: SearchSuggestions
     /// The profile's whole Chromium history, beyond history.json's newest 5,000 pages (#730): the app's
     /// engine search (ChromiumHistory on the Mac), nil where the engine can't search it.
@@ -136,10 +137,12 @@ public final class SuggestionEngine {
     /// `engines` reads Chromium's search engines; without it the bar searches with Cra's own
     /// setting and offers only Arc's site searches.
     public init(store: SidebarStore, commands: @escaping @MainActor () -> [CommandBarCommand], load: @escaping SearchSuggestions.Loader,
-                engines: @escaping SearchEngineReader = { _, legacy in (ChromiumSearchEngine(legacy), []) }) {
+                engines: @escaping SearchEngineReader = { _, legacy in (ChromiumSearchEngine(legacy), []) },
+                spaceTriggers: @escaping @MainActor (String?) -> Bool = { _ in false }) {
         self.store = store
         self.commands = commands
         readEngines = engines
+        readSpaceTriggers = spaceTriggers
         remote = SearchSuggestions(load: load)
     }
 
@@ -149,7 +152,8 @@ public final class SuggestionEngine {
     /// Window's own target (#316); nil, the focused space.
     public func suggestions(for rawQuery: String, mode: CommandBarMode, currentTabID: UUID?, spaceShown: UUID? = nil, folderSpace: UUID? = nil) -> SuggestionResult {
         let query = rawQuery.trimmingCharacters(in: .whitespaces)
-        let q = query.lowercased()
+        // A typed chrome:// finds Chromium's pages, which show as cra:// (#944).
+        let q = ChromePageAddress.query(query.lowercased())
         var result = SuggestionResult(query: query)
         barProfile = profile(spaceShown: spaceShown)
         if q.isEmpty {
@@ -257,7 +261,8 @@ public final class SuggestionEngine {
     /// the one in front, and nothing from history, the archive or the network.
     public func suggestions(for rawQuery: String, inTabsOf spaceID: UUID, currentTabID: UUID?) -> SuggestionResult {
         let query = rawQuery.trimmingCharacters(in: .whitespaces)
-        let q = query.lowercased()
+        // A typed chrome:// finds Chromium's pages, which show as cra:// (#944).
+        let q = ChromePageAddress.query(query.lowercased())
         var result = SuggestionResult(query: query)
         let tabs = store.visibleTabs(in: spaceID).filter { $0.id != currentTabID && $0.tab != nil }
         let byID = Dictionary(tabs.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -276,7 +281,8 @@ public final class SuggestionEngine {
     /// switches and moves, the most used first, narrowed by what is typed.
     public func suggestions(forActionsMatching rawQuery: String, currentTabID: UUID?, spaceShown: UUID? = nil) -> SuggestionResult {
         let query = rawQuery.trimmingCharacters(in: .whitespaces)
-        let q = query.lowercased()
+        // A typed chrome:// finds Chromium's pages, which show as cra:// (#944).
+        let q = ChromePageAddress.query(query.lowercased())
         var result = SuggestionResult(query: query)
         let rows = actionRows(q, currentTabID: currentTabID, spaceShown: spaceShown).filter { row in
             if case .command(let id) = row.suggestion.kind { return ActionSearchScope.lists(actionID: id) }
@@ -477,6 +483,13 @@ public final class SuggestionEngine {
         return resolved
     }
 
+    /// The engine whose keyword `before` is, when Space typed after it should scope the bar to it (#944): Chromium's
+    /// keyword shortcuts take Space as well as Tab unless the profile's settings page says Tab alone.
+    public func spaceScope(before: String, after: String, typed: Bool) -> SiteSearch? {
+        let triggers = readSpaceTriggers(store.profilePath(space: store.focusedSpaceID))
+        return SiteSearch.spaceMatch(before: before, after: after, typed: typed, keywords: engines.keywords, spaceTriggers: triggers)
+    }
+
     /// Where typed text that isn't an address is searched.
     public var searchEngine: ChromiumSearchEngine { engines.default }
 
@@ -548,10 +561,10 @@ public final class SuggestionEngine {
 
     private func tabSuggestions(_ q: String, excluding current: UUID?) -> [Suggestion] {
         var out: [Suggestion] = []
-        let index = searchIndex
+        let index = searchIndex, query = CommandBarScore.Query(q)
         for (n, (tab, key)) in index.tabs.enumerated() where tab.id != current {
             guard let t = tab.tab else { continue }
-            var score = Self.score(q, key)
+            var score = Self.score(query, key)
             let loose = score < Self.looseBelow && !(tab.title?.lowercased().hasPrefix(q) ?? false)
             if let custom = tab.title?.lowercased(), custom.hasPrefix(q) { score += 40 }
             if score < 30 { continue }
@@ -569,10 +582,10 @@ public final class SuggestionEngine {
 
     private func archiveSuggestions(_ q: String) -> [Suggestion] {
         var out: [Suggestion] = []
-        let index = searchIndex
+        let index = searchIndex, query = CommandBarScore.Query(q)
         for (n, (entry, key)) in index.archive.enumerated() {
             guard let t = entry.item.tab else { continue }
-            let text = Self.score(q, key)
+            let text = Self.score(query, key)
             var score = text * 0.85
             if score < 30 { continue }
             score += recencyBoost(entry.archivedAt) * 0.5
@@ -585,9 +598,9 @@ public final class SuggestionEngine {
 
     private func historySuggestions(_ q: String, openURLs: Set<String>) -> [Suggestion] {
         var out: [Suggestion] = []
-        let index = searchIndex
+        let index = searchIndex, query = CommandBarScore.Query(q)
         for (n, (h, key)) in index.history.enumerated() where !openURLs.contains(h.url) {
-            let text = Self.score(q, key)
+            let text = Self.score(query, key)
             var score = text * 0.8
             if score < 30 { continue }
             score += min(Double(h.visitCount), 20) * 1.5 + recencyBoost(h.lastVisit) * 0.6
@@ -598,7 +611,7 @@ public final class SuggestionEngine {
         }
         // The pages only the profile's Chromium history has (#730), ranked the same way.
         for (h, key) in chromium?.rows(for: q, profile: barProfile) ?? [] where !openURLs.contains(h.url) {
-            let text = Self.score(q, key)
+            let text = Self.score(query, key)
             var score = text * 0.8
             if score < 30 { continue }
             score += min(Double(h.visitCount), 20) * 1.5 + recencyBoost(h.lastVisit) * 0.6
@@ -724,7 +737,7 @@ public final class SuggestionEngine {
 
     /// 0...100 from how well the query matches a title and a URL.
     public func textScore(_ q: String, title: String, url: String) -> Double {
-        Self.score(q, Self.searchable(title: title, url: url))
+        Self.score(CommandBarScore.Query(q), Self.searchable(title: title, url: url))
     }
 
     /// Keys for many rows, in order, built in parallel chunks.
@@ -747,8 +760,9 @@ public final class SuggestionEngine {
         Searchable(title: title.lowercased(), url: SuggestionEngine.humanURL(url).lowercased(), host: (URL(string: url)?.host ?? "").lowercased())
     }
 
-    /// The match score (CraCore CommandBarScore: on bytes for ASCII text, #617).
-    private static func score(_ q: String, _ key: Searchable) -> Double { CommandBarScore.score(q, key) }
+    /// The match score (CraCore CommandBarScore: on bytes for ASCII text, #617, and before Characters for any other).
+    /// The query is prepared once per keystroke, not once per row.
+    private static func score(_ query: CommandBarScore.Query, _ key: Searchable) -> Double { CommandBarScore.score(query, key) }
 
     /// The keystroke's clock reading (`suggestions(for:)` sets it once per query).
     private var now = Date()
@@ -840,7 +854,7 @@ public final class SuggestionEngine {
     // MARK: Formatting
 
     public nonisolated static func humanURL(_ url: String) -> String {
-        var s = url
+        var s = ChromePageAddress.display(url)
         for p in ["https://www.", "http://www.", "https://", "http://"] where s.hasPrefix(p) { s = String(s.dropFirst(p.count)); break }
         if s.hasSuffix("/") { s.removeLast() }
         if s.count > 70 { s = String(s.prefix(67)) + "…" }

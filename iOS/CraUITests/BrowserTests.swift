@@ -124,10 +124,13 @@ class BrowserTestCase: XCTestCase {
             XCTAssertTrue(sheet.frame.insetBy(dx: -40, dy: -40).intersects(button.frame),
                           "the share popover is attached to its source button")
         }
-        // Phone sheets also expose a dismiss region; only a Popover owns an outside tap.
-        let popover = app.popovers.containing(.other, identifier: "ActivityListView").firstMatch
+        // Phone sheets also expose a dismiss region; only a Popover owns an outside tap. On iOS 27 the iPhone's share
+        // sheet is a popover too (a floating card with no close button that ignores a drag), and its
+        // `ActivityListView` sits outside the popover's subtree, so the popover is found by itself. The tap keeps
+        // clear of the status bar, which doesn't pass it on to the popover's dismiss region.
+        let popover = app.popovers.firstMatch
         if popover.exists && !sheet.frame.isEmpty {
-            let bounds = window.frame.insetBy(dx: 20, dy: 40)
+            let bounds = window.frame.insetBy(dx: 20, dy: 120)
             let points = [CGPoint(x: bounds.midX, y: bounds.minY), CGPoint(x: bounds.midX, y: bounds.maxY),
                           CGPoint(x: bounds.minX, y: bounds.midY), CGPoint(x: bounds.maxX, y: bounds.midY)]
             guard let outside = points.first(where: { !sheet.frame.contains($0) }) else {
@@ -974,23 +977,18 @@ final class GestureTests: BrowserTestCase {
         XCTAssertFalse(app.webViews.staticTexts["First"].exists)
     }
 
-    /// A swipe along the bar brings the neighbouring tab in as its live page, beside the page,
-    /// rather than as its picture; the page works once it is in place.
-    func testSwipingTheBarBringsTheNeighboursLivePage() {
+    /// A swipe along the bar brings the tab beside in as a page swipe's tabs come: to the right the older tab, to the
+    /// left the newer, and the page works once it is in place.
+    func testSwipingTheBarBringsTheTabBeside() {
         launch(["-CraOpenURL", Self.page("First"), "-CraSearch", "NO", "-CraTraceTabOpen", "YES"])
         waitForPage("First")
         openSecondTab()
         drag(fromX: 0.3, toX: 0.9, y: 0.95)
         waitForPage("First")
-        XCTAssertEqual(app.descendants(matching: .any)["tab-open-trace"].value as? String, "swiped live")
-        // The status bar and the bar took the arriving tab's colour as it let go.
-        let fill = app.descendants(matching: .any)["swipe-status-trace"].value as? String
-        XCTAssertNotNil(fill)
-        XCTAssertNotEqual(fill, "none")
+        XCTAssertEqual(app.descendants(matching: .any)["tab-open-trace"].value as? String, "swiped along the bar")
         XCTAssertFalse(app.webViews.staticTexts["Second"].exists)
         drag(fromX: 0.8, toX: 0.2, y: 0.95)
         waitForPage("Second")
-        XCTAssertEqual(app.descendants(matching: .any)["tab-open-trace"].value as? String, "swiped live")
         XCTAssertFalse(app.webViews.staticTexts["First"].exists)
     }
 
@@ -1064,23 +1062,27 @@ final class GestureTests: BrowserTestCase {
     }
 
     // promise: #537
-    /// A flick up from the tab button goes to the tab looked at last, not the row's neighbour,
-    /// and the next flick comes back (Arc Search's toggle).
+    /// A flick up from the tab button goes to the tab in front in the button, the page's left
+    /// neighbour in the row, not the tab looked at last (since 29 Nov 2026), and the next flick
+    /// comes back (Arc Search's toggle).
     func testFlickingUpFromTheTabButtonTogglesTheTwoLatestTabs() {
         launch(["-CraOpenURL", Self.page("First"), "-CraSearch", "NO"])
         waitForPage("First")
         openTab("Second")
         openTab("Third")
-        // A swipe along the bar to Second: the row's older neighbour is now First, but Third
-        // was on screen last.
+        // A swipe along the bar to Second: Third was on screen last, but First is in front in
+        // the button.
         drag(fromX: 0.3, toX: 0.9, y: 0.95)
         sleep(1)
         waitForPage("Second")
         flickUpFromTheTabButton()
         XCTAssertFalse(app.buttons["tab-card-0"].exists, "the flick switches tabs; it does not open the row")
-        waitForPage("Third")
+        waitForPage("First")
+        // First went to the row's end with Second just before it, in front in the button.
         flickUpFromTheTabButton()
         waitForPage("Second")
+        flickUpFromTheTabButton()
+        waitForPage("First")
         keep("flicked back")
     }
 
@@ -3175,6 +3177,9 @@ final class AppleIntelligenceTests: BrowserTestCase {
 }
 
 final class RecentTabsTests: BrowserTestCase {
+    /// Under the empty search field: the Mac's pinned tabs, then the phone's recently closed tabs, never its open
+    /// ones, which the tab switcher has (Arc Search as jefvel found it, PR #910). A Mac row opens a new tab; a
+    /// closed one comes back from the archive instead of opening a copy.
     // promise: #591
     func testRecentTabsShowUnderTheEmptyField() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("cra-recent-\(UUID().uuidString)", isDirectory: true)
@@ -3187,21 +3192,36 @@ final class RecentTabsTests: BrowserTestCase {
         app.buttons["bar-search"].tap()
         app.textFields["search-field"].typeText(Self.page("Second") + "\n")
         waitForPage("Second")
-        app.buttons["bar-search"].tap()
-        let firstRow = app.descendants(matching: .any)["suggestion-0"]
-        let secondRow = app.descendants(matching: .any)["suggestion-1"]
-        XCTAssertTrue(firstRow.staticTexts["Inbox"].waitForExistence(timeout: 10))
-        XCTAssertTrue(secondRow.staticTexts["First"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.scrollViews["suggestion-list"].staticTexts["Second"].exists)
-        keep("recent-tabs")
-        secondRow.tap()
+        // Second goes to the archive; First stays open.
+        app.buttons["bar-tabs"].tap()
+        XCTAssertTrue(app.buttons["tab-card-1"].waitForExistence(timeout: 5))
+        sleep(1)
+        app.buttons["tab-card-1"].swipeUp(velocity: .fast)
+        XCTAssertFalse(app.buttons["tab-card-1"].waitForExistence(timeout: 2))
+        app.buttons["tab-card-0"].tap()
         waitForPage("First")
         app.buttons["bar-search"].tap()
-        XCTAssertTrue(firstRow.staticTexts["Inbox"].waitForExistence(timeout: 10))
-        firstRow.tap()
+        let row = { (n: Int) in self.app.descendants(matching: .any)["suggestion-\(n)"] }
+        // The Mac's pinned tabs, Inbox used last, then Docs (in a folder), never used; then the closed Second.
+        XCTAssertTrue(row(0).staticTexts["Inbox"].waitForExistence(timeout: 10))
+        XCTAssertTrue(row(1).staticTexts["Docs"].exists)
+        XCTAssertTrue(row(2).staticTexts["Second"].waitForExistence(timeout: 5))
+        let list = app.scrollViews["suggestion-list"]
+        XCTAssertFalse(list.staticTexts["First"].exists, "an open tab is in the tab switcher, not here")
+        XCTAssertFalse(list.staticTexts["Story"].exists, "a Mac Today tab isn't a pinned tab")
+        keep("recent-tabs")
+        row(2).tap()
+        waitForPage("Second")
+        app.buttons["bar-tabs"].tap()
+        XCTAssertTrue(app.buttons["tab-card-1"].waitForExistence(timeout: 5), "Second came back from the archive")
+        XCTAssertFalse(app.buttons["tab-card-2"].exists, "as itself, not as a copy")
+        app.buttons["tab-card-1"].tap()
+        waitForPage("Second")
+        app.buttons["bar-search"].tap()
+        XCTAssertTrue(row(0).staticTexts["Inbox"].waitForExistence(timeout: 10))
+        row(0).tap()
         waitForPage("Inbox")
         app.buttons["bar-tabs"].tap()
-        XCTAssertTrue(app.buttons["tab-card-2"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["tab-card-3"].exists)
+        XCTAssertTrue(app.buttons["tab-card-2"].waitForExistence(timeout: 5), "a Mac tab opens as a new tab")
     }
 }

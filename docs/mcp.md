@@ -226,8 +226,9 @@ lists its controls, and the site's notes when it's another site. `changes=false`
 profile (HttpOnly cookies included). It belongs to its connection, closes when that connection
 does (at most eight at once) and is needed only for `page_download`. It has no extensions, no
 native browser UI and no permission prompts: new media and permission requests, external app
-links and popups are refused, JavaScript dialogs are suppressed and file pickers cancelled
-(use `page_upload`). `tab_show` refuses it.
+links and popups are refused and file pickers cancelled (use `page_upload`). A JavaScript
+dialog waits for `page_dialog`, as in any tab (see **Dialogs** above). A refused permission request settles at once (the page reads `default`) and
+doesn't count against the site in your own tabs. `tab_show` refuses it.
 
 ### Files
 
@@ -241,6 +242,8 @@ same-site iframes work too, and so does x/y from `page_screenshot`, which takes 
 refused (`MCPUploadTarget` decides). 16 MiB a file,
 64 MiB a tab. Copies stay until their tab closes, its page is replaced, or MCP stops, so the page
 can still read its File objects; after a crash they go the next time MCP starts.
+The selection is confirmed by the trusted change event and the files the input held at that moment,
+so a page that clears its input after reading it (GitHub's comment box) still reports success.
 
 `page_download` fetches an HTTP(S) URL through a windowless page's session and returns a
 `downloadId` to poll with `download_status`. One at a time per page, at most 64 MiB, 60 seconds
