@@ -907,3 +907,13 @@ issue when a change touches that code anyway.
   Developer Mode tab (its existing subtitle changes words without sliding), an unselected row,
   and with Animation effects off. This checks native layout and pointer routing beyond the
   `PinnedIconHoverTests` policy cases.
+
+- **Windows sync #38 shared-policy follow-up:** after this batch's Windows builds are available,
+  import the synthetic Arc split fixture and check pane order, orientation, saved widths, focused
+  pane and custom name at 100 % and 150 % scaling. Close and restore a Today tab and a pinned tab:
+  each returns to its saved sidebar position and takes the expected focus. Hover a navigated
+  pinned favicon repeatedly: the title/subtitle travel now takes 0.1 s as upstream #944, and
+  reduced animation remains respected. Core/store regressions cover the policies; this checks
+  native drawing and input. New Mac-only Peek gestures/questions, dialog palettes, extension
+  popovers, folder cards and private-download callback context remain explicit Windows gaps
+  in PARITY.md; their presence in CraCore is not a native Windows test result.

@@ -181,4 +181,3 @@ public enum TranslateURLLine {
     /// in, in #942's screenshot), not from the line.
     public static let popoverHangsFromField = true
 }
-
