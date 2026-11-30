@@ -22,6 +22,11 @@ final class BrowserWindow {
     let windowID: UUID
     /// A private (incognito) window.
     let isIncognito: Bool
+    /// Arc's Blank Window (#220): a normal window with a sidebar of its own, "This Window".
+    var isBlank: Bool { store.isBlank(window: windowID) }
+    /// A window that shows only a space of its own (incognito or Blank): not one of the normal
+    /// windows a link, a Little Window's page or New Window goes to.
+    var isStandalone: Bool { isIncognito || isBlank }
     /// The app's windows: new ones, and this one going.
     private weak var host: BrowserWindowHost?
     /// XAML in the sidebar column only, so the page gets real clicks (HostWindow).
@@ -446,6 +451,19 @@ final class BrowserWindow {
         queueRefresh()
     }
 
+    /// Tab `id`'s live page, let go for another window to adopt (a Blank Window's Move to…):
+    /// this window no longer shows it, closes it or waits for it.
+    func releasePage(_ id: UUID) -> WebPage? {
+        guard !closing, let page = pages.removeValue(forKey: id) else { return nil }
+        let key = ObjectIdentifier(page)
+        livePages.remove(key)
+        pageLists[key] = nil
+        pageEntryCounts[key] = nil
+        newPages[key] = nil
+        if shownPage === page { shownPage = nil }
+        return page
+    }
+
     // MARK: Store → window
 
     /// Draws the sidebar and shows the open tab's page, then waits for the next change to
@@ -714,8 +732,29 @@ final class BrowserWindow {
         ArcTip.set(sidebarButton, "Toggle Sidebar")
         try? AutomationProperties.setName(sidebarButton, "Toggle Sidebar")
         toolbar.children.append(sidebarButton)
-        let back = UI.button("\u{2190}") { [weak self] in self?.goBack() }
-        let forward = UI.button("\u{2192}") { [weak self] in self?.goForward() }
+        // A held press lists the tab's pages too, as a right-click does (#416, PressHold).
+        let back = UI.button("\u{2190}") {}
+        let forward = UI.button("\u{2192}") {}
+        back.click.addHandler { [weak self, weak back] _, _ in
+            guard let self else { return }
+            let hold: (@MainActor () -> Void)?
+            if self.shownPage?.canGoBack == true {
+                hold = { [weak self] in if let back { PressHoldButton.show(self?.backMenu, at: back) } }
+            } else {
+                hold = nil
+            }
+            PressHoldButton.press({ [weak self] in self?.goBack() }, hold: hold)
+        }
+        forward.click.addHandler { [weak self, weak forward] _, _ in
+            guard let self else { return }
+            let hold: (@MainActor () -> Void)?
+            if self.shownPage?.canGoForward == true {
+                hold = { [weak self] in if let forward { PressHoldButton.show(self?.forwardMenu, at: forward) } }
+            } else {
+                hold = nil
+            }
+            PressHoldButton.press({ [weak self] in self?.goForward() }, hold: hold)
+        }
         back.contextFlyout = backMenu
         forward.contextFlyout = forwardMenu
         backMenu.opening.addHandler { [weak self] _, _ in self?.openHistoryMenu(.back) }
@@ -1110,7 +1149,7 @@ final class BrowserWindow {
             let fillsEmptyPane = store.selectedTab(window: windowID)?.isEmptyTab == true
             if mode == .editURL || fillsEmptyPane, store.selectedTabID(window: windowID) != nil {
                 loadInSelectedTab(url)
-            } else if !isIncognito, let space = store.settings.space(forTypedURL: url), space != store.focusedSpaceID(window: windowID),
+            } else if !isStandalone, let space = store.settings.space(forTypedURL: url), space != store.focusedSpaceID(window: windowID),
                       store.orderedSpaces.contains(where: { $0.id == space }) {
                 // Air Traffic Control routes a typed URL too (upstream #421): the tab opens in the
                 // route's space and the window goes there, as in Arc.
@@ -1193,6 +1232,8 @@ final class BrowserWindow {
     /// for an id the Windows app doesn't perform yet.
     @discardableResult
     func perform(_ id: String) -> Bool {
+        // A Blank Window has no space list, pinned section or favorites to act on (Arc).
+        guard BlankWindowChrome.runs(id, blank: isBlank) else { return true }
         switch id {
         case "find": showFindBar()
         case "findNext": findNext(forward: true)
@@ -1217,6 +1258,7 @@ final class BrowserWindow {
         case "clearBrowsingData": if !isIncognito { store.createTab(url: BrowsingDataClear.pageURL, window: windowID) }
         case "newWindow": host?.openNewWindow(incognito: false)
         case "newIncognitoWindow": host?.openNewWindow(incognito: true)
+        case "newBlankWindow": host?.openBlankWindow()
         case "newLittleWindow": host?.newLittleWindow()
         case "closeLittleWindows": host?.closeLittleWindows()
         case "closeWindow": requestClose()
@@ -3066,7 +3108,7 @@ final class BrowserWindow {
             return
         }
         let url = SuggestionEngine.looksLikeURL(text) ? SuggestionEngine.urlFromInput(text) : engine.searchURL(text)
-        if !isIncognito, let space = store.settings.space(forTypedURL: url), space != store.focusedSpaceID(window: windowID),
+        if !isStandalone, let space = store.settings.space(forTypedURL: url), space != store.focusedSpaceID(window: windowID),
            store.orderedSpaces.contains(where: { $0.id == space }) {
             store.createTab(url: url, in: space, window: windowID)
         } else {
@@ -3311,6 +3353,8 @@ extension BrowserWindow: LibraryActions {
 
 extension BrowserWindow: SidebarActions {
     func addSplitView() { addSplitPane() }
+    func moveBlankWindow(toSpace id: UUID) { host?.moveBlankWindow(self, toSpace: id) }
+    func tearOffTab(_ id: UUID, atScreenX x: Int, y: Int) { host?.tearOffTab(id, atScreenX: x, y: y, from: self) }
     /// Set Profile ▸ New Profile… on a space's menu: the space starts ticked.
     func newProfile(forSpace id: UUID) { showNewProfile(ticked: [id]) }
 

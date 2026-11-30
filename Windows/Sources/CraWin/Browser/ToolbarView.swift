@@ -80,6 +80,9 @@ final class ToolbarView {
     /// The address's menu, kept: a MenuFlyout made from Swift is only a wrapper, freed with its last
     /// Swift reference.
     private var menu: MenuFlyout?
+    /// Their handlers capture the Swift wrappers weakly. XAML owns the native buttons, so keep
+    /// the wrappers until this toolbar is rebuilt, as the sidebar header keeps its buttons.
+    private var historyButtons: [Button] = []
 
     init() {
         build()
@@ -107,6 +110,7 @@ final class ToolbarView {
         translateButton = nil
         splitOptions = nil
         pinButtons = [:]
+        historyButtons = []
         for item in bar.left { if let b = button(item, dim: dim, hot: hot) { left.children.append(b) } }
         for item in bar.right { if let b = button(item, dim: dim, hot: hot) { right.children.append(b) } }
         // The address stays centred, clear of the longer side (four buttons at least, as on the
@@ -207,8 +211,18 @@ final class ToolbarView {
         glyph.foreground = dim
         // Never disabled, which WinUI draws as a grey block: a dimmer glyph says it does nothing now.
         glyph.opacity = enabled ? 1 : 0.4
-        let b = UI.button(glyph, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) { [weak self] in
-            if enabled { self?.onAction(action) }
+        let b = UI.button(glyph, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) {}
+        // Back and Forward, held, list the tab's pages as a right-click does (#416, PressHold).
+        let history: MenuFlyout? = switch item {
+        case .back: menus?.back
+        case .forward: menus?.forward
+        default: nil
+        }
+        if history != nil { historyButtons.append(b) }
+        b.click.addHandler { [weak self, weak b] _, _ in
+            let act: @MainActor () -> Void = { [weak self] in if enabled { self?.onAction(action) } }
+            guard enabled, let history, let b else { return act() }
+            PressHoldButton.press(act, hold: { [weak b] in if let b { PressHoldButton.show(history, at: b) } })
         }
         b.width = 37
         b.height = 26

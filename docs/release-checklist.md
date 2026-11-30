@@ -407,6 +407,13 @@ built release app with a test profile. Note anything that fails in the release's
   Full-page capture shows "Capture in Progress" first. Share keeps the control center open. On
   an https page with a certificate error the lock reads "Not Secure" and opens the certificate
   sheet.
+- **Windows held Back/Forward:** in an isolated profile with at least three history entries,
+  test the sidebar buttons and the optional toolbar buttons. A quick click navigates once;
+  holding about 0.75 seconds opens history without navigating, and releasing adds no navigation.
+  Repeat after the toolbar rebuilds (navigate to another page or change its state). Return/Space
+  on the focused button navigates at once; disabled directions do nothing. `PressHoldTests` pins
+  the timing decisions; the WinUI handler lifetime and menu anchor require this native check.
+
 - **Windows Web Store install:** with an isolated test profile, install an extension from the
   Chrome Web Store (Add to Chrome, then Add extension). Cra stays open for at least 30 s after,
   no Chrome window or "extension added" dialog shows, the keyboard stays with Cra, and Ctrl+E
@@ -896,3 +903,11 @@ issue when a change touches that code anyway.
   under the press moves; an empty part of the pad moves the main knob. No knob grows while
   hovering empty pad. `SpaceEditorPadTests` covers geometry; this check covers native input
   and the displayed colour at each scale. Easing and grab cursors are still pending.
+
+- **Windows #178, pinned icon hover:** pin a tab, navigate away, then hover its icon and the row
+  body repeatedly, including a quick enter and exit. Only the vertical title/subtitle transition
+  moves: the title's left edge stays fixed when the slash disappears. Hold and release Ctrl over
+  the icon: its pinned/current favicon and reset/separate subtitle switch together. Repeat on a
+  Developer Mode tab (its existing subtitle changes words without sliding), an unselected row,
+  and with Animation effects off. This checks native layout and pointer routing beyond the
+  `PinnedIconHoverTests` policy cases.
