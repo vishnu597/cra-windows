@@ -2148,6 +2148,7 @@
 #942   Packages/CraCore/Tests/CraCoreTests/ReloadControlTests.swift::anIdleButtonUsesTheSitesChoiceButALoadingButtonStops  acc3038840fd
 #942   Packages/CraCore/Tests/CraCoreTests/ReloadControlTests.swift::onlyTheDeveloperSelectorRemembersAMode  5c8bc804e420
 #942   Packages/CraCore/Tests/CraCoreTests/ReloadControlTests.swift::theSecondArrowheadKeepsItsPlaceAtBothScalesAndCanvasDirections  5d78c7ed2520
+#942   Packages/CraCore/Tests/CraCoreTests/ReloadControlTests.swift::theWindowsReloadMenuRowsAreRegisteredCommands  df0f0616482c
 #942   Packages/CraCore/Tests/CraCoreTests/SidebarSplitHoldTests.swift::anotherRowStartsOver  76665cb7899e
 #942   Packages/CraCore/Tests/CraCoreTests/SidebarSplitHoldTests.swift::delayIsOneSecond  2da38c7c8a22
 #942   Packages/CraCore/Tests/CraCoreTests/SidebarSplitHoldTests.swift::draggedRowKeepsItsSize  8992976a9578

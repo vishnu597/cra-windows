@@ -4,6 +4,16 @@ import Testing
 
 struct ReloadControlTests {
     @Test(.bug("https://github.com/VictorKildahl/cra/issues/942"))
+    func theWindowsReloadMenuRowsAreRegisteredCommands() {
+        let commands = Dictionary(uniqueKeysWithValues: KeyBindingDefaults.windows.map { ($0.id, $0) })
+        for id in ReloadMenuRows.shown(developerMode: true).joined() {
+            #expect(commands[id] != nil, "the reload menu must not show an unimplemented command: \(id)")
+        }
+        #expect(commands["clearSiteData"]?.shortcuts == [])
+        #expect(commands["clearSiteData"]?.name == "Clear Site Data and Refresh")
+    }
+
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/942"))
     func anIdleButtonUsesTheSitesChoiceButALoadingButtonStops() {
         for ignoresCache in [false, true] {
             let idle = ReloadControl(isLoading: false, ignoresCache: ignoresCache)
