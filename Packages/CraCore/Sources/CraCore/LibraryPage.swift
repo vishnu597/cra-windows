@@ -24,6 +24,15 @@ public enum LibraryPage: String, CaseIterable, Sendable {
         case .archive: "archivebox"
         }
     }
+    public var selectedSymbol: String {
+        switch self {
+        case .media: "photo.fill.on.rectangle.fill"
+        case .easels: symbol
+        case .boosts: "paintbrush.pointed.fill"
+        default: symbol + ".fill"
+        }
+    }
+
     /// Its icon on the rail (Cra's own drawing, moving as Arc's does).
     public var railIcon: LibraryRailIcon {
         switch self {

@@ -26,6 +26,7 @@ struct ExtensionPopupFrameTests {
         #expect(ExtensionPopupFrame.lightCentre(2) == CGPoint(x: 64, y: 17))
     }
 
+    #if canImport(CoreGraphics)
     @Test(.bug("https://github.com/VictorKildahl/cra/issues/944"))
     func onlyThePagesBottomCornersAreCut() {
         let page = CGRect(x: 7, y: 7, width: 200, height: 300)
@@ -45,4 +46,5 @@ struct ExtensionPopupFrameTests {
         #expect(small.contains(CGPoint(x: 5, y: 5)))
         #expect(!small.contains(CGPoint(x: 0.5, y: 0.5)))
     }
+    #endif
 }

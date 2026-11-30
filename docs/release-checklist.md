@@ -922,7 +922,7 @@ issue when a change touches that code anyway.
 
 - **Windows sync #38 shared-policy follow-up:** after this batch's Windows builds are available,
   import the synthetic Arc split fixture and check pane order, orientation, saved widths, focused
-  pane and custom name at 100 % and 150 % scaling. Close and restore a Today tab and a pinned tab:
+  pane and custom name at 100 % and 150 % scaling. Close a Today tab and a pinned tab, then use Reopen Closed Tab:
   each returns to its saved sidebar position and takes the expected focus. Hover a navigated
   pinned favicon repeatedly: the title/subtitle travel now takes 0.1 s as upstream #944, and
   reduced animation remains respected. Core/store regressions cover the policies; this checks
