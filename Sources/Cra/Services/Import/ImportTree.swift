@@ -60,19 +60,18 @@ enum ImportFavicons {
 
     /// FaviconCache's key: the lowercased host.
     static func host(_ url: String) -> String? {
-        URL(string: url)?.host.flatMap { $0.isEmpty ? nil : $0.lowercased() }
+        FirefoxFavicons.host(url)
     }
 
     /// The hosts whose pages give `host` its icon: itself, and with `www.` added or dropped. A sibling
     /// subdomain never does.
     static func names(of host: String) -> [String] {
-        [host, host.hasPrefix("www.") ? String(host.dropFirst(4)) : "www." + host]
+        FirefoxFavicons.names(of: host)
     }
 
     /// A page's lowercased host when it is an http or https page, whatever its port.
     static func webHost(_ page: String) -> String? {
-        guard let scheme = URL(string: page)?.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
-        return host(page)
+        FirefoxFavicons.webHost(page)
     }
 
     /// An SQL condition on a page address `column` that holds for the pages of `host`'s `names`, under

@@ -38,21 +38,7 @@ enum FirefoxImporter {
     static func favicons(root: URL, hosts: [String]) -> [String: Data] {
         guard let profile = defaultProfile(root: root),
               let db = SQLiteSnapshot(copying: profile.appendingPathComponent("favicons.sqlite")) else { return [:] }
-        var wanted: [String: [String]] = [:]
-        for host in hosts { for name in ImportFavicons.names(of: host) { wanted[name, default: []].append(host) } }
-        var best: [String: (icon: Int64, width: Int64)] = [:]
-        for r in db.rows("SELECT p.page_url, i.id, i.width FROM moz_pages_w_icons p JOIN moz_icons_to_pages ip ON ip.page_id = p.id JOIN moz_icons i ON i.id = ip.icon_id") {
-            guard let page = r["page_url"] as? String, let icon = r["id"] as? Int64, let width = r["width"] as? Int64,
-                  let owners = ImportFavicons.webHost(page).flatMap({ wanted[$0] }) else { continue }
-            for host in owners where width > best[host]?.width ?? -1 { best[host] = (icon, width) }
-        }
-        guard !best.isEmpty else { return [:] }
-        let ids = Set(best.values.map(\.icon)).map(String.init).joined(separator: ",")
-        var images: [Int64: Data] = [:]
-        for r in db.rows("SELECT id, data FROM moz_icons WHERE id IN (\(ids))") {
-            if let id = r["id"] as? Int64, let data = r["data"] as? Data { images[id] = data }
-        }
-        return best.compactMapValues { images[$0.icon] }
+        return FirefoxFavicons.read(hosts: hosts, bitmapsOnly: false, rows: db.rows)
     }
 
     static func topSites(root: URL, limit: Int) -> [TopSite] {

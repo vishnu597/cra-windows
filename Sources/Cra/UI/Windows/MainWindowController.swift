@@ -169,6 +169,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
 
         let store = app.store
         SidebarGlassSetting.shared.isOn = store.settings.translucentSidebar
+        SidebarDensitySetting.current = store.settings.sidebarDensity
         let palette = focusedSpace.theme.palette
         let statusBubble = StatusBubbleView(overlay: overlay)
         self.statusBubble = statusBubble
@@ -245,6 +246,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         // so the window's own flag is what keeps a row press for the row's drag.
         sidebarUI.onPointerOverDraggableChange = { [weak window] over in window?.isMovableByWindowBackground = !over }
         browsers.paneHost = { [weak self] id in self?.shell.card(for: id)?.webArea }
+        browsers.siteControlsAnchor = { [weak self] id in self?.siteControlsAnchor(for: id) }
+        browsers.holdSiteControls = { [weak self] on in (self?.shell.sidebarHost as? SidebarView)?.holdURLFieldAccessories(on) }
         shell.dropTarget = splitDrop
         shell.registerForSplitDrops()
         shell.makeToolbar = { [weak self] id in
@@ -544,6 +547,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         }
         sidebarActions.closePane = { [weak self] id in self?.closeSplitPane(id) }
         sidebarActions.separatePane = { [weak self] id in self?.separatePane(id) }
+        sidebarActions.refreshIgnoresCache = { [weak self] in
+            guard let self, let url = self.selectedTabID.flatMap({ self.store.item($0)?.tab?.url }) else { return false }
+            return self.store.settings.refreshesIgnoringCache(url: url)
+        }
+        sidebarActions.setRefreshIgnoresCache = { [weak self] on in
+            guard let self, let url = self.selectedTabID.flatMap({ self.store.item($0)?.tab?.url }) else { return }
+            self.store.settings.setRefreshIgnoresCache(on, url: url)
+        }
         sidebarActions.paneNavigate = { [weak self] id, what in
             guard let self else { return }
             if self.selectedTabID != id { self.store.selectTab(id, window: windowID) }
@@ -551,7 +562,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
             switch what {
             case "goBack": self.commandClicked ? self.openHistoryInNewTab(.back, from: id) : self.goBack(id)
             case "goForward": self.commandClicked ? self.openHistoryInNewTab(.forward, from: id) : b.goForward()
-            case "reload": b.isLoading ? b.stopLoading() : b.reload()
+            case "reload":
+                if b.isLoading { b.stopLoading() } else if self.store.settings.refreshesIgnoringCache(url: b.currentURL) { b.reloadIgnoringCache() } else { b.reload() }
             default: break
             }
         }
@@ -673,6 +685,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         let space = focusedSpace
         // Every palette reads the setting; the store's change reaches the windows here (SidebarGlassSetting).
         if SidebarGlassSetting.shared.isOn != store.settings.translucentSidebar { SidebarGlassSetting.shared.isOn = store.settings.translucentSidebar }
+        if SidebarDensitySetting.current != store.settings.sidebarDensity {
+            SidebarDensitySetting.current = store.settings.sidebarDensity
+            SpaceListView.densityChanged()
+            FavoritesGridView.densityChanged()
+            NowPlayingIslandCardView.densityChanged()
+        }
         let palette = space.theme.palette
         // Its extensions belong to the space's profile.
         if siteControlCenter.isShown, siteControlCenterSpaceID != space.id { siteControlCenter.close() }
@@ -1104,7 +1122,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         let capturing = Set(app.mainWindows.flatMap { $0.browsers.runtimes.filter { $0.value.browser.isCapturingMedia }.keys })
         if capturing != sidebarUI.capturingTabIDs { sidebarUI.capturingTabIDs = capturing }
         syncTabSharing()
-        let audible = Set(app.mainWindows.flatMap { $0.browsers.runtimes.filter { $0.value.browser.isAudible }.keys })
+        let audible = Set(app.mainWindows.flatMap { $0.browsers.runtimes.filter { $0.value.isAudible }.keys })
         if audible != sidebarUI.audibleTabIDs { sidebarUI.audibleTabIDs = audible }
         let soundPlaying = Set(app.mainWindows.flatMap { $0.browsers.runtimes.filter { $0.value.soundPlaying }.keys })
         if soundPlaying != sidebarUI.soundPlayingTabIDs { sidebarUI.soundPlayingTabIDs = soundPlaying }
@@ -2414,6 +2432,25 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
     /// "Share this tab instead", the cards ringed in yellow and the selected tab, each by URL. `hover` first hovers the
     /// row of the tab whose URL contains it, as the pointer would; `press` then clicks that row's button, and the
     /// readout waits for Chrome to switch.
+    /// The shown tab row whose page's address holds `part`, for debug hooks.
+    func debugTabRow(_ part: String) -> TabRowView? {
+        let rows = (window?.contentView.map { Self.views(TabRowView.self, in: $0) } ?? []).filter { !$0.isHiddenOrHasHiddenAncestor }
+        return rows.first { r in r.model.map { m in browsers.runtime(for: m.id)?.browser.currentURL.contains(part) ?? false } ?? false }
+    }
+
+    /// cra://debug?rowControls=<label>&row=<url part>[&hover=1]: that tab row's trailing controls, left to right (#944).
+    func rowControlsReadout(_ label: String, row part: String, hover: Bool, done: @escaping (String) -> Void) {
+        let rows = (window?.contentView.map { Self.views(TabRowView.self, in: $0) } ?? []).filter { !$0.isHiddenOrHasHiddenAncestor }
+        guard let row = rows.first(where: { r in r.model.map { m in browsers.runtime(for: m.id)?.browser.currentURL.contains(part) ?? false } ?? false }) else {
+            return done("row controls \(label): no row at \(part)")
+        }
+        if hover { row.list?.debugHover(row) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            self?.window?.contentView?.layoutSubtreeIfNeeded()
+            done("row controls \(label): \(row.debugTrailing)")
+        }
+    }
+
     func tabSharingReadout(_ label: String, hover: String?, press: Bool, done: @escaping (String) -> Void) {
         func url(_ id: UUID) -> String {
             app.mainWindows.lazy.compactMap { $0.browsers.runtime(for: id)?.browser.currentURL }.first ?? id.uuidString
@@ -3275,7 +3312,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         if store.isPinned(id) {
             let panes = store.paneTabIDs(for: id)
             let wasSelected = selectedTabID.map(panes.contains) ?? false
-            let audible = panes.contains { app.runtime(for: $0)?.browser.isAudible == true }
+            let audible = panes.contains { app.runtime(for: $0)?.isAudible == true }
             let away = panes.filter { p in store.item(p)?.tab.map { !$0.savedURL.isEmpty && $0.url != $0.savedURL } ?? false }
             // A silent Favorite is only deselected: its page keeps running, and a click on it shows it as it was (#740).
             // Away from its pinned page, it goes back there in the background and stays loaded (#804).
@@ -3801,11 +3838,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
                 if self.isOverSidebar(event) { self.listScrolled(event) }
                 return event
             }
-            // A wheel turned sideways, or with Shift, pages between spaces over the sidebar like Arc
-            // (issue #93), whether or not macOS turned the Shift + wheel sideways first (#925).
-            if !event.hasPreciseScrollingDeltas,
-               let dx = WheelSpaceSwitch.pagingDelta(dx: event.scrollingDeltaX, dy: event.scrollingDeltaY,
-                                                     shift: event.modifierFlags.contains(.shift)) {
+            // Sideways wheels and Shift + wheel page over the sidebar (#93, #925), including
+            // the phase-less pixel events sent by smoothing software (#746).
+            if let dx = event.sidebarWheelLines {
                 return self.wheelSwitchesSpace(event, dx: dx) ? nil : event
             }
             // The floating sidebar is in its own panel (FloatingSidebarController): its swipes
@@ -4884,6 +4919,17 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         }
     }
 
+    /// The site controls a permission prompt for `tabID` hangs from (#943): the focused pane's toolbar's, or the
+    /// sidebar's address field's, while that tab is the one in front and they show.
+    private func siteControlsAnchor(for tabID: UUID) -> NSRect? {
+        guard store.selectedTabID(window: windowID) == tabID || shell.focusedCard?.tabID == tabID else { return nil }
+        if let card = shell.focusedCard, card.tabID == tabID, let button = (card.toolbarHost as? PaneToolbarView)?.siteControlsButtonFrameOnScreen() {
+            return button
+        }
+        guard shell.sidebarVisible, let button = (shell.sidebarHost as? SidebarView)?.siteControlsButtonFrameOnScreen, !button.isEmpty else { return nil }
+        return button
+    }
+
     func showSiteControlsFromTheirButton() {
         if let button = (shell.focusedCard?.toolbarHost as? PaneToolbarView)?.siteControlsButtonFrameOnScreen() {
             return showToolbarExtensionsMenu(from: button, inToolbar: true)
@@ -5054,6 +5100,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
 
     /// Scenario hooks (#226): the sidebar's URL field hovered, its buttons logged as
     /// "url field: copyURL extensions" ("url field: none" while the toolbar has the address).
+    /// cra://debug?sidebarHover=1|0: the pointer over the sidebar away from the URL field, and what the field shows (#942).
+    func debugSidebarHover(_ on: Bool) {
+        let items = (shell.sidebarHost as? SidebarView)?.debugSidebarHover(on)
+        CraLog.note("url field on sidebar hover: " + (items.map { $0.map(Self.debugName).joined(separator: " ") } ?? "none"))
+    }
+
     func debugURLFieldHover(_ on: Bool) {
         let items = (shell.sidebarHost as? SidebarView)?.debugURLFieldHover(on)
         CraLog.note("url field: " + (items.map { $0.map(Self.debugName).joined(separator: " ") } ?? "none"))

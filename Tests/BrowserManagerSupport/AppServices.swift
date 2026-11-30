@@ -7,7 +7,12 @@ import CraCEF
     let title: String
     private(set) var completion: ((NSApplication.ModalResponse) -> Void)?
     var isUp: Bool { completion != nil }
-    init(title: String, actions: [DialogAction]) { self.title = title }
+    init(title: String, actions: [DialogAction], question: String? = nil, symbol: String = "") { self.title = title }
+    /// The prompt from the site controls (#943), recorded as the card is.
+    var onEnd: (() -> Void)?
+    func present(from anchor: NSRect, in window: NSWindow, completion: @escaping (NSApplication.ModalResponse) -> Void) {
+        present(over: window, completion: completion)
+    }
     func present(over window: NSWindow, completion: @escaping (NSApplication.ModalResponse) -> Void) {
         self.completion = completion
         Self.presented.append(self)
@@ -23,6 +28,9 @@ import CraCEF
     func answer(_ response: NSApplication.ModalResponse) {
         let done = completion
         completion = nil
+        let ended = onEnd
+        onEnd = nil
+        ended?()
         done?(response)
     }
 }
@@ -72,6 +80,8 @@ enum TestRoot { case today }
         var splitMiddleClickAddsPane = false
         /// Settings ▸ Links ▸ "Open background tabs below the current tab" (#532), off by default.
         var backgroundTabsBelowCurrent = false
+        /// Settings ▸ Tabs ▸ "New tabs at the top", on by default.
+        var newTabsAtTop = true
         /// Settings ▸ Tabs ▸ "Always keep these sites active" (#458), by host; AppSettings matches subdomains.
         var keepActiveHosts: Set<String> = []
         /// Settings ▸ Tabs ▸ "Player with artwork" (Discussion #761): only the island reads what plays.
@@ -111,7 +121,9 @@ enum TestRoot { case today }
     func profileDirectoryName(item: UUID) -> String { "Default" }
     func profileID(item: UUID) -> UUID? { nil }
     var itemSpaces: [UUID: UUID] = [:]
-    func spaceID(ofItem id: UUID) -> UUID? { itemSpaces[id] }
+    /// Favorites every space shares (#154): as SidebarStore's, one is in the window's space.
+    var sharedFavoriteItems: Set<UUID> = []
+    func spaceID(ofItem id: UUID) -> UUID? { sharedFavoriteItems.contains(id) ? focusedSpace : itemSpaces[id] }
     var selectedTabPerSpace: [UUID: UUID] = [:]
     func splitContaining(_ id: UUID) -> TestItem? {
         guard let p = items[id]?.parentID, let parent = items[p], parent.isSplit else { return nil }
@@ -197,8 +209,9 @@ enum TestRoot { case today }
         return item
     }
     /// CraCore's PeekTabs.openLinkTab, without the Today placement (these tests don't read it).
-    func openLinkTab(_ url: String, from source: UUID?, inBackground background: Bool, window: UUID? = nil) -> TestItem {
-        createTab(url: url, select: !background, window: window)
+    func openLinkTab(_ url: String, from source: UUID?, inBackground background: Bool, window: UUID? = nil,
+                     afterEarlierLinks: Bool? = nil, sourceSpace: UUID? = nil) -> TestItem {
+        createTab(url: url, in: sourceSpace ?? source.flatMap { spaceID(ofItem: $0) }, select: !background, window: window)
     }
 }
 typealias AppSettings = SidebarStore.Settings
