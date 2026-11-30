@@ -408,8 +408,8 @@ built release app with a test profile. Note anything that fails in the release's
   an https page with a certificate error the lock reads "Not Secure" and opens the certificate
   sheet.
 - **Windows auto-archive notice:** use an isolated `CRA_DATA_DIR` with old Today tabs due to
-  archive on startup. Launch behind Calculator: Cra does not activate itself and no toast shows;
-  bring its browser forward and move the pointer: within one second, “Auto archived N tabs”
+  archive on startup. During a timed pass with Calculator in front, Cra stays behind it and
+  no toast shows; bring its browser forward and move the pointer: within one second, “Auto archived N tabs”
   shows once. View Archived Tabs opens the Archive with those tabs. Repeat with one tab for
   singular wording. Leave Cra in front with no input for over 60 seconds during a timed pass:
   the count waits until input returns. Minimize every browser, leave only a Little Window or
@@ -418,6 +418,13 @@ built release app with a test profile. Note anything that fails in the release's
   relaunch after delivery: it stays gone. With a pending count and first-run onboarding, the
   toast waits until the card closes. `AutoArchiveNoticesTests` pins accumulation, failed
   presentation and restart persistence; focus, idle detection and the action need this native check.
+
+- **Windows held Back/Forward:** in an isolated profile with at least three history entries,
+  test the sidebar buttons and the optional toolbar buttons. A quick click navigates once;
+  holding about 0.75 seconds opens history without navigating, and releasing adds no navigation.
+  Repeat after the toolbar rebuilds (navigate to another page or change its state). Return/Space
+  on the focused button navigates at once; disabled directions do nothing. `PressHoldTests` pins
+  the timing decisions; the WinUI handler lifetime and menu anchor require this native check.
 
 - **Windows Web Store install:** with an isolated test profile, install an extension from the
   Chrome Web Store (Add to Chrome, then Add extension). Cra stays open for at least 30 s after,

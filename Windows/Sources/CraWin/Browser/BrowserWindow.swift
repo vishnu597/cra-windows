@@ -732,8 +732,29 @@ final class BrowserWindow {
         ArcTip.set(sidebarButton, "Toggle Sidebar")
         try? AutomationProperties.setName(sidebarButton, "Toggle Sidebar")
         toolbar.children.append(sidebarButton)
-        let back = UI.button("\u{2190}") { [weak self] in self?.goBack() }
-        let forward = UI.button("\u{2192}") { [weak self] in self?.goForward() }
+        // A held press lists the tab's pages too, as a right-click does (#416, PressHold).
+        let back = UI.button("\u{2190}") {}
+        let forward = UI.button("\u{2192}") {}
+        back.click.addHandler { [weak self, weak back] _, _ in
+            guard let self else { return }
+            let hold: (@MainActor () -> Void)?
+            if self.shownPage?.canGoBack == true {
+                hold = { [weak self] in if let back { PressHoldButton.show(self?.backMenu, at: back) } }
+            } else {
+                hold = nil
+            }
+            PressHoldButton.press({ [weak self] in self?.goBack() }, hold: hold)
+        }
+        forward.click.addHandler { [weak self, weak forward] _, _ in
+            guard let self else { return }
+            let hold: (@MainActor () -> Void)?
+            if self.shownPage?.canGoForward == true {
+                hold = { [weak self] in if let forward { PressHoldButton.show(self?.forwardMenu, at: forward) } }
+            } else {
+                hold = nil
+            }
+            PressHoldButton.press({ [weak self] in self?.goForward() }, hold: hold)
+        }
         back.contextFlyout = backMenu
         forward.contextFlyout = forwardMenu
         backMenu.opening.addHandler { [weak self] _, _ in self?.openHistoryMenu(.back) }
