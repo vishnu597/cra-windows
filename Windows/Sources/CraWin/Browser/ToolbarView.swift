@@ -207,8 +207,17 @@ final class ToolbarView {
         glyph.foreground = dim
         // Never disabled, which WinUI draws as a grey block: a dimmer glyph says it does nothing now.
         glyph.opacity = enabled ? 1 : 0.4
-        let b = UI.button(glyph, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) { [weak self] in
-            if enabled { self?.onAction(action) }
+        let b = UI.button(glyph, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) {}
+        // Back and Forward, held, list the tab's pages as a right-click does (#416, PressHold).
+        let history: MenuFlyout? = switch item {
+        case .back: menus?.back
+        case .forward: menus?.forward
+        default: nil
+        }
+        b.click.addHandler { [weak self, weak b] _, _ in
+            let act: @MainActor () -> Void = { [weak self] in if enabled { self?.onAction(action) } }
+            guard enabled, let history, let b else { return act() }
+            PressHoldButton.press(act, hold: { [weak b] in if let b { PressHoldButton.show(history, at: b) } })
         }
         b.width = 37
         b.height = 26
