@@ -42,10 +42,16 @@ struct ReloadControlTests {
     func onlyTheDeveloperSelectorRemembersAMode() {
         let url = "https://example.com/a"
         let selector = ReloadMenuContext(target: 1, url: url, developerMode: true, remembersMode: true)
+        for action in ReloadMenuRows.shown(developerMode: true).joined() {
+            #expect(selector.selection(action, liveTarget: 1, currentURL: url, isClosed: false)?.action == action)
+        }
         #expect(selector.selection("reload", liveTarget: 1, currentURL: url, isClosed: false)?.cacheChoice == false)
         #expect(selector.selection("hardReload", liveTarget: 1, currentURL: url, isClosed: false)?.cacheChoice == true)
         #expect(selector.selection("clearCookies", liveTarget: 1, currentURL: url, isClosed: false)?.cacheChoice == nil)
         let ordinary = ReloadMenuContext(target: 1, url: url, developerMode: false, remembersMode: false)
+        for action in ReloadMenuRows.shown(developerMode: false).joined() {
+            #expect(ordinary.selection(action, liveTarget: 1, currentURL: url, isClosed: false)?.action == action)
+        }
         #expect(ordinary.selection("hardReload", liveTarget: 1, currentURL: url, isClosed: false)?.cacheChoice == nil)
         #expect(ordinary.selection("clearSiteData", liveTarget: 1, currentURL: url, isClosed: false) == nil)
         #expect(ordinary.selection("unrelatedCommand", liveTarget: 1, currentURL: url, isClosed: false) == nil)
