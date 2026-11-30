@@ -894,3 +894,11 @@ issue when a change touches that code anyway.
   page to the next set and back, close and reopen the editor. Each swatch grows on hover and
   returns to its original size on exit. This exercises the Swift/WinRT transform wrapper
   lifetime after the swatches are built; the CraCore scale test does not retain UI wrappers.
+
+- **Windows #178, pinned icon hover:** pin a tab, navigate away, then hover its icon and the row
+  body repeatedly, including a quick enter and exit. Only the vertical title/subtitle transition
+  moves: the title's left edge stays fixed when the slash disappears. Hold and release Ctrl over
+  the icon: its pinned/current favicon and reset/separate subtitle switch together. Repeat on a
+  Developer Mode tab (its existing subtitle changes words without sliding), an unselected row,
+  and with Animation effects off. This checks native layout and pointer routing beyond the
+  `PinnedIconHoverTests` policy cases.
