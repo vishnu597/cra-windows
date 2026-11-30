@@ -1,6 +1,7 @@
 import CraCore
 import Foundation
 import WinAppSDK
+import WindowsFoundation
 import WinSDK
 import WinUI
 

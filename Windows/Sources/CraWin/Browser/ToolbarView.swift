@@ -80,6 +80,9 @@ final class ToolbarView {
     /// The address's menu, kept: a MenuFlyout made from Swift is only a wrapper, freed with its last
     /// Swift reference.
     private var menu: MenuFlyout?
+    /// Their handlers capture the Swift wrappers weakly. XAML owns the native buttons, so keep
+    /// the wrappers until this toolbar is rebuilt, as the sidebar header keeps its buttons.
+    private var historyButtons: [Button] = []
 
     init() {
         build()
@@ -107,6 +110,7 @@ final class ToolbarView {
         translateButton = nil
         splitOptions = nil
         pinButtons = [:]
+        historyButtons = []
         for item in bar.left { if let b = button(item, dim: dim, hot: hot) { left.children.append(b) } }
         for item in bar.right { if let b = button(item, dim: dim, hot: hot) { right.children.append(b) } }
         // The address stays centred, clear of the longer side (four buttons at least, as on the
@@ -214,6 +218,7 @@ final class ToolbarView {
         case .forward: menus?.forward
         default: nil
         }
+        if history != nil { historyButtons.append(b) }
         b.click.addHandler { [weak self, weak b] _, _ in
             let act: @MainActor () -> Void = { [weak self] in if enabled { self?.onAction(action) } }
             guard enabled, let history, let b else { return act() }

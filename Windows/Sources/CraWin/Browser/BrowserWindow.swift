@@ -737,15 +737,23 @@ final class BrowserWindow {
         let forward = UI.button("\u{2192}") {}
         back.click.addHandler { [weak self, weak back] _, _ in
             guard let self else { return }
-            PressHoldButton.press({ [weak self] in self?.goBack() },
-                                  hold: self.shownPage?.canGoBack == true ? { [weak self] in
-                                      if let back { PressHoldButton.show(self?.backMenu, at: back) } } : nil)
+            let hold: (@MainActor () -> Void)?
+            if self.shownPage?.canGoBack == true {
+                hold = { [weak self] in if let back { PressHoldButton.show(self?.backMenu, at: back) } }
+            } else {
+                hold = nil
+            }
+            PressHoldButton.press({ [weak self] in self?.goBack() }, hold: hold)
         }
         forward.click.addHandler { [weak self, weak forward] _, _ in
             guard let self else { return }
-            PressHoldButton.press({ [weak self] in self?.goForward() },
-                                  hold: self.shownPage?.canGoForward == true ? { [weak self] in
-                                      if let forward { PressHoldButton.show(self?.forwardMenu, at: forward) } } : nil)
+            let hold: (@MainActor () -> Void)?
+            if self.shownPage?.canGoForward == true {
+                hold = { [weak self] in if let forward { PressHoldButton.show(self?.forwardMenu, at: forward) } }
+            } else {
+                hold = nil
+            }
+            PressHoldButton.press({ [weak self] in self?.goForward() }, hold: hold)
         }
         back.contextFlyout = backMenu
         forward.contextFlyout = forwardMenu
