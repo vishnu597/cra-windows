@@ -2144,6 +2144,10 @@
 #942   Packages/CraCore/Tests/CraCoreTests/PageTranslationTests.swift::fieldKeepsItsHeight  770a53e23bb6
 #942   Packages/CraCore/Tests/CraCoreTests/PageTranslationTests.swift::lineSaysTranslatedOnceTranslated  a89223d4271a
 #942   Packages/CraCore/Tests/CraCoreTests/PageTranslationTests.swift::translatedPopoverOffersUseOriginal  2eb0581d9944
+#942   Packages/CraCore/Tests/CraCoreTests/ReloadControlTests.swift::aMenuStaysWithItsOriginalLivePage  b69e0312785c
+#942   Packages/CraCore/Tests/CraCoreTests/ReloadControlTests.swift::anIdleButtonUsesTheSitesChoiceButALoadingButtonStops  acc3038840fd
+#942   Packages/CraCore/Tests/CraCoreTests/ReloadControlTests.swift::onlyTheDeveloperSelectorRemembersAMode  5c8bc804e420
+#942   Packages/CraCore/Tests/CraCoreTests/ReloadControlTests.swift::theSecondArrowheadKeepsItsPlaceAtBothScalesAndCanvasDirections  5d78c7ed2520
 #942   Packages/CraCore/Tests/CraCoreTests/SidebarSplitHoldTests.swift::anotherRowStartsOver  76665cb7899e
 #942   Packages/CraCore/Tests/CraCoreTests/SidebarSplitHoldTests.swift::delayIsOneSecond  2da38c7c8a22
 #942   Packages/CraCore/Tests/CraCoreTests/SidebarSplitHoldTests.swift::draggedRowKeepsItsSize  8992976a9578

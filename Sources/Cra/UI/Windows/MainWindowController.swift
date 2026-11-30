@@ -565,7 +565,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
             case "goBack": self.commandClicked ? self.openHistoryInNewTab(.back, from: id) : self.goBack(id)
             case "goForward": self.commandClicked ? self.openHistoryInNewTab(.forward, from: id) : b.goForward()
             case "reload":
-                if b.isLoading { b.stopLoading() } else if self.store.settings.refreshesIgnoringCache(url: b.currentURL) { b.reloadIgnoringCache() } else { b.reload() }
+                switch ReloadControl(isLoading: b.isLoading, ignoresCache: self.store.settings.refreshesIgnoringCache(url: b.currentURL)).buttonAction {
+                case .stop: b.stopLoading()
+                case .reload(let ignoresCache): if ignoresCache { b.reloadIgnoringCache() } else { b.reload() }
+                }
             default: break
             }
         }
