@@ -73,7 +73,14 @@ public enum CommandBarScore {
 
     public static func score(_ query: Query, _ key: Key) -> Double {
         if key.ascii, query.ascii { return asciiScore(query.bytes, key) }
+        #if canImport(Darwin)
         return unicodeScore(query, key)
+        #else
+        // Corelibs Foundation can find a combining mark inside a precomposed character ("é"
+        // contains U+0301). NFC bytes cannot rule such a match out. Keep that platform's existing
+        // String semantics; the prepared Unicode fast path remains for Darwin (#974).
+        return stringScore(query.text, key)
+        #endif
     }
 
     // MARK: Bytes
