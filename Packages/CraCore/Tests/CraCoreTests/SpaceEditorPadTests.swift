@@ -41,7 +41,7 @@ struct SpaceEditorPadTests {
         let centre = CGPoint(x: 170, y: 170)
         let knobs = SpaceColorWheel.padKnobs(key: ["#808080", "#808080", "#808080", "#FFFFFF"], centre: centre)
         #expect(knobs.count == 3)
-        #expect(knobs.map(\.radius) == [22, 13.5, 13.5])
+        #expect(knobs.map { $0.radius } == [22, 13.5, 13.5])
         #expect(SpaceColorWheel.knobUnder(at: centre, knobs: knobs) == 2)
         #expect(SpaceColorWheel.grabbedKnob(at: centre, knobs: knobs) == 2)
         let edge = CGPoint(x: centre.x + 20, y: centre.y)
