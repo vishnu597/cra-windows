@@ -151,6 +151,8 @@ enum TestRoot { case today }
     var linkSlot: LinkSlot?
     /// Settings ▸ Links ▸ "Group links you ⌘-click" (#999) is off in these tests: no link is grouped.
     func linkGroupSlot(for source: UUID) -> LinkSlot? { nil }
+    func linkOpenedUngrouped(_ tab: UUID, from source: UUID) {}
+    func linkOpenedUngrouped(_ tab: UUID, from source: UUID) {}
 
     func linkTabSlot(below source: UUID, afterEarlierLinks: Bool) -> LinkSlot? {
         linkSlotRequests.append((source, afterEarlierLinks))
@@ -165,6 +167,9 @@ enum TestRoot { case today }
     /// The URLs a finished load counted as visits, in order.
     var visits: [String] = []
     func recordVisit(url: String, title: String, profile: UUID?) { visits.append(url) }
+    /// The titles a page set while it loaded or just after, by the visit they went to (HistoryTitle, PR #1029).
+    var retitled: [(url: String, title: String)] = []
+    func retitleVisit(url: String, title: String) { retitled.append((url, title)) }
     func clearHistory(_ range: BrowsingDataClear.Range) {}
     /// The tabs selected, in order (Picture in Picture's Back to Tab selects; Minimize doesn't),
     /// and the space each selection asked for (#843).
@@ -229,7 +234,11 @@ enum TestRoot { case today }
         let slot = grouped ?? source.flatMap {
             linkTabSlot(below: $0, afterEarlierLinks: afterEarlierLinks ?? (background && settings.backgroundTabsBelowCurrent))
         }
-        return createTab(url: url, in: space, select: !background, parent: slot?.parent, index: slot?.index, window: window, referrer: source)
+        let tab = createTab(url: url, in: space, select: !background, parent: slot?.parent, index: slot?.index, window: window, referrer: source)
+        if background, !isStandalone(window: window), !isStandalone(space: space), grouped == nil, let source {
+            linkOpenedUngrouped(tab.id, from: source)
+        }
+        return tab
     }
 }
 typealias AppSettings = SidebarStore.Settings

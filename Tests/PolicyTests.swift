@@ -17,9 +17,12 @@ enum PolicyTests {
     @MainActor
     static func main() throws {
         extensionLaunch()
+        extensionLaunchOnWebKitPage()
+        devToolsToggle()
         sidebarWheel()
         sidebarShiftWheel()
         featureFlags()
+        try mediaFolderScan()
         liveScheduler()
         try webHandoff()
         try defaultBrowserPicker()
@@ -193,6 +196,86 @@ enum PolicyTests {
                "neither: Chrome's details page for it")
     }
 
+    /// Discord #ideas 30 Nov (Macstein23): on a WebKit page (Safari's engine, docs/protected-media.md) Chrome can't
+    /// run an action, but a popup still opens in a window of its own, so 1Password's can copy a login.
+    private static func extensionLaunchOnWebKitPage() {
+        typealias E = ExtensionLaunch.Extension
+        let popup = E(id: "pop", popupPath: "popup.html", optionsPath: "options.html")
+        let options = E(id: "opt", popupPath: nil, optionsPath: "settings.html")
+        let off = E(id: "off", popupPath: "popup.html", enabled: false)
+        let all = [popup, options, off]
+        expect(ExtensionLaunch.decide("pop", available: all, hasPage: true, onWebKitPage: true) == .popupWindow(url: "chrome-extension://pop/popup.html"),
+               "WebKit page: the popup page in its own window, not Chrome's action")
+        expect(ExtensionLaunch.decide("opt", available: all, hasPage: true, onWebKitPage: true) == .nothing,
+               "WebKit page: an extension without a popup only acts on the page, so nothing opens")
+        expect(ExtensionLaunch.decide("off", available: all, hasPage: true, onWebKitPage: true) == .nothing,
+               "WebKit page: never an extension turned off")
+        expect(ExtensionLaunch.runsOnWebKitPage(popup), "its button works on a WebKit page")
+        expect(!ExtensionLaunch.runsOnWebKitPage(options), "without a popup its button dims there")
+        expect(!ExtensionLaunch.runsOnWebKitPage(off), "and so does one turned off")
+        expect(ExtensionLaunch.decide("pop", available: all, hasPage: true) == .runAction, "a Chromium page still runs Chrome's action")
+    }
+
+    // promise: #88 #138
+    /// DevTools' toggle, and the developer bar's Console, Network and Inspect as Chrome runs them (#88).
+    /// #138: the developer bar's Console and Network switch open DevTools to their panel and close
+    /// them only when that panel already shows; a press while they open picks the panel.
+    private static func devToolsToggle() {
+        var t = DevToolsToggle()
+        expect(t.toggle() == .show && t.state == .opening, "closed: a press opens")
+        t.didOpen()
+        expect(t.toggle() == .close && t.state == .closing(reopen: false), "open: a press closes")
+        expect(t.toggle() == .none && t.state == .closing(reopen: true), "closing: a press is remembered, not sent")
+        expect(t.toggle() == .none && t.state == .closing(reopen: false), "a third press takes it back")
+        expect(t.didClose() == .none && t.state == .closed, "closed with nothing pending stays closed")
+        _ = t.toggle()
+        t.didOpen()
+        _ = t.toggle()
+        expect(t.show() == .none && t.state == .closing(reopen: true), "Inspect Element while closing waits for the close")
+        expect(t.didClose() == .show && t.state == .opening, "and opens them once closed")
+        t.didOpen()
+        expect(t.show() == .show && t.state == .open, "Inspect Element on open DevTools moves them to the element")
+        var external = DevToolsToggle()
+        external.didOpen()
+        expect(external.state == .open && external.toggle() == .close, "DevTools opened from Chromium's menu close on the next press")
+        var userClosed = DevToolsToggle()
+        _ = userClosed.toggle()
+        userClosed.didOpen()
+        expect(userClosed.didClose() == .none && userClosed.toggle() == .show, "closed from DevTools' own button: the next press opens")
+
+        // The developer bar and ⌥⌘J/⌥⌘C (#88): Console and Network switch panels, close only their own (#138).
+        var bar = DevToolsToggle()
+        expect(bar.run(.console) == (.show, "console"), "Console on closed DevTools opens them on the Console")
+        expect(bar.run(.network) == (.none, "network") && bar.state == .opening, "pressed while they open: they open on Network instead")
+        bar.didOpen()
+        bar.didShowPanel("console")
+        expect(bar.run(.network) == (.frontend, "network") && bar.state == .open, "Network on the Console switches panel, DevTools stay open")
+        expect(bar.run(.network) == (.close, nil) && bar.state == .closing(reopen: false),
+               "pressed again before the frontend reports the switch: Network shows, so it closes")
+        expect(bar.run(.network) == (.none, "network") && bar.state == .closing(reopen: true), "pressed while closing: reopened on Network")
+        expect(bar.run(.console) == (.none, nil) && bar.state == .closing(reopen: false), "a second press takes the reopen back")
+        expect(bar.run(.console) == (.none, "console"), "a third asks again, on the Console")
+        expect(bar.didClose() == .show && bar.panel == nil, "once closed they reopen, the old panel forgotten")
+        bar.didOpen()
+        bar.didShowPanel("elements")
+        expect(bar.run(.console) == (.frontend, "console"), "Console on Elements switches")
+        bar.didShowPanel("console")
+        expect(bar.run(.console) == (.close, nil), "Console on the Console closes")
+        expect(bar.didClose() == .none && bar.state == .closed && bar.panel == nil, "and stays closed")
+        bar.didShowPanel("network")
+        expect(bar.panel == nil, "a report from a closed frontend is dropped")
+        var unknown = DevToolsToggle()
+        unknown.didOpen()
+        expect(unknown.run(.console) == (.frontend, "console"), "a frontend that never said its panel: switch, never close")
+        bar = DevToolsToggle()
+        _ = bar.run(.console)
+        bar.didOpen()
+        expect(bar.run(.inspect) == (.show, "inspect") && bar.state == .open, "Inspect never closes: the picker on open DevTools")
+        expect(bar.run(.toggle) == (.close, nil), "⌥⌘I closes")
+        var plain = DevToolsToggle()
+        expect(plain.run(.toggle) == (.show, nil), "⌥⌘I opens DevTools as they were")
+    }
+
     /// The app's clock: work runs whether or not the caller keeps the handle, and only cancel()
     /// stops it. SharingService's first usage report, 30 s after launch, was dropped because its
     /// handle wasn't kept, so 0.1.38 sent no stats until six hours in.
@@ -223,6 +306,58 @@ enum PolicyTests {
         expect(FeatureFlags(parsing: "").sidebarSlide == .live, "the sidebar's slide resizes the page live by default (Arc's)")
         expect(FeatureFlags(parsing: "sidebarSlide=frozen&backdrop=material").sidebarSlide == .frozen, "CRA_FLAGS picks the frozen slide")
         expect(FeatureFlags(parsing: "sidebarSlide=fast").sidebarSlide == .live, "an unknown slide keeps the default")
+    }
+
+    /// Library ▸ Media's walk of a folder (MediaFolderScan): a search finds a picture older than the newest 500, a
+    /// hidden one makes room for the next, and only the top level's pictures and videos count. A search in a Downloads
+    /// folder of thousands of pictures found only what was among its newest 500 (30 Nov 2026).
+    private static func mediaFolderScan() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cra-media-scan-\(UUID().uuidString)")
+        let fm = FileManager.default
+        try fm.createDirectory(at: dir.appendingPathComponent("inner"), withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+        func file(_ name: String, minutesAgo: Int) throws -> String {
+            let url = dir.appendingPathComponent(name)
+            try Data().write(to: url)
+            try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_800_000_000 - Double(minutesAgo) * 60)], ofItemAtPath: url.path)
+            return url.path
+        }
+        for i in 0..<600 { _ = try file(String(format: "shot-%04d.png", i), minutesAgo: i) }
+        _ = try file("old-receipt.png", minutesAgo: 10_000)
+        _ = try file("notes.txt", minutesAgo: 0)
+        _ = try file(".hidden.png", minutesAgo: 0)
+        _ = try file("inner/deep.png", minutesAgo: 0)
+        try fm.createDirectory(at: dir.appendingPathComponent("folder.png"), withIntermediateDirectories: true)
+        var flagged = URL(fileURLWithPath: try file("flagged.png", minutesAgo: 0))
+        var values = URLResourceValues(); values.isHidden = true
+        try flagged.setResourceValues(values)
+        try fm.createSymbolicLink(atPath: dir.appendingPathComponent("link.png").path, withDestinationPath: dir.appendingPathComponent("shot-0000.png").path)
+
+        let all = MediaFolderScan.newest(in: [dir], query: "")
+        expect(all.count == 500 && all.first?.path.hasSuffix("shot-0000.png") == true && all.last?.path.hasSuffix("shot-0499.png") == true,
+               "the Media page holds the folder's newest 500 pictures, newest first")
+        expect(!all.contains { $0.path.hasSuffix("deep.png") || $0.path.hasSuffix(".hidden.png") || $0.path.hasSuffix("folder.png") || $0.name == "flagged.png" || $0.name == "link.png" },
+               "only the top level's visible files are read: no dot file, file flagged hidden, folder or link")
+        // FileManager listed a folder by its real path (/var's files under /private/var); the hidden are remembered by
+        // those paths. Read through a link to the folder, wherever the temporary folder is (Greptile on #1030: a
+        // "/private/" prefix held only for a temporary folder under /var).
+        let link = dir.deletingLastPathComponent().appendingPathComponent(dir.lastPathComponent + "-link")
+        try fm.createSymbolicLink(atPath: link.path, withDestinationPath: dir.path)
+        defer { try? fm.removeItem(at: link) }
+        let resolved = realpath(dir.path, nil)
+        let real = resolved.map { String(cString: $0) + "/" } ?? "?"
+        free(resolved)
+        let viaLink = MediaFolderScan.newest(in: [link], query: "")
+        expect(viaLink.count == 500 && viaLink.allSatisfy { $0.path.hasPrefix(real) } && all.allSatisfy { $0.path.hasPrefix(real) },
+               "paths are the real ones, as FileManager gave them")
+        expect(MediaFolderScan.newest(in: [dir], query: "receipt").map(\.name) == ["old-receipt.png"],
+               "a search finds a picture older than the newest 500")
+        expect(MediaFolderScan.newest(in: [dir], query: "shot-0599").count == 1, "a search finds the oldest shot")
+        let hiding = MediaFolderScan.newest(in: [dir], query: "", hidden: [all[0].path])
+        expect(hiding.count == 500 && hiding.last?.path.hasSuffix("shot-0500.png") == true && hiding.first?.path != all[0].path,
+               "a hidden picture makes room for the next")
+        expect(MediaFolderScan.newest(in: [dir, dir], query: "").count == 500 && Set(MediaFolderScan.newest(in: [dir, dir], query: "").map(\.path)).count == 500,
+               "a folder ticked twice (Screenshots is the Desktop) lists each file once")
     }
 
     private static func expect(_ condition: @autoclosure () -> Bool, _ message: String) {

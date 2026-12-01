@@ -112,7 +112,9 @@ public enum KeyBindingDefaults {
             // Spaces
             KeyAction(id: "nextSpace", name: "Next Space", section: .spaces, shortcuts: [KeyChord(KeyChord.right, cmdOpt)], inCommandBar: false),
             KeyAction(id: "previousSpace", name: "Previous Space", section: .spaces, shortcuts: [KeyChord(KeyChord.left, cmdOpt)], inCommandBar: false),
-            KeyAction(id: "editSpace", name: "Edit Space…", section: .spaces, shortcuts: [], triggers: ["theme", "color", "emoji", "edit space"]),
+            // Arc's Spaces menu separates theme editing from naming the Space.
+            KeyAction(id: "editTheme", name: "Edit Theme…", section: .spaces, shortcuts: [], triggers: ["theme", "color", "emoji", "edit space"]),
+            KeyAction(id: "renameSpace", name: "Rename Space", section: .spaces, shortcuts: [], triggers: ["rename space", "space name", "edit space"]),
             KeyAction(id: "changeProfile", name: "Change Profile", section: .spaces, shortcuts: [], triggers: ["profile", "change profile", "set profile"]),
             KeyAction(id: "deleteSpace", name: "Delete Space…", section: .spaces, shortcuts: [], triggers: ["delete space", "remove space"]),
             KeyAction(id: "manageSpaces", name: "Manage Spaces…", section: .spaces, shortcuts: [], triggers: ["manage spaces", "reorder spaces"]),
@@ -192,6 +194,9 @@ public enum KeyBindingDefaults {
             // Arc: Help ▸ Essential Keyboard Shortcuts.
             KeyAction(id: "essentialShortcuts", name: "Essential Keyboard Shortcuts", section: .help, shortcuts: [],
                       triggers: ["shortcuts", "keyboard shortcuts", "hotkeys"], symbol: "keyboard"),
+            // Arc's Release Notes command and its search words (#1025).
+            KeyAction(id: "releaseNotes", name: "Release Notes", section: .help, shortcuts: [],
+                      triggers: ["release notes", "changelog", "whats new", "what's new", "cra updates"], symbol: "clock"),
             // Arc: Help ▸ Troubleshooting ▸ Reveal Arc Data, Copy Arc Info.
             KeyAction(id: "revealData", name: "Reveal Cra Data", section: .help, shortcuts: [], triggers: ["data folder", "reveal data"]),
             KeyAction(id: "copyAppInfo", name: "Copy Cra Info", section: .help, shortcuts: [], triggers: ["version", "copy info"]),
@@ -226,20 +231,23 @@ public enum KeyBindingDefaults {
     /// Arc for Windows' keys: Ctrl+Alt+Left and Right page them, Alt+1–9 go to one (Ctrl+1–9 is
     /// already Go to Tab, as in Chrome).
     public static let windows: [KeyAction] = mac.compactMap { action in
-        windowsShortcuts[action.id].map { keys in
-            var a = action
-            if let text = windowsText[action.id] {
-                a = KeyAction(id: action.id, name: text.name, section: action.section, shortcuts: [], triggers: text.triggers,
-                              inCommandBar: action.inCommandBar, symbol: action.symbol)
-            }
-            if windowsCommandBarAdds.contains(action.id) { a.inCommandBar = true }
-            a.shortcuts = keys
-            return a
-        }
+        let id = windowsActionID(forMac: action.id)
+        guard let keys = windowsShortcuts[id] else { return nil }
+        let text = windowsText[id]
+        return KeyAction(id: id, name: text?.name ?? action.name, section: action.section, shortcuts: keys,
+                         triggers: text?.triggers ?? action.triggers,
+                         inCommandBar: action.inCommandBar || windowsCommandBarAdds.contains(id), symbol: action.symbol)
+    }
+
+    /// Windows keeps its existing theme-editor handler and saved shortcut ID after the Mac splits
+    /// Edit Space into Edit Theme and Rename Space. Unimplemented Mac commands remain absent.
+    public static func windowsActionID(forMac id: String) -> String {
+        id == "editTheme" ? "editSpace" : id
     }
 
     /// Commands that do more or less on Windows than on the Mac, named for what they do there.
     public static let windowsText: [String: (name: String, description: String, triggers: [String])] = [
+        "editSpace": ("Edit Space…", "Open the current space's theme editor.", ["theme", "color", "emoji", "edit space"]),
         // No Dia on Windows; the Chromium browsers come over too.
         "importData": ("Import from Another Browser…", "Bring spaces, bookmarks, open tabs, passwords and sign-ins over from Arc, Chrome, Edge or another browser.",
                        ["import", "arc", "chrome", "edge"]),
@@ -522,6 +530,9 @@ public enum ShortcutDescriptions {
         "nextSpace": "Switch to the next space, or out of the Library to the first one.",
         "previousSpace": "Switch to the previous space. On the first space, open the Library.",
         "editSpace": "Change the space’s name, emoji and theme.",
+        "editTheme": "Open the space’s theme editor: its colours, grain and light or dark.",
+        "renameSpace": "Give the current space a new name.",
+        "releaseNotes": "Open Cra’s release notes.",
         "changeProfile": "Pick the profile the space’s sign-ins, cookies and extensions come from.",
         "deleteSpace": "Delete the current space.",
         "manageSpaces": "Open the Library’s Spaces page: every space side by side, to reorder or edit them.",

@@ -11,12 +11,18 @@ public struct SpacesMenuComposition: Equatable, Sendable {
 
     public let navigation: [Row]
 
-    /// The commands above the Space rows, in groups a separator apart: New Space, Edit Space,
-    /// Change Profile and Delete Space, then Next and Previous Space.
+    /// Windows' implemented commands above the Space rows. Its theme-editor command keeps the
+    /// existing Edit Space ID while the Mac has separate theme and rename commands.
     public static let commandsBefore: [[String]] = [
         ["newSpace", "editSpace", "changeProfile", "deleteSpace"],
         ["nextSpace", "previousSpace"],
     ]
+    /// The current Mac menu, including Arc's separate Edit Theme and Rename Space commands.
+    public static let macCommandsBefore: [[String]] = [
+        ["newSpace", "editTheme", "renameSpace", "changeProfile", "deleteSpace"],
+        ["nextSpace", "previousSpace"],
+    ]
+
     /// The commands below them, after a separator.
     public static let commandsAfter: [String] = ["manageSpaces"]
 

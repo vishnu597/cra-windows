@@ -9,6 +9,7 @@ read -r -a swift_flags <<< "-swift-version 5 -parse-as-library ${extra_flags//$'
 xcrun swiftc "${swift_flags[@]}" \
   Packages/CraCore/Sources/CraCore/ExtensionLaunch.swift Packages/CraCore/Sources/CraCore/DevToolsToggle.swift Sources/Cra/App/FeatureFlags.swift \
   Sources/Cra/App/AppDelegate+Handoff.swift Sources/Cra/Services/Scheduler.swift Packages/CraCore/Sources/CraCore/Scheduling.swift \
+  Sources/Cra/Services/MediaFolderScan.swift Packages/CraCore/Sources/CraCore/MediaLibrary.swift \
   Packages/CraCore/Sources/CraCore/SidebarSlidePage.swift \
   Packages/CraCore/Sources/CraCore/WheelSpaceSwitch.swift Sources/Cra/UI/Windows/SidebarWheel.swift \
   Tests/PolicyTests.swift -o "$TEST_DIR/policy-tests"

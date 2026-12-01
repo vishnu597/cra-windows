@@ -66,17 +66,61 @@ extension SettingsArt {
         }
     }
 
-    static var compactTabs: some View {
+    /// The sidebar's rows drawn at the Tab height and Text size the sliders set (Discussions #637, TabSize): Arc's
+    /// 40 pt row is 9 of the picture's points, its 14 pt title a 2.2 pt line, so lower rows fit more of them.
+    static func tabSize(_ size: TabSize) -> some View {
         let t = ArtTint.mint
-        let rows: [(Color, CGFloat)] = [(blue, 0.7), (red, 0.5), (yellow, 0.8), (green, 0.45), (purple, 0.65), (blue, 0.55)]
+        let rows: [(Color, CGFloat)] = [(blue, 0.7), (red, 0.5), (yellow, 0.8), (green, 0.45), (purple, 0.65), (blue, 0.55), (red, 0.6)]
+        let h = size.rowHeight * 9 / 40, text = size.textSize / 14
         return ArtCanvas(tint: t) {
             ArtSidebar(tint: t) {
-                ArtTabRow(favicon: green, title: 0.6, selected: true, height: 7)
+                ArtTabRow(favicon: green, title: 0.6, selected: true, height: h, text: text)
                 ForEach(rows.indices, id: \.self) { i in
-                    ArtTabRow(favicon: rows[i].0, title: rows[i].1, height: 6)
+                    ArtTabRow(favicon: rows[i].0, title: rows[i].1, height: h, text: text)
                 }
             }
+            .clipped()
             .at(18, 3)
+        }
+    }
+
+    /// Discussions #988 (tronic1983): a narrow sidebar that still holds seven pinned extensions in one row, four
+    /// square favorites per row and every space's icon in the dock.
+    static var narrowSidebar: some View {
+        let t = ArtTint.peach
+        let logos = [blue, red, yellow, green, purple, blue, red, green]
+        let spaces = ["house.fill", "briefcase.fill", "star.fill", "book.fill", "music.note", "leaf.fill"]
+        return ArtCanvas(tint: t) {
+            ArtSidebar(tint: t, width: 40) {
+                HStack(spacing: 1) {
+                    ForEach(0..<7, id: \.self) { i in
+                        RoundedRectangle(cornerRadius: 0.8, style: .continuous).fill(Color.white.opacity(0.55)).frame(width: 3.86, height: 4)
+                            .overlay(Circle().fill(logos[i]).frame(width: 2, height: 2))
+                    }
+                }
+                .padding(.bottom, 1)
+                VStack(spacing: 1.3) {
+                    ForEach(0..<2, id: \.self) { r in
+                        HStack(spacing: 1.3) {
+                            ForEach(0..<4, id: \.self) { c in
+                                ArtFavorite(logo: logos[r * 4 + c], width: 7.5, height: 7.5, selected: r == 0 && c == 0)
+                            }
+                        }
+                    }
+                }
+                .padding(.bottom, 1)
+                ArtTabRow(favicon: green, width: 34, title: 0.6, selected: true, height: 6)
+                ArtTabRow(favicon: blue, width: 34, title: 0.45, height: 6)
+                Spacer(minLength: 0)
+                HStack(spacing: 1.6) {
+                    ForEach(spaces.indices, id: \.self) { i in
+                        ArtSymbol(name: spaces[i], size: 3.6, color: i == 0 ? t.ink : Color.black.opacity(0.35), weight: .bold)
+                            .frame(width: 4, height: 4)
+                    }
+                }
+                .frame(width: 34)
+            }
+            .at(24, 3)
         }
     }
 
@@ -241,6 +285,31 @@ extension SettingsArt {
     }
 
     /// The space's name at the top and its icon at the bottom of the sidebar.
+    /// Settings ▸ Tabs ▸ Space header: the space's name above its tabs, with several spaces' icons at the bottom.
+    static var spaceHeaderAnySpaces: some View {
+        let t = ArtTint.sky
+        return ArtCanvas(tint: t) {
+            ArtSidebar(tint: t) {
+                HStack(spacing: 3) {
+                    ArtSymbol(name: "briefcase.fill", size: 5.5, color: t.ink, weight: .bold)
+                    Capsule().fill(Color.black.opacity(0.4)).frame(width: 18, height: 2.6)
+                }
+                .padding(.horizontal, 3).frame(height: 9)
+                ArtTabRow(favicon: blue, title: 0.7, selected: true)
+                ArtTabRow(favicon: red, title: 0.5)
+                Spacer(minLength: 0)
+                HStack(spacing: 4) {
+                    Spacer()
+                    ArtSymbol(name: "briefcase.fill", size: 5.5, color: t.ink, weight: .bold)
+                    Circle().fill(Color.white.opacity(0.6)).frame(width: 2.5, height: 2.5)
+                    Circle().fill(Color.white.opacity(0.6)).frame(width: 2.5, height: 2.5)
+                    Spacer()
+                }
+            }
+            .at(18, 3)
+        }
+    }
+
     static var spaceHeader: some View {
         let t = ArtTint.mauve
         return ArtCanvas(tint: t) {

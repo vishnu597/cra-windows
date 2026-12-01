@@ -24,7 +24,7 @@ public enum BlankWindowChrome {
     /// is no space of the list (edit, delete, page, manage, profile), and it has no pinned section
     /// or favorites to put a tab in.
     public static let offCommands: Set<String> = [
-        "collapsePinned", "resetSpaceTabs", "editSpace", "deleteSpace", "nextSpace", "previousSpace", "manageSpaces",
+        "collapsePinned", "resetSpaceTabs", "editSpace", "editTheme", "renameSpace", "deleteSpace", "nextSpace", "previousSpace", "manageSpaces",
         "changeProfile", "pinTab", "favoriteTab", "newFolder", "resetTab",
     ]
 
