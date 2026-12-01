@@ -32,8 +32,9 @@ struct ProfileAutoArchiveEditorTests {
         #expect(g.sound)
     }
 
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/693"), arguments: AutoArchiveThreshold.allCases)
-    func profileChoicesSurviveTheStoresFiles(threshold: AutoArchiveThreshold) {
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/693"), arguments: AutoArchiveThreshold.allCases.map(\.rawValue))
+    func profileChoicesSurviveTheStoresFiles(rawValue: String) throws {
+        let threshold = try #require(AutoArchiveThreshold(rawValue: rawValue))
         let f = StoreFixture()
         let work = f.store.createProfile(name: "Work")
         let school = f.store.createProfile(name: "School")
