@@ -46,15 +46,18 @@ swift - "$APP" "$OUT" "$SIZE" <<'SWIFT'
 import AppKit
 let args = CommandLine.arguments
 let size = Int(args[3])!
-let icon = NSWorkspace.shared.icon(forFile: args[1])
-icon.size = NSSize(width: size, height: size)
-let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: 8, samplesPerPixel: 4,
-                           hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-NSGraphicsContext.saveGraphicsState()
-NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-NSGraphicsContext.current?.imageInterpolation = .high
-icon.draw(in: NSRect(x: 0, y: 0, width: size, height: size))
-NSGraphicsContext.restoreGraphicsState()
-try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2]))
+// The exported previews are the light look, regardless of the runner's appearance.
+NSAppearance(named: .aqua)!.performAsCurrentDrawingAppearance {
+    let icon = NSWorkspace.shared.icon(forFile: args[1])
+    icon.size = NSSize(width: size, height: size)
+    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: 8, samplesPerPixel: 4,
+                               hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+    NSGraphicsContext.current?.imageInterpolation = .high
+    icon.draw(in: NSRect(x: 0, y: 0, width: size, height: size))
+    NSGraphicsContext.restoreGraphicsState()
+    try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2]))
+}
 SWIFT
 [ -s "$OUT" ] || { echo "render-icon-as-macos.sh: macOS drew nothing for $ICON" >&2; exit 1; }
