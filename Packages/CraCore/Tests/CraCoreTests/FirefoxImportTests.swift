@@ -206,7 +206,7 @@ struct FirefoxImportTests {
             asked.append(file.lastPathComponent)
             return query == FirefoxImport.bookmarksQuery ? Self.bookmarkRows : []
         }
-        #expect(asked == ["places.sqlite"])
+        #expect(asked == ["places.sqlite", "favicons.sqlite"], "bookmarks and one favicon metadata pass, even when the database has no icons")
         #expect(plan.spaces.map(\.title) == ["Firefox"])
         #expect(plan.spaces[0].pinned.map(\.pageTitle) == ["Docs", "Reading", "Bookmarks Menu"])
         #expect(plan.spaces[0].today.map(\.url) == ["https://b.example", "https://c.example", "http://d.example"])
@@ -319,6 +319,50 @@ struct FirefoxImportTests {
         var spaces = [ImportedSpace(title: "One", emoji: "1", favorites: [ImportedItem(pageTitle: "Own icon", url: "https://a.example", faviconPath: "/own.png")])]
         FirefoxFavicons.attach(["a.example": first], to: &spaces)
         #expect(spaces[0].favorites[0].faviconPath == "/own.png", "the tab's own icon takes precedence, as on the Mac")
+    }
+
+
+    /// Windows' Firefox plan attaches favicons to nested bookmarks and restored tabs, using the
+    /// same SQLite seam as Zen; the profile and session are Firefox's on-disk formats.
+    @Test func windowsBringsFirefoxBookmarkAndSessionIcons() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let folders = WindowsImportSource.Folders(local: root.appendingPathComponent("Local", isDirectory: true),
+                                                  roaming: root.appendingPathComponent("Roaming", isDirectory: true))
+        let firefox = folders.roaming.appendingPathComponent("Mozilla/Firefox", isDirectory: true)
+        let profile = firefox.appendingPathComponent("Profiles/abc.default-release", isDirectory: true)
+        try fm.createDirectory(at: profile.appendingPathComponent("sessionstore-backups"), withIntermediateDirectories: true)
+        try Data("[Profile0]\nIsRelative=1\nPath=Profiles/abc.default-release\nDefault=1\n".utf8).write(to: firefox.appendingPathComponent("profiles.ini"))
+        try Data().write(to: profile.appendingPathComponent("places.sqlite"))
+        try Self.mozLz4(Self.session).write(to: profile.appendingPathComponent("sessionstore-backups/recovery.jsonlz4"))
+        let source = try #require(WindowsImportSource.available(in: folders).first { $0.kind == .firefox })
+        let metadata: [[String: Any]] = [
+            ["page_url": "http://docs.example:8080/", "id": Int64(1), "width": Int64(32)],
+            ["page_url": "https://docs.example/", "id": Int64(2), "width": Int64(65535)],
+            ["page_url": "https://www.paper.example/", "id": Int64(3), "width": Int64(16)],
+            ["page_url": "http://b.example/", "id": Int64(4), "width": Int64(32)]
+        ]
+        let icons = root.appendingPathComponent("icons", isDirectory: true)
+        let plan = try source.plan(in: folders, sqlite: { file, query in
+            if file.lastPathComponent == "places.sqlite" { return query == FirefoxImport.bookmarksQuery ? Self.bookmarkRows : [] }
+            guard file == profile.appendingPathComponent("favicons.sqlite") else { return [] }
+            if query.contains("p.page_url") { return metadata }
+            return (1...4).map { ["id": Int64($0), "data": Data([UInt8($0)])] }
+        }, iconFolder: icons)
+        let space = try #require(plan.spaces.first)
+        func bytes(_ item: ImportedItem) throws -> Data? {
+            try item.faviconPath.map { try Data(contentsOf: URL(fileURLWithPath: $0)) }
+        }
+        #expect(try bytes(space.pinned[0]) == Data([1]), "a pinned bookmark takes the supported bitmap, including an HTTP page on a port")
+        #expect(try bytes(space.pinned[1].children[0]) == Data([3]), "nested bookmarks get their host's www. icon")
+        #expect(try bytes(space.today[0]) == Data([4]), "a restored tab gets its icon before loading")
+        #expect(space.today[1].faviconPath == nil && space.today[2].faviconPath == nil, "tabs with no cached icon remain importable")
+        let withoutIcons = try source.plan(in: folders, sqlite: { file, query in
+            file.lastPathComponent == "places.sqlite" && query == FirefoxImport.bookmarksQuery ? Self.bookmarkRows : []
+        }, iconFolder: root.appendingPathComponent("missing-icons", isDirectory: true))
+        #expect(withoutIcons.spaces[0].pinned.map(\.pageTitle) == space.pinned.map(\.pageTitle))
+        #expect(withoutIcons.spaces[0].today.map(\.url) == space.today.map(\.url), "a missing favicon database never drops tabs or bookmarks")
     }
 
 }

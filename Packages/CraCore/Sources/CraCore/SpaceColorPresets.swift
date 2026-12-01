@@ -148,9 +148,7 @@ public enum SpaceColorWheel {
     /// top: centre and radius), else the main one (0), which then comes to the press, as Arc's pad does.
     /// Each knob had a drag of its own over the pad's, and a knob just placed often wouldn't move.
     public static func grabbedKnob(at point: CGPoint, knobs: [(centre: CGPoint, radius: CGFloat)]) -> Int {
-        knobs.indices.reversed().first { i in
-            hypot(point.x - knobs[i].centre.x, point.y - knobs[i].centre.y) <= knobs[i].radius
-        } ?? 0
+        knobUnder(at: point, knobs: knobs) ?? 0
     }
 
     /// `count` pad colours on `wheel` from a first colour at P3 `hue`, `saturation` and `brightness`.
@@ -262,20 +260,31 @@ public enum SpaceColorWheel {
         return String(format: "#%02X%02X%02X", byte(r), byte(g), byte(b))
     }
 
-    /// How far from the pad's centre a fully saturated colour sits: 153 pt on Arc's 340 pt pad.
-    public static let reach = 153.0
-
-    /// Where colour `hex` sits on the pad, from its centre: angle its hue (clockwise from three
-    /// o'clock, y down), distance its saturation times `reach`.
-    public static func padOffset(of hex: String, reach: Double = reach) -> (dx: Double, dy: Double) {
-        let w = hsb(hex)
-        let a = w.hue * .pi / 180, r = w.saturation * reach
-        return (r * cos(a), r * sin(a))
+    /// The pad position both editors draw, relative to its centre (#754). Hue is Display P3,
+    /// and the distance is the inverse of `padSaturation`: full near the centre, pale at the rim.
+    public static func padOffset(of hex: String) -> (dx: Double, dy: Double) {
+        let angle = padHSB(hex).hue * .pi / 180
+        let distance = padDistance(hex)
+        return (distance * cos(angle), distance * sin(angle))
     }
 
-    /// The hue and saturation of a press `dx`, `dy` from the pad's centre (y down): what `placed`
-    /// takes. Past `reach` the colour stays fully saturated.
-    public static func padPick(dx: Double, dy: Double, reach: Double = reach) -> (hue: Double, saturation: Double) {
-        (atan2(dy, dx) * 180 / .pi, min(1, (dx * dx + dy * dy).squareRoot() / reach))
+    /// The Display P3 hue and saturation a press gives `placed`, with y down in both editors.
+    public static func padPick(dx: Double, dy: Double) -> (hue: Double, saturation: Double) {
+        (atan2(dy, dx) * 180 / .pi, padSaturation(distance: hypot(dx, dy)))
+    }
+
+    /// The circles as drawn, bottom to top. Press and hover use the same positions and radii.
+    public static func padKnobs(key: [String], centre: CGPoint) -> [(centre: CGPoint, radius: CGFloat)] {
+        key.prefix(3).enumerated().map { i, hex in
+            let offset = padOffset(of: hex)
+            return (CGPoint(x: centre.x + offset.dx, y: centre.y + offset.dy), i == 0 ? 22 : 13.5)
+        }
+    }
+
+    /// The topmost drawn knob under the pointer, or nil so hovering empty pad doesn't grow one.
+    public static func knobUnder(at point: CGPoint, knobs: [(centre: CGPoint, radius: CGFloat)]) -> Int? {
+        knobs.indices.reversed().first { i in
+            hypot(point.x - knobs[i].centre.x, point.y - knobs[i].centre.y) <= knobs[i].radius
+        }
     }
 }

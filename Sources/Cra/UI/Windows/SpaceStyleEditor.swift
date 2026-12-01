@@ -262,8 +262,7 @@ private struct ColorPad: View {
 
     /// The knob a press at `p` takes: SpaceColorWheel.grabbedKnob over the knobs as drawn, main 44 pt, others 27 pt.
     private func grabbed(at p: CGPoint, centre: CGPoint) -> Int {
-        let knobs = pad.key.prefix(3).enumerated().map { i, hex in (centre: Self.point(for: hex, centre: centre), radius: CGFloat(i == 0 ? 22 : 13.5)) }
-        return SpaceColorWheel.grabbedKnob(at: p, knobs: Array(knobs))
+        SpaceColorWheel.grabbedKnob(at: p, knobs: SpaceColorWheel.padKnobs(key: pad.key, centre: centre))
     }
 
     private func padButton(_ symbol: String, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
@@ -280,22 +279,15 @@ private struct ColorPad: View {
     /// keeps the first one's brightness (SpaceColorWheel.placed, #455).
     private func place(handle i: Int, at p: CGPoint, centre c: CGPoint) {
         let dx = p.x - c.x, dy = p.y - c.y
-        let angle = Double(atan2(dy, dx) * 180 / .pi)
-        let sat = SpaceColorWheel.padSaturation(distance: Double(hypot(dx, dy)))
-        pad.key = SpaceColorWheel.placed(pad.key, handle: i, hue: angle, saturation: sat, wheel: pad.wheel)
+        let pick = SpaceColorWheel.padPick(dx: dx, dy: dy)
+        pad.key = SpaceColorWheel.placed(pad.key, handle: i, hue: pick.hue, saturation: pick.saturation, wheel: pad.wheel)
     }
 
     private func addColor() { (pad.key, pad.wheel) = SpaceColorWheel.adding(to: pad.key, wheel: pad.wheel) }
 
-    private static func wheel(_ hex: String) -> (CGFloat, CGFloat) {
-        let w = SpaceColorWheel.padHSB(hex)
-        return (CGFloat(w.hue), CGFloat(w.saturation))
-    }
-
     static func point(for hex: String, centre c: CGPoint) -> CGPoint {
-        let (h, _) = wheel(hex)
-        let a = h * .pi / 180, r = CGFloat(SpaceColorWheel.padDistance(hex))
-        return CGPoint(x: c.x + r * cos(a), y: c.y + r * sin(a))
+        let offset = SpaceColorWheel.padOffset(of: hex)
+        return CGPoint(x: c.x + offset.dx, y: c.y + offset.dy)
     }
 }
 

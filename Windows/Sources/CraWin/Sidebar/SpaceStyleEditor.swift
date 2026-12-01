@@ -246,19 +246,16 @@ final class SpaceStyleEditorView {
 
     /// The knob under a press, else the main one (Arc: a press anywhere brings it there).
     private func knob(at p: (x: Double, y: Double)) -> Int {
-        knobUnder(p) ?? 0
+        let c = Self.padSide / 2
+        return SpaceColorWheel.grabbedKnob(at: CGPoint(x: p.x, y: p.y),
+                                         knobs: SpaceColorWheel.padKnobs(key: key, centre: CGPoint(x: c, y: c)))
     }
 
     /// The knob a point is on, the top one first.
     private func knobUnder(_ p: (x: Double, y: Double)) -> Int? {
         let c = Self.padSide / 2
-        for (i, hex) in key.prefix(3).enumerated().reversed() {
-            let o = SpaceColorWheel.padOffset(of: hex)
-            let r = i == 0 ? 22.0 : 13.5
-            let dx = p.x - (c + o.dx), dy = p.y - (c + o.dy)
-            if dx * dx + dy * dy <= r * r { return i }
-        }
-        return nil
+        return SpaceColorWheel.knobUnder(at: CGPoint(x: p.x, y: p.y),
+                                       knobs: SpaceColorWheel.padKnobs(key: key, centre: CGPoint(x: c, y: c)))
     }
 
     private func hover(_ knob: Int?) {
