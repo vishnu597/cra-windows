@@ -1181,7 +1181,7 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
     /// offset on the title's layer that settles to zero, so a relayout mid-way can't fight it.
     private func slideSubtitle(appearing: Bool, titleFrom old: CGPoint?, leavingText: String) {
         layoutSubtreeIfNeeded()
-        let duration = 0.16
+        let duration = PinnedIconHover.duration
         guard window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
               let layer = titleLabel.layer, let old else { return }
         let move = CABasicAnimation(keyPath: "position")
@@ -1254,7 +1254,8 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
         } else {
             favicon.show(m.icon, flip: m.flipIcon, colors: colors)
         }
-        slash.isHidden = !m.navigatedAway || overIcon || (isHovered && !m.highlighted)
+        slash.isHidden = !PinnedIconHover.showsSlash(navigatedAway: m.navigatedAway, overIcon: overIcon,
+                                                    rowHovered: isHovered, highlighted: m.highlighted)
     }
 
     private func refreshRegion() {
@@ -1280,7 +1281,7 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
     /// Arc's hover subtitle (HoverSubtitleState.reset, ⌘: resetAndSeparate) stands in for the
     /// line under the title while the pointer is on the icon.
     private var shownSubtitle: String? {
-        overIcon ? (separating ? "Separate From Pinned Tab" : "Back to Pinned URL") : model?.subtitle
+        PinnedIconHover.subtitle(overIcon: overIcon, separating: separating, resting: model?.subtitle)
     }
 
     private func refreshSubtitle() {

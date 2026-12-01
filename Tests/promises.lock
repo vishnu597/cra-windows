@@ -231,6 +231,9 @@
 #138   Packages/CraCore/Tests/CraCoreTests/DevToolsToggleTests.swift::consoleAndNetworkSwitchPanelsAndCloseOnlyTheirOwn  6a1a8d665010
 #138   Packages/CraCore/Tests/CraCoreTests/DevToolsToggleTests.swift::inspectAlwaysEndsOpenAndTheToggleKeepsThePanel  c2f35d5a790b
 #138   Tests/BrowserManagerLifecycleTests.swift::devToolsCase  76008e9b3836
+#139   Packages/CraCore/Tests/CraCoreTests/PinnedIconHoverTests.swift::theIconSaysWhereItGoes  e62a4e89d976
+#139   Packages/CraCore/Tests/CraCoreTests/PinnedIconHoverTests.swift::theIconShowsThePinnedPage  fb78d313931a
+#139   Packages/CraCore/Tests/CraCoreTests/PinnedIconHoverTests.swift::theSlashHidesOnTheIcon  0788d201e119
 #139   Packages/CraCore/Tests/CraCoreTests/SidebarCloseTests.swift::commandW  7dbc0ee8396c
 #139   Packages/CraCore/Tests/CraCoreTests/SidebarCloseTests.swift::splitRows  54f8abac7a61
 #139   Packages/CraCore/Tests/CraCoreTests/SidebarCloseTests.swift::tabRows  4a5bf2b97c09
@@ -310,6 +313,8 @@
 #185   Packages/CraCore/Tests/CraCoreTests/SidebarModelTests.swift::developerBarShowsWithTheToolbarHidden  20670c4040fc
 #185   Tests/Scenarios/developer-bar.scenario  7e0621dd18c1
 #186   Packages/CraCore/Tests/CraCoreTests/LittleWindowActivationTests.swift::overAnotherAppsFullScreenItStaysNonActivating  17eaa896719a
+#189   Packages/CraCore/Tests/CraCoreTests/PinnedIconHoverTests.swift::theSlideEasesOut  78d3019c15de
+#189   Packages/CraCore/Tests/CraCoreTests/PinnedIconHoverTests.swift::theTitleSlidesWhenALineComesOrGoes  8434d3b94c57
 #189   Packages/CraCore/Tests/CraCoreTests/SpaceStyleControlsDrawingTests.swift::knobsGrowUnderThePointerAndShrinkWhenPressed  5d79de63156f
 #190   Packages/CraCore/Tests/CraCoreTests/DownloadLocationTests.swift::aMissingFolderFallsBackToDownloads  f5a843595618
 #190   Packages/CraCore/Tests/CraCoreTests/DownloadLocationTests.swift::eachProfileKeepsItsOwn  f394f179f5ba
@@ -1805,6 +1810,9 @@
 #753   Packages/CraCore/Tests/CraCoreTests/DialogCornerTests.swift::onMacOS26TheCardKeepsArcsCorners  3523ab84e392
 #754   Packages/CraCore/Tests/CraCoreTests/SpaceColorPresetsTests.swift::aPressTakesTheKnobUnderIt  eaf83a9ebb6c
 #754   Packages/CraCore/Tests/CraCoreTests/SpaceColorPresetsTests.swift::padIsFullAtTheCentreAndPaleAtTheRim  dbd36a201d86
+#754   Packages/CraCore/Tests/CraCoreTests/SpaceEditorPadTests.swift::aPressPicksFullColourNearTheCentreAndPaleAtTheRim  1058982e798e
+#754   Packages/CraCore/Tests/CraCoreTests/SpaceEditorPadTests.swift::coloursSitByP3HueAndInverseSaturation  43c742bb8857
+#754   Packages/CraCore/Tests/CraCoreTests/SpaceEditorPadTests.swift::pressesAndHoverUseTheDrawnKnobs  23caf3ac2f3a
 #754   Tests/Scenarios/theme-editor-pad-press.scenario  4d4f4f3f7fc9
 #755   Packages/CraCore/Tests/CraCoreTests/FaviconInkTests.swift::githubsWhiteOctocatIsALightMark  889f15ea2465
 #755   Packages/CraCore/Tests/CraCoreTests/FaviconInkTests.swift::halfSeeThroughPixelsCountByTheirColour  81a671c376e9

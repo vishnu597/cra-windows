@@ -153,10 +153,10 @@ public struct WindowsImportSource: Identifiable, Hashable {
     /// What importing this browser adds. Arc on Windows keeps no preferences Cra reads.
     /// `sqlite` reads a query's rows from a database file another app may hold open (Firefox's
     /// and Zen's places.sqlite and favicons.sqlite); without it their bookmarks, older Zen's spaces
-    /// and Zen's favicons are skipped. Zen's favicons are written under `iconFolder` for the import
-    /// to copy (FirefoxFavicons, the Mac's ZenImporter).
+    /// and their favicons are skipped. Their favicons are written under `iconFolder` for the import
+    /// to copy (FirefoxFavicons, shared with the Mac's FirefoxImporter and ZenImporter).
     public func plan(in folders: Folders, sqlite: (URL, String) -> [[String: Any]] = { _, _ in [] },
-                     iconFolder: URL = FileManager.default.temporaryDirectory.appendingPathComponent("cra-zen-favicons", isDirectory: true)) throws -> ImportPlan {
+                     iconFolder: URL = FileManager.default.temporaryDirectory.appendingPathComponent("cra-import-favicons", isDirectory: true)) throws -> ImportPlan {
         guard let dir = folder(in: folders) else { throw ImportError.notFound(name) }
         switch kind {
         case .arc: return try ArcImporter.plan(supportDir: dir, preferences: .init())
@@ -166,17 +166,20 @@ public struct WindowsImportSource: Identifiable, Hashable {
             let places = profile.appendingPathComponent("places.sqlite")
             var skipped: [ImportSkip] = []
             let bookmarks = FirefoxImport.bookmarks(rows: sqlite(places, FirefoxImport.bookmarksQuery), skip: { skipped.append($0) })
+            func attachFavicons(_ spaces: inout [ImportedSpace]) {
+                let icons = profile.appendingPathComponent(FirefoxFavicons.fileName)
+                let files = FirefoxFavicons.write(hosts: FirefoxFavicons.hosts(in: spaces), into: iconFolder, bitmapsOnly: true) { sqlite(icons, $0) }
+                FirefoxFavicons.attach(files, to: &spaces)
+            }
             if kind == .zen {
                 let sidebar = ZenImport.sidebar(profile: profile) { sqlite(places, ZenImport.workspacesQuery) }
-                let icons = profile.appendingPathComponent(FirefoxFavicons.fileName)
-                return ZenImport.plan(sidebar: sidebar, bookmarks: bookmarks, bookmarksSkipped: skipped) { spaces in
-                    let files = FirefoxFavicons.write(hosts: FirefoxFavicons.hosts(in: spaces), into: iconFolder, bitmapsOnly: true) { sqlite(icons, $0) }
-                    FirefoxFavicons.attach(files, to: &spaces)
-                }
+                return ZenImport.plan(sidebar: sidebar, bookmarks: bookmarks, bookmarksSkipped: skipped, favicons: attachFavicons)
             }
             let tabs = FirefoxImport.session(profile: profile, skip: { skipped.append($0) })
                 .map { FirefoxImport.openTabs(session: $0, skip: { skipped.append($0) }) } ?? []
-            return FirefoxImport.plan(browser: name, bookmarks: bookmarks, openTabs: tabs, skipped: skipped)
+            var plan = FirefoxImport.plan(browser: name, bookmarks: bookmarks, openTabs: tabs, skipped: skipped)
+            attachFavicons(&plan.spaces)
+            return plan
         }
     }
 }

@@ -435,6 +435,11 @@ built release app with a test profile. Note anything that fails in the release's
   browser (it comes in with no tab selected), focus it, then quit and launch Cra again.
   Without clicking, press Ctrl+T: the command bar opens. Cra's window takes the front before it
   can hand the keyboard on, and the XAML isn't laid out yet (PC test of PR #42).
+- **Windows Firefox import icons:** with an isolated Cra profile, import a Firefox profile that
+  has bookmarked sites (including a nested folder) and a saved session. Before opening the
+  imported pages, pinned bookmarks and restored Today tabs show cached site icons. Check an
+  HTTP page, an explicit port and a www./bare-host pair. A site without a cached bitmap still
+  imports, with the fallback icon; Firefox's SVG-only icons use the fallback on Windows.
 - **Windows import result:** with an isolated test profile, use Import from Another Browser with
   passwords unticked and no extensions picked. The card stays up, says what came over
   ("Imported … from …") and closes on Done or Escape (PR #43's PC test).
@@ -906,3 +911,20 @@ issue when a change touches that code anyway.
   page to the next set and back, close and reopen the editor. Each swatch grows on hover and
   returns to its original size on exit. This exercises the Swift/WinRT transform wrapper
   lifetime after the swatches are built; the CraCore scale test does not retain UI wrappers.
+
+- **Windows theme-pad geometry (#754):** beside the Mac/Arc reference, open Edit Theme Color in
+  light and dark modes at 100 % and 150 % scaling. A yellow brand swatch sits about 79 DIPs
+  from the centre. Drag a knob from the centre toward the rim: the colour grows paler, keeps its
+  brightness and stops paling past the rim. Pick a greyscale swatch: its knob starts at the
+  centre. Add two colours, grab each knob after placing it, and drag again: the topmost knob
+  under the press moves; an empty part of the pad moves the main knob. No knob grows while
+  hovering empty pad. `SpaceEditorPadTests` covers geometry; this check covers native input
+  and the displayed colour at each scale. Easing and grab cursors are still pending.
+
+- **Windows #178, pinned icon hover:** pin a tab, navigate away, then hover its icon and the row
+  body repeatedly, including a quick enter and exit. Only the vertical title/subtitle transition
+  moves: the title's left edge stays fixed when the slash disappears. Hold and release Ctrl over
+  the icon: its pinned/current favicon and reset/separate subtitle switch together. Repeat on a
+  Developer Mode tab (its existing subtitle changes words without sliding), an unselected row,
+  and with Animation effects off. This checks native layout and pointer routing beyond the
+  `PinnedIconHoverTests` policy cases.
