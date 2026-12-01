@@ -900,6 +900,15 @@ issue when a change touches that code anyway.
   returns to its original size on exit. This exercises the Swift/WinRT transform wrapper
   lifetime after the swatches are built; the CraCore scale test does not retain UI wrappers.
 
+- **Windows theme-pad geometry (#754):** beside the Mac/Arc reference, open Edit Theme Color in
+  light and dark modes at 100 % and 150 % scaling. A yellow brand swatch sits about 79 DIPs
+  from the centre. Drag a knob from the centre toward the rim: the colour grows paler, keeps its
+  brightness and stops paling past the rim. Pick a greyscale swatch: its knob starts at the
+  centre. Add two colours, grab each knob after placing it, and drag again: the topmost knob
+  under the press moves; an empty part of the pad moves the main knob. No knob grows while
+  hovering empty pad. `SpaceEditorPadTests` covers geometry; this check covers native input
+  and the displayed colour at each scale. Easing and grab cursors are still pending.
+
 - **Windows #178, pinned icon hover:** pin a tab, navigate away, then hover its icon and the row
   body repeatedly, including a quick enter and exit. Only the vertical title/subtitle transition
   moves: the title's left edge stays fixed when the slash disappears. Hold and release Ctrl over

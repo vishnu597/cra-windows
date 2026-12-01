@@ -1810,6 +1810,9 @@
 #753   Packages/CraCore/Tests/CraCoreTests/DialogCornerTests.swift::onMacOS26TheCardKeepsArcsCorners  3523ab84e392
 #754   Packages/CraCore/Tests/CraCoreTests/SpaceColorPresetsTests.swift::aPressTakesTheKnobUnderIt  eaf83a9ebb6c
 #754   Packages/CraCore/Tests/CraCoreTests/SpaceColorPresetsTests.swift::padIsFullAtTheCentreAndPaleAtTheRim  dbd36a201d86
+#754   Packages/CraCore/Tests/CraCoreTests/SpaceEditorPadTests.swift::aPressPicksFullColourNearTheCentreAndPaleAtTheRim  1058982e798e
+#754   Packages/CraCore/Tests/CraCoreTests/SpaceEditorPadTests.swift::coloursSitByP3HueAndInverseSaturation  43c742bb8857
+#754   Packages/CraCore/Tests/CraCoreTests/SpaceEditorPadTests.swift::pressesAndHoverUseTheDrawnKnobs  23caf3ac2f3a
 #754   Tests/Scenarios/theme-editor-pad-press.scenario  4d4f4f3f7fc9
 #755   Packages/CraCore/Tests/CraCoreTests/FaviconInkTests.swift::githubsWhiteOctocatIsALightMark  889f15ea2465
 #755   Packages/CraCore/Tests/CraCoreTests/FaviconInkTests.swift::halfSeeThroughPixelsCountByTheirColour  81a671c376e9
