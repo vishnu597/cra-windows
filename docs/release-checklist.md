@@ -423,6 +423,11 @@ built release app with a test profile. Note anything that fails in the release's
   browser (it comes in with no tab selected), focus it, then quit and launch Cra again.
   Without clicking, press Ctrl+T: the command bar opens. Cra's window takes the front before it
   can hand the keyboard on, and the XAML isn't laid out yet (PC test of PR #42).
+- **Windows Firefox import icons:** with an isolated Cra profile, import a Firefox profile that
+  has bookmarked sites (including a nested folder) and a saved session. Before opening the
+  imported pages, pinned bookmarks and restored Today tabs show cached site icons. Check an
+  HTTP page, an explicit port and a www./bare-host pair. A site without a cached bitmap still
+  imports, with the fallback icon; Firefox's SVG-only icons use the fallback on Windows.
 - **Windows import result:** with an isolated test profile, use Import from Another Browser with
   passwords unticked and no extensions picked. The card stays up, says what came over
   ("Imported … from …") and closes on Done or Escape (PR #43's PC test).
