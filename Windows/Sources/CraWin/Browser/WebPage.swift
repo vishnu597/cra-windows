@@ -445,11 +445,11 @@ final class WebPage: @unchecked Sendable {
     /// The shared plan names the origin and Chromium storage types, then the required reload mode.
     func clearSiteDataAndReload(_ kind: SiteDataClearing.Kind) {
         let address = currentURL
-        guard let plan = SiteDataClearing.plan(kind, address: address) else { return }
-        sendDevToolsMethod(plan.call.method, params: plan.call.params) { [weak self] _, error in
+        guard let request = SiteDataClearing.request(kind, url: address) else { return }
+        sendDevToolsMethod(request.method, params: request.params) { [weak self] _, error in
             guard let self, !self.isClosed, self.currentURL == address else { return }
             if let error { print("Cra: clearing site data failed: \(error)") }
-            switch plan.reload {
+            switch request.reload {
             case .normal: self.reload()
             case .ignoringCache: self.reloadIgnoringCache()
             }

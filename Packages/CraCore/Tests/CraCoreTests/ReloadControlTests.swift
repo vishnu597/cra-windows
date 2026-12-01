@@ -3,6 +3,20 @@ import Foundation
 import Testing
 
 struct ReloadControlTests {
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/853"))
+    func windowsSiteDataRequestsSerializeTheSharedPlanAndReloadMode() throws {
+        let address = "https://Example.COM:8443/a?query=1"
+        let request = try #require(SiteDataClearing.request(.siteData, url: address))
+        #expect(request.method == "Storage.clearDataForOrigin")
+        let params = try JSONSerialization.jsonObject(with: Data(request.params.utf8)) as? [String: String]
+        #expect(params == ["origin": "https://example.com:8443", "storageTypes": "all"])
+        #expect(request.reload == .ignoringCache)
+        let cookies = try #require(SiteDataClearing.request(.cookies, url: address))
+        #expect(cookies.reload == .normal)
+        #expect(cookies.params == SiteDataClearing.request(url: address, cookies: true)?.params)
+        #expect(SiteDataClearing.request(.siteData, url: "about:blank") == nil)
+    }
+
     @Test(.bug("https://github.com/VictorKildahl/cra/issues/942"))
     func theWindowsReloadMenuRowsAreRegisteredCommands() {
         let commands = Dictionary(uniqueKeysWithValues: KeyBindingDefaults.windows.map { ($0.id, $0) })
