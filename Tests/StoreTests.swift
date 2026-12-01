@@ -55,6 +55,7 @@ enum StoreTests {
         iconFilesAreDecodedSmall()
         faviconDatabaseLookup()
         try chromiumAndFirefoxPlansBringIcons()
+        try windowsFirefoxPlanBringsIcons()
         plansReadOffTheMainThread()
         planLoaderReadsOffMainAndKeepsTheLastPick()
         try yabKeepsAnyAddress()
@@ -1334,6 +1335,34 @@ enum StoreTests {
         let second = try ChromiumImporter.planWithIcons(browser: "Brave", userData: other)
         expect(pixelsWide(second.spaces.first?.pinned.first?.faviconPath) == 12 && pixelsWide(plans[0].1.spaces.first?.pinned.first?.faviconPath) == 11,
                "a second browser's plan leaves the first one's icon files alone")
+    }
+
+    /// The Windows import path reads the same real Firefox SQLite fixture and session files as
+    /// the Mac: both pinned bookmarks and restored Today tabs carry cached icons before loading.
+    private static func windowsFirefoxPlanBringsIcons() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("cra-windows-firefox-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folders = WindowsImportSource.Folders(local: root.appendingPathComponent("Local", isDirectory: true),
+                                                  roaming: root.appendingPathComponent("Roaming", isDirectory: true))
+        let firefox = folders.roaming.appendingPathComponent("Mozilla/Firefox", isDirectory: true)
+        let pages = ["https://plain.example.com/", "https://www.bare.example.com/", "https://missing.example.com/"]
+        makeFirefoxData(firefox, bookmarks: pages, icons: [("http://plain.example.com:8080/", 11), ("https://bare.example.com/", 13)])
+        let profile = firefox.appendingPathComponent("Profiles/test.default", isDirectory: true)
+        try mozLz4(["windows": [["tabs": pages.map { ["entries": [["url": $0, "title": "Restored"]]] }]]])
+            .write(to: profile.appendingPathComponent("sessionstore.jsonlz4"))
+        guard let source = WindowsImportSource.available(in: folders).first(where: { $0.kind == .firefox }) else {
+            expect(false, "the Firefox fixture is offered by Windows source discovery")
+            return
+        }
+        let plan = try source.plan(in: folders, sqlite: { file, query in SQLiteSnapshot(copying: file)?.rows(query) ?? [] },
+                                   iconFolder: root.appendingPathComponent("icons", isDirectory: true))
+        let pinned = plan.spaces.first?.pinned ?? [], today = plan.spaces.first?.today ?? []
+        for (section, items) in [("pinned", pinned), ("Today", today)] {
+            expect(items.count == 3, "Windows Firefox \(section): every bookmark or restored tab stays")
+            expect(pixelsWide(items.first { $0.url == pages[0] }?.faviconPath) == 11, "Windows Firefox \(section): HTTP on a port supplies the host's bitmap")
+            expect(pixelsWide(items.first { $0.url == pages[1] }?.faviconPath) == 13, "Windows Firefox \(section): www. finds the bare host's icon")
+            expect(items.first { $0.url == pages[2] }?.faviconPath == nil, "Windows Firefox \(section): a missing icon leaves the tab present")
+        }
     }
 
     /// The import window reads the picked browser's plan on a background thread (#748 made it slow
