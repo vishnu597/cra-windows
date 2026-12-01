@@ -1593,5 +1593,3 @@ final class ResizeHandleView: NSView {
         if !bounds.contains(convert(event.locationInWindow, from: nil)) { NSCursor.arrow.set() }
     }
 }
-
-
