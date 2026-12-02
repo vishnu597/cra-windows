@@ -138,16 +138,16 @@ struct MobileChromeTests {
         #expect(frames.pill.midY == frames.menu.midY)
     }
 
-    /// The bar's controls take the light bar's dark grey ink over a light app or a light page, and
-    /// never over incognito's black bar, the floating home or tab-row buttons, or a dark app's
-    /// drawer.
+    /// The bar's controls take the light bar's dark grey ink over a light page in either appearance
+    /// (a dark page in a light app gives a dark bar, as in jefvel's screenshots), and never over
+    /// incognito's black bar, the floating home or tab-row buttons, or a dark app's drawer.
     @Test func theBarsControlsTakeTheLightChromeOnlyOverALightBar() {
         func light(dark: Bool = false, page: Bool = false, incognito: Bool = false,
                    floats: Bool = false, overDrawer: Bool = false) -> Bool {
             MobileBottomBar.lightChrome(darkMode: dark, pageIsLight: page, incognito: incognito,
                                         floats: floats, overDrawer: overDrawer)
         }
-        #expect(light(), "a light app")
+        #expect(!light(), "a dark page in a light app: the bar is dark")
         #expect(light(page: true), "a light page")
         #expect(light(dark: true, page: true), "a light page in a dark app")
         #expect(!light(dark: true), "a dark page in a dark app")
@@ -167,35 +167,38 @@ struct MobileChromeTests {
         #expect(!MobileBottomBar.pageIsLight(statusBarFill: nil, darkMode: true))
     }
 
-    /// The bar's material: the drawer's while it is out, a thick light one over a light page (not
-    /// in incognito, whose black covers it), the thinnest otherwise.
+    /// The bar's material: the drawer's while it is out (in dark mode its own, matched to jefvel's
+    /// screenshots), a thick light one over a light page (not in incognito, whose black covers
+    /// it), the thinnest otherwise.
     @Test func theBarsMaterialFollowsThePageAndTheDrawer() {
-        #expect(MobileBottomBar.material(drawerShowing: false, pageIsLight: false, incognito: false) == .page)
-        #expect(MobileBottomBar.material(drawerShowing: false, pageIsLight: true, incognito: false) == .lightPage)
-        #expect(MobileBottomBar.material(drawerShowing: false, pageIsLight: true, incognito: true) == .page)
-        #expect(MobileBottomBar.material(drawerShowing: true, pageIsLight: true, incognito: false) == .drawer)
-        #expect(MobileBottomBar.material(drawerShowing: true, pageIsLight: false, incognito: true) == .drawer)
+        typealias Bar = MobileBottomBar
+        #expect(Bar.material(drawerShowing: false, pageIsLight: false, incognito: false, darkMode: false) == .page)
+        #expect(Bar.material(drawerShowing: false, pageIsLight: true, incognito: false, darkMode: false) == .lightPage)
+        #expect(Bar.material(drawerShowing: false, pageIsLight: true, incognito: true, darkMode: false) == .page)
+        #expect(Bar.material(drawerShowing: false, pageIsLight: true, incognito: false, darkMode: true) == .lightPage)
+        #expect(Bar.material(drawerShowing: true, pageIsLight: true, incognito: false, darkMode: false) == .drawer)
+        #expect(Bar.material(drawerShowing: true, pageIsLight: true, incognito: false, darkMode: true) == .darkDrawer)
+        #expect(Bar.material(drawerShowing: true, pageIsLight: false, incognito: false, darkMode: true) == .darkDrawer)
+        #expect(Bar.material(drawerShowing: true, pageIsLight: false, incognito: true, darkMode: true) == .drawer,
+                "incognito's black covers it")
     }
 
-    /// The drawer's address field is frosted and lays a little white over its material, over a
-    /// light page or a dark one but not in incognito, and over the tab switcher one lift
-    /// in either appearance; the page menu's address editor keeps the
-    /// sheet's own field.
-    @Test func theDrawersFieldIsLiftedOverEitherPageAndTheTabRowButNotInIncognito() {
+    /// The drawer's address field looks like the page menu's address capsule over a light page or
+    /// a dark one (asked for on 30 Nov 2026), with the usual grey placeholder; in incognito it is
+    /// the drawer's material alone, and the page menu's address editor keeps the sheet's own field.
+    @Test func theDrawersFieldIsThePageMenusCapsuleButNotInIncognito() {
         typealias Style = MobileSearchSheet.FieldStyle
         #expect(Style(growsFromBar: false, pageIsLight: true) == .standard)
         #expect(Style(growsFromBar: true, pageIsLight: true) == .lightPage)
         #expect(Style(growsFromBar: true, pageIsLight: false) == .darkPage)
-        #expect(Style.standard.whiteLift(incognito: false) == nil && !Style.standard.isFrosted)
-        let light = Style.lightPage.whiteLift(incognito: false) ?? 0, dark = Style.darkPage.whiteLift(incognito: false) ?? 0
-        #expect(light > 0 && light < 0.5 && dark > 0 && dark < 0.5, "a lift, still see-through")
-        #expect(Style.lightPage.whiteLift(incognito: true) == 0 && Style.darkPage.whiteLift(incognito: true) == 0,
+        #expect(Style.lightPage.fill(incognito: false) == .capsule && Style.darkPage.fill(incognito: false) == .capsule)
+        #expect(!Style.lightPage.lightInk(incognito: false), "the capsule's placeholder is the usual grey")
+        #expect(Style.lightPage.fill(incognito: true) == .material && Style.darkPage.fill(incognito: true) == .material,
                 "incognito's field is the material alone")
-        #expect(Style.standard.whiteLift(incognito: true) == nil, "the page menu's field keeps its own")
-        let row = Style.darkPage.whiteLift(incognito: false, overTabRow: true) ?? 0
-        #expect(row == Style.lightPage.whiteLift(incognito: false, overTabRow: true), "the same in either appearance")
-        #expect(row > dark && row < light, "over the tab switcher, between a dark page's and a light page's")
-        #expect(Style.darkPage.whiteLift(incognito: true, overTabRow: true) == 0, "incognito still has none")
+        #expect(Style.lightPage.lightInk(incognito: true) && !Style.darkPage.lightInk(incognito: true),
+                "frosted over a light page, its pale ink as before")
+        #expect(Style.standard.fill(incognito: false) == .sheet && Style.standard.fill(incognito: true) == .sheet,
+                "the page menu's address editor keeps its own")
     }
 
     /// The mic sits left of the incognito mask, clear of it.
@@ -360,15 +363,25 @@ struct MobileNewTabDrawerTests {
         #expect(!MobileNewTabDrawer.keepsDrawerMaterial(floats: true, active: false), "gone, the bar is itself again")
     }
 
-    /// In dark mode the drawer's material takes a faint grey haze so it reads frosted; light mode
-    /// and incognito take none.
-    @Test func theDrawerIsHazedInDarkModeOnly() {
-        let haze = MobileNewTabDrawer.haze(darkMode: true, incognito: false)
-        #expect(haze > 0 && haze < 0.8, "a haze, the blur still showing")
-        #expect(MobileNewTabDrawer.haze(darkMode: false, incognito: false) == 0)
-        #expect(MobileNewTabDrawer.haze(darkMode: true, incognito: true) == 0)
-        let row = MobileNewTabDrawer.haze(darkMode: true, incognito: false, overTabRow: true)
-        #expect(row > 0 && row < haze, "less over the tab switcher")
+    /// The drawer's material takes a haze in either appearance, the blur still showing through it,
+    /// half as much over the tab switcher; incognito takes none.
+    @Test func theDrawerIsHazedButNotInIncognito() {
+        for dark in [true, false] {
+            let haze = MobileNewTabDrawer.haze(darkMode: dark, incognito: false)
+            #expect(haze > 0 && haze < 0.6, "a haze, the blur still showing")
+            #expect(MobileNewTabDrawer.haze(darkMode: dark, incognito: true) == 0)
+            #expect(MobileNewTabDrawer.haze(darkMode: dark, incognito: false, overTabRow: true) == haze / 2,
+                    "less over the tab switcher")
+        }
+    }
+
+    /// The lavender gradient comes in behind a page as the drawer pushes it back, and never under
+    /// the empty home's dots.
+    @Test func theBackdropTurnsLavenderBehindAPagePushedBack() {
+        #expect(MobileNewTabDrawer.backdropGradient(drawerProgress: 0, pageBehind: true) == 0)
+        #expect(MobileNewTabDrawer.backdropGradient(drawerProgress: 0.5, pageBehind: true) == 0.5)
+        #expect(MobileNewTabDrawer.backdropGradient(drawerProgress: 1.2, pageBehind: true) == 1)
+        #expect(MobileNewTabDrawer.backdropGradient(drawerProgress: 1, pageBehind: false) == 0, "the empty home keeps its dots")
     }
 
     @Test func theDrawersListFollowsItsOpenPositionAndTheMenusFollowsItsField() {
@@ -686,6 +699,31 @@ struct MobileTabsTests {
         var alone = MobileTabsDocument()
         alone.open(a)
         #expect(alone.previousTab == nil)
+    }
+
+    /// A pinned site picked in the new tab drawer switches to the open tab showing it, unless that is the page on
+    /// screen, which gets a new tab (asked for on 30 Nov 2026).
+    @Test func aPinnedSiteSwitchesToTheOpenTabShowingItButNotToThePageOnScreen() {
+        var document = MobileTabsDocument()
+        var news = Self.tab("news", hoursAgo: 3)
+        news.url = "http://www.news.example/#top"
+        let other = Self.tab("other", hoursAgo: 2), mail = Self.tab("mail", hoursAgo: 1)
+        [news, other, mail].forEach { document.open($0) }
+        #expect(document.tabToSwitchTo(forPinned: "https://news.example", incognito: false)?.id == news.id,
+                "the scheme, www., a trailing slash and the fragment don't count")
+        #expect(document.tabToSwitchTo(forPinned: "https://news.example/today", incognito: false) == nil, "another page of the site")
+        #expect(document.tabToSwitchTo(forPinned: "https://mail.example", incognito: false) == nil, "the page on screen gets a new tab")
+        #expect(document.tabToSwitchTo(forPinned: "https://news.example", incognito: true) == nil, "a private drawer reaches only private tabs")
+
+        var again = Self.tab("news", hoursAgo: 0)
+        again.url = "https://news.example"
+        document.open(again)
+        document.walk(to: other.id, now: Self.start.addingTimeInterval(1))
+        #expect(document.tabToSwitchTo(forPinned: "https://news.example", incognito: false)?.id == again.id,
+                "of two showing it, the one picked last")
+        document.walk(to: again.id, now: Self.start.addingTimeInterval(2))
+        #expect(document.tabToSwitchTo(forPinned: "https://news.example", incognito: false) == nil,
+                "on screen, though another tab shows it too")
     }
 
     @Test func restoringAnArchivedTabShowsIt() {
@@ -1261,6 +1299,20 @@ struct MobileTabRowTests {
 }
 
 struct MobilePageMenuTests {
+    /// The capsule grows out of the plus and folds back into it, measured from the menu's top: wholly the plus at 0,
+    /// wholly itself at 1, the plus's glyph and the capsule's controls never in together (asked for on 30 Nov 2026).
+    @Test func theAddressCapsuleFoldsIntoThePlus() {
+        let home = CGRect(x: 16, y: 16, width: 361, height: 48), pill = CGRect(x: 140, y: 8, width: 113, height: 40)
+        let closed = MobilePageMenu.capsuleFold(home: home, pill: pill, morph: 0)
+        #expect(closed == .init(frame: pill, controls: 0, plus: 1))
+        #expect(MobilePageMenu.capsuleFold(home: home, pill: pill, morph: 1) == .init(frame: home, controls: 1, plus: 0))
+        let half = MobilePageMenu.capsuleFold(home: home, pill: pill, morph: 0.5)
+        #expect(half.frame == CGRect(x: 78, y: 12, width: 237, height: 44))
+        #expect(half.controls == 0 && half.plus == 0, "neither drawn squeezed into the other's shape")
+        #expect(MobilePageMenu.capsuleFold(home: home, pill: pill, morph: 0.75).controls == 0.5)
+        #expect(MobilePageMenu.capsuleFold(home: home, pill: pill, morph: -0.2) == closed, "a spring's overshoot stays the plus")
+    }
+
     /// Victor's recording of Arc Search 1.49 on an iPhone 16 Pro Max (440 × 956 pt): the closed
     /// menu's sheet starts at 508 pt with the recording's 85.6 × 88.7 tiles. Square tiles with
     /// slightly less horizontal padding (Victor's call) put it at 508.0 pt. The address capsule
@@ -1488,17 +1540,19 @@ struct MobileSwipeTests {
     }
 
     /// Arc Search 1.49 (the reporter's recording): a drag up from the "+" pill pulls the search
-    /// sheet out under the finger, and it opens once let go far enough up or flicked.
+    /// sheet out under the finger, and it opens once let go far enough up or flicked. Since 30 Nov
+    /// 2026 the rest of the bar right of the tab button's zone pulls it out as well.
     @Test(.bug("https://github.com/VictorKildahl/cra/issues/623")) func aDragUpFromThePillPullsTheSearchSheetOut() {
         let size = CGSize(width: 393, height: 852)
         let frames = MobileBottomBar.frames(in: size, safeBottom: 34)
         let zone = MobileBottomBar.searchPullZone(in: size, safeBottom: 34)
         #expect(zone.contains(frames.pill.insetBy(dx: -6, dy: -6)), "the pill and its slop")
         #expect(!zone.intersects(MobileBottomBar.previousTabZone(in: size, safeBottom: 34)), "the tab button keeps its flick")
-        #expect(!zone.intersects(frames.menu), "and the menu button its own")
+        #expect(zone.contains(frames.menu), "the menu button as well (since 30 Nov 2026)")
+        #expect(zone.contains(CGPoint(x: 392, y: frames.pill.midY)), "to the screen's right edge")
         #expect(zone.contains(CGPoint(x: 196, y: 850)), "down to the screen's edge")
         #expect(!zone.contains(CGPoint(x: 196, y: frames.bar.minY - 1)), "not the page above the bar")
-        #expect(!zone.contains(CGPoint(x: 275, y: frames.pill.midY)), "the bar between the pill and the menu drags the tab row")
+        #expect(zone.contains(CGPoint(x: 275, y: frames.pill.midY)), "and the bar between the pill and the menu")
 
         func drag(_ vx: CGFloat, _ vy: CGFloat, onPill: Bool = true) -> MobileSwipe.BarDrag {
             MobileSwipe.barDrag(velocity: CGPoint(x: vx, y: vy), startsInPreviousTabZone: false, hasPreviousTab: true,
@@ -1507,7 +1561,7 @@ struct MobileSwipeTests {
         #expect(drag(0, -800) == .searchSheet)
         #expect(drag(300, -500) == .searchSheet, "leaning a little")
         #expect(drag(800, -200) == .neighbour, "along the bar from the pill still changes tab")
-        #expect(drag(0, -800, onPill: false) == .tabRow, "from beside the pill the row opens")
+        #expect(drag(0, -800, onPill: false) == .tabRow, "outside it, from the tab button's zone with no tab to flick to")
 
         #expect(MobileSwipe.searchPullProgress(dragUp: 0) == 0)
         #expect(MobileSwipe.searchPullProgress(dragUp: 130) == 0.5)

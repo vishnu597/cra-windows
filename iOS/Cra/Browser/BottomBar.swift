@@ -30,9 +30,9 @@ final class BottomBar: UIView {
     private let hairline = UIView()
     /// Near-black over the material in incognito, as no material is that dark.
     private let incognitoTint = UIView()
-    /// The drawer's grey haze over the material in dark mode (`MobileNewTabDrawer.haze`).
+    /// The drawer's haze over the material (`MobileNewTabDrawer.haze`, `Palette.drawerHaze`).
     private let drawerHaze = UIView()
-    /// The drawer's hairline edge, in the bar's edge grey (`Palette.barEdge`).
+    /// The drawer's hairline edge (`Palette.drawerEdge`).
     private let drawerEdge = UIView()
     /// The white ring Arc Search draws round the menu button while its blocker tip points at it.
     private let menuRing = UIView()
@@ -51,6 +51,13 @@ final class BottomBar: UIView {
             setNeedsLayout()
             applyFade()
         }
+    }
+
+    /// A finger holds what has grown out of the bar (the page menu dragged down): the tabs and menu
+    /// buttons stay away however low it comes, and come back only once it is let go (asked for on
+    /// 30 Nov 2026).
+    var drawerHeld = false {
+        didSet { if drawerHeld != oldValue { applyFade() } }
     }
 
     /// 1 with the drawer's material and edge in, 0 with the bar's own.
@@ -98,19 +105,32 @@ final class BottomBar: UIView {
     var isIncognito = false {
         didSet {
             guard isIncognito != oldValue else { return }
-            overrideUserInterfaceStyle = isIncognito ? .dark : .unspecified
-            applyDrawer()
             applyPageChrome()
-            applyIncognitoTint()
+            // Incognito's black is opaque: the look under it changes only while it covers the bar, so the bar and its
+            // drawer fade between their own colour and the black rather than jumping (asked for on 30 Nov 2026).
+            if isIncognito {
+                fadeIncognitoTint { [weak self] in
+                    if let self, isIncognito { applyIncognitoLook() }
+                }
+            } else {
+                applyIncognitoLook()
+                fadeIncognitoTint()
+            }
         }
     }
+    /// The bar's material, haze and appearance are incognito's: they follow `isIncognito` once its black covers them.
+    private var looksIncognito = false
+    /// How much of incognito's black covered the bar when its look last swapped under it, for the drawer's trace.
+    private(set) var incognitoSwapCover: CGFloat = -1
+    /// Called when the look has swapped, so the drawer's trace can follow.
+    var onIncognitoLookSwap: (() -> Void)?
 
     /// Swaps the material only when the bar's state calls for another one. Inside an animation
     /// block the swap crossfades.
     private func applyMaterial() {
         let drawerShowing = drawerAppearance > 0 || keepsDrawerMaterial
         let wanted = MobileBottomBar.material(drawerShowing: drawerShowing, pageIsLight: pageIsLight,
-                                              incognito: isIncognito)
+                                              incognito: looksIncognito, darkMode: traitCollection.userInterfaceStyle == .dark)
         guard wanted != material else { return }
         material = wanted
         blur.effect = UIBlurEffect(style: wanted.style)
@@ -226,11 +246,10 @@ final class BottomBar: UIView {
             tint.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         }
         [drawerHaze, hairline, incognitoTint].forEach(blur.contentView.addSubview)
-        // The drawer's own hairline, the same grey as the bar's top edge.
+        // The drawer's own hairline (`applyEdgeColour`).
         drawerEdge.isUserInteractionEnabled = false
         drawerEdge.backgroundColor = .clear
         drawerEdge.alpha = 0
-        drawerEdge.layer.borderWidth = 0.5
         applyEdgeColour()
         addSubview(drawerEdge)
         configureDrawerSurface(drawerEdge)
@@ -265,9 +284,11 @@ final class BottomBar: UIView {
         }
     }
 
-    /// The drawer edge's border is a layer colour, resolved for the bar's appearance.
+    /// The drawer edge's border is a layer colour, resolved for the bar's appearance; one pixel, as in jefvel's
+    /// screenshots (30 Nov 2026).
     private func applyEdgeColour() {
-        drawerEdge.layer.borderColor = Palette.barEdge.resolvedColor(with: traitCollection).cgColor
+        drawerEdge.layer.borderColor = Palette.drawerEdge.resolvedColor(with: traitCollection).cgColor
+        drawerEdge.layer.borderWidth = 1 / max(1, traitCollection.displayScale)
     }
 
     /// The controls' opacity, faded as the bar slides away, and whether they take touches. The
@@ -277,7 +298,7 @@ final class BottomBar: UIView {
         let fade = 1 - collapseProgress
         // The drawer's own fade is the whole story while it is out; `visible` covers the address
         // editor, where the sheet is not the bar and the bar's controls still leave with it.
-        let sideVisible = drawerActive ? MobileNewTabDrawer.controlsOpacity(reach: drawerRise) : visible
+        let sideVisible = drawerActive ? (drawerHeld ? 0 : MobileNewTabDrawer.controlsOpacity(reach: drawerRise)) : visible
         let tabs = mode == .tabs
         tabsButton.alpha = (tabs ? 0 : sideVisible) * fade
         menuButton.alpha = (tabs ? 0 : sideVisible) * fade
@@ -293,7 +314,7 @@ final class BottomBar: UIView {
         // back, not a half-faded button. The side buttons also let go as soon as the drawer starts
         // to rise: they are on their way out, and the drag owns the finger.
         let live = visible > 0.01 && collapseProgress < 0.01
-        let sideLive = live && drawerRise <= 0.01
+        let sideLive = live && drawerRise <= 0.01 && !drawerHeld
         [tabsButton, menuButton, spacesButton, settingsButton].forEach { $0.isUserInteractionEnabled = sideLive }
         pill.isUserInteractionEnabled = live
     }
@@ -312,16 +333,27 @@ final class BottomBar: UIView {
     private func applyDrawerColour() {
         applyMaterial()
         drawerHaze.alpha = (keepsDrawerMaterial ? 1 : drawerAppearance) * MobileNewTabDrawer.haze(
-            darkMode: traitCollection.userInterfaceStyle == .dark, incognito: isIncognito, overTabRow: mode == .tabs)
+            darkMode: traitCollection.userInterfaceStyle == .dark, incognito: looksIncognito, overTabRow: mode == .tabs)
     }
 
-    /// Incognito's black fades in and out over the material.
-    private func applyIncognitoTint() {
+    /// Incognito's black fades in and out over the material; `then` runs once it is in.
+    private func fadeIncognitoTint(then: (() -> Void)? = nil) {
         let alpha: CGFloat = isIncognito ? 1 : 0
         UIView.animate(withDuration: MobileSearchMotion.incognitoCloseFade, delay: 0,
                        options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseInOut]) {
             self.incognitoTint.alpha = alpha
+        } completion: { finished in
+            if finished { then?() }
         }
+    }
+
+    /// Swaps the material, haze and appearance under incognito's black for `isIncognito`'s.
+    private func applyIncognitoLook() {
+        incognitoSwapCover = CGFloat(incognitoTint.layer.presentation()?.opacity ?? Float(incognitoTint.alpha))
+        looksIncognito = isIncognito
+        overrideUserInterfaceStyle = looksIncognito ? .dark : .unspecified
+        applyDrawer()
+        onIncognitoLookSwap?()
     }
 
     /// The pill's ink and glass follow the page's bar: dark grey over a light page, the app's own
@@ -456,7 +488,7 @@ final class BarButton: UIControl {
 
     /// What the button sits on, which sets its glass, glyph ink and rim.
     enum Chrome: Equatable {
-        /// The page's bar.
+        /// A dark page's bar, or incognito's black one: white ink on a faint white glass.
         case bar
         /// A light page's bar: dark grey ink and rim on a darker glass.
         case lightBar
@@ -469,6 +501,10 @@ final class BarButton: UIControl {
     var chrome: Chrome = .bar {
         didSet { if chrome != oldValue { applyColors() } }
     }
+
+    /// The glyph and its ink as drawn now, for something that turns into this button.
+    var glyphImage: UIImage? { glyph.image }
+    var glyphInk: UIColor? { glyph.tintColor }
 
     var glyphAlpha: CGFloat {
         get { glyph.alpha }
@@ -501,7 +537,7 @@ final class BarButton: UIControl {
     private func applyColors() {
         let fill: UIColor, ink: UIColor, rim: UIColor
         switch chrome {
-        case .bar: (fill, ink, rim) = (Palette.barControlFill, Palette.glyph, Palette.barControlBorder)
+        case .bar: (fill, ink, rim) = (Palette.darkBarControlFill, Palette.darkBarGlyph, Palette.darkBarBorder)
         case .lightBar: (fill, ink, rim) = (Palette.lightBarControlFill, Palette.lightBarGlyph, Palette.lightBarBorder)
         case .home: (fill, ink, rim) = (Palette.homeButtonFill, Palette.glyph, Palette.barControlBorder)
         case .switcherPill: (fill, ink, rim) = (Palette.switcherPillFill, Palette.switcherGlyph, Palette.barControlBorder)
@@ -728,9 +764,11 @@ final class TabStackButton: UIControl {
 private extension MobileBottomBar.Material {
     var style: UIBlurEffect.Style {
         switch self {
-        case .page: .systemUltraThinMaterial
+        // Dark in either appearance: a dark page's bar is dark (jefvel's screenshots, 30 Nov 2026).
+        case .page: .systemUltraThinMaterialDark
         case .lightPage: .systemThickMaterialLight
         case .drawer: .systemThinMaterial
+        case .darkDrawer: .systemUltraThinMaterialDark
         }
     }
 }

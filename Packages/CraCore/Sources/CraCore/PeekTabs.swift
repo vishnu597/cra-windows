@@ -16,7 +16,11 @@ extension SidebarStore {
         let slot = grouped ?? source.flatMap {
             linkTabSlot(below: $0, afterEarlierLinks: afterEarlierLinks ?? (background && settings.backgroundTabsBelowCurrent))
         }
-        return createTab(url: url, in: space, select: !background, parent: slot?.parent, index: slot?.index, window: window, referrer: source)
+        let tab = createTab(url: url, in: space, select: !background, parent: slot?.parent, index: slot?.index, window: window, referrer: source)
+        if background, !isStandalone(window: window), !isStandalone(space: space), grouped == nil, let source {
+            linkOpenedUngrouped(tab.id, from: source)
+        }
+        return tab
     }
 
     /// A split under `source` can take another pane (Arc's four, or Cra's eight with the setting on).
