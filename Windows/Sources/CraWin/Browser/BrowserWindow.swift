@@ -2693,6 +2693,9 @@ final class BrowserWindow {
         do {
             let plan = try source.plan(in: folders, sqlite: SQLiteSnapshot.reader())
             let result = store.apply(plan, includeArchive: true, includeSettings: source.kind == .arc, favicons: Favicons.folder)
+            if let userData = source.userData(in: folders) {
+                store.importTypedHistory(userData: userData, sources: result.historySources, dispatcher: dispatcher)
+            }
             if let first = result.spaceIDs.first { store.focusSpace(first, window: windowID) }
             summary = result.summary(from: source.name)
             profiles = result.profiles
