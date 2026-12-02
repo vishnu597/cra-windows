@@ -200,7 +200,7 @@ final class CommandBarController {
         result.items = shown.filter { rows.ids.contains($0.id) }
         selectedIndex = rows.selected
         if result.items.indices.contains(selectedIndex), result.items[selectedIndex].id == wasSelected { return true }
-        previewText = selectedIndex == 0 ? nil : result.items.indices.contains(selectedIndex) ? fillText(for: result.items[selectedIndex]) : nil
+        previewText = selectedIndex == 0 ? nil : result.items.indices.contains(selectedIndex) ? result.items[selectedIndex].fieldText(typed: query) : nil
         previewVersion += 1
         return true
     }
