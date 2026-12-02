@@ -56,7 +56,7 @@ public final class SearchSuggestions {
         guard cache[key] == nil, let url = engine.suggestURL(query) else { return }
         pending = q
         task = Task { [load, weak self] in
-            let data = await load(url)
+            let data = Self.debugHeld ? await self?.debugWait(q) : await load(url)
             guard !Task.isCancelled, let self else { return }
             self.pending = nil
             guard let data else {
@@ -71,8 +71,29 @@ public final class SearchSuggestions {
         }
     }
 
+    /// cra://debug?commandBarHold: the engine is never asked; each request waits for cra://debug?commandBarAnswer, which
+    /// answers it as the network would, late, in place of the network.
+    public static var debugHeld = false
+    private var debugWaiting: [String: [CheckedContinuation<Data?, Never>]] = [:]
+
+    private func debugWait(_ q: String) async -> Data? {
+        await withCheckedContinuation { debugWaiting[q, default: []].append($0) }
+    }
+
+    /// The held request for `query` gets the answer `texts`; false when none waits. A request a newer keystroke
+    /// cancelled still gets it, and drops it as it would drop the network's.
+    func debugAnswer(_ query: String, texts: [String]) -> Bool {
+        guard let waiting = debugWaiting.removeValue(forKey: query.lowercased()),
+              let data = try? JSONSerialization.data(withJSONObject: [query, texts])
+        else { return false }
+        for c in waiting { c.resume(returning: data) }
+        return true
+    }
+
     /// The command bar opened or closed.
     public func reset() {
+        for c in debugWaiting.values.joined() { c.resume(returning: nil) }
+        debugWaiting = [:]
         task?.cancel()
         task = nil
         pending = nil

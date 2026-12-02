@@ -18,6 +18,8 @@ public final class CraApp: SwiftApplication {
     @MainActor private var clock: WinScheduler?
     /// Auto-archive, as the Mac runs it (AppComposition): kept until the app quits.
     @MainActor private var periodic: [ScheduledWork] = []
+    /// Counts wait across idle passes and relaunches until a visible browser can show them.
+    @MainActor private var autoArchiveNotices: WinAutoArchiveNotices?
     /// New Little Window's key from any app (Settings ▸ Tabs).
     @MainActor private var hotkey: GlobalHotkey?
     /// Settings ▸ Advanced ▸ "Keep Cra in the notification area": there while the setting is on.
@@ -52,6 +54,7 @@ public final class CraApp: SwiftApplication {
             onMain {
                 self?.windows?.archiveLittleWindows()
                 self?.windows?.saveFrames()
+                self?.autoArchiveNotices?.flush()
                 self?.store?.saveAll()
             }
             cra_cef_shutdown()
@@ -66,8 +69,7 @@ public final class CraApp: SwiftApplication {
             let deleted = DeletedProfiles(directory: WinPaths.supportDir, chromiumCache: WinPaths.chromiumCache)
             let store = SidebarStore(directory: WinPaths.supportDir, chromiumCache: WinPaths.chromiumCache, clock: clock,
                                      onProfileDeleted: deleted.schedule)
-            store.runAutoArchive()
-            periodic = [clock.every(30 * 60) { store.runAutoArchive() }]
+            let autoArchived = store.runAutoArchive()
             // Saved back and forward lists of tabs that are gone, other than the latest closed (#273).
             PageListStore.shared.prune(keeping: PageHistory.kept(sidebarTabs: Set(store.allTabs().map(\.id)),
                                                                  archive: store.archive.map(\.id)))
@@ -76,6 +78,9 @@ public final class CraApp: SwiftApplication {
             startContentBlocking(store: store, clock: clock)
             let windows = WindowList(store: store, dispatcher: dispatcher)
             self.windows = windows
+            let archiveNotices = WinAutoArchiveNotices(windows: windows, clock: clock, directory: WinPaths.supportDir)
+            autoArchiveNotices = archiveNotices
+            periodic = [clock.every(30 * 60) { archiveNotices.archived(store.runAutoArchive()) }]
             // A copy in Extensions/ removed in chrome://extensions goes (ExtensionCopyRemovals): each
             // profile's extensions are read once they are up, then on every change.
             ExtensionList.shared.profilePaths = { [weak store] in
@@ -104,6 +109,7 @@ public final class CraApp: SwiftApplication {
                 // As Ctrl+T: the command bar makes the new tab, Escape leaves the window empty.
                 windows.windowInUse?.openCommandBar(.newTab)
             }
+            archiveNotices.archived(autoArchived)
             observeGlobalShortcut(store: store, windows: windows)
             observeNotificationArea(store: store, windows: windows)
             openLinksFromOtherApps(windows: windows)

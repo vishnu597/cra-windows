@@ -1204,6 +1204,20 @@ Duplicate pressed over AX, StorableSidebar.json read after each.
   puts them back (ToggleRowClick). Export … into Folder deletes the space afterwards
   (`completeDeleteSpace`, "Space turned into folder"). Delete alert: "Delete your <name> Space?" / "This will
   archive all the tabs and folders inside it."
+- [O] Arc 1.176.0, 2x captures, 30 Nov 2026: a right-click under the sidebar's rows (the TEST space, header
+  shown, many spaces) opens the same menu, row for row. Its Rename Space… opens a dialog over the dimmed window
+  instead of the header's field: `Rename “TEST”`, no icon and no message, the name selected in the field, Cancel
+  `ESC` and a blue Rename `↩`. The card is 450 × 221 pt; the title's caps start 59 pt down, the field (375 ×
+  36.5 pt) 99.5 pt down, the buttons (109 and 108.5 pt wide, 8 pt apart, ending 27 pt from the card's right
+  edge) 21.5 pt under the field, and 27.5 pt of card is left under them. Change Space Icon… opens the icon
+  popover at the header's icon, Edit Theme Color… the floating editor, Manage Spaces… the Library's Spaces page.
+  Not captured: Rename Space… from the header's own menu in 1.176, and Arc's menu while the header is hidden.
+  Cra (SpaceMenu, SpaceRenameDialog): the list's menu is the header's; Rename Space… there, from the top bar, the
+  dock, the Library and Spaces ▸ Rename Space opens that dialog; the header's own menu renames in place.
+- [O] Arc 1.176.0, 30 Nov 2026: a card's ••• on the Library's Spaces page opens the same menu without Manage
+  Spaces… and its separator: … Share Space…, Export “TEST” into Folder ▸ | Delete Space.
+  Cra (SpaceMenuLayout, origin `.library`): the cards leave it out too; the header's, the list's, the top bar's
+  and the dock's menus keep it.
 - [O] Change Space Icon…: an NSPopover (298 × 298 window, 272 pt content) under the icon, arrow up: Emoji | Icon
   segmented (105 × 23) and a trash button; a 254 × 27 search field; an 8-wide grid on a 31 pt pitch opening on
   the current emoji's row, the current emoji on a 27.5 pt tile; a hairline and 8 category glyphs. The Icon tab
@@ -1264,10 +1278,23 @@ javascript` to scroll), window captures by id (Display P3, 2x), the bar read at 
   Page.captureScreenshot at load end (ToolbarSampler); a page that loaded behind is read when shown. The
   engines no longer report theme-color. Peek's bar is read the same way (Arc's Peek not measured).
 
+### Command bar: Pin to a folder (Arc 1.174.3, live, 1 Dec 2026, #1040)
+Offline Arc (fake home, a copy of a real two-space sidebar with nested folders, network denied), the bar opened with
+File ▸ Open Command Bar on an open tab, its field set over AX, the `commandBarSuggestions` rows read over AX.
+- [O live] Typing a folder's name lists, for every folder in every space (nested ones too, and another space's while in
+  this one): "Open <Space> / <path> /" + name (a `move` glyph; reveals it) and "Pin to <Space> / <path> /" + name, e.g.
+  "Pin to JYSK / Blandet / Release", "Pin to Victor / Tourr / Mulige links" from JYSK. The same "Pin to" on a pinned tab
+  and on a favorite. Typing the parent's name ("Blandet") lists only that folder, not the ones inside it.
+- [O live] Pin to a folder in the other space: the tab went last into that folder, and the window went to that space
+  with the tab still open.
+- Cra: FolderMoveTarget (CraCore) lists the targets with their paths; SuggestionEngine's "Pin to" rows match a word
+  of the folder's own name; SidebarStore.moveTabToFolder moves the tab (or its split) and follows. Scenario
+  command-bar-pin-to-folder.
+
 ### One space (Arc 1.171, static)
 - [O strings] Defaults key `showSpaceHeaderOnSingleUnnamedSpaces` (+ `…DidChange` action); the space context
   menu has "Show Space Header" / "Hide Space Header" ("Menu item to toggle space header visibility").
-  Cra: Hide Space Header on the header's menu with one space, Show Space Header on the list's menu, and
+  Cra: Hide Space Header on the space menu with one space, Show Space Header in its place while hidden, and
   Settings ▸ Tabs ▸ "Show the space header with only one space"; hidden also drops the dock's lone icon.
 - [O] One-space Arc, run live 31 Oct without risking sync: `CFFIXED_USER_HOME=<fake home>` with a trimmed
   StorableSidebar.json (one untitled space, nothing pinned) plus the Storable{AuthState,FeatureFlags,
@@ -1705,7 +1732,8 @@ Arc 1.176.0 driven by hand, one space with five Today tabs, each step read from 
   tab on the press. 250 ms into a held press the window's title is already the pressed tab's, and a press that
   becomes a drag has switched as well. A ⌘-press changes nothing until the release.
 - Cra: CraCore SidebarRowPress (`selectsOnPress`: a plain single press on a tab row), `NSView.springPress`.
-  Picks, renames and a pinned tab's icon away from home act on the release.
+  Picks, renames, a pinned tab's icon away from home and a press on one of several picks (so a drag moves
+  them all) act on the release.
 
 ### Backdrop-layer blur for light vibrant themes (25 Oct 2026, final)
 
@@ -3601,6 +3629,13 @@ was frontmost, 1x region captures and 100 fps recordings; test tabs archived aft
   notes found). Cra copied this until GitHub #213 (6 Nov 2026): a click on a closed folder now always opens it,
   peek or not (FolderPeek.clickOpens), since Arc's way left the rest of the folder out of reach while one of its
   tabs was open. Closing it still keeps the open tab in sight.
+- [O] Re-checked on Arc 1.174.3 (30 Nov 2026, a Discord report said Arc keeps every open tab of a closed folder in
+  sight): offline Arc on a fake home, a pinned folder of five local pages, real clicks. Open the folder, click
+  Page 1, 2 and 3 (each loads and shows), click the folder: only Page 3, the selected tab, stays listed, under the
+  dotted glyph; Pages 1 and 2 hide though still open. StorableWindows.json: `[folder, {"peeked": {"_0": [Page 3]}}]`.
+  Two more clicks on the folder kept it closed with Page 3 listed (the pre-#213 behaviour above). Arc doesn't dim
+  pinned tabs that aren't loaded either: all five rows looked the same. Cra matches (FolderPeekTests
+  `closingAFolderKeepsOnlyTheOpenTab`).
 
 ## Secure DNS (Arc 1.171, 2 Nov 2026, issue #110, live net log)
 - [O] Arc leaves Chromium's default. Victor's Arc `Local State` has no `dns_over_https` key, and a net log of Arc
@@ -3985,11 +4020,11 @@ properties {URL:…}`) on a local server that answers after 40 s; window capture
   turn isn't one fixed angle in HSB, OKLCH or Lab, so Cra keeps Arc's values (SpaceColorPresets.brandPairs).
 - Cra: SpaceColorPresets (CraCore) holds the colours and pages; a pair is the colour and its complement
   (SpaceColorWheel.complement). One colour is saved as Arc's one-dot `single` theme (SpaceTheme.solid, on the side
-  the colour suits); two or three as before. The Edit Space sheet shows the same card as Edit Theme Color…, and
-  the list's right-click menu starts with Change Space Icon…, Rename Space…, Edit Theme Color… like the header's.
-  Both preview every change without writing it (SidebarStore.previewTheme). Edit Theme Color… writes it when it
-  closes (Escape, a click elsewhere, the app deactivating), as Arc does; the sheet writes it on Save and puts the
-  stored theme back on Cancel.
+  the colour suits); two or three as before. The Edit Space sheet showed the same card as Edit Theme Color…, and
+  the list's right-click menu started with Change Space Icon…, Rename Space…, Edit Theme Color… like the header's
+  (since 30 Nov 2026 it is the header's menu, and only a new space in an incognito or Blank Window has the sheet).
+  Edit Theme Color… previews every change without writing it (SidebarStore.previewTheme) and writes it when it
+  closes (Escape, a click elsewhere, the app deactivating), as Arc does.
 
 ## The theme editor's two wheels (Arc 1.174, 20 Nov 2026, issue #632, offline Arc)
 - [O strings] The saved theme's `wheel` is `analogous` or `complimentary` (Arc's spelling), next to `baseColors`
@@ -5821,3 +5856,23 @@ GET-only checks on hover; review state and the other actions remain out of scope
   (any row, behind "Haptic feedback when reordering tabs"). The ticks are counted for `cra://debug?reorder=…` and
   the `sidebar-reorder-haptics` scenario. Before this, only a tab offering to combine into a split ticked during
   the drag. The `.alignment` tick at drop stays.
+
+### A click on a sidebar tab from behind another app (Arc 1.174.3, 30 Nov 2026, offline copy, GitHub #1015)
+Offline Arc (fake home from scripts/perf/xbench/prep.sh with two pinned and three Today tabs on localhost pages), Finder
+brought to the front with `osascript`, then one real click (scripts/hid-click) on a sidebar row of Arc's window.
+- [O live] With Finder in front, a click on another tab's row brought Arc forward and left the open tab as it was: 6
+  clicks out of 6 (Today and pinned rows). With Arc in front, the same click switched at once. As for a page (#947),
+  the click that brings Arc forward only does that.
+- Cra (#1015): SidebarRowView ignores the click that brought Cra forward (PageFirstClick.broughtCraForward). macOS
+  makes Cra active before or after handing that click over, so Cra switched on most such clicks and not on others.
+### A tab dropped on a space's collapsed name (Arc 1.174.3, 30 Nov 2026, offline copy, GitHub #1014)
+Offline Arc as above: space "Measure" with pinned A, B and Today C, D, E; the pinned tabs collapsed by a click on the
+name, then a real drag of Today's D onto the name, captured at 2x while it hovered.
+- [O live] While the tab is over the name: a band the header's height (36 pt) across the whole sidebar, from the
+  window's edge to the sidebar's, square corners, lighter than the sidebar (light yellow theme: 203/192/162 →
+  227/216/182, P3 capture); the chevron shows, the ••• doesn't. Not the hover's rounded fill, which darkens a little
+  (197/186/153). Dark themes not measured.
+- [O live] Let go: D is pinned last (A, B, D), the section stays collapsed, and D, though open (the press opened it),
+  isn't listed under the name: Arc's collapsed section lists only its peeked row, set when a pinned tab comes on screen.
+- Cra (#1014): SpaceHeaderView takes the drop (CollapsedPinnedDrop, SidebarStore.pinDropped) and draws the band; the
+  open tab pinned by the drop isn't listed under the collapsed name until it comes on screen again, as in Arc.

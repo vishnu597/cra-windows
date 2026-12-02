@@ -43,11 +43,20 @@ struct SpacesMenuCompositionTests {
         #expect(SpacesMenuComposition(spaceIDs: spaces).navigation.map(\.spaceID) == [all[0], all[1]])
     }
 
-    @Test func commandsAroundTheRowsAreTheMacMenusGroups() {
+    @Test func windowsGroupsKeepImplementedSpaceCommands() {
         #expect(SpacesMenuComposition.commandsBefore == [
             ["newSpace", "editSpace", "changeProfile", "deleteSpace"], ["nextSpace", "previousSpace"],
         ])
         #expect(SpacesMenuComposition.commandsAfter == ["manageSpaces"])
+    }
+
+    @Test func macGroupsUseTheThemeAndRenameCommands() {
+        #expect(SpacesMenuComposition.macCommandsBefore == [
+            ["newSpace", "editTheme", "renameSpace", "changeProfile", "deleteSpace"],
+            ["nextSpace", "previousSpace"],
+        ])
+        let ids = Set(KeyBindingDefaults.mac.map(\.id))
+        #expect(SpacesMenuComposition.macCommandsBefore.joined().allSatisfy { ids.contains($0) })
     }
 
     @Test func aLongNameKeepsArcsTwentyFourCharacters() {

@@ -49,17 +49,18 @@ struct KeyBindingsTests {
         #expect(mac["newWindow"]?.inCommandBar == false)
         #expect(mac["recentTabAllSpaces"]?.shortcuts == [Self.chord(KeyChord.tab, [.control, .option])])
         #expect(mac["pauseAllMedia"]?.shortcuts == [])
-        // 109 built-in commands, four split-pane actions and 27 numbered tab/space actions.
-        #expect(KeyBindingDefaults.mac.count == 113 + 4 + 27)
+        // 115 built-in commands, four split-pane actions and 27 numbered tab/space actions.
+        #expect(KeyBindingDefaults.mac.count == 115 + 4 + 27)
     }
 
     /// Windows' table names only actions the Mac has, in the Mac's order, and its keys don't
     /// collide or use the Windows key.
     @Test func windowsTableFollowsTheMacs() throws {
         let macIDs = KeyBindingDefaults.mac.map(\.id)
-        #expect(Set(KeyBindingDefaults.windowsShortcuts.keys).isSubset(of: Set(macIDs)))
+        let windowsIDs = macIDs.map { KeyBindingDefaults.windowsActionID(forMac: $0) }
+        #expect(Set(KeyBindingDefaults.windowsShortcuts.keys).isSubset(of: Set(windowsIDs)))
         #expect(KeyBindingDefaults.windows.count == KeyBindingDefaults.windowsShortcuts.count)
-        #expect(KeyBindingDefaults.windows.map(\.id) == macIDs.filter { KeyBindingDefaults.windowsShortcuts[$0] != nil })
+        #expect(KeyBindingDefaults.windows.map(\.id) == windowsIDs.filter { KeyBindingDefaults.windowsShortcuts[$0] != nil })
         let chords = KeyBindingDefaults.windows.flatMap(\.shortcuts)
         #expect(Set(chords).count == chords.count)
         #expect(!chords.contains { $0.keys.contains(.command) })
@@ -103,6 +104,24 @@ struct KeyBindingsTests {
         #expect(ShortcutDescriptions.text(for: mac["space4"]!) == "Switch to the 4. space.")
         #expect(ShortcutDescriptions.text(for: mac["moveTabToSpace5"]!).hasPrefix("Move the current tab"))
         #expect(ShortcutDescriptions.text(for: KeyAction(id: "x", name: "Something", section: .none, shortcuts: [])) == "Something.")
+    }
+
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1025"))
+    func releaseNotesKeepsArcsSearchWords() throws {
+        let notes = try #require(KeyBindingDefaults.mac.first { $0.id == "releaseNotes" })
+        #expect(notes.name == "Release Notes")
+        #expect(notes.section == .help && notes.shortcuts.isEmpty)
+        #expect(notes.triggers == ["release notes", "changelog", "whats new", "what's new", "cra updates"])
+        #expect(!KeyBindingDefaults.windows.contains { $0.id == "releaseNotes" })
+    }
+
+    @Test func theWindowsThemeEditorKeepsItsSavedCommandID() throws {
+        let mac = Set(KeyBindingDefaults.mac.map(\.id))
+        #expect(mac.contains("editTheme") && mac.contains("renameSpace") && !mac.contains("editSpace"))
+        let editor = try #require(KeyBindingDefaults.windows.first { $0.id == "editSpace" })
+        #expect(editor.name == "Edit Space…" && editor.shortcuts.isEmpty)
+        #expect(editor.triggers == ["theme", "color", "emoji", "edit space"])
+        #expect(!KeyBindingDefaults.windows.contains { $0.id == "editTheme" || $0.id == "renameSpace" })
     }
 
     // MARK: Registry

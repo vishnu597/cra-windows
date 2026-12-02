@@ -9,6 +9,8 @@ extension SidebarStore {
         public var spaceIDs: [UUID] = []
         /// The Cra profile each source profile of an imported space landed in.
         public var profiles = ImportProfileMap()
+        /// The source profile folders and destinations of typed history (#809).
+        public var historySources: [ImportHistorySource] = []
         /// How much of the plan is in Cra, and what was left out, a tile each.
         public var report = ImportReports(tabs: 0, favorites: [], archive: 0, skipped: [])
 
@@ -170,6 +172,8 @@ extension SidebarStore {
             } else {
                 result.profiles.folders["Default"] = "Default"
             }
+            let history = ImportHistorySource(folder: sp.historySource, profile: self.space(space.id)?.profileID)
+            if !result.historySources.contains(history) { result.historySources.append(history) }
             result.spaces += 1
             result.spaceIDs.append(space.id)
             if imported[sp.title.lowercased()] == nil { imported[sp.title.lowercased()] = space.id }

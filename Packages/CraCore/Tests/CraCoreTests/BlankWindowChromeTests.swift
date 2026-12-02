@@ -22,6 +22,16 @@ struct BlankWindowChromeTests {
         #expect(BlankWindowChrome.runs("closeTab", blank: true))
     }
 
+    /// The Mac split Edit Space into Edit Theme and Rename Space; neither acts on a Blank Window.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/220"))
+    func renamedMacSpaceCommandsStayOffInBlankWindows() {
+        for id in ["editTheme", "renameSpace"] {
+            #expect(KeyBindingDefaults.mac.contains { $0.id == id })
+            #expect(!BlankWindowChrome.runs(id, blank: true))
+            #expect(BlankWindowChrome.runs(id, blank: false))
+        }
+    }
+
     @Test func blankWindowIsAWindowsCommand() {
         let blank = KeyBindingDefaults.windows.first { $0.id == "newBlankWindow" }
         #expect(blank?.inCommandBar == true)

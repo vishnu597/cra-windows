@@ -95,7 +95,7 @@ final class FloatingSidebarController {
         backgroundMonitors.forEach(NSEvent.removeMonitor)
         activation.forEach(NotificationCenter.default.removeObserver)
         panelMoves.forEach(NotificationCenter.default.removeObserver)
-        displayOptions.map(NSWorkspace.shared.notificationCenter.removeObserver)
+        displayOptions.map(NotificationCenter.default.removeObserver)
     }
 
     private var poll: Timer?
@@ -139,8 +139,8 @@ final class FloatingSidebarController {
         }
         appActive = NSApp.isActive
         refreshPointerTracking()
-        displayOptions = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
+        displayOptions = NotificationCenter.default.addObserver(
+            forName: ReduceTransparency.changed, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshBackdrop() }
         }
@@ -715,7 +715,7 @@ final class FloatingSidebarController {
         // underWindowBackground is close to opaque.
         blur.material = pal.glass ? .hudWindow : pal.isDark ? .underWindowBackground : t.material
         blur.appearance = NSAppearance(named: pal.glass ? (pal.isDark ? .darkAqua : .aqua) : t.darkBlur ? .darkAqua : .aqua)
-        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        let reduce = ReduceTransparency.shared.isOn
         // Translucent sidebar (#366): the page under the panel shows through, darkened rather than greyed.
         let amount = pal.glass ? SidebarGlass.floatingLift(dark: pal.isDark, reduceTransparency: reduce, lift: t.liftActive)
             : SidebarBackdrop.floatingLift(dark: pal.isDark, reduceTransparency: reduce, lift: t.liftActive)
@@ -724,7 +724,9 @@ final class FloatingSidebarController {
 
     /// `why`, for cra.log: what brought it out (#679 asks what brought it back after a swipe out of the
     /// Library on a reporter's Mac, where no test made it come back).
-    func show(why: String = "asked") {
+    /// `then`: once it is out (at once when it already is), e.g. to hang a popover from it (#995); not when it can't come out.
+    func show(why: String = "asked", then: (() -> Void)? = nil) {
+        if isShown, sidebarHidden() { then?(); return }
         guard !isShown, sidebarHidden() else { return }
         CraLog.note("floating sidebar out: \(why)")
         // Not staged by the pointer's wait (a scripted or remote reveal): stage now, a beat before the
@@ -746,6 +748,7 @@ final class FloatingSidebarController {
         slide(shown: true, entering: tucked) { [weak self] in
             guard let self, self.transitionGeneration == generation, self.isShown else { return }
             self.setRevealRoom(0)
+            then?()
         }
     }
 

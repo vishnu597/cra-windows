@@ -17,7 +17,7 @@ final class SpacesMenu: NSObject, NSMenuDelegate, NSMenuItemValidation {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        for group in SpacesMenuComposition.commandsBefore {
+        for group in SpacesMenuComposition.macCommandsBefore {
             for id in group { menu.addItem(boundItem(id)) }
             menu.addItem(.separator())
         }

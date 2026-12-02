@@ -103,12 +103,20 @@ built release app with a test profile. Note anything that fails in the release's
 - **PR #889:** open the Boost editor beside Arc's on the same site, untinted and then tinted: the frame's
   width and corners, the ring's colours, the dot grid, the faint colour wash on the face and the hairline
   round each handle look the same. CraCore pins the ring's colour stops; the drawing needs an eye.
+- **The Web Store Boost:** on a new test profile, open an extension's page on chromewebstore.google.com (uBlock
+  Origin Lite): the install button reads "Add to Cra", and no "Switch to Chrome to install extensions and themes"
+  banner shows, as in Arc 1.176.0. Nor does Google's newer "Switch to Chrome?" popup under the account bar, which Arc
+  still shows (Google shows it to a new visitor: clear the test profile's cookies first; turned off, it comes back).
+  Library ▸ Boosts lists "Add to Cra" for the store; its right-click menu has Turn
+  Off and no Rename or Delete, and the Site Control Center's row has no chevron. Turned off, a reload brings the banner
+  and "Add to Chrome" back. CraCore pins the merge, the switch and the script on a stand-in page (BuiltInBoostsTests);
+  google.com's HSTS keeps the store off the scenarios' plain-HTTP server, so the real page needs a person.
 
 ### Sidebar, tabs and the command bar
 
-- **Discussions #637:** with Settings ▸ Tabs ▸ Compact tabs on, a busy sidebar (favorites, pinned folders, a split,
-  a tab playing sound, developer-mode rows with their host line) looks tidy at 32 pt: titles, favicons, the close button
-  and the speaker are centred and not clipped, and switching it back and forth changes every open window at once.
+- **Discussions #637:** with Settings ▸ Tabs ▸ Tab height at 28 pt and Text size at 11 and at 14, a busy sidebar (favorites,
+  pinned folders, a split, a tab playing sound, developer-mode rows with their host line) looks tidy: titles, favicons, the
+  close button and the speaker are centred and not clipped, and dragging either slider changes every open window at once.
 - **#794:** with Japanese (Romaji) input on, the Kana key (or Karabiner's ⌘ tap that sends it) switches to Japanese and Eisu back,
   in the command bar, a tab's rename field and the find bar as on a web page (kana-key-cra-fields checks the routing).
 - **#483:** with no selected tab and the sidebar saved hidden, it comes straight out floating and
@@ -407,6 +415,18 @@ built release app with a test profile. Note anything that fails in the release's
   Full-page capture shows "Capture in Progress" first. Share keeps the control center open. On
   an https page with a certificate error the lock reads "Not Secure" and opens the certificate
   sheet.
+- **Windows auto-archive notice:** use an isolated `CRA_DATA_DIR` with old Today tabs due to
+  archive on startup. During a timed pass with Calculator in front, Cra stays behind it and
+  no toast shows; bring its browser forward and move the pointer: within one second, “Auto archived N tabs”
+  shows once. View Archived Tabs opens the Archive with those tabs. Repeat with one tab for
+  singular wording. Leave Cra in front with no input for over 60 seconds during a timed pass:
+  the count waits until input returns. Minimize every browser, leave only a Little Window or
+  keep Cra in the notification area: the count stays in `auto-archive-notice.json` until a
+  browser is visible again. Quit with a waiting count and relaunch: it is still reported once;
+  relaunch after delivery: it stays gone. With a pending count and first-run onboarding, the
+  toast waits until the card closes. `AutoArchiveNoticesTests` pins accumulation, failed
+  presentation and restart persistence; focus, idle detection and the action need this native check.
+
 - **Windows held Back/Forward:** in an isolated profile with at least three history entries,
   test the sidebar buttons and the optional toolbar buttons. A quick click navigates once;
   holding about 0.75 seconds opens history without navigating, and releasing adds no navigation.
@@ -531,6 +551,10 @@ built release app with a test profile. Note anything that fails in the release's
   and Claude works in it: no "Claude isn't available on this page" and no "Can't reach Claude
   in Chrome". The scenario covers what the extension checks, but only an account gets past
   claude.ai's sign-in.
+- **PR #996:** with Claude's panel open on one tab, switch to another tab: the panel goes, and
+  comes back as it was when the first tab returns. A second tab opens its own panel. MetaMask's
+  panel stays on every tab. extension-side-panel-tab-switch covers this with a stand-in
+  extension; only the real one shows what Claude in Chrome sets up.
 
 ### Profiles, privacy, media and the engine
 
