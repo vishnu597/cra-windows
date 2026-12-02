@@ -32,6 +32,7 @@ enum StoreTests {
         try diaImport()
         try diaIconsFromItsDatabase()
         try importBringsTypedAddresses()
+        try typedHistoryReadsSyntheticDatabases()
         try ardiaImport()
         try phiImport()
         try crestImport()
@@ -528,6 +529,33 @@ enum StoreTests {
         let dia = try DiaImporter.plan(secret: "cra-test-secret")
         expect(!dia.spaces.isEmpty && dia.spaces.allSatisfy { $0.historySource == "Profile 1" && $0.profile == nil },
                "Dia's spaces bring Profile 1's typing: \(dia.spaces.map(\.historySource))")
+    }
+
+    /// The same made-up History files used by portable read/adopt tests, through real SQLite.
+    // promise: #809
+    @MainActor
+    static func typedHistoryReadsSyntheticDatabases() throws {
+        let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Packages/CraCore/Tests/CraCoreTests/Fixtures/TypedHistory", isDirectory: true)
+        let profile = fixtures.appendingPathComponent("Chromium/Profile 1", isDirectory: true)
+        let rows = ChromiumImporter.typedHistory(profile: profile)
+        let entries = ImportedTypedHistory.merging(rows, into: [:], profile: nil)
+        expect(Set(entries.map(\.url)) == ["https://www.youtube.com/", "https://www.youtube.com/watch?v=alpha809"],
+               "the real query excludes hidden/untyped rows; adoption excludes internal and file URLs")
+        expect(entries.first?.typedCount == 12 && entries.first?.visitCount == 40, "real SQLite integers decode as typed counts")
+        for name in ["missing.sqlite", "corrupt.sqlite", "incomplete.sqlite"] {
+            let db = SQLiteSnapshot(copying: fixtures.appendingPathComponent(name))
+            expect(ImportedTypedHistory.rows { db?.rows($0) ?? [] }.isEmpty, "\(name) contributes no typed rows")
+        }
+        let opera = FileManager.default.temporaryDirectory.appendingPathComponent("cra-flat-history-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: opera) }
+        try FileManager.default.copyItem(at: profile, to: opera)
+        var snapshots: [URL: SQLiteSnapshot?] = [:]
+        let batches = ImportedTypedHistory.read(userData: opera, sources: [ImportHistorySource(folder: "Default", profile: nil)]) { file, query in
+            if snapshots[file] == nil { snapshots[file] = .some(SQLiteSnapshot(copying: file)) }
+            return snapshots[file]??.rows(query) ?? []
+        }
+        expect(batches.count == 1 && batches.first?.rows == rows, "flat Opera's discovered root supplies its History")
     }
 
     /// Dia's plan brings each tab's icon from its profiles' Favicons databases, here a copy of the

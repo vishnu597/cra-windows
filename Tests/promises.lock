@@ -1922,6 +1922,11 @@
 #809   Packages/CraCore/Tests/CraCoreTests/ImportedTypedHistoryTests.swift::onlyTypedWebPagesComeOver  c5acd292a97b
 #809   Packages/CraCore/Tests/CraCoreTests/ImportedTypedHistoryTests.swift::theEntriesAreOnTheProfileTheSpacesLandedOn  ba34980eb9ec
 #809   Packages/CraCore/Tests/CraCoreTests/ImportedTypedHistoryTests.swift::theHomepageTypedInDiaLeadsAfterTheImport  2376cea71fde
+#809   Packages/CraCore/Tests/CraCoreTests/TypedHistoryImportTests.swift::discoveredLinksCannotReadOutsideTheBrowser  b4a6fc0670c7
+#809   Packages/CraCore/Tests/CraCoreTests/TypedHistoryImportTests.swift::flatOperaUsesTheDiscoveredDirectory  f1ad438ee9b9
+#809   Packages/CraCore/Tests/CraCoreTests/TypedHistoryImportTests.swift::missingSchemaAndMalformedRowsAreIgnored  819118475070
+#809   Packages/CraCore/Tests/CraCoreTests/TypedHistoryImportTests.swift::selectedWindowsSourceReachesItsDestinationAndSurvivesReload  6ccb9bf0959e
+#809   Packages/CraCore/Tests/CraCoreTests/TypedHistoryImportTests.swift::untrustedFoldersAndUndiscoveredProfilesReadNothing  bf5cd64fdf28
 #809   Packages/CraCore/Tests/CraCoreTests/TypingUndoStepsTests.swift::closingStartsANewStep  1c71f400e23d
 #809   Packages/CraCore/Tests/CraCoreTests/TypingUndoStepsTests.swift::deletingAfterTypingIsTheNextStep  42eae02ca166
 #809   Packages/CraCore/Tests/CraCoreTests/TypingUndoStepsTests.swift::lettersTypedInARowAreOneStep  cd1ced0ba32e
@@ -1933,6 +1938,7 @@
 #809   Tests/FieldTypingUndoTests.swift::undoTakesBackWhatWasTypedPastTheCompletion  33ce7cf22b1c
 #809   Tests/Scenarios/arc-import-typed-addresses.scenario  88f5ba4dbf02
 #809   Tests/StoreTests.swift::importBringsTypedAddresses  120888e6989c
+#809   Tests/StoreTests.swift::typedHistoryReadsSyntheticDatabases  4f398114ec41
 #811   Tests/Scenarios/extension-discard-shown-page.scenario  9ba05797327c
 #816   Packages/CraCore/Tests/CraCoreTests/MobileTests.swift::aLoneCardSitsInTheMiddle  b7c3dcd36125
 #816   Packages/CraCore/Tests/CraCoreTests/MobileTests.swift::onlyTheCardInFocusShowsItsTitle  5eacdc53a690
