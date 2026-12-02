@@ -141,7 +141,7 @@ struct SuggestionEngineTests {
         #expect(r.items.first { $0.id == "move:\(work.id)" }?.kind == .moveToSpace(work.id))
         #expect(!ids(e.suggestions(for: "work", mode: .newTab, currentTabID: nil)).contains("move:\(work.id)"), "moving needs a tab")
         let into = e.suggestions(for: "reading", mode: .newTab, currentTabID: tab.id).items.first { $0.id == "folder:\(folder.id)" }
-        #expect(into?.kind == .moveToFolder(folder.id) && into?.title == "Move Tab to Reading")
+        #expect(into?.kind == .moveToFolder(folder.id) && into?.title == "Pin to Personal / Reading")
     }
 
     @Test func incognitoListsNothingFromTheProfile() {
