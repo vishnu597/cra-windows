@@ -33,7 +33,37 @@ jobs:
         run: node Tests/TabSleepProbeDOMTests.js
 
       - name: Build and test CraCore
-        run: swift test --package-path Packages/CraCore
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build | Out-Null
+          $log = Join-Path $PWD 'build/windows-core-test.log'
+          $PSNativeCommandUseErrorActionPreference = $false
+          swift test --package-path Packages/CraCore > $log 2>&1
+          $testExitCode = $LASTEXITCODE
+          function Write-BoundedLines {
+            process {
+              $line = [string]$_
+              if ($line.Length -gt 1600) { $line = $line.Substring(0, 1600) + ' [truncated; see full log artifact]' }
+              Write-Output $line
+            }
+          }
+          if ($testExitCode -ne 0) {
+            Write-Output 'Compiler and assertion failures (up to 80 distinct lines):'
+            Select-String -LiteralPath $log -Pattern '(?i)(error:|fatal error|assertion failed|expectation failed|recorded an issue|failed after|test run.*failed)' |
+              ForEach-Object { $_.Line } | Select-Object -Unique -First 80 | Write-BoundedLines
+          }
+          Write-Output 'Final 50 test log lines:'
+          Get-Content -LiteralPath $log -Tail 50 | Write-BoundedLines
+          exit $testExitCode
+
+      - name: Keep failed CraCore test log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-core-test-log
+          path: build/windows-core-test.log
+          retention-days: 7
+          if-no-files-found: ignore
 
   core-linux:
     name: CraCore on Linux
