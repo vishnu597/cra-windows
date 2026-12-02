@@ -956,7 +956,7 @@ issue when a change touches that code anyway.
   popovers, folder cards and private-download callback context remain explicit Windows gaps
   in PARITY.md; their presence in CraCore is not a native Windows test result.
 
-- **Windows typed-history import (#809, unrun):** with a throwaway Cra data folder and made-up
+- **Windows typed-history import (#809, [fork PR #186](https://github.com/vishnu597/cra-windows/pull/186), unrun):** with a throwaway Cra data folder and made-up
   Chromium/Arc profiles, run Import from Another Browser and onboarding. Confirm Ctrl+T completes
   the imported site's name to its typed homepage on the destination profile, hidden/untyped pages
   and unselected sources stay behind, and reimport/relaunch preserve counts. Include a flat Opera
