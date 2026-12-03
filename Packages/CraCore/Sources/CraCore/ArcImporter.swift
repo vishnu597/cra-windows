@@ -105,9 +105,24 @@ public enum ArcImporter {
                                     liveFolder: liveFolder(list["automaticLiveFolderData"]))
             }
             if dataDict["splitView"] != nil || dataDict["tabGroup"] != nil {
-                // Flatten split views into their tabs.
-                let kids = childIDs.compactMap(convert)
-                return kids.count == 1 ? kids[0] : ImportedItem(customTitle: custom ?? "Split", pageTitle: "", url: nil, isFolder: true, children: kids, createdAt: created)
+                // A split view comes over as a split of its panes (#979); with one pane left it is that
+                // tab, and a zombie split with none (Arc logs and keeps them) is left out.
+                let panes = childIDs.compactMap { cid in convert(cid).map { (id: cid, item: $0) } }
+                guard panes.count > 1 else { return panes.first?.item }
+                var split = ImportedSplit(widthFactors: Array(repeating: nil, count: panes.count))
+                if let sv = dataDict["splitView"] as? [String: Any] {
+                    if sv["layoutOrientation"] as? String == "vertical" { split.orientation = .vertical }
+                    let factors = sv["itemWidthFactors"] as? [Any] ?? []
+                    var i = 0
+                    while i + 1 < factors.count {
+                        if let pid = factors[i] as? String, let f = (factors[i + 1] as? NSNumber)?.doubleValue,
+                           let at = panes.firstIndex(where: { $0.id == pid }) { split.widthFactors[at] = f }
+                        i += 2
+                    }
+                    split.focusIndex = (sv["focusItemID"] as? String).flatMap { f in panes.firstIndex { $0.id == f } }
+                }
+                return ImportedItem(customTitle: custom, pageTitle: "Split View", url: nil, isFolder: true,
+                                    children: panes.map(\.item), createdAt: created, split: split)
             }
             return nil
         }

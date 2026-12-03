@@ -84,6 +84,7 @@ public enum ChromiumImporter {
         for p in profiles {
             let title = profiles.count == 1 ? browser : "\(browser) · \(p.name)"
             var space = ImportedSpace(title: title, emoji: "🌐", theme: nil)
+            space.historyFolder = p.id
             var skipped: [ImportSkip] = []
             let bm = bookmarks(profile: p.dir, skip: { skipped.append($0) })
             space.pinned = bm.bar + (bm.other.isEmpty ? [] : [ImportedItem(customTitle: "Other Bookmarks", pageTitle: "Other Bookmarks", url: nil, isFolder: true, children: bm.other)])

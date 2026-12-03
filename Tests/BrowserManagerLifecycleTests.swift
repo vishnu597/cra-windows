@@ -252,6 +252,7 @@ enum BrowserManagerLifecycleTests {
         await translationCase()
         await beforeUnloadCase()
         nowPlayingCase()
+        await visibleVideoPlaybackCase()
         await nowPlayingAfterSleepCase()
         await nowPlayingResumeWithinHoldCase()
         musicNotesPauseWithinHoldCase()
@@ -281,6 +282,7 @@ enum BrowserManagerLifecycleTests {
         await protectedVideoCase()
         await widevineFailureCase()
         await backgroundTabToastCase()
+        backgroundTabsBelowCurrentCase()
         linkRouteCase()
         backgroundPageStartsHiddenCase()
         pageHistoryCase()
@@ -701,6 +703,57 @@ enum BrowserManagerLifecycleTests {
         expect(observer.backgroundTabs.count == 2, "a tab opened in front is no background tab")
         manager.browser(page, requestsNewTabWithURL: "cra://action/nextTab", inBackground: true)
         expect(observer.backgroundTabs.count == 2, "a cra:// link opens nothing, so nothing is said")
+        manager.closeAll()
+    }
+
+    // promise: #532
+    /// Settings ▸ Links ▸ "Open background tabs below the current tab" decides where a link's background tab goes,
+    /// read at each click, and off by default (Victor, 18 and 30 Nov 2026; PR #953 asked for Arc's on). Off, a
+    /// ⌘-click or middle click (Chromium's new page) goes where new tabs go, and Open Link in New Tab straight
+    /// under its page. On, both go below the page after the tabs it opened before. A tab opened in front
+    /// (⇧⌘-click) goes where new tabs go either way.
+    @MainActor
+    private static func backgroundTabsBelowCurrentCase() {
+        let store = SidebarStore()
+        let manager = BrowserManager(store: store, favicons: FaviconCache(), container: NSView())
+        let source = store.createTab(url: "https://example.test/source").id
+        manager.show(source, focus: false)
+        let page = manager.runtime(for: source)!.browser
+        let below = SidebarStore.LinkSlot(parent: UUID(), index: 3)
+        store.linkSlot = below
+        func opened(_ url: String) -> (parent: UUID?, index: Int?)? {
+            store.items.values.first { $0.tab?.url == url }.flatMap { store.createdAt[$0.id] }
+        }
+        expect(!store.settings.backgroundTabsBelowCurrent, "off by default, as Victor asked")
+
+        _ = manager.browser(page, popupHostForURL: "https://example.test/off-click", inBackground: true)
+        expect(store.linkSlotRequests.isEmpty && opened("https://example.test/off-click").map { $0.parent == nil && $0.index == nil } == true,
+               "off: a ⌘-clicked link's tab goes where new tabs go")
+        manager.browser(page, requestsNewTabWithURL: "https://example.test/off-menu", inBackground: true)
+        expect(store.linkSlotRequests.last.map { $0.source == source && !$0.afterEarlierLinks } == true,
+               "off: Open Link in New Tab goes straight under its page, as before #532")
+
+        store.settings.backgroundTabsBelowCurrent = true
+        store.linkSlotRequests = []
+        _ = manager.browser(page, popupHostForURL: "https://example.test/on-click", inBackground: true)
+        expect(store.linkSlotRequests.count == 1 && store.linkSlotRequests[0].source == source && store.linkSlotRequests[0].afterEarlierLinks,
+               "on: a ⌘-clicked link asks for the slot below its page, after the tabs it opened before")
+        expect(opened("https://example.test/on-click").map { $0.parent == below.parent && $0.index == below.index } == true,
+               "on: the ⌘-clicked link's tab is created in that slot")
+        manager.browser(page, requestsNewTabWithURL: "https://example.test/on-menu", inBackground: true)
+        expect(store.linkSlotRequests.last.map { $0.afterEarlierLinks } == true
+               && opened("https://example.test/on-menu").map { $0.parent == below.parent && $0.index == below.index } == true,
+               "on: Open Link in New Tab behind the page lines up after the earlier links too")
+
+        store.linkSlotRequests = []
+        _ = manager.browser(page, popupHostForURL: "https://example.test/front", inBackground: false)
+        expect(store.linkSlotRequests.isEmpty && opened("https://example.test/front").map { $0.parent == nil } == true,
+               "a tab opened in front goes where new tabs go, with the setting on too")
+
+        store.settings.backgroundTabsBelowCurrent = false
+        _ = manager.browser(page, popupHostForURL: "https://example.test/off-again", inBackground: true)
+        expect(store.linkSlotRequests.isEmpty && opened("https://example.test/off-again").map { $0.parent == nil } == true,
+               "turned off again, the next ⌘-click follows it")
         manager.closeAll()
     }
 
@@ -2194,6 +2247,58 @@ enum BrowserManagerLifecycleTests {
         clock.advance(by: 4)
         manager.performNowPlaying(a, .refreshMedia)
         expect(ra.browser.lastIsolatedParams == before, "back on Arc's cards, nothing is read")
+        manager.closeAll()
+    }
+
+    // promise: #1007
+    @MainActor
+    private static func visibleVideoPlaybackCase() async {
+        let store = SidebarStore()
+        let manager = BrowserManager(store: store, favicons: FaviconCache(), container: NSView())
+        let left = store.createTab(url: "https://example.test/left").id
+        let right = store.createTab(url: "https://example.test/right").id
+        manager.show([left, right], focused: left, focus: false)
+        let a = manager.runtime(for: left)!.browser, b = manager.runtime(for: right)!.browser
+        func videoReply(_ page: CraBrowser) -> (String?, String?) -> Void {
+            // The harness records every isolated expression and its callback in the same order.
+            // Other page features also leave a watch pending after a load.
+            guard let index = page.isolatedParams.lastIndex(where: { $0.contains("__craVideo") }) else {
+                expect(false, "the visible page watches playback after it loads")
+                return { _, _ in }
+            }
+            return page.replies.filter { $0.method.hasSuffix(":Runtime.evaluate") }[index].completion
+        }
+        let playing = #"{"result":{"type":"string","value":"playing"}}"#
+        let idle = #"{"result":{"type":"string","value":"idle"}}"#
+        @MainActor final class Changes { var values: [Bool] = [] }
+        let changes = Changes()
+        let token = NotificationCenter.default.addObserver(forName: BrowserManager.visibleVideoPlaybackDidChange,
+                                                            object: manager, queue: nil) { _ in
+            MainActor.assumeIsolated { changes.values.append(manager.isShowingPlayingVideo) }
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+        expect(!manager.isShowingPlayingVideo, "a newly shown page has no playing video")
+        for page in [a, b] {
+            manager.browser(page, didFinishLoadingURL: page.currentURL, title: "Page", statusCode: 200)
+        }
+        videoReply(b)(playing, nil)
+        await drainMainQueue()
+        expect(manager.isShowingPlayingVideo, "video in the unfocused split pane protects the window")
+        videoReply(a)(playing, nil)
+        await drainMainQueue()
+        manager.show([left], focused: left, focus: false, autoPictureInPicture: false)
+        expect(changes.values == [true], "a second player and hiding the first leave the window playing")
+        videoReply(a)(idle, nil)
+        await drainMainQueue()
+        expect(!manager.isShowingPlayingVideo, "a video in a hidden tab does not protect the window")
+        manager.show([right], focused: right, focus: false, autoPictureInPicture: false)
+        expect(manager.isShowingPlayingVideo, "showing the playing tab protects the window again")
+        let oldDocument = videoReply(b)
+        manager.browser(b, didChangeCommittedLoad: true)
+        oldDocument(playing, nil)
+        await drainMainQueue()
+        expect(changes.values == [true, false, true, false] && !manager.isShowingPlayingVideo,
+               "navigation clears playback and a late answer from the old document cannot restore it")
         manager.closeAll()
     }
 

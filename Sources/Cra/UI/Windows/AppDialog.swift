@@ -18,11 +18,17 @@ final class AppDialog {
     /// instead of 38.5, tighter rows, and Arc's own dark checkbox instead of the system one.
     let older: Bool
     var inset: CGFloat { older ? 48.5 : 38.5 }
+    /// Space above the content, and above the text field. Arc's Rename Space… dialog sits its title and field lower
+    /// than its other sheets (SpaceRenameDialog).
+    let top: CGFloat
+    let inputSpacing: CGFloat
     var input: String?
     let placeholder: String
     let requiresInput: Bool
     let suppressionTitle: String?
     var isSuppressed = false
+    /// Arc's sheet in the app's appearance, read when its window is made: dark in Dark mode, light in Light (#990).
+    private(set) var palette = DialogPalette.dark
     private var presentedWindow: DialogPanel?
     private var completion: ((NSApplication.ModalResponse) -> Void)?
     private var runningModal = false
@@ -31,7 +37,7 @@ final class AppDialog {
     init(title: String, message: String = "", actions: [DialogAction] = [DialogAction("OK")],
          input: String? = nil, placeholder: String = "", requiresInput: Bool = false, suppressionTitle: String? = nil,
          icon: Icon = .mark, width: CGFloat = 450, buttonSpacing: CGFloat = 38, buttonOutset: CGFloat = 10.5,
-         older: Bool = false) {
+         older: Bool = false, top: CGFloat? = nil, inputSpacing: CGFloat = 18) {
         self.title = title
         self.message = message
         self.actions = DialogActions(actions)
@@ -40,6 +46,8 @@ final class AppDialog {
         self.buttonSpacing = buttonSpacing
         self.buttonOutset = buttonOutset
         self.older = older
+        self.top = top ?? (older ? 44 : 38.5)
+        self.inputSpacing = inputSpacing
         self.input = input
         self.placeholder = placeholder
         self.requiresInput = requiresInput
@@ -114,7 +122,20 @@ final class AppDialog {
 
     /// The dialog's window while it shows, for scenario hooks.
     var window: DialogPanel? { presentedWindow }
+
+    /// For scenarios (#990): the title and the colours the sheet took, as sRGB hex.
+    var debugLook: String {
+        func hex(_ c: RGB) -> String { String(format: "#%02X%02X%02X", Int((c.r * 255).rounded()), Int((c.g * 255).rounded()), Int((c.b * 255).rounded())) }
+        return "\(title) card=\(hex(palette.card)) title=\(hex(palette.title)) cancel=\(hex(palette.secondaryFill)) dark=\(palette.isDark ? 1 : 0)"
+    }
     var isShowing: Bool { presentedWindow != nil }
+
+    /// For scenarios: the title, the field's text, and whether the field has the keys with all of its text selected.
+    var debugField: String {
+        let editor = presentedWindow?.firstResponder as? NSTextView
+        let all = editor.map { $0.selectedRange() == NSRange(location: 0, length: ($0.string as NSString).length) } ?? false
+        return "\(title) input=\(input ?? "-") selected=\(all ? "all" : "none")"
+    }
 
     func present(over parent: NSWindow, completion: @escaping (NSApplication.ModalResponse) -> Void) {
         guard parent.attachedSheet == nil else {
@@ -135,6 +156,7 @@ final class AppDialog {
     func prepareWindow(over parent: NSWindow? = nil) -> DialogPanel {
         if let window = presentedWindow { return window }
         result = .abort
+        palette = DialogPalette(dark: NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) != .aqua)
         let window = DialogPanel(over: parent, content: AppDialogView(dialog: self))
         window.title = title
         window.onDismiss = { [self] in
@@ -180,12 +202,13 @@ private struct AppDialogView: View {
                 DialogInputField(
                     text: Binding(get: { dialog.input ?? "" }, set: { dialog.input = $0 }),
                     placeholder: dialog.placeholder,
-                    width: dialog.width - 2 * dialog.inset
+                    width: dialog.width - 2 * dialog.inset,
+                    ink: NSColor(dialog.palette.fieldText)
                 )
                 .frame(height: 37)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Color(hex: "#383E4F")))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(hex: "#737884"), lineWidth: 1))
-                .padding(.top, 18)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color(dialog.palette.fieldFill)))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(dialog.palette.fieldEdge), lineWidth: 1))
+                .padding(.top, dialog.inputSpacing)
             }
             // Arc's extra choice ("Quit, and don’t ask again") sits at the card's left edge, the rest at its right.
             HStack(spacing: 7) {
@@ -198,11 +221,12 @@ private struct AppDialogView: View {
             .padding(.top, dialog.buttonSpacing)
         }
         .padding(.horizontal, dialog.inset)
-        .padding(.top, dialog.older ? 44 : 38.5)
+        .padding(.top, dialog.top)
         .padding(.bottom, 28)
         .frame(width: dialog.width)
         .fixedSize(horizontal: false, vertical: true)
         .modifier(DialogSurface(cornerRadius: 16))
+        .environment(\.dialogPalette, dialog.palette)
     }
 
     private var details: some View {
@@ -229,26 +253,26 @@ private struct AppDialogView: View {
             }
             Text(dialog.title)
                 .font(.system(size: 17.5, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Color(dialog.palette.title))
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, dialog.icon == .none ? 0 : dialog.icon == .envelope ? 23.5 : dialog.icon == .application ? 18 : 17.5)
             if !dialog.message.isEmpty {
                 Text(dialog.message)
                     .font(.system(size: 14))
                     .lineSpacing(0.7)
-                    .foregroundStyle(DialogTheme.body)
+                    .foregroundStyle(Color(dialog.palette.body))
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, dialog.older ? 8 : 16)
             }
             if let title = dialog.suppressionTitle, dialog.older {
-                DialogCheckbox(title: title, isOn: $dialog.isSuppressed)
+                DialogCheckbox(title: title, isOn: $dialog.isSuppressed, palette: dialog.palette)
                     .padding(.leading, 1)
                     .padding(.top, 14)
             } else if let title = dialog.suppressionTitle {
                 Toggle(title, isOn: $dialog.isSuppressed)
                     .toggleStyle(.checkbox)
                     .font(.system(size: 13))
-                    .foregroundStyle(DialogTheme.body)
+                    .foregroundStyle(Color(dialog.palette.body))
                     .padding(.top, 18)
             }
         }
@@ -311,12 +335,13 @@ struct ShareEnvelopeIcon: View {
 struct DialogCheckbox: View {
     let title: String
     @Binding var isOn: Bool
+    var palette = DialogPalette.dark
 
     var body: some View {
         Button { isOn.toggle() } label: {
             HStack(spacing: 13) {
                 RoundedRectangle(cornerRadius: 4)
-                    .fill(isOn ? Color(.displayP3, red: 0x39 / 255, green: 0x7C / 255, blue: 0xF7 / 255) : Color(hex: "#2D3243"))
+                    .fill(isOn ? Color(.displayP3, red: 0x39 / 255, green: 0x7C / 255, blue: 0xF7 / 255) : Color(palette.checkboxFill))
                     .frame(width: 16, height: 16)
                     .overlay {
                         if isOn {
@@ -328,7 +353,7 @@ struct DialogCheckbox: View {
                             .stroke(.white, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                         }
                     }
-                Text(title).font(.system(size: 13)).foregroundStyle(Color(hex: "#DBDCDF"))
+                Text(title).font(.system(size: 13)).foregroundStyle(Color(palette.checkboxLabel))
             }
             .contentShape(Rectangle())
         }
@@ -343,11 +368,12 @@ private struct DialogInputField: NSViewRepresentable {
     @Binding var text: String
     let placeholder: String
     let width: CGFloat
+    var ink = NSColor.white
 
     func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
 
     func makeNSView(context: Context) -> DialogInputContainer {
-        let container = DialogInputContainer(placeholder: placeholder, width: width)
+        let container = DialogInputContainer(placeholder: placeholder, width: width, ink: ink)
         container.field.delegate = context.coordinator
         container.field.stringValue = text
         return container
@@ -379,19 +405,19 @@ final class DialogInputContainer: NSView {
     let field = NSTextField()
     private var didAutoFocus = false
 
-    init(placeholder: String, width: CGFloat) {
+    init(placeholder: String, width: CGFloat, ink: NSColor = .white) {
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 37))
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
         field.font = .systemFont(ofSize: 14)
-        field.textColor = .white
+        field.textColor = ink
         field.usesSingleLineMode = true
         field.cell?.isScrollable = true
         field.cell?.wraps = false
         field.placeholderAttributedString = NSAttributedString(
             string: placeholder,
-            attributes: [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor(white: 1, alpha: 0.45)]
+            attributes: [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: ink.withAlphaComponent(0.45)]
         )
         addSubview(field)
     }

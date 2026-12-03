@@ -138,16 +138,16 @@ struct MobileChromeTests {
         #expect(frames.pill.midY == frames.menu.midY)
     }
 
-    /// The bar's controls take the light bar's dark grey ink over a light app or a light page, and
-    /// never over incognito's black bar, the floating home or tab-row buttons, or a dark app's
-    /// drawer.
+    /// The bar's controls take the light bar's dark grey ink over a light page in either appearance
+    /// (a dark page in a light app gives a dark bar, as in jefvel's screenshots), and never over
+    /// incognito's black bar, the floating home or tab-row buttons, or a dark app's drawer.
     @Test func theBarsControlsTakeTheLightChromeOnlyOverALightBar() {
         func light(dark: Bool = false, page: Bool = false, incognito: Bool = false,
                    floats: Bool = false, overDrawer: Bool = false) -> Bool {
             MobileBottomBar.lightChrome(darkMode: dark, pageIsLight: page, incognito: incognito,
                                         floats: floats, overDrawer: overDrawer)
         }
-        #expect(light(), "a light app")
+        #expect(!light(), "a dark page in a light app: the bar is dark")
         #expect(light(page: true), "a light page")
         #expect(light(dark: true, page: true), "a light page in a dark app")
         #expect(!light(dark: true), "a dark page in a dark app")
@@ -167,35 +167,38 @@ struct MobileChromeTests {
         #expect(!MobileBottomBar.pageIsLight(statusBarFill: nil, darkMode: true))
     }
 
-    /// The bar's material: the drawer's while it is out, a thick light one over a light page (not
-    /// in incognito, whose black covers it), the thinnest otherwise.
+    /// The bar's material: the drawer's while it is out (in dark mode its own, matched to jefvel's
+    /// screenshots), a thick light one over a light page (not in incognito, whose black covers
+    /// it), the thinnest otherwise.
     @Test func theBarsMaterialFollowsThePageAndTheDrawer() {
-        #expect(MobileBottomBar.material(drawerShowing: false, pageIsLight: false, incognito: false) == .page)
-        #expect(MobileBottomBar.material(drawerShowing: false, pageIsLight: true, incognito: false) == .lightPage)
-        #expect(MobileBottomBar.material(drawerShowing: false, pageIsLight: true, incognito: true) == .page)
-        #expect(MobileBottomBar.material(drawerShowing: true, pageIsLight: true, incognito: false) == .drawer)
-        #expect(MobileBottomBar.material(drawerShowing: true, pageIsLight: false, incognito: true) == .drawer)
+        typealias Bar = MobileBottomBar
+        #expect(Bar.material(drawerShowing: false, pageIsLight: false, incognito: false, darkMode: false) == .page)
+        #expect(Bar.material(drawerShowing: false, pageIsLight: true, incognito: false, darkMode: false) == .lightPage)
+        #expect(Bar.material(drawerShowing: false, pageIsLight: true, incognito: true, darkMode: false) == .page)
+        #expect(Bar.material(drawerShowing: false, pageIsLight: true, incognito: false, darkMode: true) == .lightPage)
+        #expect(Bar.material(drawerShowing: true, pageIsLight: true, incognito: false, darkMode: false) == .drawer)
+        #expect(Bar.material(drawerShowing: true, pageIsLight: true, incognito: false, darkMode: true) == .darkDrawer)
+        #expect(Bar.material(drawerShowing: true, pageIsLight: false, incognito: false, darkMode: true) == .darkDrawer)
+        #expect(Bar.material(drawerShowing: true, pageIsLight: false, incognito: true, darkMode: true) == .drawer,
+                "incognito's black covers it")
     }
 
-    /// The drawer's address field is frosted and lays a little white over its material, over a
-    /// light page or a dark one but not in incognito, and over the tab switcher one lift
-    /// in either appearance; the page menu's address editor keeps the
-    /// sheet's own field.
-    @Test func theDrawersFieldIsLiftedOverEitherPageAndTheTabRowButNotInIncognito() {
+    /// The drawer's address field looks like the page menu's address capsule over a light page or
+    /// a dark one (asked for on 30 Nov 2026), with the usual grey placeholder; in incognito it is
+    /// the drawer's material alone, and the page menu's address editor keeps the sheet's own field.
+    @Test func theDrawersFieldIsThePageMenusCapsuleButNotInIncognito() {
         typealias Style = MobileSearchSheet.FieldStyle
         #expect(Style(growsFromBar: false, pageIsLight: true) == .standard)
         #expect(Style(growsFromBar: true, pageIsLight: true) == .lightPage)
         #expect(Style(growsFromBar: true, pageIsLight: false) == .darkPage)
-        #expect(Style.standard.whiteLift(incognito: false) == nil && !Style.standard.isFrosted)
-        let light = Style.lightPage.whiteLift(incognito: false) ?? 0, dark = Style.darkPage.whiteLift(incognito: false) ?? 0
-        #expect(light > 0 && light < 0.5 && dark > 0 && dark < 0.5, "a lift, still see-through")
-        #expect(Style.lightPage.whiteLift(incognito: true) == 0 && Style.darkPage.whiteLift(incognito: true) == 0,
+        #expect(Style.lightPage.fill(incognito: false) == .capsule && Style.darkPage.fill(incognito: false) == .capsule)
+        #expect(!Style.lightPage.lightInk(incognito: false), "the capsule's placeholder is the usual grey")
+        #expect(Style.lightPage.fill(incognito: true) == .material && Style.darkPage.fill(incognito: true) == .material,
                 "incognito's field is the material alone")
-        #expect(Style.standard.whiteLift(incognito: true) == nil, "the page menu's field keeps its own")
-        let row = Style.darkPage.whiteLift(incognito: false, overTabRow: true) ?? 0
-        #expect(row == Style.lightPage.whiteLift(incognito: false, overTabRow: true), "the same in either appearance")
-        #expect(row > dark && row < light, "over the tab switcher, between a dark page's and a light page's")
-        #expect(Style.darkPage.whiteLift(incognito: true, overTabRow: true) == 0, "incognito still has none")
+        #expect(Style.lightPage.lightInk(incognito: true) && !Style.darkPage.lightInk(incognito: true),
+                "frosted over a light page, its pale ink as before")
+        #expect(Style.standard.fill(incognito: false) == .sheet && Style.standard.fill(incognito: true) == .sheet,
+                "the page menu's address editor keeps its own")
     }
 
     /// The mic sits left of the incognito mask, clear of it.
@@ -360,15 +363,25 @@ struct MobileNewTabDrawerTests {
         #expect(!MobileNewTabDrawer.keepsDrawerMaterial(floats: true, active: false), "gone, the bar is itself again")
     }
 
-    /// In dark mode the drawer's material takes a faint grey haze so it reads frosted; light mode
-    /// and incognito take none.
-    @Test func theDrawerIsHazedInDarkModeOnly() {
-        let haze = MobileNewTabDrawer.haze(darkMode: true, incognito: false)
-        #expect(haze > 0 && haze < 0.8, "a haze, the blur still showing")
-        #expect(MobileNewTabDrawer.haze(darkMode: false, incognito: false) == 0)
-        #expect(MobileNewTabDrawer.haze(darkMode: true, incognito: true) == 0)
-        let row = MobileNewTabDrawer.haze(darkMode: true, incognito: false, overTabRow: true)
-        #expect(row > 0 && row < haze, "less over the tab switcher")
+    /// The drawer's material takes a haze in either appearance, the blur still showing through it,
+    /// half as much over the tab switcher; incognito takes none.
+    @Test func theDrawerIsHazedButNotInIncognito() {
+        for dark in [true, false] {
+            let haze = MobileNewTabDrawer.haze(darkMode: dark, incognito: false)
+            #expect(haze > 0 && haze < 0.6, "a haze, the blur still showing")
+            #expect(MobileNewTabDrawer.haze(darkMode: dark, incognito: true) == 0)
+            #expect(MobileNewTabDrawer.haze(darkMode: dark, incognito: false, overTabRow: true) == haze / 2,
+                    "less over the tab switcher")
+        }
+    }
+
+    /// The lavender gradient comes in behind a page as the drawer pushes it back, and never under
+    /// the empty home's dots.
+    @Test func theBackdropTurnsLavenderBehindAPagePushedBack() {
+        #expect(MobileNewTabDrawer.backdropGradient(drawerProgress: 0, pageBehind: true) == 0)
+        #expect(MobileNewTabDrawer.backdropGradient(drawerProgress: 0.5, pageBehind: true) == 0.5)
+        #expect(MobileNewTabDrawer.backdropGradient(drawerProgress: 1.2, pageBehind: true) == 1)
+        #expect(MobileNewTabDrawer.backdropGradient(drawerProgress: 1, pageBehind: false) == 0, "the empty home keeps its dots")
     }
 
     @Test func theDrawersListFollowsItsOpenPositionAndTheMenusFollowsItsField() {
@@ -595,6 +608,43 @@ struct MobileTabsTests {
         #expect(document.selected == other.id, "an opener that is gone falls back to the neighbour")
     }
 
+    /// A flick goes to the tab in front in the button, which goes to the row's end, and the page
+    /// flicked from goes just before it, wherever it was: in front in the button, for the next
+    /// flick to come back to (asked for on Nov 29: a, b, c, walked to b, flicked to a, shows b in
+    /// front and c behind).
+    @Test func aPageFlickedFromGoesJustBeforeTheTabFlickedTo() {
+        var document = MobileTabsDocument()
+        let tabs = ["a", "b", "c"].map { Self.tab($0, hoursAgo: 1) }
+        tabs.forEach { document.open($0) }
+        document.walk(to: tabs[1].id, now: Self.start)
+        #expect(document.buttonPreview.map(\.title) == ["a"])
+        document.flick(to: tabs[0].id, now: Self.start)
+        #expect(document.rowTabs.map(\.title) == ["c", "b", "a"])
+        #expect(document.buttonPreview.map(\.title) == ["b", "c"])
+        document.flick(to: tabs[1].id, now: Self.start.addingTimeInterval(1))
+        #expect(document.rowTabs.map(\.title) == ["c", "a", "b"], "from the row's last it stays just before")
+        #expect(document.buttonPreview.map(\.title) == ["a", "c"])
+    }
+
+    /// Closed by a swipe back, the tab on screen hands the screen to the tab to its left in the row, in front in the
+    /// tab button, not to the one on its right; a popup still goes back to its opener, and the row's first tab, with
+    /// nothing to its left, to the tab beside it (asked for on Nov 29).
+    @Test func aTabClosedBySwipingBackShowsTheTabToItsLeft() {
+        var document = MobileTabsDocument()
+        let tabs = ["a", "b", "c", "d"].map { Self.tab($0, hoursAgo: 1) }
+        tabs.forEach { document.open($0) }
+        document.select(tabs[2].id, now: Self.start)
+        document.archive(tabs[2].id, showingLeft: true)
+        #expect(document.selected == tabs[1].id, "b, in front in the button, not d on c's right")
+        document.select(tabs[0].id, now: Self.start)
+        document.archive(tabs[0].id, showingLeft: true)
+        #expect(document.selected == tabs[1].id, "nothing to a's left: the tab beside")
+        let popup = Self.tab("popup", hoursAgo: 0)
+        document.open(popup)
+        document.archive(popup.id, returningTo: tabs[3].id, showingLeft: true)
+        #expect(document.selected == tabs[3].id, "a popup goes back to its opener")
+    }
+
     /// A popup closed from its page hands the screen back to its opener, as putting it away does,
     /// and the tab beside it in the row, which never showed, keeps its place in the tab button's
     /// stack.
@@ -628,23 +678,52 @@ struct MobileTabsTests {
         #expect(MobileArchiveAfter.oneDay.settingValue == "After 1 day")
     }
 
-    /// A flick up on the tab button goes to the tab looked at last, whatever its place in the
-    /// row, and the next flick comes back: Arc Search's toggle between the two newest tabs.
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/537")) func theFlickGoesToTheTabLookedAtLast() {
+    /// A flick up on the tab button goes to the tab in front in the button, to the page's left in
+    /// the row, whichever was looked at last (since 29 Nov 2026; before, the tab looked at last),
+    /// and the next flick comes back: Arc Search's toggle between the two newest tabs.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/537")) func theFlickGoesToTheTabInFrontInTheTabButton() {
         var document = MobileTabsDocument()
         let a = Self.tab("a", hoursAgo: 3), b = Self.tab("b", hoursAgo: 2), c = Self.tab("c", hoursAgo: 1)
         [a, b, c].forEach { document.open($0) }
         #expect(document.previousTab?.title == "b")
-        document.select(a.id, now: Self.start)
-        #expect(document.previousTab?.title == "c", "the row's neighbour is b, but c was on screen last")
-        document.select(c.id, now: Self.start.addingTimeInterval(1))
-        #expect(document.previousTab?.title == "a")
+        document.flick(to: b.id, now: Self.start)
+        #expect(document.previousTab?.title == "c", "the next flick comes back")
+        document.walk(to: c.id, now: Self.start.addingTimeInterval(1))
+        #expect(document.previousTab?.title == "a", "a is in front in the button, though b was on screen last")
+        document.walk(to: a.id, now: Self.start.addingTimeInterval(2))
+        #expect(document.previousTab == nil, "nothing to the row's first tab's left")
+        document.walk(to: b.id, now: Self.start.addingTimeInterval(3))
         // Incognito tabs are not in the row, so a flick never lands on one.
         document.add(Self.tab("secret", hoursAgo: 0, incognito: true))
-        #expect(document.previousTab?.title == "a")
+        #expect(document.previousTab?.title == "c")
         var alone = MobileTabsDocument()
         alone.open(a)
         #expect(alone.previousTab == nil)
+    }
+
+    /// A pinned site picked in the new tab drawer switches to the open tab showing it, unless that is the page on
+    /// screen, which gets a new tab (asked for on 30 Nov 2026).
+    @Test func aPinnedSiteSwitchesToTheOpenTabShowingItButNotToThePageOnScreen() {
+        var document = MobileTabsDocument()
+        var news = Self.tab("news", hoursAgo: 3)
+        news.url = "http://www.news.example/#top"
+        let other = Self.tab("other", hoursAgo: 2), mail = Self.tab("mail", hoursAgo: 1)
+        [news, other, mail].forEach { document.open($0) }
+        #expect(document.tabToSwitchTo(forPinned: "https://news.example", incognito: false)?.id == news.id,
+                "the scheme, www., a trailing slash and the fragment don't count")
+        #expect(document.tabToSwitchTo(forPinned: "https://news.example/today", incognito: false) == nil, "another page of the site")
+        #expect(document.tabToSwitchTo(forPinned: "https://mail.example", incognito: false) == nil, "the page on screen gets a new tab")
+        #expect(document.tabToSwitchTo(forPinned: "https://news.example", incognito: true) == nil, "a private drawer reaches only private tabs")
+
+        var again = Self.tab("news", hoursAgo: 0)
+        again.url = "https://news.example"
+        document.open(again)
+        document.walk(to: other.id, now: Self.start.addingTimeInterval(1))
+        #expect(document.tabToSwitchTo(forPinned: "https://news.example", incognito: false)?.id == again.id,
+                "of two showing it, the one picked last")
+        document.walk(to: again.id, now: Self.start.addingTimeInterval(2))
+        #expect(document.tabToSwitchTo(forPinned: "https://news.example", incognito: false) == nil,
+                "on screen, though another tab shows it too")
     }
 
     @Test func restoringAnArchivedTabShowsIt() {
@@ -694,28 +773,57 @@ struct MobileTabsTests {
         #expect(loaded.selected == nil)
     }
 
-    /// A swipe along the bar walks to the neighbouring tab without picking it: the tab button's
-    /// stack and the flick up keep the tabs last picked, flicked to or opened. The tab walked to
-    /// restarts its archive clock all the same, and the row keeps its order.
+    /// A swipe along the bar walks to the neighbouring tab without picking it: the tab walked to
+    /// restarts its archive clock, keeps when it was last picked, and the row keeps its order.
     @Test func aSwipeAlongTheBarLeavesTheStackAsItWas() {
         var document = MobileTabsDocument()
         let a = Self.tab("a", hoursAgo: 3), b = Self.tab("b", hoursAgo: 2), c = Self.tab("c", hoursAgo: 1)
         [a, b, c].forEach { document.open($0) }
+        let picked = document.tabs.first { $0.id == b.id }?.lastPicked
         document.walk(to: b.id, now: Self.start)
         document.walk(to: a.id, now: Self.start.addingTimeInterval(1))
         #expect(document.selected == a.id)
-        #expect(document.tabsBehindCurrent.map(\.title) == ["c", "b"], "b was only walked past")
-        #expect(document.previousTab?.title == "c")
+        #expect(document.tabs.first { $0.id == b.id }?.lastPicked == picked, "b was only walked past")
+        #expect(document.previousTab == nil, "the flick goes to the tab in front in the button: none left of a")
         #expect(document.tabs.first { $0.id == b.id }?.lastActive == Self.start, "its archive clock restarted")
         #expect(document.rowTabs.map(\.title) == ["a", "b", "c"])
-        // Picked, a tab leads the stack, and the one it was picked from comes next: the flick
-        // back returns to the tab walked to, not one walked past.
-        document.bringToFront(c.id, now: Self.start.addingTimeInterval(2))
-        #expect(document.tabsBehindCurrent.map(\.title) == ["a", "b"])
-        // A new tab is picked as it opens.
-        document.walk(to: b.id, now: Self.start.addingTimeInterval(3))
-        document.open(MobileTab(url: "https://d.example", title: "d", lastActive: Self.start.addingTimeInterval(4)))
-        #expect(document.tabsBehindCurrent.map(\.title) == ["b", "c", "a"])
+    }
+
+    /// The tab button previews the two tabs to the page's left in the switcher, nearest first,
+    /// however they were last looked at: walked to along the bar, picked, or flicked to.
+    @Test func theButtonPreviewsTheTwoTabsLeftOfThePage() {
+        var document = MobileTabsDocument()
+        let tabs = ["a", "b", "c", "d"].map { Self.tab($0, hoursAgo: 1) }
+        tabs.forEach { document.open($0) }
+        #expect(document.buttonPreview.map(\.title) == ["c", "b"])
+        document.walk(to: tabs[2].id, now: Self.start)
+        #expect(document.buttonPreview.map(\.title) == ["b", "a"], "not d, looked at last")
+        document.walk(to: tabs[1].id, now: Self.start.addingTimeInterval(1))
+        #expect(document.buttonPreview.map(\.title) == ["a"])
+        document.walk(to: tabs[0].id, now: Self.start.addingTimeInterval(2))
+        #expect(document.buttonPreview.isEmpty, "nothing to the first tab's left")
+        document.bringToFront(tabs[1].id, now: Self.start.addingTimeInterval(3))
+        #expect(document.rowTabs.map(\.title) == ["a", "c", "d", "b"])
+        #expect(document.buttonPreview.map(\.title) == ["d", "c"])
+        document.selected = nil
+        #expect(document.buttonPreview.map(\.title) == ["b", "d"], "no page: the row's newest")
+    }
+
+    /// A swipe along the bar goes to the tab beside the page in the row, the switcher's order:
+    /// none past either end, and none for a page that isn't in the row.
+    @Test func theTabBesideIsTheRowsNeighbour() {
+        var document = MobileTabsDocument()
+        let tabs = ["a", "b", "c"].map { Self.tab($0, hoursAgo: 1) }
+        tabs.forEach { document.open($0) }
+        document.walk(to: tabs[1].id, now: Self.start)
+        #expect(document.rowTab(beside: -1)?.title == "a")
+        #expect(document.rowTab(beside: 1)?.title == "c")
+        #expect(document.rowTab(beside: -2) == nil)
+        document.walk(to: tabs[0].id, now: Self.start)
+        #expect(document.rowTab(beside: -1) == nil)
+        document.add(Self.tab("secret", hoursAgo: 0, incognito: true))
+        document.selected = document.tabs.last?.id
+        #expect(document.rowTab(beside: -1) == nil, "a private page isn't in the row")
     }
 
     /// The tab row opens focused on the card behind the page, to its left, when the page is the
@@ -736,20 +844,6 @@ struct MobileTabsTests {
         document.tabs = [tabs[0]]
         document.selected = tabs[0].id
         #expect(document.switcherFocus?.id == tabs[0].id, "one tab focuses itself")
-    }
-
-    /// The tab button previews the two tabs behind the page, never the page itself: the previous
-    /// tab on top and the tab behind it underneath.
-    @Test func theButtonPreviewsTheTwoTabsBehindThePage() {
-        let tabs = (1...4).map { Self.tab("\($0)", hoursAgo: Double($0)) }
-        let document = MobileTabsDocument(tabs: tabs, selected: tabs[1].id)
-        #expect(document.tabsBehindCurrent.map(\.title) == ["1", "3", "4"])
-        #expect(document.previousTab?.title == "1")
-        #expect(!document.tabsBehindCurrent.contains { $0.id == tabs[1].id }, "the page itself is left out")
-        let tied = ["a", "b", "c"].map { Self.tab($0, hoursAgo: 1) }
-        let even = MobileTabsDocument(tabs: tied, selected: tied[0].id)
-        #expect(even.tabsBehindCurrent.map(\.title) == ["c", "b"], "ties go to the newer tab in the row")
-        #expect(even.previousTab?.title == "c")
     }
 }
 
@@ -1205,6 +1299,20 @@ struct MobileTabRowTests {
 }
 
 struct MobilePageMenuTests {
+    /// The capsule grows out of the plus and folds back into it, measured from the menu's top: wholly the plus at 0,
+    /// wholly itself at 1, the plus's glyph and the capsule's controls never in together (asked for on 30 Nov 2026).
+    @Test func theAddressCapsuleFoldsIntoThePlus() {
+        let home = CGRect(x: 16, y: 16, width: 361, height: 48), pill = CGRect(x: 140, y: 8, width: 113, height: 40)
+        let closed = MobilePageMenu.capsuleFold(home: home, pill: pill, morph: 0)
+        #expect(closed == .init(frame: pill, controls: 0, plus: 1))
+        #expect(MobilePageMenu.capsuleFold(home: home, pill: pill, morph: 1) == .init(frame: home, controls: 1, plus: 0))
+        let half = MobilePageMenu.capsuleFold(home: home, pill: pill, morph: 0.5)
+        #expect(half.frame == CGRect(x: 78, y: 12, width: 237, height: 44))
+        #expect(half.controls == 0 && half.plus == 0, "neither drawn squeezed into the other's shape")
+        #expect(MobilePageMenu.capsuleFold(home: home, pill: pill, morph: 0.75).controls == 0.5)
+        #expect(MobilePageMenu.capsuleFold(home: home, pill: pill, morph: -0.2) == closed, "a spring's overshoot stays the plus")
+    }
+
     /// Victor's recording of Arc Search 1.49 on an iPhone 16 Pro Max (440 × 956 pt): the closed
     /// menu's sheet starts at 508 pt with the recording's 85.6 × 88.7 tiles. Square tiles with
     /// slightly less horizontal padding (Victor's call) put it at 508.0 pt. The address capsule
@@ -1317,19 +1425,6 @@ struct MobileSwipeTests {
         #expect(MobileSwipe.direction(translation: 60, velocity: 900, width: 393) == 1)
         #expect(MobileSwipe.direction(translation: 60, velocity: -900, width: 393) == 0)
         #expect(MobileSwipe.direction(translation: 10, velocity: 2000, width: 393) == 0)
-    }
-
-    @Test func theBarSwipeMovesAlongTheTabRow() {
-        #expect(MobileSwipe.tabStep(translation: 200, velocity: 0, width: 393, hasOlder: true, hasNewer: true) == -1)
-        #expect(MobileSwipe.tabStep(translation: -200, velocity: 0, width: 393, hasOlder: true, hasNewer: true) == 1)
-        #expect(MobileSwipe.tabStep(translation: 200, velocity: 0, width: 393, hasOlder: false, hasNewer: true) == 0)
-    }
-
-    /// The neighbouring tab rides a screen and a gap beside the page, on the side it comes in from.
-    @Test func theNeighbouringTabSitsAScreenAndAGapAway() {
-        #expect(MobileSwipe.neighbourOffset(step: 1, width: 393) == 393 + MobileSwipe.tabGap)
-        #expect(MobileSwipe.neighbourOffset(step: -1, width: 393) == -(393 + MobileSwipe.tabGap))
-        #expect(MobileSwipe.neighbourOffset(step: 0, width: 393) == 0)
     }
 
     /// Arc Search: back on a tab's first page archives the tab; the opposite swipe reopens it.
@@ -1445,17 +1540,21 @@ struct MobileSwipeTests {
     }
 
     /// Arc Search 1.49 (the reporter's recording): a drag up from the "+" pill pulls the search
-    /// sheet out under the finger, and it opens once let go far enough up or flicked.
+    /// sheet out under the finger, and it opens once let go far enough up or flicked. Since 30 Nov
+    /// 2026 the rest of the bar right of the tab button's zone pulls it out as well.
     @Test(.bug("https://github.com/VictorKildahl/cra/issues/623")) func aDragUpFromThePillPullsTheSearchSheetOut() {
         let size = CGSize(width: 393, height: 852)
         let frames = MobileBottomBar.frames(in: size, safeBottom: 34)
         let zone = MobileBottomBar.searchPullZone(in: size, safeBottom: 34)
         #expect(zone.contains(frames.pill.insetBy(dx: -6, dy: -6)), "the pill and its slop")
-        #expect(!zone.intersects(MobileBottomBar.previousTabZone(in: size, safeBottom: 34)), "the tab button keeps its flick")
-        #expect(!zone.intersects(frames.menu), "and the menu button its own")
+        let previousZone = MobileBottomBar.previousTabZone(in: size, safeBottom: 34)
+        #expect(zone.minX == previousZone.maxX, "the zones share their edge exactly")
+        #expect(zone.intersection(previousZone).isEmpty, "the tab button keeps its flick")
+        #expect(zone.contains(frames.menu), "the menu button as well (since 30 Nov 2026)")
+        #expect(zone.contains(CGPoint(x: 392, y: frames.pill.midY)), "to the screen's right edge")
         #expect(zone.contains(CGPoint(x: 196, y: 850)), "down to the screen's edge")
         #expect(!zone.contains(CGPoint(x: 196, y: frames.bar.minY - 1)), "not the page above the bar")
-        #expect(!zone.contains(CGPoint(x: 275, y: frames.pill.midY)), "the bar between the pill and the menu drags the tab row")
+        #expect(zone.contains(CGPoint(x: 275, y: frames.pill.midY)), "and the bar between the pill and the menu")
 
         func drag(_ vx: CGFloat, _ vy: CGFloat, onPill: Bool = true) -> MobileSwipe.BarDrag {
             MobileSwipe.barDrag(velocity: CGPoint(x: vx, y: vy), startsInPreviousTabZone: false, hasPreviousTab: true,
@@ -1464,7 +1563,7 @@ struct MobileSwipeTests {
         #expect(drag(0, -800) == .searchSheet)
         #expect(drag(300, -500) == .searchSheet, "leaning a little")
         #expect(drag(800, -200) == .neighbour, "along the bar from the pill still changes tab")
-        #expect(drag(0, -800, onPill: false) == .tabRow, "from beside the pill the row opens")
+        #expect(drag(0, -800, onPill: false) == .tabRow, "outside it, from the tab button's zone with no tab to flick to")
 
         #expect(MobileSwipe.searchPullProgress(dragUp: 0) == 0)
         #expect(MobileSwipe.searchPullProgress(dragUp: 130) == 0.5)
@@ -2790,7 +2889,8 @@ struct MobileAITests {
     }
 }
 
-/// Arc Search's recent tabs under the empty field (#591): the phone's and the Mac's, newest first.
+/// Under Arc Search's empty search field (#591): the Mac's pinned tabs, then the phone's recently closed ones,
+/// never its open tabs (jefvel's look at Arc Search, PR #910).
 struct MobileRecentTabsTests {
     static func mac(_ url: String, _ title: String, _ date: Double?) -> SidebarItem {
         var item = SidebarItem.tab(url, title: title, parent: nil)
@@ -2801,53 +2901,65 @@ struct MobileRecentTabsTests {
         return item
     }
 
-    /// A one-Space sidebar with `today` in its Today list.
-    static func sidebar(today: [SidebarItem]) -> SidebarDocument {
+    /// A one-Space sidebar with `pinned` in its Pinned list and `today` in its Today list.
+    static func sidebar(pinned: [SidebarItem] = [], today: [SidebarItem] = []) -> SidebarDocument {
         var document = SidebarDocument.fresh()
-        let container = document.spaces[0].todayContainerID
-        document.items += today
-        if let index = document.items.firstIndex(where: { $0.id == container }) { document.items[index].children = today.map(\.id) }
+        document.items += pinned + today
+        for (container, children) in [(document.spaces[0].pinnedContainerID, pinned), (document.spaces[0].todayContainerID, today)] {
+            if let index = document.items.firstIndex(where: { $0.id == container }) { document.items[index].children = children.map(\.id) }
+        }
         return document
     }
 
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/591")) func mergesAndFiltersRecentTabs() {
-        let selected = MobileTab(url: "https://selected.example", title: "Selected", lastActive: Date(timeIntervalSince1970: 5))
-        let phone = MobileTab(url: "https://phone.example", title: "Phone", lastActive: Date(timeIntervalSince1970: 4))
-        let privateTab = MobileTab(url: "https://private.example", lastActive: Date(timeIntervalSince1970: 9), isIncognito: true)
-        let mac = Self.mac
-        var renamed = mac("https://rename.example", "Saved", 8)
-        renamed.title = "Renamed"
-        let document = Self.sidebar(today: [renamed, mac("https://saved.example", "Saved", 7), mac("https://host.example/path", "", 6),
-                                            mac("https://host.example/path", "Old", 1), mac(selected.url, "Selected duplicate", 20),
-                                            mac(phone.url, "Phone duplicate", 19), mac("https://undated.example", "Undated", nil),
-                                            mac("", "Empty", 21)])
-        let rows = MobileRecentTabs.rows(phone: [selected, phone, privateTab], selected: selected.id, mac: document, limit: 10)
-        #expect(rows.map(\.title) == ["Renamed", "Saved", "host.example", "Phone"])
-        #expect(rows.last?.source == .phone(phone.id))
-        #expect(rows.first?.source == .mac)
-        #expect(MobileRecentTabs.rows(phone: [selected, phone], selected: selected.id, mac: document, limit: 2).count == 2)
-        #expect(MobileRecentTabs.rows(phone: [selected, phone], selected: selected.id, mac: nil).map(\.title) == ["Phone"])
+    static func tab(_ url: String, _ title: String, _ date: Double, incognito: Bool = false) -> MobileTab {
+        MobileTab(url: url, title: title, lastActive: Date(timeIntervalSince1970: date), isIncognito: incognito)
     }
 
-    /// The same page in another form (scheme, "www.", trailing slash, fragment) is one row, the
-    /// phone's when the phone has it. An incognito tab is no tab here, so it hides nothing.
+    /// The Mac's pinned tabs lead, the most recently used first and the never-used ones after them in the
+    /// sidebar's order; closed phone tabs fill the rest. The phone's open tabs, the Mac's Today tabs and a
+    /// closed page that is open again are left out.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/591")) func pinnedTabsComeFirstThenClosedOnes() {
+        let document = Self.sidebar(pinned: [Self.mac("https://old.example", "Old pin", 3), Self.mac("https://never.example", "Never used", nil),
+                                             Self.mac("https://new.example", "New pin", 8), Self.mac("https://also.example", "Also never", nil),
+                                             Self.mac("", "Empty", 9)],
+                                    today: [Self.mac("https://today.example", "Today tab", 20)])
+        let open = [Self.tab("https://open.example", "Open", 30)]
+        let archived = [Self.tab("https://older.example", "Closed earlier", 4), Self.tab("https://closed.example", "Closed", 6),
+                        Self.tab("https://www.open.example/", "Open again", 10)]
+        let rows = MobileRecentTabs.rows(open: open, archived: archived, mac: document, limit: 10)
+        #expect(rows.map(\.title) == ["New pin", "Old pin", "Never used", "Also never", "Closed", "Closed earlier"])
+        #expect(rows.prefix(4).allSatisfy { $0.source == .mac })
+        #expect(rows[4].source == .closed(archived[1].id))
+    }
+
+    /// Enough pinned tabs fill the list on their own (Arc Search with five or six of them showed only those).
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/591")) func manyPinnedTabsFillTheListAlone() {
+        let document = Self.sidebar(pinned: (1...6).map { Self.mac("https://pin\($0).example", "Pin \($0)", Double($0)) })
+        let rows = MobileRecentTabs.rows(open: [], archived: [Self.tab("https://closed.example", "Closed", 99)], mac: document)
+        #expect(rows.count == MobileSearchSheet.visibleRows)
+        #expect(rows.allSatisfy { $0.source == .mac })
+        #expect(rows.first?.title == "Pin 6")
+    }
+
+    /// The phone's open tabs are in the tab switcher already: on their own they make no rows.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/591")) func theOpenTabsNeverShow() {
+        let open = [Self.tab("https://a.example", "A", 1), Self.tab("https://b.example", "B", 2)]
+        #expect(MobileRecentTabs.rows(open: open, archived: [], mac: nil, limit: 10).isEmpty)
+        #expect(MobileRecentTabs.rows(open: open, archived: [Self.tab("https://c.example", "C", 3, incognito: true)], mac: nil).isEmpty)
+    }
+
+    /// The same page in another form (scheme, "www.", trailing slash, fragment) is one row, the Mac's pin.
     @Test(.bug("https://github.com/VictorKildahl/cra/issues/591")) func aPageListedTwiceShowsOnce() {
-        let phone = MobileTab(url: "https://www.news.example/story/", title: "Story", lastActive: Date(timeIntervalSince1970: 1))
-        let privateTab = MobileTab(url: "https://secret.example/", lastActive: Date(timeIntervalSince1970: 2), isIncognito: true)
-        let document = Self.sidebar(today: [Self.mac("http://news.example/story#comments", "Story on the Mac", 9),
-                                            Self.mac("https://docs.example/a", "Doc", 8), Self.mac("https://www.docs.example/a/", "Doc again", 7),
-                                            Self.mac("https://secret.example", "Secret on the Mac", 6),
-                                            Self.mac("https://docs.example/a?page=2", "Doc page 2", 5)])
-        let rows = MobileRecentTabs.rows(phone: [phone, privateTab], selected: nil, mac: document, limit: 10)
-        #expect(rows.map(\.title) == ["Doc", "Secret on the Mac", "Doc page 2", "Story"])
-        #expect(rows.last?.source == .phone(phone.id))
+        let document = Self.sidebar(pinned: [Self.mac("http://docs.example/a#top", "Doc pinned", 2), Self.mac("https://www.docs.example/a/", "Doc again", 1)])
+        let archived = [Self.tab("https://docs.example/a", "Doc closed", 5), Self.tab("https://docs.example/a?page=2", "Doc page 2", 4)]
+        let rows = MobileRecentTabs.rows(open: [], archived: archived, mac: document, limit: 10)
+        #expect(rows.map(\.title) == ["Doc pinned", "Doc page 2"])
     }
 
-    /// Arc Sync brought the Mac's Spaces over (pinned tabs, folders, Today) but never its
-    /// favorites (ATH3): a Mac favorite isn't a recent tab, and neither is a blank window's tab.
-    /// Tabs inside folders and splits are.
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/591")) func macTabsComeFromItsSyncedSpaces() {
-        var document = Self.sidebar(today: [Self.mac("https://today.example", "Today", 1)])
+    /// Pinned tabs inside folders and splits count; favorites (Arc Sync never brought them) and a blank
+    /// window's tabs don't.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/591")) func macTabsComeFromItsSyncedPinnedTabs() {
+        var document = Self.sidebar(today: [Self.mac("https://today.example", "Today", 9)])
         var space = document.spaces[0]
         var folder = SidebarItem.folder("Work", parent: space.pinnedContainerID)
         let inFolder = Self.mac("https://folder.example", "In a folder", 4)
@@ -2860,11 +2972,11 @@ struct MobileRecentTabsTests {
         for (container, children) in [(space.pinnedContainerID, [folder.id, split.id]), (space.favoritesContainerID, [favorite.id])] {
             if let index = document.items.firstIndex(where: { $0.id == container }) { document.items[index].children = children }
         }
-        #expect(MobileRecentTabs.rows(phone: [], selected: nil, mac: document, limit: 10).map(\.title) == ["In a folder", "In a split", "Today"])
+        #expect(MobileRecentTabs.rows(open: [], archived: [], mac: document, limit: 10).map(\.title) == ["In a folder", "In a split"])
 
         space.standaloneWindowID = UUID()
         document.spaces[0] = space
-        #expect(MobileRecentTabs.rows(phone: [], selected: nil, mac: document).isEmpty)
+        #expect(MobileRecentTabs.rows(open: [], archived: [], mac: document).isEmpty)
     }
 
     /// The sidebar comes from another device: a folder listed inside itself still ends, and its
@@ -2873,8 +2985,9 @@ struct MobileRecentTabsTests {
         var folder = SidebarItem.folder("Loop", parent: nil)
         let inFolder = Self.mac("https://loop.example", "In the loop", 1)
         folder.children = [folder.id, inFolder.id]
-        let document = Self.sidebar(today: [folder, inFolder])
-        #expect(MobileRecentTabs.rows(phone: [], selected: nil, mac: document, limit: 10).map(\.title) == ["In the loop"])
+        var document = Self.sidebar(pinned: [folder])
+        document.items.append(inFolder)
+        #expect(MobileRecentTabs.rows(open: [], archived: [], mac: document, limit: 10).map(\.title) == ["In the loop"])
     }
 }
 

@@ -20,6 +20,9 @@ final class ExtensionStore {
         /// The action's manifest icon at 16 pt, with the files for 1x and 2x screens: its
         /// default_icon, else the extension's icons, as Chrome's toolbar picks it.
         var icon: NSImage?
+        /// The logo Settings ▸ Extensions shows before the name: the manifest's icons at 32 pt, as chrome://extensions
+        /// shows them, else the action's.
+        var logo: NSImage?
         /// action / browser_action / page_action default_popup, relative to the folder.
         var popupPath: String?
         /// options_ui.page or options_page, relative to the folder.
@@ -796,6 +799,7 @@ final class ExtensionStore {
                      extensionID: extensionID ?? chromiumID(key: m.key, folder: dir),
                      icon: m.actionIcons.flatMap { ExtensionImporter.icon(manifest: ["icons": $0], folder: dir, points: 16) }
                         ?? ExtensionImporter.icon(manifest: ["icons": m.icons], folder: dir, points: 16),
+                     logo: ExtensionImporter.icon(ExtensionIcons.logo(manifest: m.icons, action: m.actionIcons), folder: dir, points: ExtensionIcons.settingsPoints),
                      popupPath: m.popupPath, optionsPath: m.optionsPath)
     }
 

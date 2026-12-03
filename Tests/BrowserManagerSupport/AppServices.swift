@@ -146,7 +146,17 @@ enum TestRoot { case today }
     func rootContainer(of: UUID) -> TestRoot? { nil }
     /// The slot below a link's source tab (#532); CraCore's LinkTabPlacementTests pin where it is.
     struct LinkSlot { let parent: UUID; let index: Int }
-    func linkTabSlot(below source: UUID, afterEarlierLinks: Bool) -> LinkSlot? { nil }
+    /// The slots asked for, in order, each answered with `linkSlot` (nil: where new tabs go).
+    var linkSlotRequests: [(source: UUID, afterEarlierLinks: Bool)] = []
+    var linkSlot: LinkSlot?
+    /// Settings ▸ Links ▸ "Group links you ⌘-click" (#999) is off in these tests: no link is grouped.
+    func linkGroupSlot(for source: UUID) -> LinkSlot? { nil }
+    func linkOpenedUngrouped(_ tab: UUID, from source: UUID) {}
+
+    func linkTabSlot(below source: UUID, afterEarlierLinks: Bool) -> LinkSlot? {
+        linkSlotRequests.append((source, afterEarlierLinks))
+        return linkSlot
+    }
     func updateTab(_ id: UUID, url: String? = nil, title: String? = nil) {
         if let url { items[id]?.tab?.url = url }
         if let title { items[id]?.tab?.savedTitle = title }
@@ -156,6 +166,9 @@ enum TestRoot { case today }
     /// The URLs a finished load counted as visits, in order.
     var visits: [String] = []
     func recordVisit(url: String, title: String, profile: UUID?) { visits.append(url) }
+    /// The titles a page set while it loaded or just after, by the visit they went to (HistoryTitle, PR #1029).
+    var retitled: [(url: String, title: String)] = []
+    func retitleVisit(url: String, title: String) { retitled.append((url, title)) }
     func clearHistory(_ range: BrowsingDataClear.Range) {}
     /// The tabs selected, in order (Picture in Picture's Back to Tab selects; Minimize doesn't),
     /// and the space each selection asked for (#843).
@@ -193,6 +206,8 @@ enum TestRoot { case today }
         selectedTabPerSpace[sid] = id
         movedTabs.append((id, sid, true))
     }
+    /// Where each tab was created: the parent and index it was given (nil, nil: where new tabs go).
+    var createdAt: [UUID: (parent: UUID?, index: Int?)] = [:]
     @discardableResult
     func createTab(url: String, in space: UUID? = nil, select: Bool = false,
                    parent: UUID? = nil, index: Int? = nil, window: UUID? = nil, referrer: UUID? = nil) -> TestItem {
@@ -201,6 +216,7 @@ enum TestRoot { case today }
         let previous = selectedTabPerSpace[sid]
         let item = TestItem(id: UUID(), tab: TestTab(url: url, activeTabBeforeCreationID: previous))
         items[item.id] = item
+        createdAt[item.id] = (parent, index)
         itemSpaces[item.id] = sid
         if select {
             focusedSpace = sid
@@ -208,10 +224,20 @@ enum TestRoot { case today }
         }
         return item
     }
-    /// CraCore's PeekTabs.openLinkTab, without the Today placement (these tests don't read it).
+    /// CraCore's PeekTabs.openLinkTab: the harness observes the slot requested by the browser.
     func openLinkTab(_ url: String, from source: UUID?, inBackground background: Bool, window: UUID? = nil,
                      afterEarlierLinks: Bool? = nil, sourceSpace: UUID? = nil) -> TestItem {
-        createTab(url: url, in: sourceSpace ?? source.flatMap { spaceID(ofItem: $0) }, select: !background, window: window)
+        let space = sourceSpace ?? source.flatMap { spaceID(ofItem: $0) }
+        let grouped = background && !isStandalone(window: window) && !isStandalone(space: space)
+            ? source.flatMap { linkGroupSlot(for: $0) } : nil
+        let slot = grouped ?? source.flatMap {
+            linkTabSlot(below: $0, afterEarlierLinks: afterEarlierLinks ?? (background && settings.backgroundTabsBelowCurrent))
+        }
+        let tab = createTab(url: url, in: space, select: !background, parent: slot?.parent, index: slot?.index, window: window, referrer: source)
+        if background, !isStandalone(window: window), !isStandalone(space: space), grouped == nil, let source {
+            linkOpenedUngrouped(tab.id, from: source)
+        }
+        return tab
     }
 }
 typealias AppSettings = SidebarStore.Settings

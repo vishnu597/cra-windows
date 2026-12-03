@@ -373,6 +373,8 @@ CRA_EXPORT @interface CraBrowser : NSObject
 - (void)closeDevTools;
 - (double)zoomLevel;
 - (void)setZoomLevel:(double)level;
+/// Chrome's own zoom bubble is up over the page (it never should be: Cra shows its zoom toast, #964).
+- (BOOL)chromeZoomBubbleShowing;
 /// A fresh generation restarts native Find; next/previous keep the same generation.
 - (void)findText:(NSString *)text forward:(BOOL)forward matchCase:(BOOL)matchCase findNext:(BOOL)findNext
     generation:(NSUUID *)generation quote:(BOOL)quote;
@@ -765,5 +767,12 @@ CRA_EXPORT @interface CraApplication : CRA_APPLICATION_SUPERCLASS
 /// through (a background test copy counts them, then refuses them all).
 @property (class, readonly) NSInteger backgroundActivations;
 @end
+
+/// `[parent addChildWindow:child ordered:place]` and `[child orderFront:nil]`, with an Objective-C exception AppKit
+/// raises while it orders the windows caught: on a macOS 27.0 beta a remote view threw there as Cra's Picture in
+/// Picture overlay went on, and Cra quit (crash-pip-attach-exception). Swift can't catch it. Returns the exception's
+/// name and reason, or nil when nothing threw. Implemented next to each engine's bridge (ChromiumEngine.m, CraCEF.mm).
+FOUNDATION_EXTERN NSString *_Nullable CraAttachChildWindow(NSWindow *parent, NSWindow *child, NSWindowOrderingMode place)
+    NS_SWIFT_NAME(craAttachChildWindow(_:_:ordered:));
 
 NS_ASSUME_NONNULL_END

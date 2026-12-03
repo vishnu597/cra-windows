@@ -119,7 +119,7 @@ enum BlankHeader {
 }
 
 final class SpaceHeaderView: NSView, NSTextFieldDelegate {
-    private let spaceID: UUID
+    let spaceID: UUID
     private let store: SidebarStore
     private let ui: SidebarUIState
     private let actions: SidebarActions
@@ -149,6 +149,12 @@ final class SpaceHeaderView: NSView, NSTextFieldDelegate {
     private var hovering = false { didSet { if hovering != oldValue { refresh() } } }
     /// Arc keeps the hover look while the space menu is open.
     private var menuOpen = false { didSet { if menuOpen != oldValue { refresh() } } }
+    /// A Today tab is dragged over the name of a collapsed pinned section, and the tab let go here is pinned (#1014,
+    /// CollapsedPinnedDrop). Arc 1.17x (offline copy, real drag, 30 Nov 2026) lights a band the header's height across
+    /// the whole sidebar, edge to edge with square corners, lighter than the sidebar (+24/+24/+20 on a light yellow
+    /// theme), the chevron showing and the ••• hidden, in place of the hover's rounded fill.
+    private var dropTargeted = false { didSet { if dropTargeted != oldValue { refresh() } } }
+    private let dropBand = CALayer()
     private var collapsed = false
     private var colors = SidebarColors()
     private var syncQueued = false
@@ -176,6 +182,13 @@ final class SpaceHeaderView: NSView, NSTextFieldDelegate {
         moveToPill.layer?.cornerRadius = 8
         moveToPill.isHidden = true
         for v in [emoji, symbol, title, chevronBox, more, done, moveToPill, moveTo] { addSubview(v) }
+        dropBand.actions = ["bounds": NSNull(), "position": NSNull(), "backgroundColor": NSNull(), "hidden": NSNull()]
+        dropBand.isHidden = true
+        layer?.insertSublayer(dropBand, at: 0)
+        // The band reaches past the header's 8 pt insets to the column's edges.
+        clipsToBounds = false
+        layer?.masksToBounds = false
+        registerForDraggedTypes([.craSidebarItem])
         sync()
     }
 
@@ -212,7 +225,6 @@ final class SpaceHeaderView: NSView, NSTextFieldDelegate {
             colors = SidebarColors(space.theme.palette)
             collapsed = store.isPinnedCollapsed(spaceID)
             hide = store.hidesSpaceHeader(spaceID)
-            _ = ui.renamingSpaceID
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, !self.syncQueued else { return }
@@ -226,24 +238,10 @@ final class SpaceHeaderView: NSView, NSTextFieldDelegate {
             isHidden = hide
             onHiddenChange?()
         }
-        takeRenameRequest()
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        takeRenameRequest()
-    }
-
-    /// Rename Space… from the dock's menu (#339) renames here, once this header is in the window:
-    /// a space that wasn't open gets its column only after the switch.
-    private func takeRenameRequest() {
-        guard ui.renamingSpaceID == spaceID, window != nil else { return }
-        ui.renamingSpaceID = nil
-        if !isHidden { beginRename() }
     }
 
     private func refresh() {
-        let lit = hovering || menuOpen || renameField != nil
+        let lit = hovering || menuOpen || renameField != nil || dropTargeted
         title.textColor = colors.sectionTitle
         done.textColor = colors.textTertiary
         chevron.contentTintColor = colors.textSecondary
@@ -255,7 +253,7 @@ final class SpaceHeaderView: NSView, NSTextFieldDelegate {
         symbol.alphaValue = showsChevron ? 0 : 1
         symbol.contentTintColor = colors.textSecondary
         more.colors = colors
-        more.isHidden = !lit || renameField != nil || blank
+        more.isHidden = !lit || renameField != nil || blank || dropTargeted
         done.isHidden = renameField == nil
         moveTo.textColor = colors.textTertiary
         moveTo.isHidden = !blank || !(columnHovering || hovering || menuOpen)
@@ -269,7 +267,11 @@ final class SpaceHeaderView: NSView, NSTextFieldDelegate {
         }
         // Arc's dark header fill is white 0.10, a little lighter than its rows' (1 Nov).
         let fill = colors.isDark ? NSColor.white.withAlphaComponent(0.1) : colors.hoverFill
-        layer?.backgroundColor = (lit ? fill : .clear).cgColor
+        layer?.backgroundColor = (lit && !dropTargeted ? fill : .clear).cgColor
+        // The drop band: white 0.32 measured on a light theme; dark themes weren't measured (Cra's hover white 0.1 there).
+        dropBand.isHidden = !dropTargeted
+        if dropTargeted { placeDropBand() }
+        dropBand.backgroundColor = NSColor.white.withAlphaComponent(colors.isDark ? 0.1 : 0.32).cgColor
         needsLayout = true
     }
 
@@ -314,6 +316,52 @@ final class SpaceHeaderView: NSView, NSTextFieldDelegate {
         let tw = min(ceil(title.attributedStringValue.size().width), max(0, end - x))
         title.frame = NSRect(x: x - SidebarText.inset, y: (h - th) / 2, width: tw + 2 * SidebarText.inset, height: th)
         renameField?.frame = NSRect(x: x - SidebarText.inset, y: (h - th) / 2, width: max(0, end - x) + 2 * SidebarText.inset, height: th)
+        placeDropBand()
+    }
+
+    // MARK: Drop on the name (#1014)
+
+    /// The rows a drag of `id` pins when let go on this name, or nil when the name doesn't take it: the pinned tabs
+    /// collapsed, and a Today tab (with the other picks) of this space dragged (CollapsedPinnedDrop).
+    func dropRows(for id: UUID) -> [UUID]? {
+        let section: CollapsedPinnedDrop.Section? = store.item(id) == nil ? nil
+            : store.isFavorite(id) ? .favorites : store.isPinned(id) ? .pinned : .today
+        guard CollapsedPinnedDrop.accepts(pinnedCollapsed: collapsed, blankWindow: blank, dragged: section,
+                                          sameSpace: store.spaceID(ofItem: id) == spaceID) else { return nil }
+        return ui.group(for: id, in: store)
+    }
+
+    /// Pins the dropped rows; the section stays collapsed.
+    func pinDropped(_ rows: [UUID]) {
+        store.pinDropped(rows, in: spaceID)
+        CraLog.note("space name drop: pinned \(rows.count), collapsed=\(store.isPinnedCollapsed(spaceID) ? 1 : 0)")
+    }
+
+    private func dropRows(_ info: NSDraggingInfo) -> [UUID]? {
+        guard let data = info.draggingPasteboard.data(forType: .craSidebarItem),
+              let id = (try? JSONDecoder().decode(SidebarDragItem.self, from: data))?.id else { return nil }
+        return dropRows(for: id)
+    }
+
+    private func dropOperation(_ info: NSDraggingInfo) -> NSDragOperation {
+        dropTargeted = dropRows(info) != nil
+        return dropTargeted ? .move : []
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { dropOperation(sender) }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { dropOperation(sender) }
+    override func draggingExited(_ sender: NSDraggingInfo?) { dropTargeted = false }
+    override func draggingEnded(_ sender: NSDraggingInfo) { dropTargeted = false }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        dropTargeted = false
+        guard let rows = dropRows(sender) else { return false }
+        pinDropped(rows)
+        return true
+    }
+
+    /// The drop band spans the column, past the header's 8 pt insets.
+    private func placeDropBand() {
+        dropBand.frame = CGRect(x: -frame.minX, y: 0, width: superview?.bounds.width ?? bounds.width, height: bounds.height)
     }
 
     /// The icon's 26 pt box: Change Space Icon… points its popover at it.
@@ -403,10 +451,13 @@ final class SpaceHeaderView: NSView, NSTextFieldDelegate {
         return m
     }
 
-    /// The menu a right-click or the ••• opens; also `cra://debug?spaceMenu=` (#413).
-    func makeSpaceMenu() -> NSMenu? {
+    /// The menu a right-click or the ••• opens, whose Rename Space… turns the name into a field; also
+    /// `cra://debug?spaceMenu=` (#413). A right-click on the list's empty part opens the same menu with
+    /// `renamesInPlace` off, as Arc 1.176.0 does: Rename Space… there opens Arc's dialog.
+    func makeSpaceMenu(renamesInPlace: Bool = true) -> NSMenu? {
         if blank { return moveToMenu() }
-        return SpaceMenu.make(spaceID: spaceID, store: store, ui: ui, actions: actions, anchor: self) { [weak self] in self?.beginRename() }
+        return SpaceMenu.make(spaceID: spaceID, store: store, ui: ui, actions: actions, anchor: self,
+                              rename: renamesInPlace ? { [weak self] in self?.beginRename() } : nil)
     }
 
     // MARK: Rename (Arc: isEditingSpaceHeader, "Sidebar space header done button")
@@ -471,16 +522,20 @@ final class SpaceHeaderView: NSView, NSTextFieldDelegate {
 }
 
 /// Arc 1.171's space menu (SpaceMenu.swift), item for item (SpaceMenuLayout), for the space
-/// header's ••• and right-click, the Library's Spaces page and the dock's icons (#339).
+/// header's ••• and right-click, the list's empty part, the sidebar's top bar, the Library's Spaces
+/// page and the dock's icons (#339). `rename` renames in place, as the header's own menu does;
+/// without it Rename Space… opens Arc 1.176.0's dialog (SpaceRenameDialog).
 @MainActor
 enum SpaceMenu {
     static func make(spaceID id: UUID, store: SidebarStore, ui: SidebarUIState, actions: SidebarActions, anchor: NSView,
-                     from origin: SpaceMenuLayout.Origin = .header, rename: @escaping () -> Void) -> NSMenu? {
+                     from origin: SpaceMenuLayout.Origin = .header, rename: (() -> Void)? = nil) -> NSMenu? {
         guard let space = store.space(id) else { return nil }
         let isOpen = store.focusedSpaceID(window: ui.windowID) == id
         let m = NSMenu()
         m.autoenablesItems = false
-        for (i, section) in SpaceMenuLayout.sections(spaceCount: store.orderedSpaces.count, incognito: store.isIncognito(space: id)).enumerated() {
+        let sections = SpaceMenuLayout.sections(spaceCount: store.orderedSpaces.count, incognito: store.isIncognito(space: id),
+                                                headerHidden: store.hidesSpaceHeader(id), from: origin)
+        for (i, section) in sections.enumerated() {
             if i > 0 { m.addItem(.separator()) }
             for item in section {
                 // From the dock, a space that isn't open opens first for what shows in its sidebar.
@@ -493,13 +548,16 @@ enum SpaceMenu {
     }
 
     private static func add(_ item: SpaceMenuLayout.Item, to m: NSMenu, space: Space, store: SidebarStore, ui: SidebarUIState,
-                            actions: SidebarActions, anchor: NSView, open: @escaping () -> Void, rename: @escaping () -> Void) {
+                            actions: SidebarActions, anchor: NSView, open: @escaping () -> Void, rename: (() -> Void)?) {
         let id = space.id
         switch item {
         case .changeIcon:
             MenuItems.add(m, "Change Space Icon…") { [weak anchor] in if let anchor { actions.changeSpaceIcon(space, anchor) } }
         case .rename:
-            MenuItems.add(m, "Rename Space…") { open(); rename() }
+            MenuItems.add(m, "Rename Space…") {
+                open()
+                if let rename { rename() } else { actions.renameSpace(space) }
+            }
         case .editTheme:
             MenuItems.add(m, "Edit Theme Color…") { open(); actions.editSpaceTheme(space) }
         case .setProfile:
@@ -531,6 +589,9 @@ enum SpaceMenu {
             MenuItems.add(m, action: "manageSpaces") { actions.manageSpaces() }
         case .hideSpaceHeader:
             MenuItems.add(m, "Hide Space Header") { store.settings.showSpaceHeaderOnSingleSpace = false }
+        case .showSpaceHeader:
+            // Turns back on whichever hid it: Settings ▸ Tabs ▸ Space header, or Arc's single-space mode.
+            MenuItems.add(m, "Show Space Header") { store.showSpaceHeader() }
         case .delete:
             MenuItems.add(m, action: "deleteSpace", title: "Delete Space") { actions.deleteSpace(space) }
         }
@@ -623,10 +684,12 @@ enum MenuItems {
 final class FavoritesGridView: NSView {
     private static let all = NSHashTable<FavoritesGridView>.weakObjects()
 
-    /// Settings ▸ Tabs ▸ "Compact tabs" changed (Discussions #637): the tiles take their new
-    /// height, and the column moves the list under them.
+    /// Settings ▸ Tabs ▸ Tab height or Text size changed (Discussions #637): the tiles take their new
+    /// height, and the column moves the list under them. "Fit more in a narrow sidebar" (#988) also sizes the
+    /// pinned extensions' icons again.
     static func densityChanged() {
         for g in all.allObjects {
+            if !g.syncQueued { g.syncQueued = true; g.sync() }
             g.needsLayout = true
             g.onHeightChange(false)
         }
@@ -641,6 +704,19 @@ final class FavoritesGridView: NSView {
             return String(format: "tile=%.0fx%.0f", t.frame.width, t.frame.height)
         }
         return nil
+    }
+
+    /// Scenarios (cra://debug?favoritesGrid=<label>, Discussions #988): the shown grid as drawn, "tiles=<n> perRow=<k>
+    /// tile=<w>x<h>", "tiles=0" when no space's grid has a tile. Every space's column has a grid, so it is the one with tiles.
+    static func debugGrid(ui: SidebarUIState) -> String? {
+        for g in all.allObjects where g.ui === ui {
+            guard let w = g.window, w.isVisible, !g.isHiddenOrHasHiddenAncestor else { continue }
+            let shown = g.order.compactMap { g.tiles[$0] }.filter { $0.frame.height > 0 }
+            guard let first = shown.first else { continue }
+            let perRow = shown.filter { abs($0.frame.minY - first.frame.minY) < 0.5 }.count
+            return String(format: "tiles=%d perRow=%d tile=%.0fx%.0f", shown.count, perRow, first.frame.width, first.frame.height)
+        }
+        return "tiles=0"
     }
 
     private let spaceID: UUID
@@ -853,10 +929,11 @@ final class FavoritesGridView: NSView {
                 addSubview(b, positioned: .below, relativeTo: notesHost)
                 return b
             }()
-            // On a WebKit page they dim and say why (docs/protected-media.md).
+            // On a WebKit page those without a popup dim and say why (docs/protected-media.md).
+            let state = ext.pinButton(p.id, protectedMedia: protectedMedia, help: p.name)
             b.configure(symbol: nil, image: ext.badged(p.icon, p.badge, tint: colors.textSecondary),
-                        help: protectedMedia.map(ExtensionStore.offOnProtectedMedia) ?? p.name, enabled: protectedMedia == nil,
-                        width: 28, iconSize: 18, tint: colors.textSecondary,
+                        help: state.help, enabled: state.enabled,
+                        width: 28, iconSize: PinnedExtensionGrid.iconSize(narrow: SidebarDensitySetting.current.narrow), tint: colors.textSecondary,
                         hover: dark ? NSColor.white.withAlphaComponent(0.15) : NSColor.black.withAlphaComponent(0.09))
             b.restFill = palette.map { NSColor($0.pillFill) } ?? .clear
             b.cornerRadius = 10
@@ -878,12 +955,13 @@ final class FavoritesGridView: NSView {
     /// None while they all fit in the URL field (`w` is its width too).
     private func extensionGrid(forWidth w: CGFloat) -> PinnedExtensionGrid {
         let n = extensionOrder.count
-        return PinnedExtensionGrid(count: PinnedExtensionGrid.fitsInURLField(count: n, fieldWidth: w) ? 0 : n, width: w)
+        return PinnedExtensionGrid(count: PinnedExtensionGrid.fitsInURLField(count: n, fieldWidth: w) ? 0 : n, width: w,
+                                   narrow: SidebarDensitySetting.current.narrow)
     }
 
     /// Arc's columns and tile frames (FavoritesLayout, #29). A drag over the tiles counts the slot
     /// it holds open, so a tab brought in from the list can add a row.
-    private func grid(forWidth w: CGFloat) -> FavoritesLayout { FavoritesLayout(count: slotCount(drop), width: w, density: SidebarDensitySetting.current) }
+    private func grid(forWidth w: CGFloat) -> FavoritesLayout { FavoritesLayout(count: slotCount(drop), width: w, size: SidebarDensitySetting.current) }
 
     /// The tiles that keep a place of their own: all but the one being dragged over the grid.
     private func restingOrder(_ drop: Drop?) -> [UUID] { drop.map { d in order.filter { $0 != d.id } } ?? order }
@@ -966,7 +1044,7 @@ final class FavoritesGridView: NSView {
             placeTiles(grid, top: extensionGrid(forWidth: w).favoritesOffset, animated: true)
         }
         // A tab from the list can open a row, and leaving gives it back.
-        if grid.rows != FavoritesLayout(count: slotCount(old), width: w, density: SidebarDensitySetting.current).rows { onHeightChange(true) }
+        if grid.rows != FavoritesLayout(count: slotCount(old), width: w, size: SidebarDensitySetting.current).rows { onHeightChange(true) }
     }
 
     // MARK: Drops (#176)
@@ -984,7 +1062,7 @@ final class FavoritesGridView: NSView {
         let p = convert(info.draggingLocation, from: nil)
         // The pinned extensions over the tiles take nothing.
         guard p.y >= top - FavoritesLayout.gap / 2 else { return nil }
-        let grid = FavoritesLayout(count: order.filter { $0 != id }.count + 1, width: w, density: SidebarDensitySetting.current)
+        let grid = FavoritesLayout(count: order.filter { $0 != id }.count + 1, width: w, size: SidebarDensitySetting.current)
         return Drop(id: id, slot: grid.slot(at: CGPoint(x: p.x, y: p.y - top)))
     }
 
@@ -1757,7 +1835,8 @@ final class FavoriteTileView: NSView, ArcTooltipTarget, NSDraggingSource {
         let pb = NSPasteboardItem()
         if let data = try? JSONEncoder().encode(SidebarDragItem(id: itemID)) { pb.setData(data, forType: .craSidebarItem) }
         let item = NSDraggingItem(pasteboardWriter: pb)
-        item.setDraggingFrame(bounds.insetBy(dx: -Self.dragShadow, dy: -Self.dragShadow), contents: dragImage())
+        // At the tile's own size the whole way, as a tab's row (#942).
+        item.setDraggingFrame(bounds.insetBy(dx: -Self.dragShadow, dy: -Self.dragShadow), unscaled: dragImage())
         beginDraggingSession(with: [item], event: p, source: self)
     }
     override func mouseUp(with event: NSEvent) {
@@ -1826,10 +1905,27 @@ final class FavoriteTileView: NSView, ArcTooltipTarget, NSDraggingSource {
         }
     }
 
+    /// Outside every Cra window a favorite doesn't slide back to its tile: let go, it opens there (#1005).
+    func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) {
+        let back = SpaceListView.isOverAppWindow(screenPoint)
+        if session.animatesToStartingPositionsOnCancelOrFail != back { session.animatesToStartingPositionsOnCancelOrFail = back }
+    }
+
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        dragEnded(at: screenPoint, operation: operation)
+    }
+
+    /// The tile's drag is over (`cra://debug?dragEnd` ends one the same way). Let go outside every Cra window where
+    /// nothing took it, the favorite stays and a new Blank Window there opens its page, as Arc's does (#1005, TabTearOff).
+    func dragEnded(at screenPoint: NSPoint, operation: NSDragOperation) {
         grid?.ui.draggingID = nil
         if grid?.ui.listDrop != nil { grid?.ui.listDrop = nil }
         grid?.favoriteDragEnded()
+        guard let grid else { return }
+        if TabTearOff.tearsOff(isTab: grid.store.item(itemID)?.isTab == true, incognito: grid.store.isIncognito(item: itemID),
+                               dropAccepted: !operation.isEmpty, overAppWindow: SpaceListView.isOverAppWindow(screenPoint)) {
+            grid.actions.tearOffTab(itemID, screenPoint)
+        }
     }
 
     // MARK: Menu

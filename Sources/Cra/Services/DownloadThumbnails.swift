@@ -4,7 +4,17 @@ import Observation
 import QuickLookThumbnailing
 
 extension DownloadHistory {
-    static let shared = DownloadHistory(file: JSONStore("downloads.json"))
+    static let shared = DownloadHistory(file: JSONStore("downloads.json"), whereFroms: readWhereFroms)
+
+    nonisolated static func readWhereFroms(_ path: String) -> [String] {
+        let name = "com.apple.metadata:kMDItemWhereFroms"
+        let size = getxattr(path, name, nil, 0, 0, 0)
+        guard size > 0, size < 64 * 1024 else { return [] }
+        var data = Data(count: size)
+        let got = data.withUnsafeMutableBytes { getxattr(path, name, $0.baseAddress, size, 0, 0) }
+        guard got == size else { return [] }
+        return (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String] ?? []
+    }
 
     /// Quick Look thumbnails by path, made on demand (DownloadThumbnails).
     var thumbnails: [String: NSImage] { DownloadThumbnails.shared.images }

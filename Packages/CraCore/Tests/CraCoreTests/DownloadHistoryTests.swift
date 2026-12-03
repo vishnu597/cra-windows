@@ -21,7 +21,7 @@ struct DownloadHistoryTests {
         #expect(l.bytesPerSecond == 1_000_000)
         #expect(l.path == "/d/a.zip")
         #expect(h.hasRunningDownloads)
-        #expect(h.recent.first?.subtitle(now: t0) == "2 MB of 10 MB — 1 MB/s")
+        #expect(h.recent.first?.subtitle(now: t0) == "2.0/10.0 MB · 8s")
     }
 
     @Test func repeatedUnchangedReportsDoNotKeepAStuckDownloadBinOpen() {

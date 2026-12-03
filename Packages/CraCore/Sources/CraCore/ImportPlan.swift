@@ -20,10 +20,13 @@ public struct ImportedItem {
     /// The source's list a favorite came from, when it isn't its space's (Arc: the Top Apps
     /// container a space shows or borrows). The favorites tile counts each list once.
     public var favoritesList: String?
+    /// Arc split panes and their saved layout (#979).
+    public var split: ImportedSplit?
 
     public init(customTitle: String? = nil, pageTitle: String = "", url: String? = nil, isFolder: Bool = false,
                 children: [ImportedItem] = [], createdAt: Date = Date(), faviconPath: String? = nil,
-                liveFolder: LiveFolderData? = nil, liveItemURL: String? = nil, favoritesList: String? = nil) {
+                liveFolder: LiveFolderData? = nil, liveItemURL: String? = nil, favoritesList: String? = nil, split: ImportedSplit? = nil) {
+        self.split = split
         self.favoritesList = favoritesList
         self.customTitle = customTitle
         self.pageTitle = pageTitle
@@ -34,6 +37,18 @@ public struct ImportedItem {
         self.faviconPath = faviconPath
         self.liveFolder = liveFolder
         self.liveItemURL = liveItemURL
+    }
+}
+
+public struct ImportedSplit: Equatable {
+    public var orientation: SplitOrientation = .horizontal
+    public var widthFactors: [Double?] = []
+    public var focusIndex: Int?
+
+    public init(orientation: SplitOrientation = .horizontal, widthFactors: [Double?] = [], focusIndex: Int? = nil) {
+        self.orientation = orientation
+        self.widthFactors = widthFactors
+        self.focusIndex = focusIndex
     }
 }
 
@@ -54,9 +69,13 @@ public struct ImportedSpace {
     public var favoritesList: String?
     /// What the importer left out of this space, listed after the import.
     public var skipped: [ImportSkip]
+    /// Source Chromium profile folder whose typed history belongs to this space (#809).
+    public var historyFolder: String?
+    public var historySource: String { historyFolder ?? profile?.folder ?? "Default" }
 
     public init(title: String, emoji: String, symbol: String? = nil, theme: SpaceTheme? = nil, favorites: [ImportedItem] = [], pinned: [ImportedItem] = [],
-                today: [ImportedItem] = [], profile: ImportedProfile? = nil, favoritesList: String? = nil, skipped: [ImportSkip] = []) {
+                today: [ImportedItem] = [], profile: ImportedProfile? = nil, favoritesList: String? = nil, skipped: [ImportSkip] = [], historyFolder: String? = nil) {
+        self.historyFolder = historyFolder
         self.favoritesList = favoritesList
         self.skipped = skipped
         self.title = title
@@ -66,6 +85,17 @@ public struct ImportedSpace {
         self.favorites = favorites
         self.pinned = pinned
         self.today = today
+        self.profile = profile
+    }
+}
+
+/// An imported source profile's typed-history destination (#809).
+public struct ImportHistorySource: Hashable {
+    public var folder: String
+    public var profile: UUID?
+
+    public init(folder: String, profile: UUID?) {
+        self.folder = folder
         self.profile = profile
     }
 }
@@ -173,7 +203,7 @@ public struct ImportPlan {
     }
 
     public var folderCount: Int {
-        func count(_ items: [ImportedItem]) -> Int { items.reduce(0) { $0 + ($1.isFolder ? 1 + count($1.children) : 0) } }
+        func count(_ items: [ImportedItem]) -> Int { items.reduce(0) { $0 + ($1.isFolder ? ($1.split == nil ? 1 : 0) + count($1.children) : 0) } }
         return spaces.reduce(count(favorites)) { $0 + count($1.favorites) + count($1.pinned) + count($1.today) }
     }
 

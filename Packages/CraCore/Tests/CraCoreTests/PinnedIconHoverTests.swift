@@ -39,15 +39,15 @@ struct PinnedIconHoverTests {
         #expect(!PinnedIconHover.slides(from: nil, to: nil))
     }
 
-    /// The slide takes 0.16 s and eases out: past halfway by a third of the time, done at the end.
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/189"))
+    /// The slide takes 0.1 s and eases out: past halfway by a third of the time, done at the end.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/189"), .bug("https://github.com/VictorKildahl/cra/issues/944"))
     func theSlideEasesOut() {
-        #expect(PinnedIconHover.duration == 0.16)
+        #expect(PinnedIconHover.duration == 0.1)
         #expect(PinnedIconHover.progress(elapsed: 0) == 0)
         #expect(PinnedIconHover.progress(elapsed: -1) == 0)
-        #expect(PinnedIconHover.progress(elapsed: 0.16) == 1)
+        #expect(PinnedIconHover.progress(elapsed: 0.1) == 1)
         #expect(PinnedIconHover.progress(elapsed: 1) == 1)
-        let third = PinnedIconHover.progress(elapsed: 0.16 / 3)
+        let third = PinnedIconHover.progress(elapsed: 0.1 / 3)
         #expect(third > 0.45 && third < 0.6)
         var last = 0.0
         for step in 1...16 {

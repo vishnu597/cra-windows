@@ -228,10 +228,11 @@ final class PaneToolbarView: NSView {
             }
         }
         // Arc's toolbar colour (ToolbarColor): the page's report, else the tab's last colour, else
-        // white (MainWindowController.toolbarColors uses the same rule for the card behind the bar).
+        // the page canvas while websites are dark (#1024, a deviation), else white
+        // (MainWindowController.toolbarColors uses the same rule for the card behind the bar).
         // The tab's own colour counts until its page is live: retarget builds this before it is.
         let onCard = m.kind == .normal || m.kind == .developer
-        let cardHex = ToolbarColor.hex(reported: nav.themeColor, remembered: item?.tab?.themeColor)
+        let cardHex = ToolbarColor.hex(reported: nav.themeColor, remembered: item?.tab?.themeColor, canvas: ToolbarSampler.canvasHex)
         let light = ToolbarColor.isLight(hex: cardHex)
         // The hover shows on the bar it's on: dark on a light bar, where white didn't show (#694).
         let hover = ToolbarColor.hover(light: onCard ? light : !palette.isDark)
@@ -321,6 +322,23 @@ final class PaneToolbarView: NSView {
     /// The sliders button (screen rect), for the Site Control Center opened from elsewhere (a toast's Why?).
     /// cra://debug?developerGlyph: the developer bar's glyph pressed, and its name (#942).
     func debugPressDeveloperGlyph() -> String { urlButton.debugPressDeveloperGlyph() }
+
+    /// Scenarios (#944): the symbol on the bar's extensions button, and that button pressed.
+    var debugExtensionsSymbol: String { buttons["extensions"]?.debugSymbol ?? "none" }
+    /// The pinned extensions' buttons on this bar, "<id>=on" or "=off" (dimmed), in order; on a WebKit page only those
+    /// with a popup are on (ExtensionLaunch.runsOnWebKitPage).
+    var debugPinnedExtensionStates: String {
+        debugPinnedExtensionIDs.map { "\($0)=\(buttons["ext:" + $0]?.debugEnabled == true ? "on" : "off")" }.joined(separator: ",")
+    }
+    /// The extensions pinned on this bar, by id, in order.
+    var debugPinnedExtensionIDs: [String] {
+        right.compactMap { v in buttons.first { $0.key.hasPrefix("ext:") && $0.value === v && !v.isHidden }?.key.dropFirst(4).description }
+    }
+    func debugPressExtensions() -> Bool {
+        guard let b = buttons["extensions"] else { return false }
+        b.action()
+        return true
+    }
 
     func siteControlsButtonFrameOnScreen() -> NSRect? { buttonFrameOnScreen("extensions") }
 
@@ -436,9 +454,10 @@ final class PaneToolbarView: NSView {
                 let e = m.pinned.first { $0.id == id }
                 let b = button("ext:" + id) { ToolbarGlyphButton() }
                 // Arc: the 16 pt action icon with its badge, and no tooltip (Arc 1.171, #106). On a WebKit
-                // page it dims and says why (docs/protected-media.md).
+                // page one without a popup dims and says why (docs/protected-media.md).
+                let state = ExtensionStore.shared.pinButton(id, protectedMedia: m.protectedMedia, help: "")
                 b.configure(symbol: nil, image: ExtensionStore.shared.badged(e?.icon, e?.badge, tint: m.fgDim),
-                            help: m.protectedMedia.map(ExtensionStore.offOnProtectedMedia) ?? "", enabled: m.protectedMedia == nil,
+                            help: state.help, enabled: state.enabled,
                             width: rightBox, iconSize: 16, tint: m.fgDim, hover: m.hover)
                 let pane = paneTabID
                 b.action = { [weak self] in
@@ -467,6 +486,12 @@ final class PaneToolbarView: NSView {
                              help: "Translation Options", width: rightBox, iconSize: 16) { bar in
                     guard let tab else { return }
                     bar.actions.showTranslate(tab, bar.buttonFrameOnScreen("translate"))
+                }
+            case .extensions where m.kind == .developer:
+                // Arc's developer bar has its puzzle piece here, for the Extensions popover; the Site Control Center
+                // hangs from the address glyph instead (#944).
+                return glyph("extensions", DeveloperExtensionsList.symbol, help: "Extensions", width: rightBox, iconSize: 16) { bar in
+                    bar.actions.showDeveloperExtensions(bar.paneTabID, bar.buttonFrameOnScreen("extensions"))
                 }
             case .extensions:
                 return glyph("extensions", "slider.horizontal.2.square", help: "Extensions", width: rightBox, iconSize: 16) {
@@ -797,6 +822,10 @@ final class ToolbarGlyphButton: NSView {
     private var turnsOnPress = false
     private var hovering = false { didSet { if hovering != oldValue { refreshFill() } } }
     private var shown: (String?, NSImage?, CGFloat, NSColor, Bool)?
+    /// The symbol it shows, for scenarios.
+    var debugSymbol: String { shown?.0 ?? "-" }
+    /// Scenarios: whether a click does something (a dimmed button's doesn't).
+    var debugEnabled: Bool { enabled }
     private var hover = NSColor.white.withAlphaComponent(0.1)
     private var iconBox: NSSize?
     var cornerRadius: CGFloat = 7 { didSet { layer?.cornerRadius = cornerRadius } }
