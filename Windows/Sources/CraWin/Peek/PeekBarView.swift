@@ -19,12 +19,14 @@ final class PeekBarView {
     var onCopy: () -> Void = {}
     /// A key the bar doesn't use itself (it has the keyboard after a click): Cra's shortcuts.
     var onKey: (KeyPress) -> Bool = { _ in false }
+    var reloadMenu: MenuFlyout? { didSet { reload?.contextFlyout = reloadMenu } }
 
     let root = Grid()
     private var back: Button!
     private var forward: Button!
     private var reload: Button!
-    private let backGlyph = FontIcon(), forwardGlyph = FontIcon(), reloadGlyph = FontIcon()
+    private let backGlyph = FontIcon(), forwardGlyph = FontIcon()
+    private let reloadIcon = ReloadIconView(size: 15)
     private var address: Button!
     private let host = TextBlock()
     private let path = TextBlock()
@@ -34,6 +36,7 @@ final class PeekBarView {
     private struct Shown: Equatable {
         var url = "", themeColor: String?
         var canGoBack = false, canGoForward = false, isLoading = false
+        var ignoresCache = false
     }
     private var shown: Shown?
 
@@ -42,8 +45,8 @@ final class PeekBarView {
         show(url: "", themeColor: nil, canGoBack: false, canGoForward: false, isLoading: false)
     }
 
-    func show(url: String, themeColor: String?, canGoBack: Bool, canGoForward: Bool, isLoading: Bool) {
-        let state = Shown(url: url, themeColor: themeColor, canGoBack: canGoBack, canGoForward: canGoForward, isLoading: isLoading)
+    func show(url: String, themeColor: String?, canGoBack: Bool, canGoForward: Bool, isLoading: Bool, ignoresCache: Bool = false) {
+        let state = Shown(url: url, themeColor: themeColor, canGoBack: canGoBack, canGoForward: canGoForward, isLoading: isLoading, ignoresCache: ignoresCache)
         guard state != shown else { return }
         shown = state
         let colors = PeekLayout.BarColors(reported: themeColor)
@@ -53,16 +56,18 @@ final class PeekBarView {
         let hot = colors.light ? UI.brush(0, 0, 0, alpha: 20) : hover
         root.background = fill
         root.requestedTheme = colors.light ? .light : .dark
-        for (button, glyph) in [(back!, backGlyph), (forward!, forwardGlyph), (reload!, reloadGlyph), (copy!, copyGlyph)] {
+        for (button, glyph) in [(back!, backGlyph), (forward!, forwardGlyph), (copy!, copyGlyph)] {
             glyph.foreground = dim
             paintStates(button, hover: hot, ink: dim)
         }
         // Never disabled, which WinUI draws as a grey block: a dimmer glyph says there's no history.
         backGlyph.opacity = canGoBack ? 1 : 0.4
         forwardGlyph.opacity = canGoForward ? 1 : 0.4
-        reloadGlyph.glyph = WinGlyph.code(isLoading ? "xmark" : "arrow.clockwise")
-        ArcTip.set(reload, isLoading ? "Stop" : "Refresh" + keyHint("reload"))
-        try? AutomationProperties.setName(reload, isLoading ? "Stop" : "Refresh")
+        let control = ReloadControl(isLoading: isLoading, ignoresCache: ignoresCache)
+        reloadIcon.show(control, ink: dim)
+        paintStates(reload, hover: hot, ink: dim)
+        ArcTip.set(reload, control.name + (isLoading ? "" : keyHint("reload")))
+        try? AutomationProperties.setName(reload, control.name)
         let human = SuggestionEngine.humanURL(url)
         let site = AppSettings.siteKey(for: url) ?? human
         // Arc's Peek shows the path too ("example.com/peek"), dimmed after the host.
@@ -90,9 +95,9 @@ final class PeekBarView {
         forward = glyphButton(forwardGlyph, symbol: "arrow.right", name: "Go Forward", tip: "Go Forward" + keyHint("goForward")) { [weak self] in
             self?.onForward()
         }
-        reload = glyphButton(reloadGlyph, symbol: "arrow.clockwise", name: "Refresh", tip: "Refresh" + keyHint("reload")) { [weak self] in
-            self?.onReload()
-        }
+        reload = UI.button(reloadIcon.root, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) { [weak self] in self?.onReload() }
+        reload.width = 37
+        reload.height = 26
         for b in [back!, forward!, reload!] { buttons.children.append(b) }
         root.children.append(buttons)
 

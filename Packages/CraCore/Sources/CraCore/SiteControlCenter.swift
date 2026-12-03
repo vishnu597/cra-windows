@@ -166,10 +166,16 @@ public enum SiteControlCenter {
 /// Compatibility for Windows' cookie/cache commands; all clearing decisions use the shared plan.
 extension SiteDataClearing {
     public static func request(url: String, cookies: Bool) -> (method: String, params: String)? {
-        guard let plan = plan(cookies ? .cookies : .cache, address: url) else { return nil }
+        guard let request = request(cookies ? .cookies : .cache, url: url) else { return nil }
+        return (request.method, request.params)
+    }
+
+    /// Windows' DevTools wrapper takes JSON text; keep the serialization with the shared clearing plan.
+    public static func request(_ kind: Kind, url: String) -> (method: String, params: String, reload: Reload)? {
+        guard let plan = plan(kind, address: url) else { return nil }
         let json = (try? JSONSerialization.data(withJSONObject: plan.call.params, options: [.sortedKeys]))
             .map { String(decoding: $0, as: UTF8.self) } ?? "{}"
-        return (plan.call.method, json)
+        return (plan.call.method, json, plan.reload)
     }
 }
 
