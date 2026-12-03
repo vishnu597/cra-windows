@@ -73,6 +73,7 @@ enum StoreTests {
         chromiumManifestV2Import()
         zenFaviconSize()
         autoArchive()
+        restoredWithoutSelectingOutlivesTheNextArchivePass()
         autoArchiveCounts()
         longAutoArchive()
         profileAutoArchive()
@@ -136,14 +137,20 @@ enum StoreTests {
         tidyExistingGroupIdentity()
         tidyConsideredSnapshots()
         tidySingletonGroups()
+        tidyTabsGroupOpensAndClosesOnCards()
+        tidyTabsIntoAClosedGroupKeepsTheOpenTabInSight()
+        aTabPickedWhileCardsAreOffIsInSightWhenTheyAreBack()
         pinHook()
         dropOnPinnedTabSplits()
         reopenClosedTabs()
         reopenClosedPinnedTabs()
         reopenClosedTabInThisSpaceOnly()
+        reopenClosedTabKeepingTheSelection()
+        reopenedUnselectedTabOutlastsTheNextArchivePass()
         reopenClosedTabWhereItWas()
         reopenClosedTabAfterTheListChanged()
         duplicateFavoritesAndSplits()
+        optionDragCopiesTab()
         windowsShareTheSidebar()
         clearTodayArchivesInOnePass()
         settingsSync()
@@ -1925,6 +1932,32 @@ enum StoreTests {
         let later = store.createTab(url: "https://example.com/later", select: false)
         clock.advance(by: 48 * 3600)
         expect(!archived(later.id), "with auto-archive off nothing is archived")
+    }
+
+    // promise: #1129
+    /// Library ▸ Archived Tabs' Restore leaves the window on its tab (#1129, Arc 1.176), so the restored tab isn't shown and
+    /// noteShown doesn't stamp it. It came back all the same: the next 30-minute pass must not archive it again for an
+    /// age from before it was archived. Restore that selects it (⇧⌘T, the command bar) stamped it already.
+    @MainActor
+    private static func restoredWithoutSelectingOutlivesTheNextArchivePass() {
+        let clock = ManualScheduler()
+        let composition = AppComposition(clock: clock)
+        let store = composition.store
+        store.settings.autoArchiveEnabled = true
+        store.settings.autoArchive = .twelveHours
+        defer { store.settings.autoArchiveEnabled = false }
+        let idle = store.createTab(url: "https://example.com/idle-restored", select: false)
+        _ = store.createTab(url: "https://example.com/shown-while-restoring", select: true)
+        composition.startPeriodicWork {}
+        clock.advance(by: 12 * 3600 + AppComposition.autoArchiveInterval + 1)
+        guard store.item(idle.id) == nil, store.archive.contains(where: { $0.id == idle.id }) else {
+            return expect(false, "the idle tab is auto-archived first")
+        }
+        guard store.restoreArchived(idle.id, select: false) != nil else { return expect(false, "Restore brings it back") }
+        clock.advance(by: AppComposition.autoArchiveInterval + 1)
+        expect(store.item(idle.id) != nil, "a tab restored without selecting it stays past the next archive pass")
+        clock.advance(by: 12 * 3600 + AppComposition.autoArchiveInterval)
+        expect(store.item(idle.id) == nil, "and is archived again once it has been unused for the whole threshold since")
     }
 
     /// Each pass says how many tabs it sent to the Archive, for Arc's "Auto archived N tabs" toast (X, 25 Nov 2026:
@@ -4333,6 +4366,139 @@ enum StoreTests {
         expect(store.integrityProblems().isEmpty, "singleton application, undo and pruning preserve sidebar integrity")
     }
 
+    /// A Tidy Tabs group named Reading over the first two of three new loose tabs in a space of its own, and the third.
+    @MainActor
+    private static func tidyGroup(in store: SidebarStore, space title: String) -> (sid: UUID, group: UUID, inside: [UUID], loose: UUID)? {
+        let sid = store.createSpace(title: title, emoji: "🧹").id
+        for i in 0..<3 { store.createTab(url: "https://example.org/\(title)/\(i)", in: sid, select: false) }
+        let loose = store.looseTodayTabs(sid).map(\.id)
+        store.applyTidy(TidyTabs.plan([.init(name: "Reading", tabs: [0, 1])], tabCount: loose.count, existingGroups: []),
+                        tabIDs: loose, in: sid)
+        guard let group = store.tabGroups(in: sid).first, let inside = store.item(group.id)?.children, inside.count == 2 else { return nil }
+        return (sid, group.id, inside, loose[2])
+    }
+
+    // promise: #1093
+    /// Settings ▸ Tabs ▸ "Open folders on cards" covers Tidy Tabs groups (#1093): a group opens and closes as a folder does,
+    /// recorded apart from the folders (windows.json's collapsedTabGroups), Collapse All Folders closes it too, and closed
+    /// it keeps in sight only the tab open as it closed. With cards off it is open whatever was recorded, as Arc's always is.
+    @MainActor
+    private static func tidyTabsGroupOpensAndClosesOnCards() {
+        let store = AppComposition(clock: ManualScheduler()).store
+        store.settings.folderCards = false
+        defer { store.settings.folderCards = false }
+        guard let made = tidyGroup(in: store, space: "Group cards") else { return expect(false, "set up: Tidy makes the group Reading of two tabs") }
+        let (sid, group, inside, elsewhere) = made
+        let today = store.space(sid)!.todayContainerID
+        let folder = store.createFolder(named: "Folder", in: store.space(sid)!.pinnedContainerID)
+
+        // Cards off: Arc's group, open whatever is recorded.
+        store.setExpanded(group, false)
+        expect(store.isExpanded(group) && store.prefs.collapsedTabGroups.contains(group) && !store.prefs.expandedFolders.contains(group),
+               "with cards off a closed Tidy Tabs group is open, its close recorded apart from the folders")
+        store.setExpanded(group, true)
+        expect(store.isExpanded(group) && !store.prefs.collapsedTabGroups.contains(group), "and opening it takes the record off")
+
+        // Cards on: it opens and closes, and is open until a person closes it.
+        store.settings.folderCards = true
+        expect(store.isExpanded(group), "turning cards on leaves the group open")
+        store.selectTab(elsewhere)
+        store.setExpanded(group, false)
+        expect(!store.isExpanded(group) && store.prefs.collapsedTabGroups.contains(group) && !store.prefs.expandedFolders.contains(group),
+               "on cards it closes, recorded in collapsedTabGroups")
+        expect(store.peekedTabs(in: group).isEmpty && !store.shownTabs(under: today).contains { inside.contains($0) },
+               "closed with the open tab elsewhere, it keeps none of its tabs in sight")
+        store.settings.folderCards = false
+        expect(store.isExpanded(group) && Set(store.shownTabs(under: today)).isSuperset(of: inside),
+               "with cards off again it is open, with all its tabs")
+        store.settings.folderCards = true
+        expect(!store.isExpanded(group), "and with cards back it is closed again")
+        store.setExpanded(group, true)
+        expect(store.isExpanded(group) && !store.prefs.collapsedTabGroups.contains(group), "it opens again")
+
+        // Closed around the open tab, it keeps only that tab in sight, as a closed folder does (FolderPeek).
+        store.selectTab(inside[1])
+        store.setExpanded(group, false)
+        expect(store.peekedTabs(in: group).map(\.id) == [inside[1]], "closing it around the open tab keeps that tab in sight")
+        expect(store.shownTabs(under: today).contains(inside[1]) && !store.shownTabs(under: today).contains(inside[0]),
+               "listed under it, with its other tab hidden")
+        store.selectTab(elsewhere)
+        expect(store.peekedTabs(in: group).map(\.id) == [inside[1]], "it stays in sight when a tab elsewhere is picked")
+        store.setExpanded(group, true)
+        expect(store.peekedTabs(in: group).isEmpty, "opening the group drops the peek")
+        store.setExpanded(group, false)
+        expect(store.peekedTabs(in: group).isEmpty, "closing it while a tab elsewhere is open keeps nothing in sight")
+
+        // Collapse All Folders: with cards off the Tidy Tabs group stays as it is; on cards it closes too.
+        store.setExpanded(group, true)
+        store.setExpanded(folder.id, true)
+        store.settings.folderCards = false
+        store.setAllFoldersExpanded(false, inSpace: sid)
+        expect(!store.isExpanded(folder.id) && !store.prefs.collapsedTabGroups.contains(group),
+               "with cards off Collapse All Folders closes the folders and leaves the Tidy Tabs group alone")
+        store.settings.folderCards = true
+        expect(store.isExpanded(group), "so it is open when cards come on")
+        store.setExpanded(folder.id, true)
+        store.setAllFoldersExpanded(false, inSpace: sid)
+        expect(!store.isExpanded(group) && !store.isExpanded(folder.id), "on cards Collapse All Folders closes the group too")
+        store.setAllFoldersExpanded(true, inSpace: sid)
+        expect(store.isExpanded(group) && store.isExpanded(folder.id), "and Expand All Folders opens both")
+        expect(store.integrityProblems().isEmpty, "and the sidebar stays sound")
+    }
+
+    /// Tidy Tabs puts loose tabs, the open one too, into groups Today already has. On cards such a group may be closed,
+    /// and it keeps the open tab it took in sight, as a closed folder keeps an open tab dropped on it (#266).
+    @MainActor
+    private static func tidyTabsIntoAClosedGroupKeepsTheOpenTabInSight() {
+        let store = AppComposition(clock: ManualScheduler()).store
+        store.settings.folderCards = true
+        defer { store.settings.folderCards = false }
+        guard let made = tidyGroup(in: store, space: "Closed group") else { return expect(false, "set up: Tidy makes the group Reading of two tabs") }
+        let (sid, group) = (made.sid, made.group)
+        let open = store.createTab(url: "https://example.org/closed-group/open", in: sid, select: true).id
+        let other = store.createTab(url: "https://example.org/closed-group/other", in: sid, select: false).id
+        store.setExpanded(group, false)
+        expect(!store.isExpanded(group) && store.peekedTabs(in: group).isEmpty, "set up: Reading is closed and the open tab loose")
+
+        let loose = store.looseTodayTabs(sid).map(\.id)
+        guard let o = loose.firstIndex(of: open), let t = loose.firstIndex(of: other) else { return expect(false, "set up: both tabs loose") }
+        store.applyTidy(TidyTabs.plan([.init(name: "Reading", tabs: [o, t])], tabCount: loose.count,
+                                      existingGroups: [TidyTabs.ExistingGroup(id: group, name: "Reading")]), tabIDs: loose, in: sid)
+        expect(store.item(open)?.parentID == group && store.item(other)?.parentID == group, "Tidy puts both tabs in Reading")
+        expect(!store.isExpanded(group), "Reading stays closed")
+        expect(store.peekedTabs(in: group).map(\.id) == [open], "and keeps in sight the open tab it took, and only that one")
+        expect(store.shownTabs(under: store.space(sid)!.todayContainerID).contains(open), "so the open tab is still listed")
+        expect(store.integrityProblems().isEmpty, "and the sidebar stays sound")
+    }
+
+    /// A Tidy Tabs group closed on cards, cards turned off, a tab in the group picked, cards on again: the group is closed
+    /// and lists the picked tab, as it would had cards stayed on.
+    @MainActor
+    private static func aTabPickedWhileCardsAreOffIsInSightWhenTheyAreBack() {
+        let store = AppComposition(clock: ManualScheduler()).store
+        store.settings.folderCards = true
+        defer { store.settings.folderCards = false }
+        guard let made = tidyGroup(in: store, space: "Cards off") else { return expect(false, "set up: Tidy makes the group Reading of two tabs") }
+        let (group, inside, elsewhere) = (made.group, made.inside, made.loose)
+        store.selectTab(elsewhere)
+        store.setExpanded(group, false)
+        expect(store.peekedTabs(in: group).isEmpty, "set up: Reading is closed with the open tab elsewhere, nothing in sight")
+
+        store.settings.folderCards = false
+        store.selectTab(inside[0])
+        expect(store.isExpanded(group), "with cards off Reading is open")
+        store.selectTab(elsewhere)
+        store.settings.folderCards = true
+        expect(!store.isExpanded(group), "with cards back Reading is closed")
+        expect(store.peekedTabs(in: group).map(\.id) == [inside[0]], "and lists the tab picked while cards were off")
+
+        store.setExpanded(group, true)
+        store.settings.folderCards = false
+        store.selectTab(inside[1])
+        expect(store.peekedTabs(in: group).isEmpty, "a tab picked in a group left open is kept in sight under none")
+        expect(store.integrityProblems().isEmpty, "and the sidebar stays sound")
+    }
+
     /// Tidy Tab Titles hears of a tab pinned from elsewhere, once, and only while it has no name.
     @MainActor
     private static func pinHook() {
@@ -4526,6 +4692,95 @@ enum StoreTests {
         expect(store.integrityProblems().isEmpty, "and the sidebar stays sound")
     }
 
+    /// Settings ▸ General ▸ "Reopen tabs without switching to them" (not in Arc): a tab closed with its ✕ while another
+    /// tab was selected comes back in its place, and the selected tab stays selected; a tab closed while selected (⌘W)
+    /// comes back selected. Off, as in Arc, ⇧⌘T and ⌘Z select whatever they bring back.
+    @MainActor
+    private static func reopenClosedTabKeepingTheSelection() {
+        let clock = ManualScheduler()
+        let store = AppComposition(clock: clock).store
+        store.clearArchive()
+        let keeps = store.settings.reopenClosedTabKeepsSelection
+        defer { store.settings.reopenClosedTabKeepsSelection = keeps }
+        let sid = store.createSpace(title: "Reopen Keeps", emoji: "👆", focus: true).id
+        guard let space = store.space(sid) else { return expect(false, "the space is made") }
+        let open = store.createTab(url: "https://example.com/keep-open", in: sid).id
+        let hovered = store.createTab(url: "https://example.com/keep-hovered", in: sid).id
+        let other = store.createTab(url: "https://example.com/keep-other", in: sid).id
+        let order = store.children(of: space.todayContainerID).map(\.id)
+        func close(_ id: UUID) {
+            store.archiveTab(id, reason: .manual)
+            clock.advance(by: 1)
+        }
+
+        store.settings.reopenClosedTabKeepsSelection = false
+        store.selectTab(open)
+        close(hovered)
+        expect(store.selectedTabID == open, "the ✕ on a tab that isn't open leaves the open tab open")
+        expect(store.reopenLastClosed() == .archived(hovered) && store.selectedTabID == hovered,
+               "off, as in Arc, ⇧⌘T opens the tab it brings back")
+
+        store.settings.reopenClosedTabKeepsSelection = true
+        store.selectTab(open)
+        close(hovered)
+        expect(store.reopenLastClosed() == .archived(hovered) && store.selectedTabID == open
+               && store.children(of: space.todayContainerID).map(\.id) == order,
+               "on, it comes back in its place and the open tab stays open")
+        close(open)
+        expect(store.selectedTabID != open, "⌘W on the open tab opens another")
+        expect(store.reopenLastClosed() == .archived(open) && store.selectedTabID == open,
+               "on, a tab closed while open comes back open")
+
+        // A mark goes with its archive entry, and none is kept while the switch is off (#1133's review).
+        close(hovered)
+        close(other)
+        expect(store.closedWhileUnselected == [hovered, other], "on, tabs closed with another one open are marked")
+        store.removeFromArchive(hovered)
+        expect(store.closedWhileUnselected == [other], "Remove from the Archive takes its mark")
+        store.clearArchive()
+        expect(store.closedWhileUnselected.isEmpty, "Clear the Archive takes every mark")
+        store.settings.reopenClosedTabKeepsSelection = false
+        let later = store.createTab(url: "https://example.com/keep-later", in: sid).id
+        store.selectTab(open)
+        close(later)
+        expect(store.closedWhileUnselected.isEmpty, "off, a background close leaves no mark")
+        expect(store.integrityProblems().isEmpty, "and the sidebar stays sound")
+    }
+
+    /// "Reopen tabs without switching to them": a Today tab the archive pass took comes back on ⇧⌘T without being
+    /// opened, and is active from then for the archive pass, as a tab opened in the background is. With its old time, the
+    /// next pass took it again. restoreArchived(select: false) stamps it for the Library's Restore (#1129,
+    /// restoredWithoutSelectingOutlivesTheNextArchivePass); this pins the same stamp on ⇧⌘T's way through reopenLastClosed.
+    @MainActor
+    private static func reopenedUnselectedTabOutlastsTheNextArchivePass() {
+        let clock = ManualScheduler()
+        let store = AppComposition(clock: clock).store
+        store.clearArchive()
+        let keeps = store.settings.reopenClosedTabKeepsSelection
+        let after = store.settings.autoArchive(profileID: nil)
+        defer {
+            store.settings.reopenClosedTabKeepsSelection = keeps
+            store.settings.setAutoArchive(after, profileID: nil, otherProfiles: [])
+        }
+        store.settings.reopenClosedTabKeepsSelection = true
+        store.settings.setAutoArchive(.after(.twelveHours), profileID: nil, otherProfiles: [])
+        let sid = store.createSpace(title: "Reopen Idle", emoji: "💤", focus: true).id
+        let open = store.createTab(url: "https://example.com/idle-open", in: sid).id
+        let idle = store.createTab(url: "https://example.com/idle-closed", in: sid, select: false).id
+        clock.advance(by: 12 * 3600 + 1)
+        // As the pass takes it; the pass itself would also take what earlier tests left in other spaces.
+        store.archiveTab(idle, reason: .auto)
+        expect(store.reopenLastClosed() == .archived(idle) && store.selectedTabID == open,
+               "⇧⌘T brings back the tab the pass took, and the open tab stays open")
+        clock.advance(by: AppComposition.autoArchiveInterval)
+        store.runAutoArchive()
+        expect(store.item(idle) != nil, "the next pass leaves it: it came back just now")
+        clock.advance(by: 12 * 3600)
+        store.runAutoArchive()
+        expect(store.item(idle) == nil && store.item(open) != nil, "12 idle hours later the pass takes it again, not the open tab")
+        expect(store.integrityProblems().isEmpty, "and the sidebar stays sound")
+    }
+
     /// ⇧⌘T puts a closed tab back where it was in its list, as Arc 1.176.0 does, not at the top of Today
     /// with the new tabs: with new tabs at the top or at the bottom, three closed in turn back in their
     /// order, at the end of a list that got shorter meanwhile, at its place in Pinned, in its folder, and
@@ -4666,6 +4921,42 @@ enum StoreTests {
         expect(list(opened.today) == [n, a2, b2, d2, e2], "a new tab goes to the top of Today while C is closed")
         expect(store.reopenLastClosed() == .archived(c2) && list(opened.today) == [n, a2, c2, b2, d2, e2],
                "⇧⌘T after a new tab opened at the top puts C back at its old index, N, A, C, B, D, E, as in Arc 1.176.0, not next to its old neighbours (N, A, B, C, D, E)")
+        expect(store.integrityProblems().isEmpty, "and the sidebar stays sound")
+    }
+
+    // promise: #1067
+    /// Arc's ⌥-drag (#1067, Arc 1.175): a new tab of the dragged tab's page goes where it's let go and is the one
+    /// open; the dragged tab stays where it was. Into Today between two tabs, into a folder at its top, into the
+    /// pinned list (pinned there), and a favorite's copy is a plain tab where it lands.
+    @MainActor
+    private static func optionDragCopiesTab() {
+        let store = AppComposition(clock: ManualScheduler()).store
+        let sid = store.createSpace(title: "Copies", emoji: "🐑").id
+        guard let space = store.space(sid) else { return expect(false, "the space is made") }
+        let one = store.createTab(url: "https://example.com/1", title: "One", in: sid, select: false)
+        let two = store.createTab(url: "https://example.com/2", title: "Two", in: sid, select: false)
+        let three = store.createTab(url: "https://example.com/3", title: "Three", in: sid)
+        let today = space.todayContainerID
+        let at = store.children(of: today).map(\.id).firstIndex(of: three.id)! + 1
+        guard let copy = store.copyTab(two.id, to: today, index: at) else { return expect(false, "a tab copies (#1067)") }
+        let rows = store.children(of: today).map(\.id)
+        expect(rows.contains(two.id) && rows.firstIndex(of: copy.id) == at && copy.id != two.id,
+               "the copy goes where it was let go, and the dragged tab stays where it was")
+        expect(store.item(copy.id)?.tab?.url == "https://example.com/2" && store.selectedTabID == copy.id,
+               "it is a new tab of the same page, and the one open, as in Arc")
+
+        let folder = store.createFolder(named: "Folder", in: today)
+        guard let inFolder = store.copyTab(one.id, to: folder.id, index: 0) else { return expect(false, "a tab copies into a folder") }
+        expect(store.item(folder.id)?.children.first == inFolder.id && store.children(of: today).contains { $0.id == one.id },
+               "into a folder at its top, the dragged tab staying in Today")
+
+        guard let pinned = store.copyTab(one.id, to: space.pinnedContainerID, index: 0) else { return expect(false, "a tab copies into pinned") }
+        expect(store.isPinned(pinned.id) && !store.isPinned(one.id), "into the pinned list it is pinned, and the original isn't")
+
+        store.addToFavorites(two.id, in: sid)
+        guard let fromFavorite = store.copyTab(two.id, to: today, index: 0) else { return expect(false, "a favorite copies") }
+        expect(store.children(of: today).first?.id == fromFavorite.id && store.children(of: space.favoritesContainerID).contains { $0.id == two.id },
+               "a favorite's copy is a tab where it lands, and the favorite stays")
         expect(store.integrityProblems().isEmpty, "and the sidebar stays sound")
     }
 

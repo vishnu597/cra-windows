@@ -46,8 +46,9 @@ public struct DialogActions: Equatable, Sendable {
         return index == cancelIndex ? "ESC" : ""
     }
 
-    public func isEnabled(at index: Int, input: String?, requiresInput: Bool) -> Bool {
-        index != defaultIndex || !requiresInput || !(input ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    /// `held`: the default action is off for now, as Add Extension is for the install sheet's first half second (#998).
+    public func isEnabled(at index: Int, input: String?, requiresInput: Bool, held: Bool = false) -> Bool {
+        index != defaultIndex || !held && (!requiresInput || !(input ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 }
 

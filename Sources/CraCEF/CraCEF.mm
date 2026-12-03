@@ -3350,6 +3350,12 @@ static NSView* FindRenderWidgetHostView(NSView* root) {
 - (void)probeBackgroundColor {
     if (_browser) RunPageScript(_browser->GetMainFrame(), "bg", kBackgroundProbe);
 }
+
+// Scenarios disconnect the host on the Chromium engine only.
+- (void)disconnectDevToolsHost:(void (^)(NSString*))completion {
+  completion(@"not on CEF");
+}
+
 - (void)sendDevToolsMethod:(NSString*)method params:(NSString*)params
                 completion:(void (^)(NSString* _Nullable, NSString* _Nullable))completion {
     if (!_browser) { completion(nil, @"no browser"); return; }
@@ -3724,6 +3730,10 @@ static void MarkProfileExitedCleanly(NSString* profileDir) {
 }
 + (void)setAppLinkHandler:(BOOL (^)(CraBrowser*, NSString*, BOOL))handler { g_appLinkHandler = [handler copy]; }
 + (NSString*)appLinkInitiatingOrigin { return nil; }
++ (NSArray<NSDictionary<NSString*, id>*>*)linkHandlersForProfile:(NSString*)profilePath { return @[]; }
++ (BOOL)removeLinkHandler:(NSString*)scheme url:(NSString*)url blocked:(BOOL)blocked profilePath:(NSString*)profilePath {
+  return NO;
+}
 + (BOOL)appLinkOriginIsRememberable { return NO; }
 + (BOOL)appLinkAllowedWithoutAsking { return NO; }
 + (void)setViewSourceHandler:(void (^)(CraBrowser*, NSString*))handler { g_viewSourceHandler = [handler copy]; }

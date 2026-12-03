@@ -37,6 +37,21 @@ struct CommandBarSplitTests {
         #expect(f.store.selectedTabID == pane.id)
     }
 
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1112"))
+    func aCommandBarPaneAppendsAfterTheLastPaneWhenTheFirstHasFocus() throws {
+        let f = StoreFixture()
+        let a = f.store.createTab(url: "https://a.example", select: true)
+        let b = f.store.createTab(url: "https://b.example", select: false)
+        let split = try #require(f.store.createSplit(with: [a.id, b.id], at: a.id))
+        f.store.selectTab(a.id)
+        #expect(f.store.openInSplit(nil, typed: "last.example", query: "last.example", current: a.id, window: nil,
+                                    searchURL: search) == .addedPane)
+        let panes = try #require(f.store.item(split.id)).children
+        #expect(Array(panes.prefix(2)) == [a.id, b.id])
+        let last = try #require(panes.last)
+        #expect(f.store.item(last)?.tab?.url == "https://last.example")
+    }
+
     @Test func anOpenTabOfTheSpaceJoinsTheSplitAsItIs() throws {
         let f = StoreFixture()
         let other = f.store.createTab(url: "https://other.example", select: false)

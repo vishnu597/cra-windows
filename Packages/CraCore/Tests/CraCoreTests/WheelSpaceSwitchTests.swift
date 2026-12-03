@@ -132,6 +132,21 @@ struct WheelSpaceSwitchTests {
         #expect(W.menuTarget(step: 1, index: 0, count: 1, inLibrary: false, libraryAllowed: true) == nil, "nowhere to go")
     }
 
+    /// Next Space (⌥⌘→, Spaces ▸ Next Space, the command bar) on the last space wraps to the first, with the sidebar
+    /// docked, floating or hidden; the wheel's page (Shift + wheel, a mouse's forward button) stops there as Arc's
+    /// does (#1082 asked for the wrap Zen has; the keys have wrapped since 0.1.55).
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1082"))
+    func nextSpaceOnTheLastSpaceWrapsToTheFirst() {
+        typealias W = WheelSpaceSwitch
+        for count in 2...5 {
+            for libraryAllowed in [true, false] {
+                #expect(W.menuTarget(step: 1, index: count - 1, count: count, inLibrary: false, libraryAllowed: libraryAllowed) == .space(0))
+                #expect(W.target(step: 1, index: count - 1, count: count, inLibrary: false, libraryAllowed: libraryAllowed) == nil,
+                        "the wheel stops at the last space")
+            }
+        }
+    }
+
     /// Shift + wheel pages whether macOS hands it over turned sideways (macOS 26) or with its vertical lines and
     /// Shift held (macOS 15, #925); without Shift a vertical wheel only scrolls the list.
     @Test(.bug("https://github.com/VictorKildahl/cra/issues/925"))
@@ -176,5 +191,47 @@ struct WheelSpaceSwitchTests {
         #expect(lines(precise: false, dx: 2) == 2)
         #expect(lines(precise: false, dx: 0, dy: -2) == nil)
         #expect(lines(precise: false, dx: 0, dy: -2, shift: true) == -2)
+    }
+
+    /// A Wacom pen's Pan/Scroll button dragged sideways over the sidebar sends line-unit wheel events that carry a
+    /// gesture phase. Up to 0.1.59 they paged spaces like any sideways wheel (Arc switches on them too); 0.1.60 handed
+    /// every phased event to the trackpad's swipe (#746), which only follows pixel deltas, so the pen did nothing (#1083).
+    /// Only a precise phased event is the swipe's; a phased line event pages like a wheel again.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1083"))
+    func aPhasedLineWheelPagesLikeAWheel() {
+        func lines(precise: Bool, phased: Bool, dx: CGFloat, dy: CGFloat = 0, lineDX: CGFloat = 0) -> CGFloat? {
+            WheelSpaceSwitch.sidebarLines(precise: precise, phased: phased, scrollingDX: dx, scrollingDY: dy,
+                                          lineDX: lineDX, shift: false)
+        }
+        #expect(lines(precise: false, phased: true, dx: -3) == -3, "the pen's sideways drag pages")
+        #expect(lines(precise: false, phased: true, dx: 2) == 2)
+        #expect(lines(precise: false, phased: true, dx: 0, dy: -3) == nil, "the pen's vertical drag scrolls the list")
+        #expect(lines(precise: true, phased: true, dx: -5, lineDX: -0.5) == nil, "a trackpad swipe stays the swipe's")
+        var wheel = WheelSpaceSwitch()
+        #expect(wheel.step(dx: lines(precise: false, phased: true, dx: -3) ?? 0, inverted: false, at: 1) == 1,
+                "one pen drag of three lines switches a space")
+    }
+
+    /// Settings ▸ Advanced ▸ "Swipe between spaces in the sidebar" off stopped a trackpad's or Magic Mouse's swipe
+    /// (0.1.61), but a mouse's sideways wheel, Shift + wheel and a smoothing tool's sideways events still paged
+    /// spaces: the wheel path never read the switch (#1003, reported again on 0.1.62). Off, no wheel pages; every
+    /// one of them is left to the list, as over a sidebar with one space.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1003"))
+    func swipeBetweenSpacesOffStopsTheWheel() {
+        func lines(precise: Bool = false, phased: Bool = false, dx: CGFloat, dy: CGFloat = 0, lineDX: CGFloat = 0,
+                   shift: Bool = false, swipeOff: Bool) -> CGFloat? {
+            WheelSpaceSwitch.sidebarLines(precise: precise, phased: phased, scrollingDX: dx, scrollingDY: dy,
+                                          lineDX: lineDX, shift: shift, swipeOff: swipeOff)
+        }
+        // On: as before.
+        #expect(lines(dx: -3, swipeOff: false) == -3, "a sideways wheel pages")
+        #expect(lines(dx: 0, dy: -2, shift: true, swipeOff: false) == -2, "Shift + wheel pages")
+        #expect(lines(precise: true, dx: -4, lineDX: -0.4, swipeOff: false) == -0.4, "a smoothed sideways wheel pages")
+        #expect(lines(phased: true, dx: -3, swipeOff: false) == -3, "a pen's sideways drag pages")
+        // Off: none of them.
+        #expect(lines(dx: -3, swipeOff: true) == nil, "a sideways wheel scrolls the list")
+        #expect(lines(dx: 0, dy: -2, shift: true, swipeOff: true) == nil, "Shift + wheel scrolls the list")
+        #expect(lines(precise: true, dx: -4, lineDX: -0.4, swipeOff: true) == nil, "a smoothed sideways wheel")
+        #expect(lines(phased: true, dx: -3, swipeOff: true) == nil, "a pen's sideways drag")
     }
 }

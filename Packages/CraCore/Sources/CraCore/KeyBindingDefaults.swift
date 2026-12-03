@@ -38,6 +38,7 @@ public enum KeyBindingDefaults {
             // Arc: File ▸ Share…, the system's share list for the page (#279).
             KeyAction(id: "share", name: "Share…", section: .file, shortcuts: [], triggers: ["share", "airdrop"]),
             KeyAction(id: "capturePage", name: "Capture…", section: .file, shortcuts: [KeyChord("2", cmdShift)], triggers: ["capture", "screenshot"]),
+            // Arc's gptMessage (#828): no menu item, a shortcut and a command; Settings ▸ Max ▸ ChatGPT in the Command Bar.
             KeyAction(id: ChatGPTCommandBar.actionID, name: ChatGPTCommandBar.actionName, section: .none, shortcuts: [KeyChord("g", cmdOpt)],
                       triggers: ["chatgpt", "ask chatgpt", "gpt"]),
             // Arc: File ▸ Capture Full Page, Save Page As ⇧⌘S.
@@ -78,8 +79,12 @@ public enum KeyBindingDefaults {
             // Arc's command bar (1.171): "clear" lists both, cache first, with a trash glyph.
             KeyAction(id: "clearCache", name: "Clear Cache and Refresh", section: .view, shortcuts: [], symbol: "trash"),
             KeyAction(id: "clearCookies", name: "Clear Cookies and Refresh", section: .view, shortcuts: [], symbol: "trash"),
+            // Cra's (#853): everything this site keeps (storage, IndexedDB, service workers, cookies), then a reload
+            // past the cache. After Arc's two, so "clear" still lists Clear Cache first.
             KeyAction(id: "clearSiteData", name: "Clear Site Data and Refresh", section: .view, shortcuts: [],
                       triggers: ["clear storage", "clear local storage", "reset site", "site data"], symbol: "trash"),
+            // The profile's saved passwords, on the site the window shows (#905): ⌥⌘P, P for Passwords (free in Cra and
+            // in Chrome; Victor chose a key of its own, 28 Nov).
             KeyAction(id: "openPasswords", name: "Open Passwords", section: .none, shortcuts: [KeyChord("p", cmdOpt)],
                       triggers: ["passwords", "password manager", "saved passwords", "logins", "keychain"], symbol: "key.fill"),
             // Arc: View ▸ Developer ▸ "Turn on/off Developer Mode for this site" (⌃D).
@@ -112,7 +117,8 @@ public enum KeyBindingDefaults {
             // Spaces
             KeyAction(id: "nextSpace", name: "Next Space", section: .spaces, shortcuts: [KeyChord(KeyChord.right, cmdOpt)], inCommandBar: false),
             KeyAction(id: "previousSpace", name: "Previous Space", section: .spaces, shortcuts: [KeyChord(KeyChord.left, cmdOpt)], inCommandBar: false),
-            // Arc's Spaces menu separates theme editing from naming the Space.
+            // Arc's Spaces menu (Arc 1.171 over AX): Edit Theme… and Rename Space, where Cra had one Edit Space… sheet. Edit
+            // Theme… keeps that sheet's words, so "emoji" and "edit space" still find the way in.
             KeyAction(id: "editTheme", name: "Edit Theme…", section: .spaces, shortcuts: [], triggers: ["theme", "color", "emoji", "edit space"]),
             KeyAction(id: "renameSpace", name: "Rename Space", section: .spaces, shortcuts: [], triggers: ["rename space", "space name", "edit space"]),
             KeyAction(id: "changeProfile", name: "Change Profile", section: .spaces, shortcuts: [], triggers: ["profile", "change profile", "set profile"]),
@@ -182,6 +188,10 @@ public enum KeyBindingDefaults {
             // Arc's app menu shows ⌘♡ beside it, a glyph no key types (see buildMenus).
             KeyAction(id: "setDefaultBrowser", name: "Set as Default Browser", section: .app, shortcuts: [], triggers: ["default browser"]),
             KeyAction(id: "importData", name: "Import from Arc or Dia…", section: .app, shortcuts: [], triggers: ["import", "arc", "dia"]),
+            // Not in Arc: Settings ▸ Agents, where Claude, Codex, Cursor and the others get Cra with one click (1 Dec 2026).
+            KeyAction(id: "connectAgent", name: "Connect an Agent…", section: .app, shortcuts: [],
+                      triggers: ["agent", "agents", "mcp", "claude", "claude code", "codex", "cursor", "ai agent"],
+                      symbol: "cursorarrow.motionlines"),
             KeyAction(id: "rebuildArcProfiles", name: "Rebuild Profiles from Arc…", section: .app, shortcuts: [], triggers: ["profiles", "arc profiles"]),
             // Chrome's app menu item and key; Arc has neither, only Settings ▸ Profiles ▸ Clear Browsing Data.
             KeyAction(id: "clearBrowsingData", name: "Clear Browsing Data…", section: .app, shortcuts: [KeyChord(KeyChord.delete, cmdShift)],
@@ -194,7 +204,7 @@ public enum KeyBindingDefaults {
             // Arc: Help ▸ Essential Keyboard Shortcuts.
             KeyAction(id: "essentialShortcuts", name: "Essential Keyboard Shortcuts", section: .help, shortcuts: [],
                       triggers: ["shortcuts", "keyboard shortcuts", "hotkeys"], symbol: "keyboard"),
-            // Arc's Release Notes command and its search words (#1025).
+            // Arc's Release Notes row and its command-bar keywords (MainMenu.nib, resourcesReleaseNotes, #1025).
             KeyAction(id: "releaseNotes", name: "Release Notes", section: .help, shortcuts: [],
                       triggers: ["release notes", "changelog", "whats new", "what's new", "cra updates"], symbol: "clock"),
             // Arc: Help ▸ Troubleshooting ▸ Reveal Arc Data, Copy Arc Info.
@@ -560,6 +570,7 @@ public enum ShortcutDescriptions {
         "settings": "Open Settings.",
         "setDefaultBrowser": "Make Cra the default browser.",
         "importData": "Bring tabs, spaces and extensions over from Arc or Dia.",
+        "connectAgent": "Let Claude, Codex, Cursor or another AI agent on this Mac use Cra.",
         "rebuildArcProfiles": "Put spaces imported from Arc back on their Arc profiles, with their sign-ins and extensions.",
         "clearBrowsingData": "Delete history, cookies and cached files with Chrome’s dialog.",
         "languageSettings": "Choose the languages websites show their pages in, for this space’s profile.",

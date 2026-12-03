@@ -64,11 +64,11 @@ struct TabsPane: View {
                 SettingsCardDivider()
                 // GitHub #971, not in Arc (Dia has it): open folders on cards (SidebarFolderCards).
                 SettingsSwitchRow("Open folders on cards",
-                                  detail: "An open folder and its tabs sit on a rounded card, as in Dia, so you can see where the folder ends. A folder open inside it gets a card of its own.",
+                                  detail: "An open folder and its tabs sit on a rounded card, as in Dia, so you can see where the folder ends. A folder open inside it gets a card of its own. A Tidy Tabs group sits on a card too, and opens and closes as a folder does.",
                                   isOn: $store.settings.folderCards) { SettingsArt.folderCards }
                 SettingsCardDivider()
                 SettingsSwitchRow("Colorful favorite outline",
-                                  detail: "The open favorite gets a rim in its logo’s colors instead of a plain one.",
+                                  detail: "The open favorite’s rim follows every color in its logo, around the tile, instead of its main color.",
                                   isOn: $store.settings.favoriteLogoOutline) { SettingsArt.favoriteLogoOutline }
                 SettingsCardDivider()
                 // Not in Arc (SherpaScott on Discord): no space header at the top of the tabs (SpaceHeaderVisibility).
@@ -142,6 +142,11 @@ struct TabsPane: View {
                 SettingsToggleRow("Reopen tabs from this Space only",
                                   detail: "Restore Last Closed Tab (⇧⌘T) brings back the tab you closed last in the Space you’re in, instead of switching to another Space.",
                                   isOn: $store.settings.reopenClosedTabCurrentSpaceOnly)
+                SettingsCardDivider()
+                // Not in Arc: Arc's ⇧⌘T and ⌘Z select whatever they bring back (ReopenClosedTab.Decision.selects).
+                SettingsToggleRow("Reopen tabs without switching to them",
+                                  detail: "Restore Last Closed Tab (⇧⌘T) and ⌘Z put a tab you closed while on another tab back in its place, and you stay where you are. A tab you closed while on it opens again. Off, as in Arc, every tab they bring back opens.",
+                                  isOn: $store.settings.reopenClosedTabKeepsSelection)
                 SettingsCardDivider()
                 // GitHub #1015, not in Arc: Arc's first click from behind another app only brings it forward (PageFirstClick).
                 SettingsToggleRow("Switch tabs from behind other apps",

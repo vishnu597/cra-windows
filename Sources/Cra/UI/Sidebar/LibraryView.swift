@@ -12,7 +12,8 @@ import UniformTypeIdentifiers
 /// - The list column: a 36 pt search field ("Search Archive…") from x 120 and a Filter button
 ///   at the top, 10 pt from the window top; day headers ("Today", 13 pt semibold); rows 56 pt
 ///   apart with a 24 pt icon at x 130, the title at x 164 (14 pt) and the URL under it (12 pt).
-/// - A back arrow (32×32 at x 8, 8 pt above the bottom) leaves the Library.
+/// - A back arrow (32×32 at x 8, 8 pt above the bottom) leaves the Library; a gift button at x 73 on its row opens
+///   "Share Arc with a friend", Cra's Share Cra with a Friend (LibraryRailTile.giftFrame).
 /// - Arc leaves it by the shortcut, Escape, that arrow or a swipe (LibraryCloseSource), never by
 ///   clicking elsewhere, and reopens it on the page last shown.
 /// - Opening takes 2–3 frames (the Library slides in from a little to the left); closing slides
@@ -49,6 +50,7 @@ final class LibraryView: NSView {
         super.init(frame: .zero)
         rail.onPick = { actions.showLibrary($0) }
         rail.onBack = { actions.closeLibrary() }
+        rail.onGift = { actions.shareCra() }
         rail.pageMenu = { [store, weak self] p in LibraryListView.pageMenu(p, store: store, profile: (self?.window?.windowController as? MainWindowController)?.profileDirectoryName) }
         list.onEscape = { actions.closeLibrary() }
         addSubview(rail)
@@ -69,8 +71,14 @@ final class LibraryView: NSView {
     /// Scenarios (#726): the rail's back arrow, as its click sends it.
     func debugBack() { rail.onBack() }
 
+    /// Scenarios: the rail's gift button, as its click sends it; its glyph, tip and place beside the back arrow's.
+    func debugGift() -> String { rail.pressGift() }
+
     /// Scenarios (#649): see LibraryListView.debugDownloadMore.
     func debugDownloadMore() -> String { list.debugDownloadMore() }
+
+    /// Scenarios: see LibraryListView.debugRestore.
+    func debugRestore(_ text: String) -> String { list.debugRestore(text) }
 
     private func pageChanged() {
         rail.show(page: page)
@@ -141,12 +149,13 @@ final class LibraryView: NSView {
 }
 
 /// The rail: a faint wash brightening to the right, ending in a hairline; the page buttons
-/// centred; the back arrow at the bottom.
+/// centred; the back arrow and the gift button at the bottom.
 private final class LibraryRailView: NSView {
     var onPick: (LibraryPage) -> Void = { _ in }
     /// Arc's "Show media" folders, on a right-click of the Media button.
     var pageMenu: (LibraryPage) -> NSMenu? = { _ in nil }
     var onBack: () -> Void = {}
+    var onGift: () -> Void = {}
     var colors = SidebarColors() { didSet { refresh() } }
     /// The icons' two colours, from the space's theme: their lines, and what fills the shown page's.
     var tones: (lines: NSColor, inside: NSColor) = (.white, .black) { didSet { refresh() } }
@@ -154,6 +163,7 @@ private final class LibraryRailView: NSView {
     private let hairline = CALayer()
     private var buttons: [LibraryRailButton] = []
     private var back: SidebarGlyphButton?
+    private var gift: SidebarGlyphButton?
     private var page: LibraryPage = .downloads
     let pages: [LibraryPage]
     /// The panel's reach back past the rail's leading edge (LibraryView.railStretch).
@@ -221,15 +231,32 @@ private final class LibraryRailView: NSView {
             addSubview(b)
             back = b
         }
+        if gift == nil {
+            // Arc's gift beside its back arrow, drawn as that arrow is.
+            let b = SidebarGlyphButton(symbol: "gift", size: 32, height: 32, iconSize: 15, weight: .regular,
+                                       help: "Share Cra with a friend", colors: colors) { [weak self] in self?.onGift() }
+            addSubview(b)
+            gift = b
+        }
         back?.colors = colors
+        gift?.colors = colors
         needsLayout = true
+    }
+
+    /// cra://debug?libraryGift: the gift button's click, and what it is and where, beside the back arrow.
+    func pressGift() -> String {
+        guard let gift, let back else { return "none" }
+        func place(_ f: NSRect) -> String { "\(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))" }
+        let readout = "\(gift.debugReadout) at \(place(gift.frame)), back arrow at \(place(back.frame))"
+        gift.action()
+        return readout
     }
 
     override func layout() {
         super.layout()
         let w = LibraryMetrics.rail - 1, h = bounds.height
         placeWash()
-        // Spacer(minLength: title area), the buttons 20 apart, Spacer, the back arrow 8 pt in.
+        // Spacer(minLength: title area), the buttons 20 apart, Spacer, the back arrow and the gift 8 pt in.
         // The tiles between the title area and the back arrow; a short window shrinks them and drops their labels.
         let column = LibraryRailTile.column(count: buttons.count, height: h, topInset: CraMetrics.titleAreaHeight, bottomInset: 40)
         let width = LibraryRailTile.size.width
@@ -237,7 +264,8 @@ private final class LibraryRailView: NSView {
             b.showsLabel = column.showsLabel
             b.frame = NSRect(x: (w - width) / 2, y: column.top + CGFloat(i) * column.slot, width: width, height: column.tileHeight)
         }
-        back?.frame = NSRect(x: 8, y: h - 8 - 32, width: 32, height: 32)
+        back?.frame = LibraryRailTile.backFrame(railHeight: h)
+        gift?.frame = LibraryRailTile.giftFrame(railHeight: h)
     }
 }
 
@@ -427,6 +455,16 @@ private final class LibraryListView: NSView, NSTextFieldDelegate, NSTableViewDat
         let shown = cell.debugHoverMore()
         let items = cell.downloadMenu()?.items.map { $0.isSeparatorItem ? "|" : $0.title } ?? []
         return "more=\(shown ? 1 : 0) menu=\(items.joined(separator: ", "))"
+    }
+
+    /// Scenarios: the archived row whose address holds `text`, its Restore pressed as the button's click sends it.
+    func debugRestore(_ text: String) -> String {
+        guard let i = rows.firstIndex(where: { if case .archived(let e) = $0 { return e.item.tab?.url.contains(text) == true } else { return false } })
+        else { return "no row" }
+        table.scrollRowToVisible(i)
+        guard let cell = table.view(atColumn: 0, row: i, makeIfNecessary: true) as? LibraryItemCell else { return "no cell" }
+        cell.debugRestore()
+        return "pressed"
     }
     private let empty = LibraryEmptyView()
     private var mediaCard: NSHostingView<MediaOptInCard>?
@@ -1095,6 +1133,9 @@ private final class LibraryItemCell: NSView, NSDraggingSource {
         layoutSubtreeIfNeeded()
         return !moreButton.isHidden
     }
+
+    /// Scenarios: an archived row's Restore, as its click sends it.
+    func debugRestore() { restore?() }
 
     required init?(coder: NSCoder) { fatalError() }
 

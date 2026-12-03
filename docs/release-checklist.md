@@ -17,6 +17,9 @@ built release app with a test profile. Note anything that fails in the release's
   turns Cra's Dock icon dark, glassy and tinted like the other apps' (the Icon Composer icon, resources/AppIcon.icon,
   compiled into Assets.car; AppIconCatalogTests). Default is Gilad's white glass tile, with the white border round the
   C in every style (PR #935). On macOS 14 or 15 the .icns rendered from the same icon shows. Built on Xcode 27, check it on macOS 26 too, not only 27.
+- **#1107:** the browser window's traffic lights are red, yellow and green with another app in front and with a page
+  focused, on macOS 26 and later as on 14 and 15, while the docked sidebar still turns to its inactive look (#156). The
+  `window-buttons-colour` scenario checks what the buttons ask the window; this is how they look.
 - **#372:** Settings opens at 684 × 650 pt on the first tab (your first name, "Cra" without one) every time, whatever tab it was closed on, and ⌘W closes it. Go through the
   ten tabs in dark and in light: the window is the system's window colour (not Arc's navy, Victor 12 Nov 2026), the chosen tab's pill
   (white 10 % with a hairline in dark, white with a shadow in light), 36 × 16 pt switches, the cards, Max's banner (Cra's mark and "Max"),
@@ -145,6 +148,11 @@ built release app with a test profile. Note anything that fails in the release's
   a quote the page doesn't have says "Quote not found" when the answer is done. Ask a follow-up; past 450 pt the conversation scrolls
   with fades. Esc or ✕ closes it and the next ⌘F starts over. Compare with Arc's card on the same page
   (Arc's own numbers are in arc-reverse-engineering.md; its placement, corner and colours weren't read).
+
+- **#1097, Ask on Page in a Peek:** the same settings, ⇧-click a link to a long article so it opens in a
+  Peek, and ⌘F there: the same card over the Peek's page, top trailing, in the space's colour. Ask a
+  question, then Find on Page: the quote is selected and scrolled to in the Peek, not in the tab behind it.
+  Esc closes the card and leaves the Peek open. `ask-on-page-peek` covers the rest with the test model.
 
 - **#417, Ask on Page follow-ups:** on a long article ask something the page can't answer ("why did el
   salvador succeed?"), then "Summarize the key points of this article in bullet points": the second answer
@@ -751,6 +759,11 @@ built release app with a test profile. Note anything that fails in the release's
   fills the screen, as in Safari, not shrunk into part of it with white beside it. The simulators never showed the
   shrink (WebKit zoomed the page back in there, so the stepper seemed to do nothing); `PageZoomTests` measures the
   layout width instead.
+- **#1071, x.com stays in Cra:** on a TestFlight build on a real iPhone with the X app removed, Open App Links in...
+  set to Cra, type x.com in the bar: X's own page loads in the tab, with no "Open this page in another app?" and no
+  Safari. Before, x.com took the app's bare WebKit user agent for an in-app web view and redirected it to
+  `x-safari-https://redirect.x.com`. `testAPageThatSendsInAppWebViewsToSafariStaysInCra` checks a page that does the same
+  check; only the real x.com shows X still uses that check.
 - **#504:** on a TestFlight build with the default-browser entitlement, Settings ▸ Set Cra as
   Default Browser opens Cra's page in iOS Settings with a "Default Browser App" row; picking Cra
   there makes a link tapped in Messages open in Cra. Settings ▸ Apps ▸ Default Apps ▸ Browser App

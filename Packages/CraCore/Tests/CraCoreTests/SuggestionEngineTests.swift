@@ -250,6 +250,13 @@ struct SuggestionEngineTests {
 
     // MARK: Field and Return
 
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1074"))
+    func aPageRowUsesTheSharedAddressFill() {
+        let row = Suggestion(id: "page", kind: .history, title: "Example", subtitle: "", url: "https://www.example.com/page/",
+                             symbol: nil, trailing: nil, score: 0)
+        #expect(row.fieldText(typed: "exa") == "https://www.example.com/page/")
+    }
+
     @Test func whatTheFieldShowsAndWhatReturnOpens() throws {
         let f = StoreFixture()
         let e = engine(f, commands: [CommandBarCommand(id: "settings", name: "Settings")])
@@ -258,7 +265,7 @@ struct SuggestionEngineTests {
         let typed = try #require(r.items.first { $0.id == "typed" })
         #expect(typed.fieldText(typed: "exa") == "exa", "the typed row shows what was typed")
         let page = try #require(r.items.first { $0.id == "hist:https://www.example.com/page/" })
-        #expect(page.fieldText(typed: "exa") == "example.com/page", "a page shows its address")
+        #expect(page.fieldText(typed: "exa") == "https://www.example.com/page/", "a page shows its address")
         let command = try #require(e.suggestions(for: "sett", mode: .newTab, currentTabID: nil).items.first { $0.id == "cmd:settings" })
         #expect(command.fieldText(typed: "sett") == "Settings", "a command its name")
 

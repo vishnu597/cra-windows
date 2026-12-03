@@ -29,12 +29,30 @@ public enum PageFirstClick {
     /// Settings ▸ Tabs ▸ "Switch tabs from behind other apps" (`AppSettings.switchTabsFromBehind`, #1015), Cra's own and
     /// off by default: the click on a sidebar row that brings Cra forward opens the row too. A row that doesn't take the
     /// first mouse only hears that click when macOS made Cra active before handing it over, so on, the row takes it.
-    public static func sidebarRowTakesFirstMouse(switchFromBehind: Bool) -> Bool { switchFromBehind }
+    public static func sidebarRowTakesFirstMouse(switchFromBehind: Bool) -> Bool {
+        sidebarRowTakesFirstMouse(switchFromBehind: switchFromBehind, broughtCraForward: true)
+    }
+
+    /// Whether a sidebar row or favorite takes the click on a browser window that isn't key. A click inside Cra, while a
+    /// Peek, a Little Window or another of its windows has the keys, is an ordinary one and opens the row, as in Arc,
+    /// where the rows stay in reach of a Peek (#242). Answering no to it, the first click only made the window key
+    /// (#1124). The click that brings Cra forward takes it only with "Switch tabs from behind other apps" on (#1015).
+    public static func sidebarRowTakesFirstMouse(switchFromBehind: Bool, broughtCraForward: Bool) -> Bool {
+        switchFromBehind || !broughtCraForward
+    }
 
     /// Whether a sidebar row acts on a click: always while Cra was already in front; the click that brought it forward
     /// only with "Switch tabs from behind other apps" on (#1015), otherwise only Arc's coming forward.
     public static func sidebarRowTakesClick(broughtCraForward: Bool, switchFromBehind: Bool) -> Bool {
         !broughtCraForward || switchFromBehind
+    }
+
+    /// A click on the floating sidebar (the sidebar slid out over a hidden one) while another app is in front (#1070). Its
+    /// panel never makes Cra active on its own, so that click switched the tab and left the other app in front, with the
+    /// setting off and on. It goes as on the docked sidebar: Cra comes forward, and the row opens only with "Switch tabs
+    /// from behind other apps" on. With Cra in front it is an ordinary click.
+    public static func floatingSidebarClick(craIsActive: Bool, switchFromBehind: Bool) -> (bringsCraForward: Bool, rowTakesClick: Bool) {
+        craIsActive ? (false, true) : (true, switchFromBehind)
     }
 
     /// `clickedAt`: the click's time (nil when asked without an event). `activatedAt`: when Cra last became active.

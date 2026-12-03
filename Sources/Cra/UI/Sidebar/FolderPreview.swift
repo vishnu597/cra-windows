@@ -46,12 +46,17 @@ final class FolderPreviewController {
               NSEvent.pressedMouseButtons == 0 else { return }
         let work = DispatchWorkItem { [weak self, weak row, weak list] in
             MainActor.assumeIsolated {
-                guard let self, let row, let list, row.isHovered, row.model?.id == id else { return }
+                guard let self, let row, let list, row.isHovered, row.model?.id == id,
+                      !list.store.isExpanded(id) else { return }
                 self.open(id, row: row, list: list)
             }
         }
         showWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + FolderPreviewMetrics.openDelay, execute: work)
+    }
+
+    func folderDidExpand(_ id: UUID) {
+        if folderID == id { close(keepingNext: true) }
     }
 
     private var panelHovered: Bool {
@@ -367,7 +372,7 @@ final class FolderPreviewView: NSView, NSTextFieldDelegate {
         blur.material = .hudWindow
         blur.blendingMode = .behindWindow
         blur.state = .active
-        blur.maskImage = Self.mask(radius: FolderPreviewMetrics.corner)
+        blur.maskImage = NSImage.roundedMask(radius: FolderPreviewMetrics.corner)
         addSubview(blur)
         // Over hudWindow (27 + 0.52 × backdrop) this leaves ≈ 19 + 0.12 × backdrop, as Arc.
         shade.wantsLayer = true
@@ -418,18 +423,6 @@ final class FolderPreviewView: NSView, NSTextFieldDelegate {
     required init?(coder: NSCoder) { fatalError() }
 
     override var isFlipped: Bool { true }
-
-    private static func mask(radius r: CGFloat) -> NSImage {
-        let size = NSSize(width: r * 2 + 1, height: r * 2 + 1)
-        let image = NSImage(size: size, flipped: false) { rect in
-            NSColor.black.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: r, yRadius: r).fill()
-            return true
-        }
-        image.capInsets = NSEdgeInsets(top: r, left: r, bottom: r, right: r)
-        image.resizingMode = .stretch
-        return image
-    }
 
     func show(title: String, items: [FolderPreviewItem]) {
         field.placeholderAttributedString = NSAttributedString(string: "Search \(title)…", attributes: [

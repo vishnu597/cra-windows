@@ -60,7 +60,7 @@ extension SidebarStore {
         }
         guard let url = CommandBarRowPage.url(row: row, typed: typed, query: query, searchURL: searchURL) else { return .asReturn }
         recordQuerySelection(query: query, url: url)
-        guard addEmptyPane(nextTo: current, url: url, window: window) != nil else { return .asReturn }
+        guard addEmptyPane(nextTo: current, placement: .end, url: url, window: window) != nil else { return .asReturn }
         return .addedPane
     }
 }

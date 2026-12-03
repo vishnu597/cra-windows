@@ -2162,7 +2162,7 @@ final class BrowserWindow {
     private func addSplitPane() {
         guard let current = store.selectedTabID(window: windowID) else { return beginNewTab() }
         guard store.paneTabIDs(for: current).count < SplitPaneLayout.Constants.maximumPanes else { return }
-        guard store.addEmptyPane(nextTo: current) != nil else { return }
+        guard store.addEmptyPane(nextTo: current, placement: .end) != nil else { return }
         // syncPages sees the empty pane selected and opens the bar.
     }
 
