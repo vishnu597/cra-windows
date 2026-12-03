@@ -109,7 +109,7 @@ struct ProfilesPane: View {
         // This profile's own timer, as in Arc (#693).
         let archive = Binding<AutoArchiveChoice>(
             get: { store.settings.autoArchive(profileID: profileID) },
-            set: { store.settings.setAutoArchive($0, profileID: profileID, otherProfiles: store.profiles.map(\.id)) })
+            set: { store.setAutoArchive($0, profileID: profileID) })
         VStack(alignment: .leading, spacing: 0) {
             SettingsCard {
                 SettingsCardRow { Text("Search engine").font(.system(size: 13)) } trailing: { SearchEnginePicker(store: store) }

@@ -580,6 +580,18 @@ built release app with a test profile. Note anything that fails in the release's
   The named profile has `Preferences` and `Local Storage` on disk, and `chromium.log` has no
   "Cannot create profile at path" error. Do this with the real CEF app; an isolated in-memory
   context can appear to work until restart.
+- **Windows per-profile archive editor (#693):** in an isolated data folder, open Settings ▸
+  Profiles. Default and every named profile have Archive tabs after with 12 hours, 24 hours,
+  7, 30, 90 and 180 days, then Never; exactly the current choice is checked. Create Work and
+  School while Default is 12 hours, before assigning either to a Space. Change Default to
+  24 hours: both named profiles stay at 12 hours. Set Work to 7 days and School to Never.
+  In Tabs, turn cleanup off and on: Default returns to 24 hours while Work and School keep
+  their choices. Return to Profiles, close/reopen Settings and restart Cra: choices remain.
+  Use keyboard and pointer to pick choices; each menu stays usable after repeated selections.
+  Check light/dark modes and 100 %/150 % scaling: the timer is under each profile's labels,
+  doesn't overlap its other buttons, and exposes an accessible name naming that profile.
+  `ProfileAutoArchiveEditorTests` covers saved choices and archive timing; this check covers
+  native menu retention, checked state, settings synchronization and layout.
 - **Windows HTTPS-only:** turn on Settings ▸ Privacy ▸ Always use secure connections and open
   `http://http.badssl.com/`: Chrome's "Connection is not secure" warning shows before the page.
   Same in a private window and in a space on another profile. Turn it off: the page opens.
@@ -973,3 +985,19 @@ issue when a change touches that code anyway.
   native callback/input wiring. Private Peek routing and Little Window creation currently lack
   incognito propagation (#907), so those creation flows remain separate gaps; this change does
   not establish their privacy behavior.
+
+- **Windows persistent reload policy (#942/#963):** in Developer Mode, choose Refresh (Ignore
+  Cache) in the sidebar's Refresh Options selector, or through More options at narrow widths.
+  The sidebar, toolbar and split-pane reload buttons show the second arrowhead, with matching
+  tooltip/accessibility names. Ctrl+R and F5 retain the choice after a restart and on another
+  page of that host; another host stays normal. Choose Reload to reset that site. A one-off
+  Force Refresh from a context menu or Ctrl+Shift+R/Ctrl+F5 never changes the saved choice.
+  During a slow load, clicking the sidebar, toolbar, pane or Peek refresh button stops it.
+  Repeat keyboard reload in a Little Window and button/keyboard reload in a Peek.
+  In a split, open the other pane's reload menu, then change selection while it is open: a
+  chosen action still reaches its original live page. Close that page or navigate it to another
+  address before picking: the stale menu does nothing. Clear Site Data appears only on a
+  Developer Mode site's reload menu, clears that origin's stored data and reloads past cache;
+  the command remains available independently of Developer Mode. Repeat at 100 % and 150 %
+  scaling in light and dark modes. Core tests pin policy/context/geometry; this check covers
+  actual CEF requests, storage, WinUI menu routing and native icon drawing.
