@@ -48,6 +48,14 @@ public extension AppSettings {
     }
 }
 
+public extension SidebarStore {
+    /// Every archive control edits one profile. Default's change preserves all known profiles,
+    /// including those without a Space yet, before replacing the timer they inherited (#693).
+    func setAutoArchive(_ choice: AutoArchiveChoice, profileID: UUID?) {
+        settings.setAutoArchive(choice, profileID: profileID, otherProfiles: profiles.map(\.id))
+    }
+}
+
 /// Which Today tabs the archive clock takes (Arc: ArchiveState+AutoArchive, autoArchiveTimeThreshold),
 /// each space by its profile's timer (#693).
 public enum AutoArchive {
