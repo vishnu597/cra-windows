@@ -2019,6 +2019,7 @@
 #851   Tests/CaptureOverlayTests.swift::checkEditRow  1f215ab319b9
 #851   Tests/EaselCanvasTests.swift::captureEditor  bf466e9417dc
 #852   Tests/Scenarios/little-window-open-in-keeps-page.scenario  2201e37d916c
+#853   Packages/CraCore/Tests/CraCoreTests/ReloadControlTests.swift::windowsSiteDataRequestsSerializeTheSharedPlanAndReloadMode  2357837cf0c8
 #853   Packages/CraCore/Tests/CraCoreTests/SiteDataClearingTests.swift::cookiesAndCacheStayArcs  afbb441d841c
 #853   Packages/CraCore/Tests/CraCoreTests/SiteDataClearingTests.swift::noSiteNoPlan  c2bd7cf77807
 #853   Packages/CraCore/Tests/CraCoreTests/SiteDataClearingTests.swift::siteDataClearsTheWholeOriginOnly  677e518daa0b
@@ -2177,6 +2178,11 @@
 #942   Packages/CraCore/Tests/CraCoreTests/PageTranslationTests.swift::fieldKeepsItsHeight  770a53e23bb6
 #942   Packages/CraCore/Tests/CraCoreTests/PageTranslationTests.swift::lineSaysTranslatedOnceTranslated  a89223d4271a
 #942   Packages/CraCore/Tests/CraCoreTests/PageTranslationTests.swift::translatedPopoverOffersUseOriginal  2eb0581d9944
+#942   Packages/CraCore/Tests/CraCoreTests/ReloadControlTests.swift::aMenuStaysWithItsOriginalLivePage  b69e0312785c
+#942   Packages/CraCore/Tests/CraCoreTests/ReloadControlTests.swift::anIdleButtonUsesTheSitesChoiceButALoadingButtonStops  acc3038840fd
+#942   Packages/CraCore/Tests/CraCoreTests/ReloadControlTests.swift::onlyTheDeveloperSelectorRemembersAMode  f7a80b74c1a9
+#942   Packages/CraCore/Tests/CraCoreTests/ReloadControlTests.swift::theSecondArrowheadKeepsItsPlaceAtBothScalesAndCanvasDirections  5d78c7ed2520
+#942   Packages/CraCore/Tests/CraCoreTests/ReloadControlTests.swift::theWindowsReloadMenuRowsAreRegisteredCommands  df0f0616482c
 #942   Packages/CraCore/Tests/CraCoreTests/SidebarSplitHoldTests.swift::anotherRowStartsOver  76665cb7899e
 #942   Packages/CraCore/Tests/CraCoreTests/SidebarSplitHoldTests.swift::delayIsOneSecond  2da38c7c8a22
 #942   Packages/CraCore/Tests/CraCoreTests/SidebarSplitHoldTests.swift::draggedRowKeepsItsSize  8992976a9578

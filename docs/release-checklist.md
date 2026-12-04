@@ -967,3 +967,19 @@ issue when a change touches that code anyway.
   native drawing and input. New Mac-only Peek gestures/questions, dialog palettes, extension
   popovers, folder cards and private-download callback context remain explicit Windows gaps
   in PARITY.md; their presence in CraCore is not a native Windows test result.
+
+- **Windows persistent reload policy (#942/#963):** in Developer Mode, choose Refresh (Ignore
+  Cache) in the sidebar's Refresh Options selector, or through More options at narrow widths.
+  The sidebar, toolbar and split-pane reload buttons show the second arrowhead, with matching
+  tooltip/accessibility names. Ctrl+R and F5 retain the choice after a restart and on another
+  page of that host; another host stays normal. Choose Reload to reset that site. A one-off
+  Force Refresh from a context menu or Ctrl+Shift+R/Ctrl+F5 never changes the saved choice.
+  During a slow load, clicking the sidebar, toolbar, pane or Peek refresh button stops it.
+  Repeat keyboard reload in a Little Window and button/keyboard reload in a Peek.
+  In a split, open the other pane's reload menu, then change selection while it is open: a
+  chosen action still reaches its original live page. Close that page or navigate it to another
+  address before picking: the stale menu does nothing. Clear Site Data appears only on a
+  Developer Mode site's reload menu, clears that origin's stored data and reloads past cache;
+  the command remains available independently of Developer Mode. Repeat at 100 % and 150 %
+  scaling in light and dark modes. Core tests pin policy/context/geometry; this check covers
+  actual CEF requests, storage, WinUI menu routing and native icon drawing.

@@ -22,8 +22,10 @@ final class ToolbarView {
     /// A key the bar doesn't use itself (it has the keyboard after a click): Cra's shortcuts.
     var onKey: (KeyPress) -> Bool = { _ in false }
     /// The window's history menus (right-click ← or →, BackForwardMenu) and reload menu (right-click
-    /// ↻, ReloadMenuItems), shared with the sidebar header's buttons.
+    /// ↻, ReloadMenuRows), shared with the sidebar header's buttons.
     var menus: (back: MenuFlyout, forward: MenuFlyout, reload: MenuFlyout)?
+    /// A split pane's own reload menu, bound to its page when it opens.
+    var reloadMenu: MenuFlyout?
     /// The pointer came over the bar (true) or left it: a split pane's bar shows its other controls then.
     var onHover: (Bool) -> Void = { _ in }
 
@@ -33,6 +35,7 @@ final class ToolbarView {
         var easelTitle: String?
         var themeColor: String?
         var canGoBack = false, canGoForward = false, isLoading = false
+        var ignoresCache = false
         var sidebarVisible = true
         var sidebarSide: SidebarSide = .left
         var showFullURL = false
@@ -195,7 +198,8 @@ final class ToolbarView {
         case .back(let on): (symbol, name, action, enabled) = ("arrow.left", "Go Back", "goBack", on)
         case .forward(let on): (symbol, name, action, enabled) = ("arrow.right", "Go Forward", "goForward", on)
         case .reload(let loading, let on):
-            (symbol, name, action, enabled) = loading ? ("xmark", "Stop", "stop", on) : ("arrow.clockwise", "Refresh", "reload", on)
+            let state = ReloadControl(isLoading: loading, ignoresCache: shown?.ignoresCache ?? false)
+            (symbol, name, action, enabled) = (loading ? "xmark" : "arrow.clockwise", state.name, loading ? "stop" : "reload", on)
         case .extensions: (symbol, name, action, enabled) = ("slider.horizontal.3", "Site Controls", "siteControls", true)
         case .translate: (symbol, name, action, enabled) = ("character.bubble", "Translation Options", "translate", true)
         case .addSplit: (symbol, name, action, enabled) = ("square.split.2x1", "Add Split View", "addSplitView", shown?.kind == .normal)
@@ -209,9 +213,17 @@ final class ToolbarView {
         glyph.glyph = WinGlyph.code(symbol)
         glyph.fontSize = 15
         glyph.foreground = dim
+        let content: FrameworkElement
+        if case .reload(let loading, _) = item {
+            let icon = ReloadIconView(size: 15)
+            icon.show(ReloadControl(isLoading: loading, ignoresCache: shown?.ignoresCache ?? false), ink: dim)
+            content = icon.root
+        } else {
+            content = glyph
+        }
         // Never disabled, which WinUI draws as a grey block: a dimmer glyph says it does nothing now.
-        glyph.opacity = enabled ? 1 : 0.4
-        let b = UI.button(glyph, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) {}
+        content.opacity = enabled ? 1 : 0.4
+        let b = UI.button(content, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) {}
         // Back and Forward, held, list the tab's pages as a right-click does (#416, PressHold).
         let history: MenuFlyout? = switch item {
         case .back: menus?.back
@@ -236,7 +248,7 @@ final class ToolbarView {
         switch item {
         case .back: b.contextFlyout = menus?.back
         case .forward: b.contextFlyout = menus?.forward
-        case .reload(_, true): b.contextFlyout = menus?.reload
+        case .reload(_, true): b.contextFlyout = reloadMenu ?? menus?.reload
         default: break
         }
         return b
