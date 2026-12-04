@@ -2494,6 +2494,10 @@
 #1100  Tests/Scenarios/tip-follows-appearance.scenario  81e90fc8faab
 #1102  Packages/CraCore/Tests/CraCoreTests/CommandBarSelectionKeysTests.swift::controlJMovesDownAndControlKMovesUp  02df47533b68
 #1102  Packages/CraCore/Tests/CraCoreTests/CommandBarSelectionKeysTests.swift::otherKeysAndModifiersAreLeftToTheField  53bbf6a41904
+#1102  Packages/CraCore/Tests/CraCoreTests/WindowsCommandBarSelectionKeysTests.swift::downloadsNewWindowAndPrintKeepTheirWindowsDefaults  874df525933a
+#1102  Packages/CraCore/Tests/CraCoreTests/WindowsCommandBarSelectionKeysTests.swift::heldNavigationStillMovesButGlobalCommandsDoNotRepeat  9070c57c7aa7
+#1102  Packages/CraCore/Tests/CraCoreTests/WindowsCommandBarSelectionKeysTests.swift::onlyControlIsNavigation  cb4e89553d3a
+#1102  Packages/CraCore/Tests/CraCoreTests/WindowsCommandBarSelectionKeysTests.swift::theVisibleBarTakesJAndKBeforeAppShortcuts  d91809fa9fd4
 #1102  Tests/Scenarios/command-bar-ctrl-j-k.scenario  187d79b061dd
 #1103  Packages/CraCore/Tests/CraCoreTests/LinkHandlerSitesTests.swift::allowedSitesComeFirstEmailFirstTheDefaultFirst  4da7d782a0b4
 #1103  Packages/CraCore/Tests/CraCoreTests/LinkHandlerSitesTests.swift::eachKindOfLinkHasItsWords  ff2bee038ebd
