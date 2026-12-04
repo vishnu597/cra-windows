@@ -8,6 +8,17 @@ import Foundation
 import Testing
 
 struct MCPProtocolTests {
+    /// A page_upload click that opened alert() still turns chooser interception off (#1058 review).
+    @Test func cleanupPassesAnOpenDialog() {
+        #expect(MCPProtocol.passesOpenDialog("Page.handleJavaScriptDialog", cleanup: false))
+        #expect(MCPProtocol.passesOpenDialog("Page.setInterceptFileChooserDialog", cleanup: true))
+        // Turning it on is input, which waits for the dialog like every other call.
+        #expect(!MCPProtocol.passesOpenDialog("Page.setInterceptFileChooserDialog", cleanup: false))
+        for method in ["Runtime.evaluate", "Input.dispatchMouseEvent", "DOM.setFileInputFiles"] {
+            #expect(!MCPProtocol.passesOpenDialog(method, cleanup: true))
+        }
+    }
+
     @Test func toolArguments() {
         #expect(MCPProtocol.validate(name: "tabs_list", arguments: [:]))
         #expect(!MCPProtocol.validate(name: "tabs_list", arguments: ["extra": "x"]))
@@ -26,6 +37,20 @@ struct MCPProtocolTests {
         #expect(!MCPProtocol.validate(name: "page_navigate", arguments: ["tabId": "id"]))
         #expect(MCPProtocol.validate(name: "page_navigate", arguments: ["tabId": "id", "url": "https://example.com"]))
         #expect(MCPProtocol.validate(name: "page_evaluate", arguments: ["tabId": "id", "expression": "document.title"]))
+    }
+
+    @Test func fieldReadArguments() throws {
+        #expect(MCPProtocol.validate(name: "page_read", arguments: ["tabId": "id", "ref": "e-1"]))
+        #expect(MCPProtocol.problem(name: "page_read", arguments: ["tabId": "id", "ref": "e-1", "offset": 0]) == "offset doesn't go with ref.")
+        for ref in ["", String(repeating: "x", count: 101)] {
+            #expect(MCPProtocol.problem(name: "page_read", arguments: ["tabId": "id", "ref": ref]) == "ref is not one page_snapshot returned.")
+        }
+        let tool = try #require(MCPProtocol.tools.first { $0["name"] as? String == "page_read" })
+        let schema = try #require(tool["inputSchema"] as? [String: Any])
+        let properties = try #require(schema["properties"] as? [String: [String: Any]])
+        #expect(properties["ref"]?["maxLength"] as? Int == 100)
+        #expect(properties["ref"]?["description"] as? String != nil)
+        #expect(properties["offset"]?["type"] as? String == "integer")
     }
 
     @Test func backgroundAndTransferArguments() {

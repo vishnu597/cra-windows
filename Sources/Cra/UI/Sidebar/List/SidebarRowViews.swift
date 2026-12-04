@@ -688,10 +688,13 @@ class SidebarRowView: NSView {
     override var mouseDownCanMoveWindow: Bool { false }
     /// Settings ▸ Tabs ▸ "Switch tabs from behind other apps" (#1015): on, the row hears the click that brings Cra
     /// forward however macOS orders the two, so that click opens it every time. Off (Arc's), AppKit keeps it.
+    /// A click while a Peek or another of Cra's windows has the keys is taken either way (#1124).
     /// A press a test posted (`TestGesture.posted`) is taken too: AppKit activates a background copy for it, and kept,
     /// every scenario's click on a row did nothing.
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
-        PageFirstClick.sidebarRowTakesFirstMouse(switchFromBehind: switchesFromBehind) || event.map(TestGesture.posted) == true
+        PageFirstClick.sidebarRowTakesFirstMouse(switchFromBehind: switchesFromBehind,
+                                                 broughtCraForward: PageFirstClickPatch.bringsCraForward(event))
+            || event.map(TestGesture.posted) == true
     }
     var switchesFromBehind: Bool { list?.store.settings.switchTabsFromBehind ?? false }
 
@@ -821,7 +824,19 @@ class SidebarRowView: NSView {
         // The click that brought Cra forward from behind another app only does that, as Arc's does (#1015). macOS made
         // Cra active before or after handing it over, so it switched the tab on most such clicks and not on others.
         // Settings ▸ Tabs ▸ "Switch tabs from behind other apps" opens the row on that click too.
-        if event.type == .leftMouseDown,
+        if event.type == .leftMouseDown, window is FloatingSidebarPanel, !TestGesture.posted(event) {
+            // The floating sidebar's panel never makes Cra active itself: its click while another app is in front goes as
+            // on the docked sidebar, bringing Cra forward and opening the row only with the setting on (#1070).
+            let click = PageFirstClick.floatingSidebarClick(craIsActive: NSApp.isActive, switchFromBehind: switchesFromBehind)
+            if click.bringsCraForward {
+                window?.parent?.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            if !click.rowTakesClick {
+                press = nil
+                return
+            }
+        } else if event.type == .leftMouseDown,
            !PageFirstClick.sidebarRowTakesClick(broughtCraForward: PageFirstClickPatch.broughtCraForward(event),
                                                 switchFromBehind: switchesFromBehind) {
             press = nil
@@ -1016,6 +1031,8 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
         titleLabel.textColor = colors.textPrimary
         refreshSubtitle()
         setAccessibilityLabel(m.title)
+        // The open tab's row reads as selected, as Arc's does (#1085).
+        setAccessibilitySelected(SidebarRowAccessibility.selected(openInWindow: m.selected))
         if m.editing != (renameField != nil) { m.editing ? beginRename(m.renameText) : endRename() }
         // The keyboard's ring wins over developer mode's; they differ in tone and dash length.
         let ring: Bool? = m.focusRing ? false : (m.developerMode && m.selected ? true : nil)
@@ -1238,9 +1255,12 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
                 ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
                 subtitleLabel.animator().alphaValue = 0
             }, completionHandler: { [weak self] in
-                guard let self, self.subtitleFade == token else { return }
-                self.subtitleLabel.alphaValue = 1
-                self.refreshSubtitle()
+                // AppKit calls this on the main thread; finishing here keeps the order of fades as before.
+                MainActor.assumeIsolated {
+                    guard let self, self.subtitleFade == token else { return }
+                    self.subtitleLabel.alphaValue = 1
+                    self.refreshSubtitle()
+                }
             })
         }
     }
@@ -1700,6 +1720,18 @@ final class FolderRowView: SidebarRowView, NSTextFieldDelegate {
         setAccessibilityRole(.button)
     }
 
+    /// Open or closed, as Arc's folder row reads (#1084), with the action that turns it the other way: Expand on a
+    /// closed folder, Collapse on an open one.
+    private func refreshAccessibilityState(_ m: FolderRowModel) {
+        setAccessibilityExpanded(m.expanded)
+        let action = SidebarRowAccessibility.folderAction(expanded: m.expanded)
+        setAccessibilityCustomActions([NSAccessibilityCustomAction(name: action.rawValue) { [weak self] in
+            guard let self, let id = self.model?.id, let list = self.list else { return false }
+            list.store.setExpanded(id, action.opens)
+            return true
+        }])
+    }
+
     required init?(coder: NSCoder) { fatalError() }
 
     func apply(_ m: FolderRowModel) {
@@ -1707,6 +1739,7 @@ final class FolderRowView: SidebarRowView, NSTextFieldDelegate {
         // The same folder opening or closing turns its glyph; a row taking another folder doesn't.
         let toggled = model.map { $0.id == m.id && $0.expanded != m.expanded } ?? false
         model = m
+        if toggled, m.expanded { FolderPreviewController.shared.folderDidExpand(m.id) }
         let emblem: FolderEmblem? = m.live
             ? m.liveIcon.map { FolderEmblem(image: $0, coloring: .template) }
             : m.symbol.map { FolderEmblem(image: $0.image, coloring: .template) }
@@ -1715,6 +1748,7 @@ final class FolderRowView: SidebarRowView, NSTextFieldDelegate {
         titleLabel.stringValue = m.title
         titleLabel.textColor = colors.textPrimary
         setAccessibilityLabel(m.title)
+        refreshAccessibilityState(m)
         if m.editing != (renameField != nil) { m.editing ? beginRename(m.renameText) : endRename() }
         rebuildAccessory()
         refreshBackground()
@@ -1866,7 +1900,12 @@ final class FolderRowView: SidebarRowView, NSTextFieldDelegate {
         }
         // The pair's first click toggled this folder only if it came within the double-click interval.
         let firstToggled = toggledAt.map { event.timestamp - $0 <= NSEvent.doubleClickInterval } ?? false
-        switch ToggleRowClick.action(clickCount: event.clickCount, onName: point.x >= glyph.frame.maxX, firstClickToggled: firstToggled) {
+        // Only a quick pair on the name renames (#1087): two slower clicks open and close the folder.
+        let sincePrevious = lastClickAt.map { event.timestamp - $0 }
+        lastClickAt = event.timestamp
+        switch ToggleRowClick.action(clickCount: event.clickCount, onName: point.x >= glyph.frame.maxX, firstClickToggled: firstToggled,
+                                     sincePreviousClick: sincePrevious,
+                                     renameWindow: ToggleRowClick.renameWindow(system: NSEvent.doubleClickInterval)) {
         case .toggle:
             // The store's state, not the row's: two quick clicks can both come before the row redraws.
             list.store.setExpanded(m.id, FolderPeek.clickOpens(expanded: list.store.isExpanded(m.id)))
@@ -1883,6 +1922,8 @@ final class FolderRowView: SidebarRowView, NSTextFieldDelegate {
     /// When this row's last click opened or closed the folder, for a double-click's second click to
     /// put it back.
     private var toggledAt: TimeInterval?
+    /// When this row was last clicked, to time a double-click on the name (#1087).
+    private var lastClickAt: TimeInterval?
 
     override func contextMenu(at point: NSPoint) -> NSMenu? {
         guard let m = model, let list, let item = list.store.item(m.id) else { return nil }
@@ -3177,15 +3218,27 @@ enum BroomGlyph {
 struct GroupHeaderRowModel: Equatable {
     var id: UUID
     var title: String
+    /// Settings ▸ Tabs ▸ "Open folders on cards" (#1093): the group opens and closes as a folder does.
+    var cards = false
+    var expanded = true
+    /// Closed with its open tab kept in sight (FolderPeek): the glyph's three dots, as a folder's.
+    var peeked = false
+    /// The folder glyph's tones, the space's own (SpacePalette.folderColors), so a theme that moves them redraws it.
+    var tint: NSColor
+    var fill: NSColor
+    var back: NSColor
 }
 
 /// Arc's TabGroupHeaderCellView: a group's name over its tabs in Today (13 pt semibold in the space
 /// header's tone, at the tabs' icon inset, a tab row's height). Hovered, it offers "Create Folder"
 /// and "Close tab group"; its menu has "Remove header". Arc 1.171, offline copy, 4 Nov 2026.
+/// On Open folders on cards (#1093) the folder glyph comes before the name, and a click on the row opens or closes the
+/// group as one on a folder's row does.
 final class GroupHeaderRowView: SidebarRowView {
     private(set) var model: GroupHeaderRowModel?
     private let titleLabel = NSTextField.sidebarLabel(size: 13, weight: .semibold)
     private var buttons: [SidebarGlyphButton] = []
+    private var glyph: FolderGlyphView?
 
     override init(key: SpaceListView.RowKey, list: SpaceListView, colors: SidebarColors) {
         super.init(key: key, list: list, colors: colors)
@@ -3198,11 +3251,49 @@ final class GroupHeaderRowView: SidebarRowView {
 
     func apply(_ m: GroupHeaderRowModel) {
         guard m != model else { return }
+        // The same group opening or closing turns its glyph, as a folder's turns; a row taking another group doesn't.
+        let toggled = model.map { $0.id == m.id && $0.expanded != m.expanded } ?? false
         model = m
         titleLabel.stringValue = m.title
         titleLabel.textColor = colors.sectionTitle
         setAccessibilityLabel(m.title)
+        showHeaderMark(m, animated: toggled && window != nil)
+        refreshAccessibilityState(m)
         needsLayout = true
+    }
+
+    /// On cards, the folder glyph before the name, open or closed with the group, in the space's folder tones; with
+    /// cards off, Arc's header has none.
+    private func showHeaderMark(_ m: GroupHeaderRowModel, animated: Bool) {
+        guard m.cards else {
+            glyph?.removeFromSuperview()
+            glyph = nil
+            return
+        }
+        let g = glyph ?? FolderGlyphView(frame: NSRect(x: 0, y: 0, width: CraMetrics.favicon, height: 20))
+        g.show(expanded: m.expanded, peeked: m.peeked, tint: m.tint, fillColor: m.fill, backColor: m.back, animated: animated)
+        if g.superview !== self { addSubview(g) }
+        glyph = g
+    }
+
+    /// On cards the row reads as a folder's does (#1084): a button, open or closed, with the action that turns it the
+    /// other way. With cards off it is Arc's header, static text.
+    private func refreshAccessibilityState(_ m: GroupHeaderRowModel) {
+        setAccessibilityRole(m.cards ? .button : .staticText)
+        setAccessibilityExpanded(m.cards && m.expanded)
+        guard m.cards else { return setAccessibilityCustomActions([]) }
+        let action = SidebarRowAccessibility.folderAction(expanded: m.expanded)
+        setAccessibilityCustomActions([NSAccessibilityCustomAction(name: action.rawValue) { [weak self] in
+            guard let self, let id = self.model?.id, let list = self.list else { return false }
+            list.store.setExpanded(id, action.opens)
+            return true
+        }])
+    }
+
+    /// cra://debug?groupRows=: the glyph this header draws, "open", "closed" or "none".
+    var debugGlyph: String {
+        guard let model, glyph?.superview === self else { return "none" }
+        return model.expanded ? "open" : "closed"
     }
 
     override func setColors(_ c: SidebarColors) {
@@ -3244,9 +3335,21 @@ final class GroupHeaderRowView: SidebarRowView {
             b.frame = NSRect(x: right - b.size.width, y: (h - b.size.height) / 2, width: b.size.width, height: b.size.height)
             right = b.frame.minX
         }
-        let x = CraMetrics.rowLeading
+        var x = CraMetrics.rowLeading
+        if let g = glyph {
+            // Where a folder's glyph and name sit (FolderRowView).
+            g.frame = NSRect(x: x, y: (h - 20) / 2, width: CraMetrics.favicon, height: 20)
+            x += CraMetrics.favicon + 11
+        }
         let th = titleLabel.intrinsicContentSize.height
         titleLabel.frame = NSRect(x: x - SidebarText.inset, y: (h - th) / 2, width: max(0, right - 8 - x) + 2 * SidebarText.inset, height: th)
+    }
+
+    /// On cards a click opens or closes the group, as one on a folder's glyph does; Arc's header takes no click.
+    override func click(_ event: NSEvent, at point: NSPoint) {
+        guard let m = model, m.cards, let list else { return }
+        // The store's state, not the row's: two quick clicks can both come before the row redraws.
+        list.store.setExpanded(m.id, FolderPeek.clickOpens(expanded: list.store.isExpanded(m.id)))
     }
 
     override func contextMenu(at point: NSPoint) -> NSMenu? {

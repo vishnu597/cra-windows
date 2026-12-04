@@ -38,6 +38,9 @@ final class TabRuntime {
     /// auto Picture in Picture); coming back brings the video home.
     var autoPictureInPicture = false
     var pendingAutoPictureInPicture = false
+    /// Cra asked the page for its video in Picture in Picture when the tab was left. Coming back
+    /// takes the video out of Picture in Picture even if Cra never heard the window open (#1061).
+    var askedPictureInPictureOnLeave = false
     /// When Cra last ran the page's own `enterpictureinpicture` handler on leaving the tab (a
     /// Google Meet call opens its Document Picture in Picture window); coming back closes it.
     var sessionPictureInPictureAt: Date?
@@ -183,10 +186,16 @@ protocol BrowserManagerDelegate: AnyObject {
     /// from the page that did: the window shows the prompt while that page is in front, and takes
     /// it down otherwise (PageEngines.videoPages).
     func browserManagerProtectedVideoPromptChanged(_ tabID: UUID)
+    /// Chromium's extension install prompt for a page here (#998), as the engine hands it over: Cra's sheet over the
+    /// window when it takes the prompt, and the way to take the sheet down; nil leaves the prompt to Chromium.
+    func browserManagerAsksExtensionInstall(_ prompt: [String: Any], icon: NSImage?, acceptDelay: TimeInterval,
+                                            answer: @escaping (Bool) -> Void) -> (() -> Void)?
 }
 
 extension BrowserManagerDelegate {
     func browserManagerProtectedVideoPromptChanged(_ tabID: UUID) {}
+    func browserManagerAsksExtensionInstall(_ prompt: [String: Any], icon: NSImage?, acceptDelay: TimeInterval,
+                                            answer: @escaping (Bool) -> Void) -> (() -> Void)? { nil }
 }
 
 /// A page's permission request on its way to Cra's card (#371); `completion` answers it in Chromium.
@@ -513,8 +522,8 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
             runtimes[previous]?.hiddenAt = clock.now
             // Where the page was scrolled to goes with its history.
             saveHistory(previous)
-            if tabIDs.contains(where: { !visibleTabIDs.contains($0) && isSplitCopy($0, of: previous) }) {
-                hibernate(previous)
+            if let copy = tabIDs.first(where: { !visibleTabIDs.contains($0) && isSplitCopy($0, of: previous) }) {
+                if !handOver(previous, to: copy) { hibernate(previous) }
             } else if autoPictureInPicture {
                 runtimes[previous]?.lastShownSpaceID = currentSpace
                 leaveTab(previous)
@@ -1256,6 +1265,25 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         return store.paneID(for: tabID, in: split) == paneID
     }
 
+    /// A split's copy of a pinned tab, coming on screen without a page of its own, takes over the pinned tab's live
+    /// page (SplitCopyPage, GitHub #1113): its back/forward list, sessionStorage and a sign-in only the page holds go
+    /// with it, and a video plays on, as in Arc. The pinned tab is left without a page, as a slept one that closed,
+    /// and loads again when it is selected. Otherwise false, and the pinned tab's page sleeps or stays (`hibernate`).
+    private func handOver(_ tabID: UUID, to copyID: UUID) -> Bool {
+        let page = runtimes[tabID].map { rt in
+            (live: !rt.discarded && rt.browser.isCreated && !rt.browser.isClosed, pictureInPicture: rt.browser.isInPictureInPicture)
+        }
+        guard SplitCopyPage.decide(copyHasPage: runtimes[copyID] != nil, pinnedPage: page) == .handOver,
+              let rt = release(tabID) else { return false }
+        redirectStates[tabID] = nil
+        sleptTabs.insert(tabID)
+        Perf.count(.tabSlept, TabSleepPolicy.Reason.splitCopy.rawValue)
+        log(tabID, "hands its page to its split copy")
+        adopt(rt.browser, for: copyID, from: "its pinned tab's")
+        delegate?.browserManagerDidUpdate(tabID)
+        return true
+    }
+
     /// A pinned tab whose page the split's copy now shows (⌥Return in the command bar on a pinned
     /// YouTube tab): Arc puts the pinned tab to sleep rather than opening its video in Picture in
     /// Picture, so one video plays, in the split (reported on X, 4 Nov). The page is discarded in
@@ -1287,7 +1315,8 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
                 if rt.isAudible || rt.browser.isCapturingMedia, !PageEngines.isInOwnFullscreen(rt.browser) {
                     leaveTab(id, video: rt.isAudible)
                 }
-            } else if rt.autoPictureInPicture || rt.pendingAutoPictureInPicture || rt.sessionPictureInPictureAt != nil {
+            } else if rt.autoPictureInPicture || rt.pendingAutoPictureInPicture || rt.askedPictureInPictureOnLeave
+                        || rt.sessionPictureInPictureAt != nil {
                 returnToTab(rt)
             }
         }
@@ -1329,12 +1358,65 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     /// window whenever the tab it came from is in front again, however it was
     /// opened (observed on 1.168: the window went away the moment its source
     /// window became key).
+    ///
+    /// A video Cra asked for on leaving comes out even when Cra never heard its window open (#1061: after
+    /// a few switches YouTube stayed on "Playing in picture-in-picture" with a black player, its window up
+    /// and no "enters Picture in Picture" logged). The page is asked what it has in Picture in Picture,
+    /// and cra.log says when that was a window Cra didn't know about.
     private func returnToTab(_ rt: TabRuntime) {
         rt.pendingAutoPictureInPicture = false
-        if rt.browser.isInPictureInPicture { rt.browser.exitPictureInPicture() }
+        let asked = rt.askedPictureInPictureOnLeave
+        rt.askedPictureInPictureOnLeave = false
+        if rt.browser.isInPictureInPicture {
+            rt.browser.exitPictureInPicture()
+        } else if asked {
+            takeBackUnheardPictureInPicture(rt)
+        }
         if let asked = rt.sessionPictureInPictureAt {
             rt.sessionPictureInPictureAt = nil
             closeAutomaticPictureInPicture(rt, again: clock.now.timeIntervalSince(asked) < 2)
+        }
+    }
+
+    /// The page's own answer, for a tab Cra asked for its video on leaving but never heard enter Picture
+    /// in Picture: the main frame says whether it has a video there (and lets it go), and every frame
+    /// gets the exit, which does nothing in a frame without one. Only while the tab is still in front:
+    /// out of sight again, the video belongs in its window.
+    private func takeBackUnheardPictureInPicture(_ rt: TabRuntime) {
+        let js = "(function(){if(!document.pictureInPictureElement)return 'none';document.exitPictureInPicture().catch(function(){});return 'out';})()"
+        let inFront = { [weak self, weak rt] () -> Bool in
+            MainActor.assumeIsolated {
+                guard let self, let rt else { return false }
+                return self.runtimes[rt.tabID] === rt && self.visibleTabIDs.contains(rt.tabID) && !self.windowCovered
+                    && !rt.browser.isInPictureInPicture
+            }
+        }
+        // After the switch that brought the tab back: it is in front once `show` has finished.
+        DispatchQueue.main.async { [weak rt] in
+            guard let rt else { return }
+            rt.browser.evaluate(inIsolatedWorld: PageScript.world, params: Self.evaluateParams(js, userGesture: false),
+                                ifCurrent: inFront) { [weak self, weak rt] result, _ in
+                DispatchQueue.main.async {
+                    guard let self, let rt, inFront() else { return }
+                    if Self.stringResult(result) == "out" {
+                        self.log(rt.tabID, "takes its video back from a Picture in Picture window Cra never heard open")
+                    }
+                    rt.browser.exitPictureInPicture()
+                }
+            }
+        }
+    }
+
+    /// `cra://debug?pipForget=1`: Cra forgets this window's Picture in Picture videos as if it never heard
+    /// them open, while the windows stay up (the state #1061 was left in): the engine's flag, the
+    /// automatic mark and the floating window's controls.
+    func debugForgetPictureInPicture() {
+        for (id, rt) in runtimes where rt.browser.isInPictureInPicture && !(rt.browser is WebKitBrowser) {
+            (rt.browser as AnyObject as? NSObject)?.setValue(false, forKey: "isInPictureInPicture")
+            rt.autoPictureInPicture = false
+            nowPlaying?.pictureInPicture.remove(id)
+            PictureInPictureChrome.shared.videoLeft()
+            log(id, "forgets its Picture in Picture window (debug)")
         }
     }
 
@@ -1649,8 +1731,10 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     /// `PictureInPictureRequest`'s: Netflix's player sets it, and on a WebKit page the video is taken
     /// all the same. An ask that opens nothing says why in the log.
     private func requestPictureInPicture(_ id: UUID, automatic: Bool) {
-        guard let browser = runtimes[id]?.browser else { return }
+        guard let rt = runtimes[id] else { return }
+        let browser = rt.browser
         let webKit = browser is WebKitBrowser
+        if automatic, !webKit { rt.askedPictureInPictureOnLeave = true }
         func evaluate(_ request: Bool, then: @escaping (String?) -> Void) {
             let script = PictureInPictureRequest.script(engine: webKit ? .webKit : .chromium, automatic: automatic, request: request)
             let params: [String: Any] = ["expression": script, "returnByValue": true, "awaitPromise": true, "userGesture": request]
@@ -2429,12 +2513,26 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
             if background { delegate?.browserManagerOpenedInBackground(tab.id) } else { show(tab.id, focus: true) }
             return host
         }
-        // A ⌘-click or middle click goes where new tabs go, or with "Open background tabs below the
-        // current tab" on right below `source`, after the tabs it opened before (#532).
-        // Grouped with the tab it came from first, with Settings ▸ Links ▸ "Group links you ⌘-click" on (LinkGroupFolder).
-        let grouped = background && !standalone ? source.flatMap { store.linkGroupSlot(for: $0) } : nil
-        let slot = grouped ?? (background && store.settings.backgroundTabsBelowCurrent
-            ? source.flatMap { store.linkTabSlot(below: $0, afterEarlierLinks: true) } : nil)
+        // A tab in front of the page goes right below `source`, as Arc puts a link's tab (#1106). A ⌘-click or middle
+        // click goes where new tabs go, or with "Open background tabs below the current tab" on right below `source`,
+        // after the tabs it opened before (#532), grouped with the tab it came from first with Settings ▸ Links ▸
+        // "Group links you ⌘-click" on (LinkGroupFolder). From a tab in a Tidy Tabs group, where new tabs go is inside
+        // that group (LinkTabPlacement.inTabGroup). The order is CraCore's (LinkTabPlacement.popupSlots).
+        // Each kind is asked once, in order, until one gives a slot (asking can note a link for its ⌘-click group).
+        var grouped: LinkTabPlacement.Slot?
+        var slot: LinkTabPlacement.Slot?
+        if let source {
+            for kind in LinkTabPlacement.popupSlots(background: background, backgroundTabsBelowCurrent: store.settings.backgroundTabsBelowCurrent,
+                                                    standalone: standalone) where slot == nil {
+                switch kind {
+                case .linkGroup:
+                    grouped = store.linkGroupSlot(for: source)
+                    slot = grouped
+                case .belowSource(let afterEarlierLinks): slot = store.linkTabSlot(below: source, afterEarlierLinks: afterEarlierLinks)
+                case .sourcesTabGroup: slot = store.linkTabGroupSlot(for: source)
+                }
+            }
+        }
         let tab = store.createTab(url: url, in: sourceSpace, select: !background, parent: slot?.parent, index: slot?.index,
                                   window: windowID, referrer: source)
         if background, !standalone, grouped == nil, let source { store.linkOpenedUngrouped(tab.id, from: source) }
@@ -2853,6 +2951,14 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     /// sheet goes, or it no longer waits. Nothing is answered.
     func browserWithdrewPermissionRequest(_ browser: CraBrowser) {
         dropPermissions(.withdrawn) { $0.browser === browser }
+    }
+
+    /// Chromium's extension install prompt for one of this window's pages (#998): the window asks it in Cra's sheet, or
+    /// leaves it to Chromium (nil).
+    func browser(_ browser: CraBrowser, asksExtensionInstall prompt: [String: Any], icon: NSImage?, acceptDelay: TimeInterval,
+                 completion: @escaping (Bool) -> Void) -> (() -> Void)? {
+        guard tabID(of: browser) != nil else { return nil }
+        return delegate?.browserManagerAsksExtensionInstall(prompt, icon: icon, acceptDelay: acceptDelay, answer: completion)
     }
 
     /// Arc 1.174's prompt hanging from the address field's site controls (#943), or where they don't show, Arc's

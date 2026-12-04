@@ -262,6 +262,7 @@ enum BrowserManagerLifecycleTests {
         nowPlayingFollowsMediaSessionCase()
         await nowPlayingIslandReadsMediaCase()
         await leaveVideoTabPictureInPictureCase()
+        await returnTakesBackUnheardPictureInPictureCase()
         await webKitPictureInPictureCase()
         webKitPictureInPictureBackToTabCase()
         await pictureInPicturePerSiteCase()
@@ -283,6 +284,7 @@ enum BrowserManagerLifecycleTests {
         await widevineFailureCase()
         await backgroundTabToastCase()
         backgroundTabsBelowCurrentCase()
+        tidyGroupLinkCase()
         linkRouteCase()
         backgroundPageStartsHiddenCase()
         pageHistoryCase()
@@ -710,8 +712,9 @@ enum BrowserManagerLifecycleTests {
     /// Settings ▸ Links ▸ "Open background tabs below the current tab" decides where a link's background tab goes,
     /// read at each click, and off by default (Victor, 18 and 30 Nov 2026; PR #953 asked for Arc's on). Off, a
     /// ⌘-click or middle click (Chromium's new page) goes where new tabs go, and Open Link in New Tab straight
-    /// under its page. On, both go below the page after the tabs it opened before. A tab opened in front
-    /// (⇧⌘-click) goes where new tabs go either way.
+    /// under its page. On, both go below the page after the tabs it opened before. A tab opened in front (a
+    /// target=_blank click, window.open, ⇧⌘-click) goes below its page after the tabs it opened before either way, as
+    /// Arc 1.175 puts every tab a page opens (#1106).
     @MainActor
     private static func backgroundTabsBelowCurrentCase() {
         let store = SidebarStore()
@@ -747,13 +750,60 @@ enum BrowserManagerLifecycleTests {
 
         store.linkSlotRequests = []
         _ = manager.browser(page, popupHostForURL: "https://example.test/front", inBackground: false)
-        expect(store.linkSlotRequests.isEmpty && opened("https://example.test/front").map { $0.parent == nil } == true,
-               "a tab opened in front goes where new tabs go, with the setting on too")
+        expect(store.linkSlotRequests.count == 1 && store.linkSlotRequests[0].source == source && store.linkSlotRequests[0].afterEarlierLinks
+               && opened("https://example.test/front").map { $0.parent == below.parent && $0.index == below.index } == true,
+               "on: a tab opened in front goes below its page, after the tabs it opened before (#1106)")
+        store.linkSlotRequests = []
 
         store.settings.backgroundTabsBelowCurrent = false
         _ = manager.browser(page, popupHostForURL: "https://example.test/off-again", inBackground: true)
         expect(store.linkSlotRequests.isEmpty && opened("https://example.test/off-again").map { $0.parent == nil } == true,
                "turned off again, the next ⌘-click follows it")
+        _ = manager.browser(page, popupHostForURL: "https://example.test/off-front", inBackground: false)
+        expect(store.linkSlotRequests.count == 1 && store.linkSlotRequests[0].source == source && store.linkSlotRequests[0].afterEarlierLinks
+               && opened("https://example.test/off-front").map { $0.parent == below.parent && $0.index == below.index } == true,
+               "off: a tab opened in front goes below its page too, as in Arc (#1106)")
+        manager.closeAll()
+    }
+
+    /// A link from a tab in a Tidy Tabs group stays in the group (Discord, EPIC Cy, 1 Dec 2026): with "Open background
+    /// tabs below the current tab" off, a ⌘-click went to the top of Today, out of the group. A link opened in front
+    /// (a target=_blank click, ⇧⌘-click) joins it too. With the setting on, the slot below the source wins, and that
+    /// is in the group already (LinkTabPlacementTests).
+    @MainActor
+    private static func tidyGroupLinkCase() {
+        let store = SidebarStore()
+        let manager = BrowserManager(store: store, favicons: FaviconCache(), container: NSView())
+        let source = store.createTab(url: "https://example.test/grouped").id
+        manager.show(source, focus: false)
+        let page = manager.runtime(for: source)!.browser
+        let group = SidebarStore.LinkSlot(parent: UUID(), index: 0)
+        store.tabGroupSlot = group
+        func opened(_ url: String) -> (parent: UUID?, index: Int?)? {
+            store.items.values.first { $0.tab?.url == url }.flatMap { store.createdAt[$0.id] }
+        }
+        func inGroup(_ url: String) -> Bool { opened(url).map { $0.parent == group.parent && $0.index == group.index } == true }
+
+        _ = manager.browser(page, popupHostForURL: "https://example.test/cmd-click", inBackground: true)
+        expect(store.tabGroupSlotRequests == [source] && inGroup("https://example.test/cmd-click"),
+               "a ⌘-clicked link's tab goes into its source's Tidy group")
+        _ = manager.browser(page, popupHostForURL: "https://example.test/blank-target", inBackground: false)
+        expect(inGroup("https://example.test/blank-target"), "a link opened in front joins the group too")
+
+        store.tabGroupSlot = nil
+        _ = manager.browser(page, popupHostForURL: "https://example.test/loose", inBackground: true)
+        expect(opened("https://example.test/loose").map { $0.parent == nil && $0.index == nil } == true,
+               "a source in no group: where new tabs go, as before")
+
+        store.tabGroupSlot = group
+        store.settings.backgroundTabsBelowCurrent = true
+        let below = SidebarStore.LinkSlot(parent: UUID(), index: 3)
+        store.linkSlot = below
+        _ = manager.browser(page, popupHostForURL: "https://example.test/below", inBackground: true)
+        expect(opened("https://example.test/below").map { $0.parent == below.parent && $0.index == below.index } == true,
+               "with the setting on, the slot below the source wins")
+        store.settings.backgroundTabsBelowCurrent = false
+        store.linkSlot = nil
         manager.closeAll()
     }
 
@@ -2692,6 +2742,69 @@ enum BrowserManagerLifecycleTests {
         manager.closeAll()
     }
 
+    /// Back on a tab Cra asked for its video on leaving, the video comes out of Picture in Picture even when Cra
+    /// never heard the window open (#1061: YouTube stayed on "Playing in picture-in-picture" after a few switches).
+    /// Once the tab is in front the page is asked, through a guarded evaluation, what it has in Picture in Picture;
+    /// "out" is logged and every frame gets the exit. A tab left again before the page answers is left alone, and
+    /// a tab Cra never asked isn't asked on the way back.
+    // promise: #1061
+    @MainActor
+    private static func returnTakesBackUnheardPictureInPictureCase() async {
+        let store = SidebarStore()
+        let manager = BrowserManager(store: store, favicons: FaviconCache(), container: NSView())
+        let a = store.createTab(url: "https://example.test/video").id, b = store.createTab(url: "https://example.test/other").id
+        let ra = manager.ensureRuntime(for: a)!, rb = manager.ensureRuntime(for: b)!
+        store.settings.autoPictureInPicture = true
+        manager.show(a, focus: false)
+        await drainMainQueue()
+        let world = "\(PageScript.world):Runtime.evaluate"
+        rb.browser.guardedEvaluations.removeAll()
+
+        // Left: Cra asks for the video. The window opens, but Cra never hears it.
+        manager.show(b, focus: false)
+        expect(ra.browser.automaticPictureInPictureRequests == 0 && ra.browser.hasPending("Runtime.evaluate"),
+               "leaving the tab looks for its video")
+        let exits = ra.browser.pictureInPictureExits
+        manager.show(a, focus: false)
+        expect(ra.browser.pictureInPictureExits == exits && ra.browser.guardedEvaluations.isEmpty,
+               "the page is asked only once the switch back has finished")
+        await drainMainQueue()
+        expect(ra.browser.guardedEvaluations.count == 1, "back in front, the page is asked what it has in Picture in Picture")
+        expect(ra.browser.guardedEvaluations.removeFirst()(), "the tab is in front, so the question goes")
+        expect(ra.browser.hasPending(world) && ra.browser.lastIsolatedParams.contains("exitPictureInPicture"),
+               "the page's own world checks for a video in Picture in Picture and lets it go")
+        ra.browser.reply(to: world, with: #"{"result":{"type":"string","value":"out"}}"#)
+        await drainMainQueue()
+        expect(ra.browser.pictureInPictureExits == exits + 1, "a video Cra never heard enter Picture in Picture comes home")
+
+        // Left and back again, then left once more before the page is asked: the video stays in its window.
+        manager.show(b, focus: false)
+        manager.show(a, focus: false)
+        await drainMainQueue()
+        manager.show(b, focus: false)
+        expect(ra.browser.guardedEvaluations.count == 1 && !ra.browser.guardedEvaluations.removeFirst()(),
+               "a tab out of sight again by the time the page is asked isn't asked")
+        await drainMainQueue()
+        expect(ra.browser.pictureInPictureExits == exits + 1, "and its video stays in Picture in Picture")
+
+        // A tab Cra didn't ask on leaving (the setting off) isn't asked on the way back.
+        store.settings.autoPictureInPicture = false
+        manager.show(a, focus: false)
+        await drainMainQueue()
+        ra.browser.guardedEvaluations.removeAll()   // the return from the leave above, which did ask
+        manager.show(b, focus: false)
+        manager.show(a, focus: false)
+        await drainMainQueue()
+        expect(ra.browser.guardedEvaluations.isEmpty, "a tab Cra didn't ask on leaving isn't asked on the way back")
+
+        // cra://debug?pipForget=1 forgets a window Cra heard open, as if it never had (the scenario's way in).
+        ra.browser.isInPictureInPicture = true
+        manager.browser(ra.browser, didChangePictureInPicture: true)
+        manager.debugForgetPictureInPicture()
+        expect(manager.nowPlaying?.pictureInPicture.contains(a) != true, "forgetting drops the player's Picture in Picture mark")
+        manager.closeAll()
+    }
+
     /// The Site Control Center's Automatic Picture-In-Picture switch is per site (GitHub #326): a tab
     /// on a site turned off goes out of sight without Picture in Picture, and a tab on another site
     /// still opens it.
@@ -2714,9 +2827,11 @@ enum BrowserManagerLifecycleTests {
         manager.closeAll()
     }
 
-    /// ⌥Return in the command bar (or Add Split View) on a pinned video tab: the split shows a Today
-    /// copy of the page, and the pinned tab goes to sleep instead of opening its video in Picture in
-    /// Picture, so one video plays (Arc; X report, 4 Nov 2026). A plain tab switch still opens it.
+    /// ⌥Return in the command bar (or Add Split View) on a pinned video tab: the split's Today copy takes over the
+    /// pinned tab's live page, so one video plays, in the split, and nothing opens in Picture in Picture (Arc; X
+    /// report, 4 Nov 2026). The copy loaded the page anew and the pinned tab's page slept until #1113 (Discord,
+    /// 2 Dec 2026), which lost its history, sessionStorage and a sign-in held there. A plain tab switch still opens it.
+    // promise: #1113
     @MainActor
     private static func splitCopySleepsPinnedTabCase() async {
         let store = SidebarStore()
@@ -2736,8 +2851,9 @@ enum BrowserManagerLifecycleTests {
         store.items[split.id] = split
         manager.show([copy.id, empty], focused: empty, focus: false)
         expect(!rp.browser.replies.contains { $0.method == "Runtime.evaluate" }, "the pinned tab's video doesn't open in Picture in Picture")
-        expect(rp.browser.replies.contains { $0.method == "Cra.discard" }, "the pinned tab the split copied goes to sleep")
-        rp.browser.reply(to: "Cra.discard", with: discardedReply)
+        expect(manager.runtime(for: copy.id)?.browser === rp.browser, "the split's copy shows the pinned tab's own page, not a new one")
+        expect(manager.runtime(for: pinned) == nil, "the pinned tab is left without a page")
+        expect(!rp.browser.replies.contains { $0.method == "Cra.discard" }, "the page the copy took isn't put to sleep")
         await drainMainQueue()
         expect(manager.sleptTabs.contains(pinned), "the pinned tab is asleep, its page loads again when selected")
 

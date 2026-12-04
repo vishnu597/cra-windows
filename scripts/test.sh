@@ -23,11 +23,13 @@ suite "Chromium filter worker and loader" Tests/test-filter-worker.sh
 suite "Filter list scriptlets (#845)" node --test Tests/ScriptletTests.js
 suite "Engine security check" python3 Tests/test_engine_security.py
 suite "Web features map" python3 -I scripts/web-features.py
+suite "Settings search index (#1089)" python3 -I scripts/settings-index.py --check
 suite "Web features check" python3 Tests/test_web_features.py
 suite "Harness list" python3 Tests/test_harnesses.py
 suite "Notarize dist (#720)" scripts/test-notarize-dist.sh
 suite "Load paths (#720)" scripts/test-load-paths.sh
 suite "Linked SDK (#876)" scripts/test-sdk-version.sh
+suite "Dev app (dev.sh on the engine)" scripts/test-dev-app.sh
 suite "Back-deployed Date operators (crash-date-compare-27-2-beta)" scripts/test-weak-imports.sh
 suite "Scenario lines" scripts/test-scenario-line.sh
 suite "Scenario stalls" scripts/test-scenario-stalls.sh
@@ -71,6 +73,7 @@ if [ "${1:-}" != core ]; then
   suite "Import skipped list" scripts/test-skipped-list.sh
   suite "Content blocker" scripts/test-content-blocker.sh
   suite "WebKit stores" scripts/test-webkit-stores.sh
+  suite "WebKit media presentations" scripts/test-webkit-media.sh
   suite "Update channels" scripts/test-update-channels.sh
   suite "Feed counts kept on promote" scripts/test-feed-counts.sh
   suite "Command bar glyph" scripts/test-command-bar-glyph.sh

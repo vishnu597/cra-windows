@@ -3,9 +3,9 @@ import AppKit
 /// `cra://debug?dropFile=<path>`: a file from the Finder let go in the middle of the shown page, through the page
 /// view's own dragging methods (and Cra's PageDropRouter in front of them), as AppKit calls them for a real drag.
 /// Scenarios can't move the pointer; this is the drop a page's drop handler sees (#593: a .crx on
-/// chrome://extensions). Debug only.
+/// chrome://extensions). Settings ▸ Extensions ▸ Install from .crx File… lets a package go there this way too (#1065).
 @MainActor
-enum DebugFileDrop {
+enum PageFileDrop {
     static func drop(_ path: String, on container: NSView) {
         guard let page = EmbeddedPages.webContentsView(in: container), let window = page.window else {
             CraLog.note("dropFile: no page view"); return
@@ -28,16 +28,22 @@ enum DebugFileDrop {
         }
     }
 
-    private final class Info: NSObject, NSDraggingInfo {
+    /// Also a sidebar row's drag over the empty Favorites card (FavoritesGridView.debugCardDrag, #1095), whose `items`
+    /// are the images a destination changes.
+    final class Info: NSObject, NSDraggingInfo {
         let draggingPasteboard: NSPasteboard
-        let draggingLocation: NSPoint
+        var draggingLocation: NSPoint
         let draggingDestinationWindow: NSWindow?
-        init(pasteboard: NSPasteboard, location: NSPoint, window: NSWindow) {
+        let draggingSourceOperationMask: NSDragOperation
+        let items: [NSDraggingItem]
+        init(pasteboard: NSPasteboard, location: NSPoint, window: NSWindow, mask: NSDragOperation = [.copy, .link, .generic],
+             items: [NSDraggingItem] = []) {
             draggingPasteboard = pasteboard
             draggingLocation = location
             draggingDestinationWindow = window
+            draggingSourceOperationMask = mask
+            self.items = items
         }
-        var draggingSourceOperationMask: NSDragOperation { [.copy, .link, .generic] }
         var draggedImageLocation: NSPoint { draggingLocation }
         var draggedImage: NSImage? { nil }
         var draggingSource: Any? { nil }
@@ -48,7 +54,10 @@ enum DebugFileDrop {
         var numberOfValidItemsForDrop = 1
         func enumerateDraggingItems(options enumOpts: NSDraggingItemEnumerationOptions = [], for view: NSView?,
                                     classes classArray: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any] = [:],
-                                    using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+                                    using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {
+            var stop = ObjCBool(false)
+            for (i, item) in items.enumerated() where !stop.boolValue { block(item, i, &stop) }
+        }
         var springLoadingHighlight: NSSpringLoadingHighlight { .none }
         func resetSpringLoading() {}
     }

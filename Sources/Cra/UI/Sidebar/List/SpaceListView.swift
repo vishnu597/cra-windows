@@ -339,6 +339,7 @@ final class SpaceListView: NSView, NSDraggingSource {
         // only for rows that get a view, outside this observation (#618).
         _ = favicons.images
         _ = store.settings
+        let cards = store.settings.folderCards
         let peekBadges = ui.peekBadges
         _ = LiveFolderPluginStore.shared.entries
         // The ⌘T bar's New Tab row takes the selection's fill while it is open.
@@ -363,15 +364,33 @@ final class SpaceListView: NSView, NSDraggingSource {
             return d
         }
 
+        // Arc keeps the open tab of a closed folder in sight, one level in (FolderPeek).
+        func addPeeked(_ tabs: [SidebarItem], under folder: UUID, depth: Int, pinned: Bool) {
+            for t in tabs {
+                let index = t.parentID.flatMap { store.item($0)?.children.firstIndex(of: t.id) } ?? 0
+                add(t, depth: depth, pinned: pinned, parent: t.parentID ?? folder, index: index, peeked: true)
+            }
+        }
+
         func add(_ item: SidebarItem, depth: Int, pinned: Bool, parent: UUID, index: Int, peeked: Bool = false) {
             var row = Row(key: .item(item.id), kind: .newTab, decor: decor(item.id), itemID: item.id, parent: parent, index: index, depth: depth)
             if item.isTabGroup {
-                // Arc lists a group's tabs under its header without an indent.
-                row.eager = .groupHeader(GroupHeaderRowModel(id: item.id, title: item.title ?? "Untitled"))
+                // Arc lists a group's tabs under its header without an indent and always open. On Open folders on cards
+                // they sit one level in, on the group's card, and the group opens and closes as a folder does (#1093).
+                let expanded = store.isExpanded(item.id)
+                let peeked = expanded ? [] : store.peekedTabs(in: item.id)
+                let tones = palette.folderColors(nil)
+                row.eager = .groupHeader(GroupHeaderRowModel(id: item.id, title: item.title ?? "Untitled", cards: cards, expanded: expanded,
+                                                             peeked: !peeked.isEmpty, tint: NSColor(tones.tint), fill: NSColor(tones.fill),
+                                                             back: NSColor(tones.back)))
                 row.kind = .groupHeader
+                row.expanded = expanded
                 out.append(row)
+                let inner = TabGroupCards.childDepth(tabGroup: true, depth: depth, cards: cards)
+                // Closed, which only cards allow, it keeps the open tab in sight as a closed folder does.
+                guard expanded else { return addPeeked(peeked, under: item.id, depth: inner, pinned: pinned) }
                 for (index, c) in SidebarChildOrder.listed(item.children, lookup: store.item) {
-                    add(c, depth: depth, pinned: pinned, parent: item.id, index: index)
+                    add(c, depth: inner, pinned: pinned, parent: item.id, index: index)
                 }
             } else if item.isFolder {
                 let expanded = store.isExpanded(item.id)
@@ -381,14 +400,7 @@ final class SpaceListView: NSView, NSDraggingSource {
                 row.folderPeeks = !peeked.isEmpty
                 row.folderTabCount = expanded ? 0 : store.tabs(under: item.id).count
                 out.append(row)
-                guard expanded else {
-                    // Arc keeps the open tab of a closed folder in sight, one level in (FolderPeek).
-                    for t in peeked {
-                        let index = t.parentID.flatMap { store.item($0)?.children.firstIndex(of: t.id) } ?? 0
-                        add(t, depth: depth + 1, pinned: pinned, parent: t.parentID ?? item.id, index: index, peeked: true)
-                    }
-                    return
-                }
+                guard expanded else { return addPeeked(peeked, under: item.id, depth: depth + 1, pinned: pinned) }
                 for (index, c) in SidebarChildOrder.listed(item.children, lookup: store.item) {
                     add(c, depth: depth + 1, pinned: pinned, parent: item.id, index: index)
                 }
@@ -736,9 +748,10 @@ final class SpaceListView: NSView, NSDraggingSource {
         var y: CGFloat = 3
         let pinnedTop = y
         var afterLine = false
-        // An open folder's card needs room above its header and below its last row (SidebarFolderCards).
+        // An open folder's card needs room above its header and below its last row (SidebarFolderCards); an open Tidy
+        // Tabs group's too (#1093).
         cardPlan = folderCards ? SidebarFolderCards.plan(depths: rows.map { $0.itemID != nil || $0.kind == .liveStatus ? $0.depth : nil },
-                                                         open: rows.map { $0.kind == .folder && $0.expanded })
+                                                         open: rows.map { ($0.kind == .folder || $0.kind == .groupHeader) && $0.expanded })
                                : SidebarFolderCards.Plan()
         let carded = !cardPlan.cards.isEmpty
         for i in 0..<rows.count {
@@ -880,6 +893,19 @@ final class SpaceListView: NSView, NSDraggingSource {
             return "\(list.store.item(id)?.title ?? list.store.item(id)?.tab?.savedTitle ?? "?")+\(Int(r.frame.minX - CraMetrics.rowInset))"
         }
         return (cards.isEmpty ? "none" : cards.joined(separator: " | ")) + " rows: " + (insets.isEmpty ? "none" : insets.joined(separator: ", "))
+    }
+
+    /// cra://debug?groupRows=: each item row of the shown list as "<title> d<depth>", top to bottom, a Tidy Tabs header with
+    /// " glyph=open|closed|none", the folder glyph its row draws (#1093).
+    static func debugGroupRows(ui: SidebarUIState) -> String? {
+        guard let list = all.allObjects.first(where: { $0.ui === ui && $0.window?.isVisible == true && !$0.isHiddenOrHasHiddenAncestor })
+        else { return nil }
+        let rows = list.rows.compactMap { r -> String? in
+            guard let id = r.itemID else { return nil }
+            let glyph = r.kind == .groupHeader ? " glyph=\((list.views[r.key] as? GroupHeaderRowView)?.debugGlyph ?? "?")" : ""
+            return "\(list.store.item(id)?.title ?? list.store.item(id)?.tab?.savedTitle ?? "?") d\(r.depth)" + glyph
+        }
+        return rows.isEmpty ? "none" : rows.joined(separator: ", ")
     }
 
     private func updateDropChrome() {
@@ -1055,6 +1081,19 @@ final class SpaceListView: NSView, NSDraggingSource {
         return nil
     }
 
+    /// `cra://debug?rowAx=<id>&label=<l>`: what accessibility reads on the row (#1084 #1085); with `action`, that custom
+    /// action run first, as an assistive app runs it.
+    static func debugRowAccessibility(_ itemID: UUID, action: String?, ui: SidebarUIState) -> String? {
+        for l in all.allObjects where l.ui === ui {
+            guard let row = l.views[.item(itemID)] else { continue }
+            if let action, let a = row.accessibilityCustomActions()?.first(where: { $0.name == action }) { _ = a.handler?() }
+            let actions = (row.accessibilityCustomActions() ?? []).map(\.name).joined(separator: ",")
+            return "role=\(row.accessibilityRole()?.rawValue ?? "-") selected=\(row.isAccessibilitySelected()) "
+                + "expanded=\(row.isAccessibilityExpanded()) actions=\(actions.isEmpty ? "-" : actions) label=\(row.accessibilityLabel() ?? "-")"
+        }
+        return nil
+    }
+
     static func debugRowPoint(_ itemID: UUID, ui: SidebarUIState) -> NSPoint? {
         for l in all.allObjects where l.ui === ui {
             guard let row = l.views[.item(itemID)], let w = row.window, w.isVisible, !row.isHiddenOrHasHiddenAncestor,
@@ -1072,7 +1111,7 @@ final class SpaceListView: NSView, NSDraggingSource {
     /// played and each place it ended on ("none" over its own place), or nil when the row isn't shown.
     /// `apply`: the last place is then dropped on, as `performDrop` does.
     static func debugReorder(_ itemID: UUID, path: [(row: UUID, f: CGFloat)], hold: TimeInterval = SidebarSplitHold.delay,
-                             apply: Bool = false, ui: SidebarUIState) -> (ticks: Int, places: [String])? {
+                             apply: Bool = false, option: Bool = false, ui: SidebarUIState) -> (ticks: Int, places: [String])? {
         for l in all.allObjects where l.ui === ui {
             guard let dragged = l.views[.item(itemID)], dragged.window != nil, !dragged.isHiddenOrHasHiddenAncestor else { continue }
             let before = SidebarReorderTick.count
@@ -1095,7 +1134,7 @@ final class SpaceListView: NSView, NSDraggingSource {
                 clock += 0.05
                 places.append(drop.target.map(debugPlace) ?? "none")
             }
-            if apply, let drop = ui.listDrop { l.applyDrop(drop) }
+            if apply, let drop = ui.listDrop { l.applyDrop(drop, copying: option && l.copies(drop, operations: .copy)) }
             ui.listDrop = nil
             ui.draggingID = nil
             l.reorderHaptics = .init()
@@ -1467,6 +1506,7 @@ final class SpaceListView: NSView, NSDraggingSource {
             actions.tearOffTab(id, screenPoint)
         }
         ui.draggingID = nil
+        FavoritesGridView.sidebarDragEnded()
         // The drag switched spaces; picks don't outlive leaving their space.
         if store.focusedSpaceID(window: ui.windowID) != spaceID { ui.clearPicks() }
         if ui.listDrop != nil { ui.listDrop = nil }
@@ -1564,12 +1604,16 @@ final class SpaceListView: NSView, NSDraggingSource {
         let drop = ui.listDrop ?? resolve(dragged: id, at: point)
         ui.listDrop = nil
         reorderHaptics = .init()
-        applyDrop(drop)
+        // ⌥ held: a copy goes there and the dragged tab stays, in its own window too (#1067).
+        let copying = copies(drop, operations: info.draggingSourceOperationMask)
+        let selectedBefore = store.selectedTabID(window: ui.windowID)
+        applyDrop(drop, copying: copying)
+        // The copy opens here, so this window comes forward for it too.
+        let before = copying ? selectedBefore : store.selectedTabID(window: ui.windowID)
         // From another window's space (a Blank Window's, or across windows and spaces): the tab
         // leaves the window that showed it and opens here; this window comes forward, so its page
         // moves in at once.
-        let before = store.selectedTabID(window: ui.windowID)
-        for t in ui.group(for: id, in: store) where store.item(t)?.isTab == true { store.tookTab(t, into: ui.windowID) }
+        if !copying { for t in ui.group(for: id, in: store) where store.item(t)?.isTab == true { store.tookTab(t, into: ui.windowID) } }
         if store.selectedTabID(window: ui.windowID) != before { window?.makeKeyAndOrderFront(nil) }
         // A click whose pointer slipped 3 pt became a drag; let go on its own row it is still a
         // click, so the tab opens (GitHub #7: "a single click on a tab sometimes did nothing").
@@ -1700,8 +1744,9 @@ final class SpaceListView: NSView, NSDraggingSource {
         }
         // An empty pinned list shows its own placeholder instead of a line.
         guard let y else { return drop }
-        // A group's tabs sit at its header's depth (Arc doesn't indent them).
-        let depth = items.first { $0.itemID == parent }.map { $0.depth + (store.item(parent)?.isTabGroup == true ? 0 : 1) } ?? 0
+        // A group's tabs sit at its header's depth (Arc doesn't indent them), one level in on Open folders on cards.
+        let depth = items.first { $0.itemID == parent }
+            .map { TabGroupCards.childDepth(tabGroup: store.item(parent)?.isTabGroup == true, depth: $0.depth, cards: folderCards) } ?? 0
         // Arc: the ring's outer edge 2 pt before the favicon, the line's end 3 pt inside the row.
         drop.line = .init(y: y, minX: todayFrame.minX + CraMetrics.rowLeading - SidebarListMetrics.dropLead + CGFloat(depth) * CraMetrics.indent,
                           maxX: todayFrame.maxX - SidebarListMetrics.dropTrail)

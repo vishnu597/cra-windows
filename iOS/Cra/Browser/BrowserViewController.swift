@@ -44,6 +44,8 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
     let statusBand = UIView()
     /// Darkens the status band with the page behind the search sheet's dim.
     let statusBandDim = UIView()
+    /// "Incognito" in an incognito tab's band, under the status bar.
+    let incognitoBandLabel = UILabel.incognitoBandWord()
     private var statusBandFill: String?
     /// How far the page is pulled below its top, so the status band can grow behind it; nil when
     /// the page is not being pulled.
@@ -107,8 +109,14 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
 
     /// The page on screen. The Browse for Me switch follows it, so a closed tab takes its switch with it.
     var shownPage: WebPage? {
-        didSet { if shownPage !== oldValue { updateBrowseToggle() } }
+        didSet {
+            guard shownPage !== oldValue else { return }
+            updateBrowseToggle()
+            loadingLine.pickUp(isLoading: shownPage?.isLoading ?? false, progress: shownPage?.progress ?? 0)
+        }
     }
+    /// The glowing line along the bar's top edge while the page on screen loads.
+    let loadingLine = LoadingLineView()
     var switcher: TabSwitcherView?
     /// The tab button's cards on their way to the tab row or back.
     var tabStackFlight: TabStackFlight?
@@ -120,6 +128,8 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
     /// The page menu grown out of the bar (`SheetHost.growsFromBarTop`): how far its top has risen above the bar and
     /// how open it is, which the bar carries as it does the new tab drawer. None while the menu is away.
     var menuCarry: (rise: CGFloat, openness: CGFloat)?
+    /// For `-CraTraceLoadingLine`: samples the loading line against the page menu's edge on every frame (`watchMenuEdge`).
+    private var menuEdgeWatch: CADisplayLink?
     /// For the page menu's UI test (`-CraTraceNewTabDrawer`): how it last went back into the bar.
     let menuCloseTraceView = UIView()
     /// The page dimmed under the bar while the page menu is up, so the bar's rounded top carrying the menu isn't.
@@ -151,11 +161,14 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
     /// The page's view height: the shape a tab's picture is taken in, and what a card that opens
     /// becomes. With the page running under the bar it is the screen's edge, not the bar's top,
     /// so a tab comes in with the page's whole bottom and gains nothing on landing.
-    var pageViewHeight: CGFloat { pageViewFrame(top: view.safeAreaInsets.top, barProgress: 1, underBar: true).height }
+    var pageViewHeight: CGFloat { pageViewFrame(top: 0, barProgress: 1, underBar: true).height }
 
     /// The page's view at rest with the bar open: from the status band down to the screen's edge
     /// under the bar, to the bar's top before iOS 26.
-    var restingPageViewFrame: CGRect { pageViewFrame(top: view.safeAreaInsets.top, barProgress: 0, underBar: true) }
+    var restingPageViewFrame: CGRect {
+        pageViewFrame(top: MobileStatusBand.height(safeTop: view.safeAreaInsets.top, incognito: shownPage?.isIncognito ?? false),
+                      barProgress: 0, underBar: true)
+    }
 
     /// The page's view bottom with the bar open (`restingPageViewFrame`).
     var pageViewBottom: CGFloat { restingPageViewFrame.maxY }
@@ -172,11 +185,14 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
     /// The web view's frame, its bottom at the screen's edge (the page under the bar, down past the
     /// home indicator) or at the bar's top (before iOS 26, or a page the bar never leaves:
     /// `underBar` false). `top` carries a pull or the search sheet's push-back; the height stays
-    /// the resting one, so the view moves rather than reflows.
-    private func pageViewFrame(top: CGFloat, barProgress: CGFloat, underBar: Bool) -> CGRect {
-        let safeTop = view.safeAreaInsets.top
+    /// the resting one, from the bottom of the status band, so the view moves rather than reflows. An
+    /// incognito page's band is taller (`MobileStatusBand.height`), so its view is that much shorter:
+    /// it ends where any page's does. `incognito` is the shown page's unless given.
+    private func pageViewFrame(top: CGFloat, barProgress: CGFloat, underBar: Bool, incognito: Bool? = nil) -> CGRect {
+        let band = MobileStatusBand.height(safeTop: view.safeAreaInsets.top,
+                                           incognito: incognito ?? shownPage?.isIncognito ?? false)
         let bottom = Self.pageRunsUnderBar && underBar ? view.bounds.height : barTopEdge(progress: barProgress)
-        return CGRect(x: 0, y: top, width: view.bounds.width, height: max(0, bottom - safeTop))
+        return CGRect(x: 0, y: top, width: view.bounds.width, height: max(0, bottom - band))
     }
 
     /// Whether `page`'s view runs on under the bar now (`MobileBarCollapse.pageRunsUnder`): on
@@ -206,7 +222,8 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         if ridesInSwipeCard(page) { return }
         // On iOS 26 the frame holds still as the bar moves; setting it again anyway makes
         // WebKit work out what it shows again, on every frame of the bar's travel.
-        let frame = pageViewFrame(top: webViewTop(), barProgress: barCollapse.progress, underBar: runsUnderBar(page))
+        let frame = pageViewFrame(top: webViewTop(), barProgress: barCollapse.progress, underBar: runsUnderBar(page),
+                                  incognito: page.isIncognito)
         if page.webView.frame != frame { page.webView.frame = frame }
         updatePageInsets(page)
     }
@@ -376,7 +393,10 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         pageContainer.addSubview(pageDim)
         // Over the page, under nothing: pages, the reader and the loading views go in below pageDim.
         statusBand.isUserInteractionEnabled = false
+        statusBand.clipsToBounds = true
         pageContainer.addSubview(statusBand)
+        incognitoBandLabel.accessibilityIdentifier = "incognito-band"
+        statusBand.addSubview(incognitoBandLabel)
         statusBandDim.backgroundColor = .black
         statusBandDim.alpha = 0
         statusBandDim.isUserInteractionEnabled = false
@@ -431,6 +451,8 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         sheet.siteIcon = { [weak self] address in self?.favicons.icon(for: address) }
         sheet.isHidden = true
         view.addSubview(sheet)
+        // Over the sheet: the line rides the address drawer's top edge too.
+        view.addSubview(loadingLine)
         view.addSubview(coachMark)
 
         installGestures()
@@ -568,13 +590,19 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         // Its height keeps following the page while the tab row is up, so this band comes back
         // full when the row closes; only its visibility goes.
         let pulled = pagePull ?? 0
-        let bandHeight = fill != nil ? safeTop * (1 - drawerProgress) / max(pageScale, 0.001) + pulled : 0
+        let band = MobileStatusBand.height(safeTop: safeTop, incognito: page?.isIncognito ?? false)
+        let bandHeight = fill != nil ? band * (1 - drawerProgress) / max(pageScale, 0.001) + pulled : 0
         statusBand.frame = CGRect(x: 0, y: 0, width: pageContainer.bounds.width, height: bandHeight)
         statusBandDim.frame = statusBand.frame
         statusBandDim.alpha = shown ? MobilePageBehindSearch.dim * drawerProgress : 0
         if let color = fill.flatMap(Palette.color(hex:)) {
             statusBand.backgroundColor = color
         }
+        // An incognito tab says so in the middle of the strip its band has under the safe area.
+        let label = incognitoBandLabel.intrinsicContentSize.height
+        incognitoBandLabel.frame = CGRect(x: 0, y: max(0, bandHeight - MobileStatusBand.incognitoLabelRise - label / 2),
+                                          width: statusBand.bounds.width, height: label)
+        incognitoBandLabel.isHidden = !(page?.isIncognito ?? false)
         if statusBand.isHidden == shown || statusBandFill != fill {
             statusBand.isHidden = !shown
             statusBandFill = fill
@@ -589,7 +617,8 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
     /// The band's colour for a page, as hex: its theme-color, else its own background.
     private func bandFill(for page: WebPage) -> String? {
         MobileStatusBand.fill(themeColor: Palette.hex(page.webView.themeColor, traits: traitCollection),
-                              underPage: Palette.hex(page.webView.underPageBackgroundColor, traits: traitCollection))
+                              underPage: Palette.hex(page.webView.underPageBackgroundColor, traits: traitCollection),
+                              incognito: page.isIncognito)
     }
 
     /// The band's bottom edge stays on the page's visible top as the pull grows it; the ring sits
@@ -641,11 +670,13 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
     /// search sheet pushes the page back, and lowered by a pull to refresh.
     private func webViewTop() -> CGFloat {
         let safeTop = view.safeAreaInsets.top
-        var top = safeTop + (pagePull ?? 0)
+        // Under the status band: an incognito tab's is taller (`MobileStatusBand.height`).
+        let band = MobileStatusBand.height(safeTop: safeTop, incognito: shownPage?.isIncognito ?? false)
+        var top = band + (pagePull ?? 0)
         if drawerProgress > 0.001 {
             let scale = MobilePageBehindSearch.transform(in: view.bounds.size, safeTop: safeTop,
                                                          progress: drawerProgress).scale
-            top += safeTop * ((1 - drawerProgress) / max(scale, 0.001) - 1)
+            top += band * ((1 - drawerProgress) / max(scale, 0.001) - 1)
         }
         return top
     }
@@ -666,6 +697,7 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         // covers the bar; it steps out of the way, and the page keeps its frame.
         let barY = keyboardHeight > safeBottom && !isSearching ? bounds.height : barTopEdge(progress: barCollapse.progress)
         bar.frame = CGRect(x: 0, y: barY, width: bounds.width, height: MobileBottomBar.height + safeBottom)
+        placeLoadingLine()
         traceViewport()
         // Its controls fade out as it slides away, and are live only while it is all there.
         bar.collapseProgress = barCollapse.progress
@@ -674,6 +706,26 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         // The tip and the pill over the bar go with it too.
         placeBlockerNotices()
         layoutBrowseToggle(barTop: barY, recheck: !everyFrame)
+    }
+
+    /// The loading line on the top edge of the bar, or of the drawer grown out of it or the address sheet over it,
+    /// as they open and close too; room left round it for its glow. Over a rounded drawer it
+    /// spans only the flat part between the corners (`MobileLoadingBar.span`): the line keeps the screen's width inside
+    /// and is narrowed by a transform, so its own growth and fade carry on as the drawer rounds.
+    private func placeLoadingLine() {
+        let bounds = view.bounds
+        let barEdge = bar.frame.minY - bar.drawerRise
+        // The address sheet draws its own surface over the bar, rounding in as it opens.
+        let sheetShows = !sheet.isHidden && sheet.drawsSurface && sheet.frame.minY < barEdge
+        let top = sheetShows ? sheet.frame.minY : barEdge
+        let radius = sheetShows ? MobileSearchSheet.cornerRadius * min(1, max(0, sheet.openness))
+            : MobileNewTabDrawer.cornerRadius(openness: bar.drawerOpenness)
+        let span = MobileLoadingBar.span(width: bounds.width, cornerRadius: radius)
+        loadingLine.bounds = CGRect(x: 0, y: 0, width: bounds.width, height: LoadingLineView.height)
+        loadingLine.center = CGPoint(x: span.x + span.width / 2, y: top)
+        loadingLine.transform = CGAffineTransform(scaleX: max(0.001, span.width / max(1, bounds.width)), y: 1)
+        // Only over a page with its bar.
+        loadingLine.isHidden = shownPage == nil || switcher != nil || bar.mode == .tabs
     }
 
     /// Puts a UI test's hidden readout on screen when its launch flag (`-<flag> YES`) asks for it.
@@ -824,6 +876,7 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         sheet.listOpenness = drawer.listOpenness(fieldOpenness: fieldOpenness, drawerProgress: drawerProgress)
         traceNewTabDrawer()
         dismissArea.frame = CGRect(x: 0, y: 0, width: bounds.width, height: max(0, top))
+        placeLoadingLine()
         logo.alpha = emptyHome.showsLogo ? 1 : 0
         // Arc Search's lavender behind a page pushed back by the drawer, as in jefvel's screenshots; never under the dots.
         backdrop.lavender = MobileNewTabDrawer.backdropGradient(
@@ -1306,7 +1359,7 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
     /// recent, then archived ones.
     private func knownSites() -> [MobileSuggestions.Site] {
         let favoriteSites = favorites.value.sites.map { MobileSuggestions.Site(title: $0.title, url: $0.url) }
-        let tabs = (store.rowTabs + store.archived).sorted { $0.lastActive > $1.lastActive }
+        let tabs = store.document.suggestedTabs
         let mac: [MobileSuggestions.Site]
         if case .spaces(let document) = SyncedSidebar.sheet.opening { mac = MobileSuggestions.macSites(in: document) } else { mac = [] }
         return favoriteSites + tabs.map { MobileSuggestions.Site(title: $0.displayTitle, url: $0.url) } + mac
@@ -1570,6 +1623,7 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
     /// of its picture before that page knows one. A tab with no page yet has only its picture, and
     /// asking must not make the page: the tab row asks about every tab in it.
     func bandColour(for tab: MobileTab) -> UIColor? {
+        if tab.isIncognito { return Palette.incognitoBar }
         let picture = store.snapshot(tab.id)
         guard let page = store.existingPage(tab.id) else { return picture?.topBandColor() }
         let fill = MobileStatusBand.tabFill(pageFill: bandFill(for: page),
@@ -1618,7 +1672,9 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
     func refreshTabStack(animated: Bool = true) {
         // The button previews the two tabs to this page's left in the switcher, never the page
         // itself: the nearest on top, and the one before it underneath.
-        let preview = store.buttonPreview.map { (id: $0.id, image: store.snapshot($0.id)) }
+        // A private tab's page shows nowhere but on screen: its card in the button is blurred.
+        let preview = store.buttonPreview.map { (id: $0.id, image: $0.isIncognito ? nil : store.snapshot($0.id)) }
+        bar.tabsButton.frosted = Set(store.buttonPreview.filter(\.isIncognito).map(\.id))
         let arrivals = bar.tabsButton.setSnapshots(front: preview.first, back: preview.dropFirst().first, animated: animated)
         guard !arrivals.isEmpty else { return }
         tabStackTraceView.accessibilityValue = zip(["front", "back"], arrivals).map { slot, arrival in
@@ -1670,7 +1726,7 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
 
     /// No tab is open: the empty home, which is the tab row with no cards, so the tab button has no row to open.
     var showsEmptyHome: Bool {
-        MobileEmptyHome.isHome(tabOnScreen: store.selected != nil, rowTabs: store.switcherTabs.count)
+        MobileEmptyHome.isHome(tabOnScreen: store.selected != nil, rowTabs: store.rowTabs.count)
     }
 
     @objc func showTabs() {
@@ -1707,24 +1763,22 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         switcher.delegate = self
         switcher.bandHeight = view.safeAreaInsets.top
         switcher.pageBottom = pageViewBottom
-        let tabs = store.switcherTabs
+        let tabs = store.rowTabs
         let selected = store.selected?.id
         // The row opens focused on the card behind the page: the one to its left, which is the
         // tab the button's back card shows in the row's usual order. A first card focuses itself.
         let focus = store.switcherFocus?.id
-        let onRow = store.selected.map { !$0.isIncognito } ?? false
-        // On a private page the private tabs waiting unseen are cards too, marked with the eyes.
+        // Every page has its card, a private one too: it shrinks into it.
+        let onRow = store.selected != nil
+        // Private tabs have their site's icon too (kept in memory only), and a frosted card at rest.
         switcher.setTabs(
             tabs, focus: focus,
             snapshot: store.snapshot,
-            favicon: { tab in
-                tab.isIncognito
-                    ? UIImage(systemName: "eyes")?.withTintColor(.secondaryLabel, renderingMode: .alwaysOriginal)
-                    : self.favicons.icon(for: tab.url)
-            },
+            favicon: { self.favicons.icon(for: $0.url) },
             band: { self.bandColour(for: $0) })
-        // An incognito page has no card to shrink into; the row just appears.
         switcher.expandedID = onRow ? selected : nil
+        // A private page fades into its blurred card as the row opens; no other private card does.
+        switcher.crossfadeID = store.selected.flatMap { $0.isIncognito ? $0.id : nil }
         switcher.expansion = onRow ? 1 : 0
         switcher.setBottomFill(selected.map(pageBackground(for:)) ?? .systemBackground, alpha: 1)
         view.insertSubview(switcher, aboveSubview: pageContainer)
@@ -1799,7 +1853,7 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         // so it grows under its picture (`MobileTabCarousel.growth`).
         let inMemory = store.existingPage(id) != nil
         // Picked from further back, the tab goes to the row's end (#647).
-        let moves = store.switcherTabs.last?.id != id
+        let moves = store.rowTabs.last?.id != id
         store.bringToFront(id)
         guard let tab = store.selected else { return }
         show(tab)
@@ -1827,6 +1881,8 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         case .buttonRises: raiseTabButton()
         }
         switcher.expandedID = id
+        // A picked private card comes into focus as it grows to its page.
+        switcher.crossfadeID = id
         switcher.isUserInteractionEnabled = false
         let live = livePage(in: switcher, for: id, pageInMemory: pageInMemory)
         let fadeAndGrow = DispatchGroup()
@@ -1904,7 +1960,9 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         case .liveUnderPicture: tabOpenTraceView.accessibilityValue = "live under picture"
         }
         // The shape the tab's picture is taken in (`showTabs`), from the status band's bottom.
-        let shape = CGRect(x: 0, y: view.safeAreaInsets.top, width: view.bounds.width, height: pageViewHeight)
+        let top = MobileStatusBand.height(safeTop: view.safeAreaInsets.top, incognito: page.isIncognito)
+        let shape = CGRect(x: 0, y: top, width: view.bounds.width,
+                           height: pageViewFrame(top: top, barProgress: 1, underBar: true, incognito: page.isIncognito).height)
         let card = LivePageCard(container: pageContainer, page: shape)
         let front = UIView(frame: view.bounds)
         front.isUserInteractionEnabled = false
@@ -2244,7 +2302,11 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
             menuHost = nil
             menuView = nil
             menuCarry = nil
+            menuEdgeWatch?.invalidate()
+            menuEdgeWatch = nil
             settleBarDrawer()
+            view.insertSubview(loadingLine, aboveSubview: sheet)
+            placeLoadingLine()
             menuDim.alpha = 0
             if !isSearching { bar.pillVisibility = 1 }
             if menuCloseTraceView.superview != nil {
@@ -2256,6 +2318,25 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         menuView = menu
         setBarDrawerColour(true)
         host.present(in: view)
+        // Over the menu, whose top edge it rides.
+        view.bringSubviewToFront(loadingLine)
+        if loadingLine.isAccessibilityElement {
+            loadingLine.drift = 0
+            menuEdgeWatch?.invalidate()
+            menuEdgeWatch = CADisplayLink(target: self, selector: #selector(watchMenuEdge))
+            menuEdgeWatch?.add(to: .main, forMode: .common)
+        }
+    }
+
+    /// For `-CraTraceLoadingLine`: on every frame the page menu is up, how far the line shown is from the menu's top
+    /// edge shown, mid-animation too, kept at its most (`LoadingLineView.drift`). XCUITest looks only once things have
+    /// settled.
+    @objc private func watchMenuEdge() {
+        guard let host = menuHost, !loadingLine.isHidden else { return }
+        let hostTop = (host.layer.presentation() ?? host.layer).frame.minY
+        let edge = hostTop + (host.panel.layer.presentation() ?? host.panel.layer).frame.minY
+        let line = (loadingLine.layer.presentation() ?? loadingLine.layer).position.y
+        loadingLine.drift = max(loadingLine.drift, abs(line - edge))
     }
 
     /// The page menu's top at `top`, `openness` of the way open: the bar's material and rounded top edge reach it,
@@ -2269,6 +2350,8 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         bar.drawerOpenness = carry.openness
         bar.drawerHeld = held
         bar.layoutIfNeeded()
+        // The loading line rides the menu's top edge, on its way down after Reload too.
+        placeLoadingLine()
         menuDim.alpha = openness
         if let menuView, let panel = menuHost?.panel {
             // The plus where the bar rests it, whatever the drawer's rise, measured from the bar's top as the menu's
@@ -2465,6 +2548,7 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
 
     func webPageDidChange(_ page: WebPage) {
         if page === shownPage {
+            loadingLine.update(isLoading: page.isLoading, progress: page.progress)
             updateStatusBand()
             refreshMenu()
             // Reader belongs to the page it was opened on.
@@ -2489,8 +2573,11 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
 
     func webPage(_ page: WebPage, didFinishLoading success: Bool) {
         pageDrew(page)
-        if success, store.tabs.first(where: { $0.id == page.tabID })?.isIncognito == false, let address = page.webView.url?.absoluteString {
-            page.iconCandidates { [weak self] candidates in self?.favicons.fetch(for: address, candidates: candidates) }
+        // A private page's icon too, for its card: kept in memory only.
+        if success, let tab = store.tabs.first(where: { $0.id == page.tabID }), let address = page.webView.url?.absoluteString {
+            page.iconCandidates { [weak self] candidates in
+                self?.favicons.fetch(for: address, candidates: candidates, keepsOnDisk: !tab.isIncognito)
+            }
         }
         guard page === shownPage else { return }
         if page.restoresAtTop {

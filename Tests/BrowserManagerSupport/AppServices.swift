@@ -62,6 +62,9 @@ enum TestRoot { case today }
     static func proceduralExpression(_ selectors: [String]) -> String? { nil }
 }
 
+/// CraCore's LinkTabPlacement as the manager names it: its slot is the stub store's, and its order for a page's new
+/// tab (LinkTabPlacement+Popups.swift) is the real one.
+enum LinkTabPlacement { typealias Slot = SidebarStore.LinkSlot }
 @MainActor final class SidebarStore {
     static let documentReplaced = Notification.Name("CraSidebarDocumentReplaced")
     struct Settings {
@@ -156,6 +159,14 @@ enum TestRoot { case today }
     func linkTabSlot(below source: UUID, afterEarlierLinks: Bool) -> LinkSlot? {
         linkSlotRequests.append((source, afterEarlierLinks))
         return linkSlot
+    }
+    /// The Tidy Tabs group slot (LinkTabPlacement.inTabGroup): the sources asked for, in order, each answered
+    /// with `tabGroupSlot` (nil: the source isn't in a group).
+    var tabGroupSlotRequests: [UUID] = []
+    var tabGroupSlot: LinkSlot?
+    func linkTabGroupSlot(for source: UUID) -> LinkSlot? {
+        tabGroupSlotRequests.append(source)
+        return tabGroupSlot
     }
     func updateTab(_ id: UUID, url: String? = nil, title: String? = nil) {
         if let url { items[id]?.tab?.url = url }

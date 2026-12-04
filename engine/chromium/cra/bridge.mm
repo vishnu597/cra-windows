@@ -19,6 +19,7 @@
 #include "cra/bridge.h"
 #include "cra/CraContentBlocker.h"
 #include "cra/downloads.h"
+#include "cra/extension_install_prompt.h"
 #include "cra/fetch.h"
 #include "cra/history.h"
 #include "cra/managed_extensions.h"
@@ -55,6 +56,9 @@
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/external_protocol/external_protocol_handler.h"
+#include "chrome/browser/custom_handlers/protocol_handler_registry_factory.h"
+#include "components/custom_handlers/protocol_handler.h"
+#include "components/custom_handlers/protocol_handler_registry.h"
 #include "chrome/browser/ui/browser_commands.h"
 #include "chrome/grit/generated_resources.h"
 #include "components/renderer_context_menu/render_view_context_menu_base.h"
@@ -66,9 +70,11 @@
 #include "chrome/browser/media/webrtc/media_stream_capture_indicator.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
 #include "chrome/browser/printing/print_view_manager_common.h"
+#include "chrome/browser/devtools/chrome_devtools_manager_delegate.h"
 #include "chrome/browser/devtools/devtools_toggle_action.h"
 #include "chrome/browser/devtools/devtools_window.h"
 #include "chrome/browser/cra_engine_hooks.h"
+#include "chrome/browser/cra_extension_install_hook.h"
 #include "chrome/browser/cra_permission_hook.h"
 #include "chrome/browser/lifetime/application_lifetime.h"
 #include "chrome/browser/lifetime/application_lifetime_desktop.h"
@@ -84,6 +90,7 @@
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
 #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+#include "chrome/browser/ui/browser_active_state_manager/browser_active_state_manager.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "chrome/browser/ui/unload_controller.h"
@@ -178,6 +185,7 @@
 #include "extensions/browser/api/declarative_net_request/ruleset_manager.h"
 #include "extensions/common/api/declarative_net_request/constants.h"
 #include "chrome/browser/extensions/extension_tab_util.h"
+#include "chrome/browser/extensions/extension_install_prompt_show_params.h"
 #include "extensions/common/mojom/view_type.mojom.h"
 #include "ui/views/controls/webview/cra_hosted_page.h"
 #include "ui/compositor/compositor.h"
@@ -210,6 +218,7 @@ extern "C" int CraEngineMain(int argc, const char** argv);
 - (void)pageMediaSession:(CraMediaSessionState)state controllable:(BOOL)controllable;
 - (void)pageFocused;
 - (void)pageDestroyed;
+- (void)pagePrimaryPageChanged;
 - (void)pageBackgroundColor;
 - (void)applyPageCanvasTo:(content::RenderWidgetHostView*)view;
 - (void)applyCanvasBaseTo:(content::WebContents*)contents;
@@ -577,6 +586,7 @@ class PageObserver : public content::WebContentsObserver,
       [owner_ pageFinishedNavigation:handle];
     }
   }
+  void PrimaryPageChanged(content::Page& page) override { [owner_ pagePrimaryPageChanged]; }
   void DidStartLoading() override { [owner_ pageLoadingChanged]; }
   void DidFirstVisuallyNonEmptyPaint() override { [owner_ pageFirstPaint]; }
   void DidStopLoading() override { [owner_ pageLoadingChanged]; }
@@ -1256,6 +1266,35 @@ std::unique_ptr<permissions::PermissionPrompt> MakeCraPrompt(content::WebContent
       });
 }
 
+// Chrome's extension install prompt for a page of Cra's (patches/cra-extension-install-prompt.patch): the app asks in
+// its own sheet over the page's window when it takes the prompt (#998). A page that isn't Cra's, an app that leaves
+// the prompt (Chromium's dialog for every prompt but a plain install), and an app older than the hook get Chrome's.
+bool AskExtensionInstall(std::unique_ptr<ExtensionInstallPromptShowParams>& show_params,
+                         ExtensionInstallPrompt::DoneCallback& done,
+                         std::unique_ptr<extensions::InstallPromptData>& prompt,
+                         base::TimeDelta accept_delay) {
+  content::WebContents* contents = show_params->GetParentWebContents();
+  CraBrowser* browser = contents ? BrowserFor(contents) : nil;
+  if (![browser.delegate respondsToSelector:@selector(browser:asksExtensionInstall:icon:acceptDelay:completion:)]) {
+    return false;
+  }
+  CraBrowser* __weak weak = browser;
+  return cra::TakeExtensionInstallPrompt(
+      show_params, done, prompt, accept_delay,
+      ^cra::ExtensionInstallWithdraw(NSDictionary<NSString*, id>* dictionary, NSImage* icon, NSTimeInterval delay,
+                                     void (^answer)(BOOL)) {
+        CraBrowser* page = weak;
+        if (!page) {
+          return nil;
+        }
+        return [page.delegate browser:page
+                 asksExtensionInstall:dictionary
+                                 icon:icon
+                          acceptDelay:delay
+                           completion:answer];
+      });
+}
+
 // Element fullscreen (patches/cra-fullscreen-status.patch): Cra's window shows it, as from CEF's
 // OnFullscreenModeChange; the page then lays out at its new size.
 bool PageFullscreen(content::WebContents* contents, bool enter) {
@@ -1633,7 +1672,11 @@ bool IsHost(BrowserWindowInterface* browser) {
 // window id keeps working (GitHub #578). A popup one (windows.create type popup) stays Chrome's window, as in Arc.
 class StrayWindows : public BrowserCollectionObserver, public TabStripModelObserver {
  public:
-  void Start() { observation_.Observe(GlobalBrowserCollection::GetInstance()); }
+  void Start() {
+    if (!observation_.IsObserving()) {
+      observation_.Observe(GlobalBrowserCollection::GetInstance());
+    }
+  }
   void Stop() { observation_.Reset(); }
 
   void OnBrowserCreated(BrowserWindowInterface* browser) override {
@@ -2020,6 +2063,22 @@ bool OpensSplitPane(CraBrowser* page, NSString* url, WindowOpenDisposition dispo
   return true;
 }
 
+// The page a site the profile let open `url`'s kind of link would show for it (navigator.registerProtocolHandler, Gmail
+// for mailto:, GitHub #1103), or an empty URL. Chrome swaps it in as the request starts (ProtocolHandlerThrottle), but
+// Chrome decides a link is another app's before that, and Cra's hook takes it there: Cra asks first.
+GURL LinkHandlerPage(content::WebContents* contents, const GURL& url) {
+  if (!contents || url.SchemeIsHTTPOrHTTPS()) {
+    return GURL();
+  }
+  custom_handlers::ProtocolHandlerRegistry* registry =
+      ProtocolHandlerRegistryFactory::GetForBrowserContext(contents->GetBrowserContext());
+  if (!registry || !registry->IsHandledProtocol(url.GetScheme())) {
+    return GURL();
+  }
+  GURL page = registry->Translate(url);
+  return page.SchemeIsHTTPOrHTTPS() ? page : GURL();
+}
+
 // patches/cra-links.patch: a link a page of Cra's opens elsewhere than its own tab, in the CEF bridge's order
 // (OnBeforePopup): another app's address, a Little Window, a split pane, then a Peek for a clicked target=_blank
 // link (Shift-click: Chrome's new window). window.open with features (a sign-in pop-up) stays a pop-up.
@@ -2029,6 +2088,10 @@ bool LinkOpen(content::WebContents* source, const GURL& gurl, WindowOpenDisposit
     return false;
   }
   NSString* url = NS(gurl.spec());
+  // A kind of link a site handles: Chrome's own new tab, whose first load goes to that site (ExternalProtocol).
+  if (LinkHandlerPage(source, gurl).is_valid()) {
+    return false;
+  }
   // A link or window.open: the page that asked is the origin that started it.
   if (AskAppLink(page, source, gurl, user_gesture, source->GetPrimaryMainFrame()->GetLastCommittedOrigin())) {
     return true;
@@ -2057,6 +2120,27 @@ bool ExternalProtocol(content::WebContents* contents,
     return false;
   }
   if (url.SchemeIs("cra")) {
+    return true;
+  }
+  // A kind of link a site was let open (Gmail for mailto:, #1103): that site's page loads in this tab instead, as in
+  // Chrome, whether a link in the page, a new tab's first load or a link from another app took it here. On the next
+  // turn: Chrome is still choosing how to load this one, which then stops.
+  GURL handler_page = LinkHandlerPage(contents, url);
+  if (handler_page.is_valid()) {
+    NSLog(@"Cra: %s: goes to %s, the site that handles it", std::string(url.GetScheme()).c_str(),
+          std::string(handler_page.host()).c_str());
+    base::WeakPtr<content::WebContents> weak = contents->GetWeakPtr();
+    Later(base::BindOnce(
+        [](base::WeakPtr<content::WebContents> weak, GURL page, bool user_gesture) {
+          if (!weak) {
+            return;
+          }
+          content::NavigationController::LoadURLParams params(page);
+          params.transition_type = ui::PAGE_TRANSITION_LINK;
+          params.has_user_gesture = user_gesture;
+          weak->GetController().LoadURLWithParams(params);
+        },
+        weak, handler_page, user_gesture));
     return true;
   }
   return AskAppLink(page, contents, url, user_gesture, initiating_origin);
@@ -2128,6 +2212,7 @@ void RunReadyBlocks() {
   g_key_event = &KeyEvent;
   g_download_path = &DownloadPath;
   g_permission_prompt = &MakeCraPrompt;
+  g_extension_install_prompt = &AskExtensionInstall;
   g_page_fullscreen = &PageFullscreen;
   g_page_is_fullscreen = &PageIsFullscreen;
   g_target_url = &TargetURL;
@@ -2142,6 +2227,8 @@ void RunReadyBlocks() {
   g_relaunch = &Relaunch;
   g_link_open = &LinkOpen;
   g_external_protocol = &ExternalProtocol;
+  // A copy on its own data folder (a scenario's) leaves the Mac's apps for links alone (#1103).
+  g_test_copy = getenv("CRA_DATA_DIR") != nullptr && getenv("CRA_DATA_DIR")[0] != 0;
   g_navigation_throttles = &AddNavigationThrottles;
   g_download_intercept = &DownloadIntercept;
   g_closing_without_asking = &ClosingWithoutAsking;
@@ -2528,6 +2615,24 @@ static BOOL UninstallExtensionIn(content::BrowserContext* context, NSString* ext
   host->FollowWindow(_container.window);
   if (!_isAgent) {
     LastPages()[_contents->GetBrowserContext()] = self;
+    // Chrome's current window for an extension (chrome.tabs.create without a window, windows.getCurrent,
+    // windows.onFocusChanged) is the browser activated last, and Chrome's windows here never activate: the page's host
+    // goes first, so an extension allowed in incognito opens a tab from an incognito page there, as in Chrome
+    // (Imagus Reborn's O, GitHub #1066). Only when it isn't first already, so observers hear a real change.
+    // As Chrome's own window would: the page host shown before resigns, then this one becomes active (an active one
+    // only reorders when it becomes active again).
+    BrowserWindowInterface* own = host->browser();
+    BrowserWindowInterface* last = GlobalBrowserCollection::GetInstance()->GetLastActiveBrowser();
+    if (own && last != own) {
+      if (last && IsHost(last)) {
+        BrowserActiveStateManager::From(last)->DidBecomeInactive();
+      }
+      BrowserActiveStateManager* state = BrowserActiveStateManager::From(own);
+      if (state->IsActive()) {
+        state->DidBecomeInactive();
+      }
+      state->DidBecomeActive();
+    }
   }
 }
 
@@ -3044,6 +3149,28 @@ static TabSharingInfoBarDelegate* ShareInsteadBar(content::WebContents* contents
     }
     [page->_delegate browserDidReceiveFocus:page];
   }));
+}
+
+// Scenarios: what Chrome does to the tab's DevTools host when a prerendered page is shown there
+// (devtools_instrumentation::WillSwapFrameTreeNode), which Cra's own session keeps Chrome from doing in its tabs.
+- (void)disconnectDevToolsHost:(void (^)(NSString*))completion {
+  if (!_contents) {
+    completion(@"no page");
+    return;
+  }
+  cra::DisconnectPageHost(_contents.get(), completion);
+}
+
+// A prerendered page shown in the tab came with its own DevTools host, and Chrome took the page away from the host
+// Cra's session was on (crash-page-enable-no-host): a new session on the page's host, and Cra's scripts on it again.
+- (void)pagePrimaryPageChanged {
+  if (!_session || !_session->LostItsPage()) {
+    return;
+  }
+  NSLog(@"Cra: the page's DevTools host changed (a prerendered page was shown): a new session");
+  _session.reset();
+  [_documentStartIdentifiers removeAllObjects];
+  [self installDocumentStartScripts];
 }
 
 - (void)pageDestroyed {
@@ -4283,7 +4410,7 @@ class RendererReuseOnExit : public content::RenderProcessHostObserver {
   // copies this switch to every renderer.
   args.push_back("--disable-blink-features=AutomationControlled");
   std::string disabled =
-      "WebRtcHideLocalIpsWithMdns,WebUIOmniboxPopup,WebUIOmniboxAimPopup,AutofillAiWalletPrivatePasses,"
+      "WebUIOmniboxPopup,WebUIOmniboxAimPopup,AutofillAiWalletPrivatePasses,"
       "ScalableFrameEviction,OptimizationHints,PreloadingHeuristicsMLModel,HistoryEmbeddings,Glic,LensOverlay,"
       // Chrome 158 makes the "v10" key (the Keychain item's) unavailable outside Chrome's own data folder and
       // encrypts with a "v11" key instead. Every cookie and password Cra on CEF saved is v10, and a cookie that
@@ -4374,11 +4501,10 @@ class RendererReuseOnExit : public content::RenderProcessHostObserver {
   cra::DetachHostWindows();
   delete g_keep_alive;
   g_keep_alive = nullptr;
-  // Chrome keeps running while a --remote-debugging-pipe client is attached: hang up.
-  if (g_cdp_write_fd >= 0) {
-    close(g_cdp_write_fd);
-    g_cdp_write_fd = -1;
-  }
+  // Chrome keeps running while a --remote-debugging-pipe client is attached: let it go. Not by hanging up: the
+  // pipe can't be opened again if a page's "Leave site?" stops the quit, and a hang-up makes Chrome exit without
+  // asking the pages (CloseBrowserSoon), racing the question (#1090).
+  ChromeDevToolsManagerDelegate::AllowBrowserToClose();
   // What Chrome's AppController does for Cmd-Q. (chrome::AttemptExit would send -terminate: back here.)
   chrome::CloseAllBrowsersAndQuit();
 }
@@ -4933,6 +5059,58 @@ views::View* PageHostBrowserView(BrowserWindowInterface* browser) {
 + (BOOL)resetPreference:(NSString*)name forProfile:(NSString*)profilePath {
   return cra::ResetPreference([self loadedProfile:profilePath], name);
 }
++ (NSArray<NSDictionary<NSString*, id>*>*)linkHandlersForProfile:(NSString*)profilePath {
+  NSMutableArray* rows = [NSMutableArray array];
+  Profile* profile = [self loadedProfile:profilePath];
+  custom_handlers::ProtocolHandlerRegistry* registry =
+      profile ? ProtocolHandlerRegistryFactory::GetForBrowserContext(profile) : nullptr;
+  if (!registry) {
+    return rows;
+  }
+  auto row = [&](const custom_handlers::ProtocolHandler& handler, bool blocked) {
+    [rows addObject:@{
+      @"scheme" : NS(handler.protocol()),
+      @"url" : NS(handler.url().spec()),
+      @"host" : NS(std::string(handler.url().host())),
+      @"isDefault" : @(!blocked && registry->IsDefault(handler)),
+      @"blocked" : @(blocked),
+    }];
+  };
+  std::vector<std::string> schemes;
+  registry->GetRegisteredProtocols(&schemes);
+  std::sort(schemes.begin(), schemes.end());
+  for (const std::string& scheme : schemes) {
+    for (const custom_handlers::ProtocolHandler& handler : registry->GetHandlersFor(scheme)) {
+      row(handler, false);
+    }
+  }
+  for (const custom_handlers::ProtocolHandler& handler : registry->GetIgnoredHandlers()) {
+    row(handler, true);
+  }
+  return rows;
+}
++ (BOOL)removeLinkHandler:(NSString*)scheme url:(NSString*)url blocked:(BOOL)blocked profilePath:(NSString*)profilePath {
+  Profile* profile = [self loadedProfile:profilePath];
+  custom_handlers::ProtocolHandlerRegistry* registry =
+      profile ? ProtocolHandlerRegistryFactory::GetForBrowserContext(profile) : nullptr;
+  if (!registry || !scheme.length || !url.length) {
+    return NO;
+  }
+  custom_handlers::ProtocolHandler handler =
+      custom_handlers::ProtocolHandler::CreateProtocolHandler(base::SysNSStringToUTF8(scheme), GURL(base::SysNSStringToUTF8(url)));
+  if (blocked) {
+    if (!registry->IsIgnored(handler)) {
+      return NO;
+    }
+    registry->RemoveIgnoredHandler(handler);
+    return YES;
+  }
+  if (!registry->IsRegistered(handler)) {
+    return NO;
+  }
+  registry->RemoveHandler(handler);
+  return YES;
+}
 + (void)setProfileLoadedHandler:(void (^)(NSString*))handler {
   cra::SetProfileLoadedHandler(handler);
 }
@@ -5130,10 +5308,17 @@ void DropFirstResponderAfterResigningException() {
   [CraCEFRuntime closeAllBrowsersAndQuit];
 }
 
+// A page's "Leave site?" stopped the quit: Cra keeps working as before ⌘Q (#1090). The spares the quit dropped
+// are the app's to make again (SparePages); the hidden windows go back under Cra's as their pages show.
 - (void)cancelTerminate:(id)sender {
+  bool stopped = g_quitting;
   g_quitting = false;
   if (!g_keep_alive) {
     g_keep_alive = new ScopedKeepAlive(KeepAliveOrigin::APP_CONTROLLER, KeepAliveRestartOption::DISABLED);
+  }
+  if (stopped) {
+    Strays().Start();
+    cra::ResumeProfilePrefs();
   }
 }
 

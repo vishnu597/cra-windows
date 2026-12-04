@@ -21,6 +21,8 @@ public struct SplitPaneLayout {
         public var gaps: [CGRect] = []
         /// Factors after clamping to the minimum size; sum to 1.
         public var factors: [UUID: CGFloat] = [:]
+        /// Panes kept out of sight while another is in full screen (`fullscreenPane`); their frames stay the split's.
+        public var hidden: Set<UUID> = []
 
         public init() {}
 
@@ -50,6 +52,8 @@ public struct SplitPaneLayout {
     public var backingScaleFactor: CGFloat = 2
     public var gap: CGFloat = Constants.gap
     public var minimumPaneLength: CGFloat = Constants.minimumPaneLength
+    /// The pane whose page is in full screen (a video's full-screen button), or nil (#1111).
+    public var fullscreenPane: UUID?
 
     /// y grows downward (Windows, a flipped NSView): stacked panes start at y = 0. AppKit's
     /// default (false) puts the first stacked pane at the top, the largest y.
@@ -144,6 +148,13 @@ public struct SplitPaneLayout {
                 result.gaps.append(horizontal ? CGRect(x: gapStart, y: 0, width: gapEnd - gapStart, height: cross) : stacked(gapStart, gapEnd))
             }
             cursor += lengths[i] + gap
+        }
+        // A page in full screen takes the whole area, as Chrome and Arc show only the page that asked (#1111). The others
+        // keep their frames, out of sight, and the factors stay, so the split comes back as it was.
+        if let full = fullscreenPane, result.frames[full] != nil {
+            result.hidden = Set(panes.map(\.id)).subtracting([full])
+            result.frames[full] = CGRect(origin: .zero, size: containerSize)
+            result.gaps = []
         }
         return result
     }

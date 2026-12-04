@@ -196,6 +196,13 @@ CRA_EXPORT @interface CraSSLStatus : NSObject
 /// Chromium dropped the page's permission request before Cra answered it (the page navigated or
 /// closed, or a newer request replaced it): its sheet should go, and its completion does nothing.
 - (void)browserWithdrewPermissionRequest:(CraBrowser *)browser;
+/// Chromium's extension install prompt for this page, about to show (#998): the prompt as CraCore's
+/// ExtensionInstallAsk reads it (keys in ExtensionInstallAsk.Key), the extension's icon, and how long Chromium keeps
+/// its Add button off. Return a block that takes Cra's sheet down, and call `completion` once, YES for Add Extension;
+/// return nil to leave the prompt to Chromium's dialog. Chromium calls the block when it takes the prompt away (the
+/// extension or its profile went), and `completion` then does nothing. Only the Chromium engine asks.
+- (void (^_Nullable)(void))browser:(CraBrowser *)browser asksExtensionInstall:(NSDictionary<NSString *, id> *)prompt
+    icon:(nullable NSImage *)icon acceptDelay:(NSTimeInterval)acceptDelay completion:(void (^)(BOOL accepted))completion;
 /// A page made with a saved history (-initWithFrame:…history:): `count` entries went in, or
 /// `error` says why none did and the page loaded its address instead.
 - (void)browser:(CraBrowser *)browser didRestoreHistoryEntries:(NSInteger)count error:(nullable NSString *)error;
@@ -479,6 +486,9 @@ CRA_EXPORT @interface CraBrowser : NSObject
 /// `params` is a JSON object string; the completion gets the result JSON or an error.
 - (void)sendDevToolsMethod:(NSString *)method params:(NSString *)params
                 completion:(void (^)(NSString * _Nullable result, NSString * _Nullable error))completion;
+/// Scenarios: the page's DevTools host loses the page, as when Chrome shows a prerendered page in the tab, and a client
+/// new to it enables the Page domain there; the completion gets the answer.
+- (void)disconnectDevToolsHost:(void (^)(NSString *answer))completion;
 /// The page on screen's connection; nil before anything has committed.
 - (nullable CraSSLStatus *)sslStatus;
 - (void)notifyMoveOrResizeStarted;
@@ -739,6 +749,15 @@ CRA_EXPORT @interface CraCEFRuntime : NSObject
 /// Puts a profile's pref back to Chromium's default (PrefService::ClearPref). NO when the profile hasn't
 /// loaded, a policy holds the pref, or Chromium has no pref of that name.
 + (BOOL)resetPreference:(NSString *)name forProfile:(nullable NSString *)profilePath;
+/// The sites a profile lets open a kind of link (navigator.registerProtocolHandler: Gmail for mailto:, GitHub #1103),
+/// as chrome://settings/handlers lists them: the allowed ones by scheme, then the ones turned down. Each row: scheme,
+/// url (the site's address, %s for the link), host, isDefault (links of that kind go to it), blocked (turned down: it
+/// doesn't ask again). nil profilePath is Default. Empty when the profile hasn't loaded, and on CEF.
++ (NSArray<NSDictionary<NSString *, id> *> *)linkHandlersForProfile:(nullable NSString *)profilePath;
+/// Forgets a row of linkHandlersForProfile: an allowed site stops opening that kind of link, a turned-down one may ask
+/// again. NO when the profile hasn't loaded or the row isn't there, and on CEF.
++ (BOOL)removeLinkHandler:(NSString *)scheme url:(NSString *)url blocked:(BOOL)blocked
+              profilePath:(nullable NSString *)profilePath NS_SWIFT_NAME(removeLinkHandler(_:url:blocked:profilePath:));
 /// The profile's Chromium history (nil profilePath is Default) searched for `text`, as Arc's command bar asks
 /// the profile's HistoryService (GitHub #730): every page whose title or address has a word starting with each
 /// typed word, the most recently visited first, at most `maxCount`. Each row: url, title, visitCount, typedCount,

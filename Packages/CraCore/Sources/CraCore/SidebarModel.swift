@@ -535,14 +535,17 @@ public enum AutoArchiveThreshold: String, Codable, CaseIterable, Identifiable {
 }
 
 public enum SearchEngine: String, Codable, CaseIterable, Identifiable {
-    case google, duckduckgo, bing, kagi
+    case google, duckduckgo, bing, kagi, startpage
     public var id: String { rawValue }
+    /// Engines Cra offers beside the profile's built-in ones, which Chromium's list for the user's country lacks.
+    public static let beyondChromium: [SearchEngine] = [.startpage]
     public var label: String {
         switch self {
         case .google: return "Google"
         case .duckduckgo: return "DuckDuckGo"
         case .bing: return "Bing"
         case .kagi: return "Kagi"
+        case .startpage: return "Startpage"
         }
     }
     public func searchURL(_ query: String) -> String {
@@ -553,6 +556,8 @@ public enum SearchEngine: String, Codable, CaseIterable, Identifiable {
         case .duckduckgo: return "https://duckduckgo.com/?q=\(q)"
         case .bing: return "https://www.bing.com/search?q=\(q)"
         case .kagi: return "https://kagi.com/search?q=\(q)"
+        // Startpage's own OpenSearch address, without its `language=english`: results come in the user's language.
+        case .startpage: return "https://www.startpage.com/sp/search?query=\(q)"
         }
     }
     /// Each engine's OpenSearch suggest endpoint, for the command bar's search suggestions.
@@ -563,6 +568,7 @@ public enum SearchEngine: String, Codable, CaseIterable, Identifiable {
         case .duckduckgo: return URL(string: "https://duckduckgo.com/ac/?type=list&q=\(q)")
         case .bing: return URL(string: "https://api.bing.com/osjson.aspx?query=\(q)")
         case .kagi: return URL(string: "https://kagi.com/api/autosuggest?q=\(q)")
+        case .startpage: return URL(string: "https://www.startpage.com/osuggestions?q=\(q)")
         }
     }
 }
@@ -722,6 +728,9 @@ public struct AppSettings: Codable, Equatable {
     public var swipeBetweenSpaces: Bool = true
     /// Dia's Advanced ▸ "Warn before quitting" (shouldWarnBeforeQuitting, off by default).
     public var warnBeforeQuitting: Bool = false
+    /// GitHub #1068, not in Arc: Advanced ▸ Power saving mode. A see-through window drops the system shadow, which kept
+    /// macOS redrawing an idle window every frame on some Macs (WindowShadow). Off by default: the shadow is Arc's.
+    public var powerSavingMode: Bool = false
     /// GitHub #231, not in Arc (Arc quits on ⌘Q): ⌘Q puts the pages away and Cra stays in the menu
     /// bar, so ⌥⌘N opens a Little Window without a launch. Off, ⌘Q quits as in Arc (MenuBarMode).
     public var keepInMenuBar: Bool = false
@@ -783,8 +792,8 @@ public struct AppSettings: Codable, Equatable {
     public var outlookCalendarPreviews: Bool = true
     public var notionCalendarPreviews: Bool = true
     public var pullRequestPreviews: Bool = true
-    /// Cra's addition (PR #267, Dia-like): the open favorite's rim takes its logo's colours.
-    /// Off keeps Arc's neutral 2 pt rim.
+    /// Cra's addition (PR #267, Dia-like): the open favorite's rim takes all its logo's colours, around the tile.
+    /// Off keeps Arc's 2 pt rim in the logo's one main colour (FavoriteRim, #1048).
     public var favoriteLogoOutline: Bool = false
     /// Arc's Live Calendar on a Google Calendar favorite (the favorite's menu ▸ Live Calendar), on
     /// until "Disable Live Calendar".
@@ -810,6 +819,10 @@ public struct AppSettings: Codable, Equatable {
     /// there (`ReopenClosedTab.next(isInCurrentSpace:)`). Off is Arc's, which switches to the space
     /// the tab closed last was in.
     public var reopenClosedTabCurrentSpaceOnly: Bool = false
+    /// Settings ▸ General ▸ "Reopen tabs without switching to them", Cra's own, not in Arc, off by default: ⇧⌘T and ⌘Z
+    /// bring back a tab closed with its ✕ while another tab was selected in its place, and the selected tab stays
+    /// selected (`ReopenClosedTab.next(wasClosedUnselected:)`). Off is Arc's, which selects whatever comes back.
+    public var reopenClosedTabKeepsSelection: Bool = false
     /// Settings ▸ Advanced ▸ Command bar ▸ "Fill the command bar with the site’s color" (not in Arc,
     /// GitHub #457): while Tab's site search is on, the bar takes the site's colour
     /// (`ScopedSearchFill`). Off, the bar stays Arc's: the site only in the pill and a one-second wash.
@@ -917,6 +930,13 @@ public struct AppSettings: Codable, Equatable {
         downloadLocations[DownloadLocation.key(profileID: profileID)] = location == DownloadLocation() ? nil : location
     }
 
+    /// A save panel saved `file` for this profile (#1091): its next panel opens in that folder.
+    public mutating func rememberSave(_ file: URL, profileID: UUID?) {
+        var l = downloadLocation(profileID: profileID)
+        l.lastSaveFolder = file.deletingLastPathComponent().path
+        setDownloadLocation(l, profileID: profileID)
+    }
+
     public init() {}
 
     public static func siteKey(for url: String) -> String? {
@@ -1012,6 +1032,9 @@ public struct WindowSession: Codable, Equatable, Identifiable {
 public struct WindowPrefs: Codable, Equatable {
     public var sidebarWidth: Double = 328
     public var expandedFolders: Set<UUID> = []
+    /// Tidy Tabs groups a person closed on Open folders on cards (TabGroupCards, #1093): such a group is open until
+    /// closed, where a folder is closed until opened.
+    public var collapsedTabGroups: Set<UUID> = []
     public var collapsedPinnedSpaces: Set<UUID> = []
     /// Arc's topAppsEmptyStateDismissedForProfiles: favorites containers whose empty-state card
     /// ("Drag to add Favorites") was closed with its ×. It stays closed.
@@ -1169,6 +1192,7 @@ extension AppSettings {
         hapticFeedbackOnReorder = try c.decodeIfPresent(Bool.self, forKey: .hapticFeedbackOnReorder) ?? true
         swipeBetweenSpaces = try c.decodeIfPresent(Bool.self, forKey: .swipeBetweenSpaces) ?? true
         warnBeforeQuitting = try c.decodeIfPresent(Bool.self, forKey: .warnBeforeQuitting) ?? false
+        powerSavingMode = try c.decodeIfPresent(Bool.self, forKey: .powerSavingMode) ?? false
         keepInMenuBar = try c.decodeIfPresent(Bool.self, forKey: .keepInMenuBar) ?? false
         autoArchiveEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoArchiveEnabled) ?? true
         tabSleepTimerEnabled = try c.decodeIfPresent(Bool.self, forKey: .tabSleepTimerEnabled) ?? true
@@ -1206,6 +1230,7 @@ extension AppSettings {
             commandBarCurrentSpaceOnly = try c.decodeIfPresent(Bool.self, forKey: .commandBarCurrentSpaceOnly) ?? true
         }
         reopenClosedTabCurrentSpaceOnly = try c.decodeIfPresent(Bool.self, forKey: .reopenClosedTabCurrentSpaceOnly) ?? false
+        reopenClosedTabKeepsSelection = try c.decodeIfPresent(Bool.self, forKey: .reopenClosedTabKeepsSelection) ?? false
         commandBarSiteColor = try c.decodeIfPresent(Bool.self, forKey: .commandBarSiteColor) ?? false
         editAddressInPlace = try c.decodeIfPresent(Bool.self, forKey: .editAddressInPlace) ?? false
         showSpaceHeaderOnSingleSpace = try c.decodeIfPresent(Bool.self, forKey: .showSpaceHeaderOnSingleSpace) ?? true
@@ -1249,6 +1274,7 @@ extension WindowPrefs {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         sidebarWidth = try c.decodeIfPresent(Double.self, forKey: .sidebarWidth) ?? 328
         expandedFolders = try c.decodeIfPresent(Set<UUID>.self, forKey: .expandedFolders) ?? []
+        collapsedTabGroups = try c.decodeIfPresent(Set<UUID>.self, forKey: .collapsedTabGroups) ?? []
         collapsedPinnedSpaces = try c.decodeIfPresent(Set<UUID>.self, forKey: .collapsedPinnedSpaces) ?? []
         favoritesEmptyStateDismissed = try c.decodeIfPresent(Set<UUID>.self, forKey: .favoritesEmptyStateDismissed) ?? []
         searchSuggestionsNoticeDismissed = try c.decodeIfPresent(Bool.self, forKey: .searchSuggestionsNoticeDismissed) ?? false

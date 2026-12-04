@@ -91,10 +91,7 @@ extension Suggestion {
             return title
         case .switchToTab, .archived, .history, .navigate, .topDomain:
             guard let url else { return title }
-            var t = url
-            for p in ["https://www.", "http://www.", "https://", "http://"] where t.hasPrefix(p) { t = String(t.dropFirst(p.count)); break }
-            if t.hasSuffix("/") { t.removeLast() }
-            return t
+            return CommandBarFill.address(url)
         }
     }
 }

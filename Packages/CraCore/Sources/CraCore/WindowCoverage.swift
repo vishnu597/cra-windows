@@ -143,6 +143,15 @@ public enum WindowCoverage {
         }
     }
 
+    /// Windows from the Dock's layer (kCGDockWindowLevel) up: the Dock, Notification Centre (21), the menu bar and its
+    /// items (24, 25), pop-up menus and overlays (101, 102) and apps' full-display HUDs (1000). The list gives most of
+    /// them alpha 1 over a whole display although they draw almost nothing there, so they counted as covering Cra's
+    /// window: ⌘F, whose find bar takes the keys, sent a playing video to Picture in Picture (#1122). Apps' windows,
+    /// normal (0), floating (3) or modal (8), are on lower layers, and those still cover.
+    static let overlayLayer = 20
+
+    static func coversNothing(_ w: Listed) -> Bool { w.owner == dockOwner || w.layer >= overlayLayer }
+
     /// The layer of the Dock's window that spans a display while Mission Control or App Exposé is up.
     static let missionControlLayer = 18
 
@@ -169,10 +178,13 @@ public enum WindowCoverage {
             return Self.delays[attempt] - (attempt == 0 ? 0 : Self.delays[attempt - 1])
         }
 
-        /// Whether a look decides the window is out of sight: not key, the screen not locked, and the windows in front
-        /// cover all of it, whatever macOS's occlusion state says (it can stay visible on macOS 26).
-        public static func leaves(key: Bool, screenLocked: Bool, covered: Bool) -> Bool {
-            !key && !screenLocked && covered
+        /// Whether a look decides the window is out of sight: not key, the screen not locked, Cra not hidden, and the
+        /// windows in front cover all of it, whatever macOS's occlusion state says (it can stay visible on macOS 26).
+        /// A hidden app's window isn't on screen, but ⌘H isn't leaving the tab: it sent a playing video to Picture in
+        /// Picture (#1126). Arc 1.171 opened nothing when hidden while another app was active (#117); ⌘H on an active
+        /// Arc wasn't measured.
+        public static func leaves(key: Bool, screenLocked: Bool, appHidden: Bool = false, covered: Bool) -> Bool {
+            !key && !screenLocked && !appHidden && covered
         }
     }
 
@@ -217,10 +229,11 @@ public enum WindowCoverage {
         let listed = inFront.compactMap(Listed.init)
         let above = listed.map { w in
             // The Dock's window spans its whole display and is clear apart from the Dock itself: on Nightly's runners
-            // it was over Cra's window, which then counted as covered and sent its video away (#533). It covers nothing.
-            Above(frame: w.frame, alpha: w.owner == dockOwner ? 0 : w.alpha, isOwnPart: w.ownerPID == pid && isOwnPart(w.number))
+            // it was over Cra's window, which then counted as covered and sent its video away (#533). It covers nothing,
+            // and nor does any window from its layer up (#1122).
+            Above(frame: w.frame, alpha: coversNothing(w) ? 0 : w.alpha, isOwnPart: w.ownerPID == pid && isOwnPart(w.number))
         }
-        let overlapping = listed.filter { $0.ownerPID != pid && $0.alpha > 0 && $0.owner != dockOwner && overlaps($0.frame, own.frame) }
+        let overlapping = listed.filter { $0.ownerPID != pid && $0.alpha > 0 && !coversNothing($0) && overlaps($0.frame, own.frame) }
             .map { "\($0.owner.isEmpty ? "pid \($0.ownerPID)" : $0.owner)@\($0.layer)" }
         return Reading(covered: isCovered(frame: own.frame, onScreen: own.onScreen, above: above), onScreen: own.onScreen,
                        inFront: above.count, ownParts: above.filter(\.isOwnPart).count,

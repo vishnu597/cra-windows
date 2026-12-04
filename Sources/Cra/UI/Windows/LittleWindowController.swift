@@ -238,9 +238,16 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate, @preco
     private var tooltip: LittleTooltipPanel?
     private var tooltipTimer: Timer?
     private let toast = ShinyToast()
-    /// Find in page over this window's page (⌘F, #577).
+    /// Find in page over this window's page (⌘F, #577); in a Peek, Ask on Page's card as in its browser
+    /// window, in that window's space's colour (#1097).
     private(set) lazy var finder = LittleFindBar(window: { [weak self] in self?.window }, browser: { [weak self] in self?.browser },
-                                                 page: { [weak self] in self?.findPage })
+                                                 page: { [weak self] in self?.findPage },
+                                                 kind: isPeek ? .peek : .littleWindow, store: app.store, clock: app.composition.clock,
+                                                 spaceID: { [weak self] in self?.peekParent?.focusedSpaceID },
+                                                 tone: { [weak self] in
+                                                     guard let theme = self?.peekParent?.focusedSpace.theme.shown else { return "#DDDDDD" }
+                                                     return theme.accent ?? theme.colors.first ?? "#DDDDDD"
+                                                 })
     /// The page's wait for its first response (GitHub #256), whether the toast shows it, and the
     /// check when it falls due.
     private var slowResponse = SlowResponseNotice()
@@ -2499,6 +2506,7 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate, @preco
     }
 
     func browser(_ browser: CraBrowser, didChangeURL url: String) {
+        if browser === self.browser { finder.addressChanged() }
         if url.hasPrefix("data:text/html;base64,") { return }
         state.url = url == "about:blank" ? "" : url
         peekParent?.syncPeekAddress()
@@ -2512,6 +2520,8 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate, @preco
         state.canGoBack = canGoBack
         state.canGoForward = canGoForward
         if !loading { state.progress = 0 }
+        // A loaded page can be asked about (Ask on Page in a Peek, #1097).
+        if !loading, browser === self.browser { finder.pageUpdated() }
         peekParent?.syncPeekAddress()
         // Peek's bar takes the page's colour as the main window's does (#629): its top-right corner.
         if !loading, browser === self.browser {
@@ -2964,6 +2974,13 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate, @preco
             self?.permissionCards.removeAll { $0 === card }
             completion(resp == .alertFirstButtonReturn)
         }
+    }
+
+    /// Chromium's extension install prompt for this window's page (#998): Cra's sheet over this window, as over a main one.
+    func browser(_ browser: CraBrowser, asksExtensionInstall prompt: [String: Any], icon: NSImage?, acceptDelay: TimeInterval,
+                 completion: @escaping (Bool) -> Void) -> (() -> Void)? {
+        guard let window else { return nil }
+        return app.askExtensionInstall(prompt, icon: icon, over: window, acceptDelay: acceptDelay, answer: completion)
     }
 
     func browserDidReceiveFocus(_ browser: CraBrowser) {
