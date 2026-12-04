@@ -236,6 +236,21 @@ enum WinShell {
         return URL(fileURLWithPath: String(cString: buffer), isDirectory: false)
     }
 
+    /// The import's HTML picker, owned by the card that opened it. Cancel changes nothing.
+    static func pickBookmarksFile(owner: UInt) -> URL? {
+        let capacity = 4096
+        var buffer = [CChar](repeating: 0, count: capacity)
+        let chosen = "Choose a bookmarks HTML file".withCString { title in
+            "Bookmarks HTML (*.html;*.htm)".withCString { name in
+                "*.html;*.htm".withCString { extensions in
+                    cra_pick_file_dialog_filtered(owner, title, name, extensions, &buffer, capacity)
+                }
+            }
+        }
+        guard chosen != 0 else { return nil }
+        return URL(fileURLWithPath: String(cString: buffer), isDirectory: false)
+    }
+
     /// Cra.exe's product version ("1.2.3", "0.0.0" for a local build), nil without one.
     static var appVersion: String? {
         var buffer = [CChar](repeating: 0, count: 64)

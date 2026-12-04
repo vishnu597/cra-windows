@@ -2166,6 +2166,11 @@
 #925   Tests/PolicyTests.swift::sidebarShiftWheel  6da9bcabfa26
 #926   Packages/CraCore/Tests/CraCoreTests/SidebarLinkDropTests.swift::droppedTextSearchesForIt  6435defc3b6d
 #926   Tests/Scenarios/drop-text-search.scenario  562d6e4cfee8
+#928   Packages/CraCore/Tests/CraCoreTests/BookmarksFileImportTests.swift::acceptsHTMLAndHTMWithLatin1FallbackAndRejectsMissingOrEmptyFiles  3580ea34d8bb
+#928   Packages/CraCore/Tests/CraCoreTests/BookmarksFileImportTests.swift::cancelledSelectionHasNoPlanOrSidebarChanges  a3af3071c19d
+#928   Packages/CraCore/Tests/CraCoreTests/BookmarksFileImportTests.swift::exportedBookmarksKeepTheirOrderFoldersAndSkippedAddresses  6978e6920d68
+#928   Packages/CraCore/Tests/CraCoreTests/BookmarksFileImportTests.swift::manualImportAndOnboardingAlwaysOfferTheFileWithoutAProfile  c320a5f558ae
+#928   Packages/CraCore/Tests/CraCoreTests/BookmarksFileImportTests.swift::nestedFoldersEntitiesAndUnsupportedAddressesUseTheSharedParser  22c4e9dbaef2
 #928   Tests/Scenarios/bookmarks-file-import.scenario  b3096122c882
 #928   Tests/StoreTests.swift::bookmarksFileImport  e647abcb2717
 #928   Tests/StoreTests.swift::bookmarksFileIsAlwaysOfferedAndTakesAFile  4eb530973746

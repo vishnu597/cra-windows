@@ -1020,3 +1020,14 @@ issue when a change touches that code anyway.
   the command remains available independently of Developer Mode. Repeat at 100 % and 150 %
   scaling in light and dark modes. Core tests pin policy/context/geometry; this check covers
   actual CEF requests, storage, WinUI menu routing and native icon drawing.
+
+- **Windows bookmarks HTML import (#928, unrun):** in a throwaway Cra data folder, open Settings ▸
+  General ▸ Your data ▸ Import from Another Browser… and choose Bookmarks File. The native picker
+  offers .html/.htm; cancel keeps the card and sidebar unchanged. Import only synthetic exports
+  (Tests/Fixtures/BookmarksFile), including uppercase .HTM/Latin-1: one new Bookmarks space opens,
+  bar items lead, nested folders/entities survive, and unsupported addresses are counted as left
+  out. Empty, malformed or unreadable files report an error and create no space. Relaunch and
+  check the imported tree persists. Repeat from first-run onboarding with no discovered browser:
+  Bookmarks File is still offered, cancelling stays on the import step, and successful import
+  shows its result before Continue. Check keyboard focus returns to the owning card after the
+  picker, including Escape, and compare both import cards at 100% and 200% display scaling.

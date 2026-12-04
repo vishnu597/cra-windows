@@ -362,7 +362,7 @@ extern "C" int cra_pick_folder_dialog(uintptr_t owner, const char *title, char *
     return n > 0 ? 1 : 0;
 }
 
-extern "C" int cra_pick_file_dialog(uintptr_t owner, const char *title, char *out, size_t capacity) {
+extern "C" int cra_pick_file_dialog_filtered(uintptr_t owner, const char *title, const char *filter_name, const char *extensions, char *out, size_t capacity) {
     if (!out || capacity == 0) return 0;
     out[0] = '\0';
     ComPtr<IFileOpenDialog> dialog;
@@ -371,6 +371,10 @@ extern "C" int cra_pick_file_dialog(uintptr_t owner, const char *title, char *ou
     dialog->GetOptions(&options);
     dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
     if (title) dialog->SetTitle(Wide(title).c_str());
+    std::wstring name = Wide(filter_name ? filter_name : "Files");
+    std::wstring pattern = Wide(extensions ? extensions : "*.*");
+    COMDLG_FILTERSPEC filter = {name.c_str(), pattern.c_str()};
+    if (extensions) dialog->SetFileTypes(1, &filter);
     ComPtr<IShellItem> result;
     PWSTR path = nullptr;
     if (FAILED(dialog->Show(reinterpret_cast<HWND>(owner))) || FAILED(dialog->GetResult(&result)) ||
@@ -379,6 +383,10 @@ extern "C" int cra_pick_file_dialog(uintptr_t owner, const char *title, char *ou
     int n = WideCharToMultiByte(CP_UTF8, 0, path, -1, out, static_cast<int>(capacity), nullptr, nullptr);
     CoTaskMemFree(path);
     return n > 0 ? 1 : 0;
+}
+
+extern "C" int cra_pick_file_dialog(uintptr_t owner, const char *title, char *out, size_t capacity) {
+    return cra_pick_file_dialog_filtered(owner, title, nullptr, nullptr, out, capacity);
 }
 
 extern "C" int cra_choose_color(uintptr_t owner, int initial, uint32_t *out) {
