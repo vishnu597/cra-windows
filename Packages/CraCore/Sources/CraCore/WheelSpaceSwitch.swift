@@ -104,6 +104,16 @@ public struct WheelSpaceSwitch: Sendable {
         return horizontal ? -notches : notches
     }
 
+    /// The Windows sidebar's wheel routing, before either a space switch or a pull past the last space (#1003).
+    /// A nil result leaves WinUI's wheel unhandled. Use the same on/off and Shift policy as the Mac after converting
+    /// Windows' delta units/direction; ordinary vertical wheels remain the list's.
+    public static func sidebarLines(windowsDelta delta: Int, horizontal: Bool, shift: Bool,
+                                    swipeOff: Bool = false) -> CGFloat? {
+        let deltaLines = lines(windowsDelta: delta, horizontal: horizontal)
+        return sidebarLines(precise: false, phased: false, scrollingDX: horizontal ? deltaLines : 0,
+                            scrollingDY: horizontal ? 0 : deltaLines, lineDX: 0, shift: shift, swipeOff: swipeOff)
+    }
+
     /// Spaces ▸ Previous/Next Space (⌥⌘←/→): the wheel's page, so the first space's previous is the Library and Next
     /// Space takes it out, as a swipe and the mouse buttons do (#707). Where the wheel stops they wrap, as the keys
     /// always did: from the last space to the first, and from the first to the last where no Library can come in.

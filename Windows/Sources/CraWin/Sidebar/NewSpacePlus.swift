@@ -112,12 +112,22 @@ extension SidebarView {
         newSpaceLiftTimer = timer
     }
 
+    /// Disabling the wheel leaves no old flick or queued "+" pull to resume when it is enabled again (#1003).
+    func cancelSidebarWheelNavigation() {
+        wheel = WheelSpaceSwitch()
+        try? newSpaceLiftTimer?.stop()
+        newSpaceLiftTimer = nil
+        newSpacePlus.hide()
+        _ = newSpacePull.lift(allowCreation: false)
+    }
+
     private func liftTick() {
+        guard store.settings.swipeBetweenSpaces else { return cancelSidebarWheelNavigation() }
         guard newSpacePull.isLifted(at: Double(GetTickCount64()) / 1000) || newSpacePull.travel == 0 else { return }
         try? newSpaceLiftTimer?.stop()
         newSpaceLiftTimer = nil
         newSpacePlus.hide()
         // The ring held full long enough: Arc's Create a Space page comes in.
-        if newSpacePull.lift() { beginSpaceCreation() }
+        if newSpacePull.lift(allowCreation: store.settings.swipeBetweenSpaces) { beginSpaceCreation() }
     }
 }

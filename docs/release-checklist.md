@@ -968,3 +968,15 @@ issue when a change touches that code anyway.
   native drawing and input. New Mac-only Peek gestures/questions, dialog palettes, extension
   popovers, folder cards and private-download callback context remain explicit Windows gaps
   in PARITY.md; their presence in CraCore is not a native Windows test result.
+
+- **Windows sidebar wheel setting (#1003):** in Settings ▸ Advanced ▸ Sidebar, turn off
+  “Swipe between spaces in the sidebar”. Over a long sidebar list, use a sideways mouse wheel,
+  Shift + wheel and a touchpad sideways swipe: none switches spaces or brings out the last-space
+  “+”; ordinary vertical wheel scrolling still works. Space-icon clicks, next/previous-space
+  keyboard shortcuts and mouse back/forward buttons still switch spaces. Turn the switch on:
+  wheel direction, one slow notch staying put, a quick flick switching, and the last-space “+”
+  pull work as before. With a pull full and waiting for the quiet-wheel lift, turn the setting
+  off from another Settings window: the feedback disappears and no Create a Space page opens;
+  turn it back on and the old pull does not return. Check both open browser windows and restart
+  to confirm the setting stays off. Core tests cover classification and a disabled pending
+  lift; these native WinUI routing, touchpad and timer checks have not been run.
