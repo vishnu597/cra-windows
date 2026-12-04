@@ -273,12 +273,12 @@ final class BrowserWindow {
                                   load: WinSuggestLoader.load)
         commandBar = CommandBarView(engine: engine, store: store, windowID: session.id)
         sidebar = SidebarView(store: store, windowID: session.id, actions: self)
-        downloads = DownloadsTray(history: .shared, dispatcher: dispatcher)
+        downloads = DownloadsTray(history: .shared, incognito: isIncognito, dispatcher: dispatcher)
         sidebar.attachNowPlaying(nowPlayingTray.root)
         sidebar.attachDownloads(button: downloads.button, list: downloads.list)
         // A private window shows only its own space: no Spaces page (Manage Spaces…).
         let spacesPage = incognito ? nil : SpacesManagerView(store: store, windowID: session.id, actions: self)
-        library = LibraryView(store: store, history: .shared, dispatcher: dispatcher, spaces: spacesPage, actions: self)
+        library = LibraryView(store: store, history: .shared, incognito: isIncognito, dispatcher: dispatcher, spaces: spacesPage, actions: self)
         downloads.onClick = { [weak self] in self?.toggleLibrary() }
         let pointer: () -> (x: Double, y: Double)? = { [weak self] in
             guard let self, let window = self.window, let host = HWND(bitPattern: self.hwnd) else { return nil }
@@ -3790,9 +3790,10 @@ extension BrowserWindow: WebPageDelegate {
             // Chrome's glyph would fly from the page's top left to a toolbar Cra hides; the
             // sidebar's downloads button shows the progress (ChromeDownloadAnimation on the Mac).
             cra_hide_download_started_animation()
-            if download.state == .inProgress { throwDownloadGlyph() }
+            if download.state == .inProgress, page.isIncognito == isIncognito { throwDownloadGlyph() }
         }
-        record(download)
+        // Little Window callbacks can reach a different window: privacy belongs to the source page.
+        record(download, incognito: page.isIncognito)
         // A tab whose page only downloaded closes, as Chrome's does (DownloadOnlyTabs).
         let key = ObjectIdentifier(page)
         switch downloadOnly.report(download.identifier, from: key, first: first, pageHasDocument: page.hasDocument,
@@ -3830,17 +3831,17 @@ extension BrowserWindow: WebPageDelegate {
     }
 
     /// Progress and failures show in the downloads list, as in Arc (it has no download toast);
-    /// a finished file joins downloads.json (MainWindowController.browserManager(download:)).
-    private func record(_ download: DownloadInfo) {
+    /// a finished file joins its session list (MainWindowController.browserManager(download:)).
+    private func record(_ download: DownloadInfo, incognito: Bool) {
         let path = download.fullPath
         let name = path.isEmpty ? download.suggestedName : URL(fileURLWithPath: path).lastPathComponent
         let history = DownloadHistory.shared
         history.report(id: download.identifier, name: name, path: path, received: download.receivedBytes,
                        total: download.totalBytes, percent: download.percent, complete: download.state == .complete,
                        cancelled: download.state == .cancelled, failed: download.state == .interrupted,
-                       paused: download.paused)
+                       paused: download.paused, incognito: incognito)
         if download.state == .complete, !path.isEmpty, finishedDownloads.insert(download.identifier).inserted {
-            history.add(path: path)
+            history.add(path: path, incognito: incognito)
         }
         if download.state == .inProgress, downloadWatchdog == nil {
             downloadWatchdog = try? dispatcher.createTimer()
@@ -3876,7 +3877,7 @@ extension BrowserWindow: WebPageDelegate {
             case .cancelled: (size, state) = (0, .cancelled)
             }
             record(DownloadInfo(identifier: t.id, url: "", fullPath: t.path, suggestedName: t.name, receivedBytes: size,
-                                totalBytes: t.total, percent: state == .complete ? 100 : t.percent, state: state))
+                                totalBytes: t.total, percent: state == .complete ? 100 : t.percent, state: state), incognito: t.incognito)
         }
     }
 

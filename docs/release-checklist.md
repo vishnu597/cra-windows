@@ -965,8 +965,26 @@ issue when a change touches that code anyway.
   pinned favicon repeatedly: the title/subtitle travel now takes 0.1 s as upstream #944, and
   reduced animation remains respected. Core/store regressions cover the policies; this checks
   native drawing and input. New Mac-only Peek gestures/questions, dialog palettes, extension
-  popovers, folder cards and private-download callback context remain explicit Windows gaps
+  popovers and folder cards remain explicit Windows gaps
   in PARITY.md; their presence in CraCore is not a native Windows test result.
+
+- **Windows private downloads (#899), unrun native checklist:** on a throwaway data folder and
+  synthetic download fixture, keep a normal window and two private windows open together. Start
+  running, paused, failed, cancelled and completed downloads in each context; check the hover
+  tray, Library search and empty states, row menus, progress text and badge in every window.
+  Private rows are shared across private windows, and normal rows across normal windows; neither
+  context appears in the other. Exercise real CEF callbacks and inherited popup hosts; a callback
+  forwarded to a window of different privacy must not throw a download glyph into that window.
+  Pause, resume and cancel from both tray and Library. Close a source tab while a download runs,
+  let the watchdog settle it, and verify its original privacy survives without a duplicate row;
+  a download-only tab must still close. Close the last private window, reopen one in the same
+  process, and verify its session rows remain. Quit and relaunch: private rows disappear from
+  both lists and downloads.json/.bak, while downloaded files remain on disk and normal history
+  reloads. Global quit protection must still ask while either context has a running download.
+  `PrivateDownloadHistoryTests` pins the shared history and actual JSONStore persistence, not
+  native callback/input wiring. Private Peek routing and Little Window creation currently lack
+  incognito propagation (#907), so those creation flows remain separate gaps; this change does
+  not establish their privacy behavior.
 
 - **Windows persistent reload policy (#942/#963):** in Developer Mode, choose Refresh (Ignore
   Cache) in the sidebar's Refresh Options selector, or through More options at narrow widths.

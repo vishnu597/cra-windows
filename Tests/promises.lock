@@ -2103,6 +2103,9 @@
 #898   Tests/Scenarios/download-library-kind-site.scenario  4551446f6ce6
 #899   Packages/CraCore/Tests/CraCoreTests/DownloadListTests.swift::incognitoDownloadsAreNeverSaved  820772f70163
 #899   Packages/CraCore/Tests/CraCoreTests/DownloadListTests.swift::incognitoDownloadsStayInIncognitoWindows  0f2318080ad7
+#899   Packages/CraCore/Tests/CraCoreTests/PrivateDownloadHistoryTests.swift::aWatchdogRetainsTheSourcePrivacyAfterTheTabIsGone  f0a4e23dd9ea
+#899   Packages/CraCore/Tests/CraCoreTests/PrivateDownloadHistoryTests.swift::mixedDownloadStatesStayInTheirSessionListsAndProgress  cb4f99e36d94
+#899   Packages/CraCore/Tests/CraCoreTests/PrivateDownloadHistoryTests.swift::privateRowsNeverReachJSONOrBackupAndRelaunchLeavesTheirFiles  1f3b76838b4a
 #899   Tests/Scenarios/download-incognito-stays.scenario  48bd18230ba8
 #900   Packages/CraCore/Tests/CraCoreTests/MobileTests.swift::filePathsStaySearchesOnTheIPhone  276578e52b48
 #900   Packages/CraCore/Tests/CraCoreTests/SidebarAddressEditTests.swift::aFilePathLoadsInTheSidebarAddressField  989f6ad3bdd7
