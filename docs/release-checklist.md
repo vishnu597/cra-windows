@@ -968,6 +968,12 @@ issue when a change touches that code anyway.
   popovers and folder cards remain explicit Windows gaps
   in PARITY.md; their presence in CraCore is not a native Windows test result.
 
+- **Windows typed-history import (#809, [fork PR #186](https://github.com/vishnu597/cra-windows/pull/186), unrun):** with a throwaway Cra data folder and made-up
+  Chromium/Arc profiles, run Import from Another Browser and onboarding. Confirm Ctrl+T completes
+  the imported site's name to its typed homepage on the destination profile, hidden/untyped pages
+  and unselected sources stay behind, and reimport/relaunch preserve counts. Include a flat Opera
+  profile and a missing/corrupt History. Check that the card stays responsive during the read.
+
 - **Windows private downloads (#899), unrun native checklist:** on a throwaway data folder and
   synthetic download fixture, keep a normal window and two private windows open together. Start
   running, paused, failed, cancelled and completed downloads in each context; check the hover
