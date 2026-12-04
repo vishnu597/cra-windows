@@ -102,7 +102,7 @@ enum StoreTests {
         aLateTitleRetitlesTheVisit()
         historyFromBeforeProfilesTakesThemFromChromium()
         persistenceFaults()
-        incognitoStaysOffDisk()
+        try incognitoStaysOffDisk()
         chromePagesLeaveIncognito()
         incognitoKeepsItsSpacesProfile()
         blankWindowKeepsItsSpacesProfile()
@@ -2822,8 +2822,11 @@ enum StoreTests {
     /// Incognito tabs never reach sidebar.json (#46's review: updateTab saved every item), and
     /// what older versions left there goes on load instead of turning into a normal tab.
     @MainActor
-    private static func incognitoStaysOffDisk() {
-        let store = AppComposition(clock: ManualScheduler()).store
+    private static func incognitoStaysOffDisk() throws {
+        let folder = AppPaths.supportDir.appendingPathComponent("incognito-persistence-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = SidebarStore(directory: folder, chromiumCache: folder.appendingPathComponent("Chromium"), clock: ManualScheduler())
         let normal = store.createTab(url: "https://example.com/normal")
         let window = store.addIncognitoWindow(frame: nil)
         let secret = store.createTab(url: "https://example.com/secret", in: window.focusedSpaceID, select: false)
@@ -2832,13 +2835,14 @@ enum StoreTests {
         expect(store.item(secret.id)?.tab?.themeColor == nil, "an incognito tab keeps no toolbar colour")
         store.setThemeColor(normal.id, "#203040")
         store.updateTab(normal.id, title: "Normal")
-        // Both save on a 2 s debounce on the persistence queue, not on the clock.
-        Thread.sleep(forTimeInterval: 2.5)
+        // Save this store before reading it: other harness stores have delayed writes in flight,
+        // and a wall-clock sleep neither owns the file nor guarantees this queue has drained.
+        store.saveAll()
         // JSONEncoder writes "/" as "\/".
-        let saved = ((try? String(contentsOf: AppPaths.file("sidebar.json"), encoding: .utf8)) ?? "").replacingOccurrences(of: "\\/", with: "/")
+        let saved = ((try? String(contentsOf: folder.appendingPathComponent("sidebar.json"), encoding: .utf8)) ?? "").replacingOccurrences(of: "\\/", with: "/")
         expect(saved.contains("https://example.com/normal") && saved.contains("#203040"), "a normal tab and its toolbar colour are saved")
         expect(!saved.contains("example.com/secret") && !saved.contains("Secret"), "nothing of the incognito tab is")
-        let reloaded = AppComposition(clock: ManualScheduler()).store
+        let reloaded = SidebarStore(directory: folder, chromiumCache: folder.appendingPathComponent("Chromium"), clock: ManualScheduler())
         expect(reloaded.item(normal.id)?.tab?.themeColor == "#203040", "the toolbar colour reads back after a relaunch")
 
         // What 0.1.23 left behind when it crashed with an incognito window open.

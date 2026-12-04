@@ -1524,14 +1524,19 @@ Resolutions and deliberate behavior transitions:
   setup changes the new upstream crash lock. `DownloadLocation.lastSaveFolder` uses portable
   isAbsolute for Windows drive/UNC paths, with a new round-trip regression; native Save dialog
   last-folder adoption remains a Windows gap.
-- Exactly 16 existing fork-baseline promise keys change or are renamed/removed, all as frozen
-  upstream does: #349/#593 switch extension scenarios to Cra's native install sheet (#998/#1065);
+- Frozen upstream changes or renames/removes 16 existing fork-baseline promise keys: #349/#593 switch extension scenarios to Cra's native install sheet (#998/#1065);
   #532 follows popup placement; #572 retains frosted private phone cards (#1076), including the
   renamed private-background test; #613 follows render-server settle timing (#1069); #635 holds
   the pointer still to isolate the test; #942 replaces the guessed one-second split hold with
   Arc's measured 0.2 seconds (#1125), including the renamed delay test; #944 asks beforeunload
   again after a cancelled quit (#1090). Fork-only promise keys stay pinned. No existing
-  assertion is relaxed to make this sync pass.
+  assertion is relaxed to make this sync pass. The fork-only #306 submenu test additionally
+  extends its exact lists with Startpage, as upstream 603150be deliberately adds that engine.
+- Compiled CI exposed Corelibs treating rectangle boundary contact as intersection. Agent-face
+  clearance now requires positive-area overlap, matching Darwin while keeping every existing
+  expected frame, gap and size assertion. A new #1128 regression pins exact-edge clearance and
+  true interior overlap. The Mac incognito persistence harness keeps all its assertions, owns
+  its data folder, and uses saveAll instead of a wall-clock sleep before reading the file.
 - Browser lifecycle tests and the app-icon comparison stay enabled. Local parity, promises,
   lint, Settings-index, harness-list and shell syntax checks run; Swift builds and native
   Mac/Windows UI/CEF checks require their CI runners or an explicitly scheduled native session.
