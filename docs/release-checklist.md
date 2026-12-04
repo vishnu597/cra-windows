@@ -588,6 +588,18 @@ built release app with a test profile. Note anything that fails in the release's
   The named profile has `Preferences` and `Local Storage` on disk, and `chromium.log` has no
   "Cannot create profile at path" error. Do this with the real CEF app; an isolated in-memory
   context can appear to work until restart.
+- **Windows per-profile archive editor (#693):** in an isolated data folder, open Settings ▸
+  Profiles. Default and every named profile have Archive tabs after with 12 hours, 24 hours,
+  7, 30, 90 and 180 days, then Never; exactly the current choice is checked. Create Work and
+  School while Default is 12 hours, before assigning either to a Space. Change Default to
+  24 hours: both named profiles stay at 12 hours. Set Work to 7 days and School to Never.
+  In Tabs, turn cleanup off and on: Default returns to 24 hours while Work and School keep
+  their choices. Return to Profiles, close/reopen Settings and restart Cra: choices remain.
+  Use keyboard and pointer to pick choices; each menu stays usable after repeated selections.
+  Check light/dark modes and 100 %/150 % scaling: the timer is under each profile's labels,
+  doesn't overlap its other buttons, and exposes an accessible name naming that profile.
+  `ProfileAutoArchiveEditorTests` covers saved choices and archive timing; this check covers
+  native menu retention, checked state, settings synchronization and layout.
 - **Windows HTTPS-only:** turn on Settings ▸ Privacy ▸ Always use secure connections and open
   `http://http.badssl.com/`: Chrome's "Connection is not secure" warning shows before the page.
   Same in a private window and in a space on another profile. Turn it off: the page opens.
