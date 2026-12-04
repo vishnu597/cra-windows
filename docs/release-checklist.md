@@ -1021,7 +1021,7 @@ issue when a change touches that code anyway.
   scaling in light and dark modes. Core tests pin policy/context/geometry; this check covers
   actual CEF requests, storage, WinUI menu routing and native icon drawing.
 
-- **Windows bookmarks HTML import (#928, unrun):** in a throwaway Cra data folder, open Settings ▸
+- **Windows bookmarks HTML import (#928, [fork PR #190](https://github.com/vishnu597/cra-windows/pull/190), unrun):** in a throwaway Cra data folder, open Settings ▸
   General ▸ Your data ▸ Import from Another Browser… and choose Bookmarks File. The native picker
   offers .html/.htm; cancel keeps the card and sidebar unchanged. Import only synthetic exports
   (Tests/Fixtures/BookmarksFile), including uppercase .HTM/Latin-1: one new Bookmarks space opens,
