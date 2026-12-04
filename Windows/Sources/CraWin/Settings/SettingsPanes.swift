@@ -646,7 +646,9 @@ enum SettingsPanes {
         let cleanup = StackPanel()
         cleanup.orientation = .horizontal
         cleanup.spacing = 6
-        cleanup.children.append(checkbox("Archive tabs I haven’t used in:", \.autoArchiveEnabled))
+        cleanup.children.append(checkbox("Archive tabs I haven’t used in:", get: { store.settings.autoArchiveEnabled }, set: { on in
+            store.setAutoArchive(on ? .after(store.settings.autoArchive) : .never, profileID: nil)
+        }))
         let thresholds = AutoArchiveThreshold.allCases
         let duration = ComboBox()
         duration.verticalAlignment = .center
@@ -657,7 +659,7 @@ enum SettingsPanes {
             guard let duration else { return }
             let i = Int(duration.selectedIndex)
             guard thresholds.indices.contains(i), store.settings.autoArchive != thresholds[i] else { return }
-            store.settings.autoArchive = thresholds[i]
+            store.setAutoArchive(.after(thresholds[i]), profileID: nil)
         }
         try? AutomationProperties.setName(duration, "Archive tabs after")
         syncs.append {
@@ -876,10 +878,12 @@ enum SettingsPanes {
         func rebuild() {
             let rows: [(String, BrowserProfile?, [Space])] = [(store.profileName(nil), nil, store.spaces(usingProfile: nil))]
                 + store.profiles.map { ($0.name, $0, store.spaces(usingProfile: $0.id)) }
+            let archiveChoices = rows.map { String(describing: store.settings.autoArchive(profileID: $0.1?.id)) }.joined(separator: "|")
             let signature = rows.map { "\($0.1?.id.uuidString ?? "-")|\($0.0)|" + $0.2.map { "\($0.emoji)\($0.title)" }.joined(separator: ",") }
                 .joined(separator: "\n") + "\n" + DownloadLocation.bridgeLines(store.settings.downloadLocations, profiles: store.profiles)
                 // Chromium's language page changes them while the pane is away.
                 + "\n" + rows.map { websiteLanguages(profileID: $0.1?.id, store: store).joined(separator: ",") }.joined(separator: "|")
+                + "\n" + archiveChoices
             guard signature != shown else { return }
             shown = signature
             var parts: [AnyObject] = []
@@ -939,6 +943,15 @@ enum SettingsPanes {
                                     size: 11, color: palette.secondaryText, trimmed: false)
         languagesLine.textWrapping = .wrap
         labels.children.append(languagesLine)
+        let archive = StackPanel()
+        archive.orientation = .horizontal
+        archive.spacing = 6
+        archive.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
+        let archiveLabel = UI.text("Archive tabs after", size: 11, color: palette.secondaryText)
+        archiveLabel.verticalAlignment = .center
+        archive.children.append(archiveLabel)
+        archive.children.append(autoArchiveButton(name: name, profileID: profile?.id, store: store, keep: keep))
+        labels.children.append(archive)
         row.children.append(labels)
 
         let buttons = StackPanel()
@@ -987,6 +1000,39 @@ enum SettingsPanes {
         }
         buttons.children.append(delete)
         return row
+    }
+
+    /// Arc's per-profile timer, including Never (the Mac's ProfilesPane). The store preserves
+    /// other profiles before changing Default; every duration comes from the shared thresholds.
+    private static func autoArchiveButton(name: String, profileID: UUID?, store: SidebarStore,
+                                          keep: (AnyObject) -> Void) -> Button {
+        let choice = store.settings.autoArchive(profileID: profileID)
+        let label: String
+        switch choice {
+        case .after(let threshold): label = threshold.label
+        case .never: label = "Never"
+        }
+        let button = Button()
+        button.content = UI.text(label + "  ⌄", trimmed: false)
+        try? AutomationProperties.setName(button, "Archive tabs after for \(name)")
+        let menu = MenuFlyout()
+        func append(_ text: String, _ value: AutoArchiveChoice) {
+            let item = ToggleMenuFlyoutItem()
+            item.text = text
+            item.isChecked = choice == value
+            item.click.addHandler { _, _ in
+                guard store.settings.autoArchive(profileID: profileID) != value else { return }
+                store.setAutoArchive(value, profileID: profileID)
+            }
+            menu.items.append(item)
+        }
+        for threshold in AutoArchiveThreshold.allCases { append(threshold.label, .after(threshold)) }
+        menu.items.append(MenuFlyoutSeparator())
+        append("Never", .never)
+        button.flyout = menu
+        keep(menu)
+        keep(button)
+        return button
     }
 
     /// Arc's per-profile "Download location" pop-up (the Mac's ProfilesPane.downloadPicker): the
