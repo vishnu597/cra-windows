@@ -27,6 +27,8 @@ final class DownloadsTray {
     /// Over the bottom of the tab list.
     let list = StackPanel()
     private let history: DownloadHistory
+    private let incognito: Bool
+    private var live: [DownloadHistory.Live] { history.live.filter { $0.incognito == incognito } }
     private let thumbnails: DownloadThumbnails
     private let dispatcher: WinAppSDK.DispatcherQueue
     private let glyph = FontIcon()
@@ -59,8 +61,9 @@ final class DownloadsTray {
     private var palette = SidebarPalette(SpaceTheme.presets[0])
     private var fill: Brush = UI.clear
 
-    init(history: DownloadHistory, dispatcher: WinAppSDK.DispatcherQueue) {
+    init(history: DownloadHistory, incognito: Bool, dispatcher: WinAppSDK.DispatcherQueue) {
         self.history = history
+        self.incognito = incognito
         self.dispatcher = dispatcher
         thumbnails = DownloadThumbnails(dispatcher: dispatcher)
         glyph.glyph = "\u{E896}"
@@ -147,7 +150,7 @@ final class DownloadsTray {
     private func observe() {
         let (recent, running, live, _) = withObservationTracking {
             // The thumbnails' revision too: a row redraws when its picture arrives.
-            (history.recent, history.live.filter(\.running), history.live, thumbnails.revision)
+            (history.recent(incognito: incognito), self.live.filter(\.running), self.live, thumbnails.revision)
         } onChange: { [weak self] in
             // Inside the change: draw once it is done.
             onMain { _ = try? self?.dispatcher.tryEnqueue { self?.observe() } }
@@ -238,8 +241,8 @@ final class DownloadsTray {
                 self.badgeState.doneShown()
                 self.stopBadgeTimer()
             }
-            self.showBadge(self.history.live)
-            self.showText(self.history.live.filter(\.running))
+            self.showBadge(self.live)
+            self.showText(self.live.filter(\.running))
         }
         try? badgeTimer?.start()
     }
@@ -301,8 +304,8 @@ final class DownloadsTray {
         }
         if isOpen, Date().timeIntervalSince(lastAges) >= 1 {
             lastAges = Date()
-            show(history.recent)
-            if history.recent.isEmpty { setOpen(false) }
+            show(history.recent(incognito: incognito))
+            if history.recent(incognito: incognito).isEmpty { setOpen(false) }
         }
     }
 
@@ -338,13 +341,13 @@ final class DownloadsTray {
     }
 
     private func setOpen(_ open: Bool) {
-        let open = open && !history.recent.isEmpty
+        let open = open && !history.recent(incognito: incognito).isEmpty
         guard open != isOpen else { return }
         isOpen = open
         list.visibility = open ? .visible : .collapsed
         if open {
             lastAges = Date()
-            show(history.recent)
+            show(history.recent(incognito: incognito))
             // Kept open while the pointer is over the button or the list.
             awayChecks = 0
             startWatching()

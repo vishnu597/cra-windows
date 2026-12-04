@@ -243,7 +243,7 @@ struct MCPAgentPresenceTests {
             let icons = FavoriteTileCells.iconFrames(tile: CGSize(width: w, height: h), count: n, vertical: vertical)
             return (MCPAgentPresence.tileFaceFrame(tile: CGSize(width: w, height: h), icons: icons), icons)
         }
-        func clear(_ f: CGRect, _ icons: [CGRect]) -> Bool { icons.allSatisfy { !f.intersects($0.insetBy(dx: -1, dy: -1)) } }
+        func clear(_ f: CGRect, _ icons: [CGRect]) -> Bool { icons.allSatisfy { f.intersection($0.insetBy(dx: -1, dy: -1)).isEmpty } }
         // The case from the review: 70 x 36, two panes side by side. The right icon is at 45...61 x 10...26, the
         // corner's face would be at 55...66 x 21...32; it goes over the cut, between the icons.
         #expect(FavoriteTileCells.frames(in: CGRect(x: 0, y: 0, width: 70, height: 36), count: 2, vertical: false)
@@ -269,6 +269,17 @@ struct MCPAgentPresenceTests {
                 }
             }
         }
+    }
+
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1128"))
+    func aFaceKeepsAnExactGapButMovesForPositiveAreaOverlap() {
+        let tile = CGSize(width: 70, height: 47)
+        let icon = CGRect(x: 45, y: 15, width: 16, height: 16)
+        // The full face starts at y=32, exactly a point below the icon's bottom at 31.
+        #expect(MCPAgentPresence.tileFaceFrame(tile: tile, icons: [icon]) == CGRect(x: 55, y: 32, width: 11, height: 11))
+        // Moving the icon down a point overlaps that clearance; a 10 pt face restores the full gap.
+        #expect(MCPAgentPresence.tileFaceFrame(tile: tile, icons: [icon.offsetBy(dx: 0, dy: 1)])
+                == CGRect(x: 56, y: 33, width: 10, height: 10))
     }
 
     @Test func theTilesFaceSitsInItsBottomRightCornerClearOfTheIconAndTheMarks() {

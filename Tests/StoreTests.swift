@@ -32,6 +32,7 @@ enum StoreTests {
         try diaImport()
         try diaIconsFromItsDatabase()
         try importBringsTypedAddresses()
+        try typedHistoryReadsSyntheticDatabases()
         try ardiaImport()
         try phiImport()
         try crestImport()
@@ -101,7 +102,7 @@ enum StoreTests {
         aLateTitleRetitlesTheVisit()
         historyFromBeforeProfilesTakesThemFromChromium()
         persistenceFaults()
-        incognitoStaysOffDisk()
+        try incognitoStaysOffDisk()
         chromePagesLeaveIncognito()
         incognitoKeepsItsSpacesProfile()
         blankWindowKeepsItsSpacesProfile()
@@ -535,6 +536,33 @@ enum StoreTests {
         let dia = try DiaImporter.plan(secret: "cra-test-secret")
         expect(!dia.spaces.isEmpty && dia.spaces.allSatisfy { $0.historySource == "Profile 1" && $0.profile == nil },
                "Dia's spaces bring Profile 1's typing: \(dia.spaces.map(\.historySource))")
+    }
+
+    /// The same made-up History files used by portable read/adopt tests, through real SQLite.
+    // promise: #809
+    @MainActor
+    static func typedHistoryReadsSyntheticDatabases() throws {
+        let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Packages/CraCore/Tests/CraCoreTests/Fixtures/TypedHistory", isDirectory: true)
+        let profile = fixtures.appendingPathComponent("Chromium/Profile 1", isDirectory: true)
+        let rows = ChromiumImporter.typedHistory(profile: profile)
+        let entries = ImportedTypedHistory.merging(rows, into: [:], profile: nil)
+        expect(Set(entries.map(\.url)) == ["https://www.youtube.com/", "https://www.youtube.com/watch?v=alpha809"],
+               "the real query excludes hidden/untyped rows; adoption excludes internal and file URLs")
+        expect(entries.first?.typedCount == 12 && entries.first?.visitCount == 40, "real SQLite integers decode as typed counts")
+        for name in ["missing.sqlite", "corrupt.sqlite", "incomplete.sqlite"] {
+            let db = SQLiteSnapshot(copying: fixtures.appendingPathComponent(name))
+            expect(ImportedTypedHistory.rows { db?.rows($0) ?? [] }.isEmpty, "\(name) contributes no typed rows")
+        }
+        let opera = FileManager.default.temporaryDirectory.appendingPathComponent("cra-flat-history-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: opera) }
+        try FileManager.default.copyItem(at: profile, to: opera)
+        var snapshots: [URL: SQLiteSnapshot?] = [:]
+        let batches = ImportedTypedHistory.read(userData: opera, sources: [ImportHistorySource(folder: "Default", profile: nil)]) { file, query in
+            if snapshots[file] == nil { snapshots[file] = .some(SQLiteSnapshot(copying: file)) }
+            return snapshots[file]??.rows(query) ?? []
+        }
+        expect(batches.count == 1 && batches.first?.rows == rows, "flat Opera's discovered root supplies its History")
     }
 
     /// Dia's plan brings each tab's icon from its profiles' Favicons databases, here a copy of the
@@ -2794,8 +2822,11 @@ enum StoreTests {
     /// Incognito tabs never reach sidebar.json (#46's review: updateTab saved every item), and
     /// what older versions left there goes on load instead of turning into a normal tab.
     @MainActor
-    private static func incognitoStaysOffDisk() {
-        let store = AppComposition(clock: ManualScheduler()).store
+    private static func incognitoStaysOffDisk() throws {
+        let folder = AppPaths.supportDir.appendingPathComponent("incognito-persistence-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = SidebarStore(directory: folder, chromiumCache: folder.appendingPathComponent("Chromium"), clock: ManualScheduler())
         let normal = store.createTab(url: "https://example.com/normal")
         let window = store.addIncognitoWindow(frame: nil)
         let secret = store.createTab(url: "https://example.com/secret", in: window.focusedSpaceID, select: false)
@@ -2804,13 +2835,14 @@ enum StoreTests {
         expect(store.item(secret.id)?.tab?.themeColor == nil, "an incognito tab keeps no toolbar colour")
         store.setThemeColor(normal.id, "#203040")
         store.updateTab(normal.id, title: "Normal")
-        // Both save on a 2 s debounce on the persistence queue, not on the clock.
-        Thread.sleep(forTimeInterval: 2.5)
+        // Drain only the snapshot normal mutations scheduled: no save is created here, so a missing
+        // automatic save still fails the file assertions. This folder belongs only to this store.
+        store.flushPendingSidebarSave()
         // JSONEncoder writes "/" as "\/".
-        let saved = ((try? String(contentsOf: AppPaths.file("sidebar.json"), encoding: .utf8)) ?? "").replacingOccurrences(of: "\\/", with: "/")
+        let saved = ((try? String(contentsOf: folder.appendingPathComponent("sidebar.json"), encoding: .utf8)) ?? "").replacingOccurrences(of: "\\/", with: "/")
         expect(saved.contains("https://example.com/normal") && saved.contains("#203040"), "a normal tab and its toolbar colour are saved")
         expect(!saved.contains("example.com/secret") && !saved.contains("Secret"), "nothing of the incognito tab is")
-        let reloaded = AppComposition(clock: ManualScheduler()).store
+        let reloaded = SidebarStore(directory: folder, chromiumCache: folder.appendingPathComponent("Chromium"), clock: ManualScheduler())
         expect(reloaded.item(normal.id)?.tab?.themeColor == "#203040", "the toolbar colour reads back after a relaunch")
 
         // What 0.1.23 left behind when it crashed with an incognito window open.

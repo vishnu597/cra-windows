@@ -34,6 +34,7 @@ final class LibraryView {
     private(set) var page: LibraryPage = .downloads
     private let store: SidebarStore
     private let history: DownloadHistory
+    private let incognito: Bool
     private let thumbnails: DownloadThumbnails
     private let favicons: Favicons
     private weak var actions: LibraryActions?
@@ -70,12 +71,13 @@ final class LibraryView {
     /// doesn't build them again.
     private var builtFrom: Int?
 
-    init(store: SidebarStore, history: DownloadHistory, dispatcher: WinAppSDK.DispatcherQueue, favicons: Favicons = .shared,
+    init(store: SidebarStore, history: DownloadHistory, incognito: Bool, dispatcher: WinAppSDK.DispatcherQueue, favicons: Favicons = .shared,
          spaces: SpacesManagerView? = nil, actions: LibraryActions) {
         self.store = store
         self.spaces = spaces
         pages = spaces == nil ? [.media, .downloads, .archive] : [.media, .downloads, .spaces, .archive]
         self.history = history
+        self.incognito = incognito
         self.favicons = favicons
         self.actions = actions
         thumbnails = DownloadThumbnails(dispatcher: dispatcher)
@@ -134,10 +136,10 @@ final class LibraryView {
     /// the downloads is what a change redraws (BrowserWindow.refresh).
     func build(_ palette: SidebarPalette, dark: Bool) {
         let archive = store.archive
-        let entries = history.entries
+        let allDownloads = history.library(query: "", incognito: incognito)
         // Running, failed and cancelled downloads too (#245; the PC test found the page without
         // a running one): their progress lines are part of what redraws it.
-        let listed = page == .downloads ? history.library(query: query) : []
+        let listed = page == .downloads ? (query.isEmpty ? allDownloads : history.library(query: query, incognito: incognito)) : []
         let revision = thumbnails.revision
         var key = Hasher()
         key.combine(page)
@@ -146,7 +148,7 @@ final class LibraryView {
         key.combine(revision)
         key.combine(archive.map(\.id))
         key.combine(archive.map(\.item.displayTitle))
-        key.combine(entries.map(\.id))
+        key.combine(allDownloads.map(\.id))
         key.combine(listed.map { "\($0.id)|\($0.name)|\($0.subtitle(now: Date()))" })
         key.combine(Calendar.current.startOfDay(for: Date()))
         if page == .media {
@@ -176,13 +178,12 @@ final class LibraryView {
         mediaCard?.visibility = .collapsed
         switch page {
         case .downloads:
-            let exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
             let sections = LibraryList.downloads(listed)
             for section in sections {
                 addHeader(section.title)
                 for row in section.items { addDownload(row) }
             }
-            showEmpty(sections.isEmpty, LibraryList.empty(.downloads, hasAny: !history.live.isEmpty || entries.contains { exists($0.path) }))
+            showEmpty(sections.isEmpty, LibraryList.empty(.downloads, hasAny: !allDownloads.isEmpty))
         case .archive:
             let sections = LibraryList.archive(archive, matching: query)
             for section in sections {
@@ -636,10 +637,11 @@ final class LibraryView {
         // Show in Folder, Hide, Move to Recycle Bin once done. Refilled as it opens.
         let menu = MenuFlyout()
         let history = self.history
+        let incognito = self.incognito
         DownloadRowMenu.fill(menu, for: row, history: history)
         menu.opening.addHandler { [weak menu] _, _ in
             guard let menu else { return }
-            let now = history.library(query: "").first { $0.id == row.id } ?? row
+            let now = history.library(query: "", incognito: incognito).first { $0.id == row.id } ?? row
             DownloadRowMenu.fill(menu, for: now, history: history)
         }
         let title = path.map(LibraryList.fileName) ?? row.name

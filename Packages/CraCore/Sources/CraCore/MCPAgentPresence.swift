@@ -53,7 +53,8 @@ public enum MCPAgentPresence {
         func corner(_ side: CGFloat) -> CGRect {
             CGRect(x: size.width - tileFaceInset - side, y: size.height - tileFaceInset - side, width: side, height: side)
         }
-        func clear(_ face: CGRect) -> Bool { icons.allSatisfy { !face.intersects($0.insetBy(dx: -1, dy: -1)) } }
+        // A boundary touch leaves the full one-point gap. Corelibs intersects counts that touch as overlap.
+        func clear(_ face: CGRect) -> Bool { icons.allSatisfy { face.intersection($0.insetBy(dx: -1, dy: -1)).isEmpty } }
         let full = corner(tileFaceSide)
         if clear(full) { return full }
         let row = icons.sorted { $0.minX < $1.minX }

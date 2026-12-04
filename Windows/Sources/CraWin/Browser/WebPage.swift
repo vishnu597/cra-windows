@@ -245,6 +245,35 @@ final class WebPage: @unchecked Sendable {
     func goForward() { if let handle { cra_browser_go_forward(handle) } }
     func reload() { if let handle { cra_browser_reload(handle) } }
     func reloadIgnoringCache() { if let handle { cra_browser_reload_ignoring_cache(handle) } }
+
+    func performReload(_ action: ReloadControl.Action) {
+        switch action {
+        case .stop: stopLoading()
+        case .reload(let ignoresCache): if ignoresCache { reloadIgnoringCache() } else { reload() }
+        }
+    }
+
+    func refresh(settings: AppSettings, ignoringCache force: Bool = false) {
+        performReload(ReloadControl.command(ignoringCache: force, remembered: settings.refreshesIgnoringCache(url: currentURL)))
+    }
+
+    func clickReload(settings: AppSettings) {
+        performReload(ReloadControl(isLoading: isLoading, ignoresCache: settings.refreshesIgnoringCache(url: currentURL)).buttonAction)
+    }
+
+    /// All callers have already retained the menu's original, still-live page and checked its address.
+    func performReloadMenuAction(_ id: String, settings: AppSettings) {
+        switch id {
+        case "reload": refresh(settings: settings)
+        case "hardReload": refresh(settings: settings, ignoringCache: true)
+        case "clearCookies": clearSiteDataAndReload(cookies: true)
+        case "clearCache": clearSiteDataAndReload(cookies: false)
+        case "clearSiteData": clearSiteDataAndReload(.siteData)
+        case "viewSource": viewSource()
+        case "devTools": runDevTools(.toggle)
+        default: break
+        }
+    }
     func stopLoading() { if let handle { cra_browser_stop_loading(handle) } }
     func exitFullscreen() { if let handle { cra_browser_exit_fullscreen(handle) } }
     func setFocused(_ focused: Bool) { if let handle { cra_browser_set_focused(handle, focused ? 1 : 0) } }
@@ -410,6 +439,20 @@ final class WebPage: @unchecked Sendable {
         sendDevToolsMethod(request.method, params: request.params) { [weak self] _, error in
             if let error { print("Cra: clearing site data failed: \(error)") }
             self?.reload()
+        }
+    }
+
+    /// The shared plan names the origin and Chromium storage types, then the required reload mode.
+    func clearSiteDataAndReload(_ kind: SiteDataClearing.Kind) {
+        let address = currentURL
+        guard let request = SiteDataClearing.request(kind, url: address) else { return }
+        sendDevToolsMethod(request.method, params: request.params) { [weak self] _, error in
+            guard let self, !self.isClosed, self.currentURL == address else { return }
+            if let error { print("Cra: clearing site data failed: \(error)") }
+            switch request.reload {
+            case .normal: self.reload()
+            case .ignoringCache: self.reloadIgnoringCache()
+            }
         }
     }
 

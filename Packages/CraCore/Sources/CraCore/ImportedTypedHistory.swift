@@ -33,6 +33,51 @@ public enum ImportedTypedHistory {
         WHERE hidden = 0 AND typed_count > 0 ORDER BY typed_count DESC LIMIT \(limit)
         """
 
+    /// SQLiteSnapshot returns these columns on both platforms; an older or corrupt History
+    /// contributes nothing instead of partially importing a different schema.
+    public static let columnsQuery = "PRAGMA table_info(urls)"
+
+    public static func rows(read: (String) -> [[String: Any]]) -> [Row] {
+        let columns = Set(read(columnsQuery).compactMap { $0["name"] as? String })
+        guard columns.isSuperset(of: ["url", "title", "typed_count", "visit_count", "last_visit_time", "hidden"]) else { return [] }
+        return read(query).compactMap { row in
+            guard let url = row["url"] as? String, let typed = row["typed_count"] as? Int64 else { return nil }
+            return Row(url: url, title: row["title"] as? String ?? "", typedCount: Int(typed),
+                       visitCount: Int(row["visit_count"] as? Int64 ?? 0),
+                       lastVisit: chromiumDate(row["last_visit_time"] as? Int64 ?? 0))
+        }
+    }
+
+    /// Read off the UI thread, then adopt on the store's actor. Keeping each source alongside its
+    /// rows preserves the destination chosen by apply, including several spaces sharing a profile.
+    public struct Batch: Sendable {
+        public var source: ImportHistorySource
+        public var rows: [Row]
+
+        public init(source: ImportHistorySource, rows: [Row]) {
+            self.source = source
+            self.rows = rows
+        }
+    }
+
+    /// Only profiles discovered in this browser's User Data can be read. Opera calls its flat
+    /// root profile "Default": use its discovered directory, rather than appending that ID.
+    public static func read(userData: URL, sources: [ImportHistorySource],
+                            sqlite: (URL, String) -> [[String: Any]]) -> [Batch] {
+        let sources = sources.filter { ChromiumImporter.isSafeProfileFolder($0.folder) }
+        guard !sources.isEmpty else { return [] }
+        let profiles = ChromiumImporter.profiles(userData: userData)
+        let root = userData.resolvingSymlinksInPath().standardizedFileURL
+        return sources.compactMap { source in
+            guard let profile = profiles.first(where: { $0.id == source.folder }) else { return nil }
+            let dir = profile.dir.resolvingSymlinksInPath().standardizedFileURL
+            guard dir.path == root.path || dir.deletingLastPathComponent().path == root.path else { return nil }
+            let file = dir.appendingPathComponent("History")
+            guard file.resolvingSymlinksInPath().deletingLastPathComponent().path == dir.path else { return nil }
+            return Batch(source: source, rows: rows { sqlite(file, $0) })
+        }
+    }
+
     /// Chromium's time: microseconds since 1 January 1601 UTC.
     public static func chromiumDate(_ microseconds: Int64) -> Date {
         Date(timeIntervalSince1970: Double(microseconds) / 1_000_000 - 11_644_473_600)

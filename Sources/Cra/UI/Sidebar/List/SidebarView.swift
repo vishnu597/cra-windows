@@ -1034,9 +1034,9 @@ enum ReloadMenu {
         for group in ReloadMenuRows.shown(developerMode: developerMode) {
             if m.numberOfItems > 0 { m.addItem(.separator()) }
             for id in group {
-                let on: Bool? = id == "reload" ? !ignoresCache : id == "hardReload" && ignoresCache ? true : nil
+                let on = ReloadControl.checked(id, ignoresCache: ignoresCache)
                 MenuItems.add(m, action: id, on: on) {
-                    if let choose, id == "reload" || id == "hardReload" { choose(id == "hardReload") }
+                    if let choice = ReloadControl.cacheChoice(id, remembersMode: choose != nil) { choose?(choice) }
                     actions.performAction(id)
                 }
             }

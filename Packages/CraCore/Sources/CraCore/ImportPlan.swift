@@ -90,7 +90,7 @@ public struct ImportedSpace {
 }
 
 /// An imported source profile's typed-history destination (#809).
-public struct ImportHistorySource: Hashable {
+public struct ImportHistorySource: Hashable, Sendable {
     public var folder: String
     public var profile: UUID?
 

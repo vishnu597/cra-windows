@@ -280,6 +280,10 @@ public final class SidebarStore {
         }
     }
 
+    /// Drains an already scheduled sidebar snapshot before its file is read. It never creates or
+    /// reserializes a snapshot: when no mutation scheduled a save, there is nothing to write.
+    public func flushPendingSidebarSave() { sidebarFile.flush() }
+
     public func saveAll() {
         sidebarFile.saveNow(document)
         archiveFile.saveNow(archive)
