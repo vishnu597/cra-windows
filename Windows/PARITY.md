@@ -1536,7 +1536,10 @@ Resolutions and deliberate behavior transitions:
   clearance now requires positive-area overlap, matching Darwin while keeping every existing
   expected frame, gap and size assertion. A new #1128 regression pins exact-edge clearance and
   true interior overlap. The Mac incognito persistence harness keeps all its assertions, owns
-  its data folder, and uses saveAll instead of a wall-clock sleep before reading the file.
+  its data folder, and uses `SidebarStore.flushPendingSidebarSave` instead of a wall-clock sleep
+  before reading the file. This only drains the already scheduled JSONStore snapshot, so absent
+  automatic saves still fail the unchanged assertions. Shared-folder/queue timing was a plausible
+  cause of the old CI failure, not a demonstrated production persistence defect.
 - Browser lifecycle tests and the app-icon comparison stay enabled. Local parity, promises,
   lint, Settings-index, harness-list and shell syntax checks run; Swift builds and native
   Mac/Windows UI/CEF checks require their CI runners or an explicitly scheduled native session.

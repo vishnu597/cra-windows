@@ -2835,9 +2835,9 @@ enum StoreTests {
         expect(store.item(secret.id)?.tab?.themeColor == nil, "an incognito tab keeps no toolbar colour")
         store.setThemeColor(normal.id, "#203040")
         store.updateTab(normal.id, title: "Normal")
-        // Save this store before reading it: other harness stores have delayed writes in flight,
-        // and a wall-clock sleep neither owns the file nor guarantees this queue has drained.
-        store.saveAll()
+        // Drain only the snapshot normal mutations scheduled: no save is created here, so a missing
+        // automatic save still fails the file assertions. This folder belongs only to this store.
+        store.flushPendingSidebarSave()
         // JSONEncoder writes "/" as "\/".
         let saved = ((try? String(contentsOf: folder.appendingPathComponent("sidebar.json"), encoding: .utf8)) ?? "").replacingOccurrences(of: "\\/", with: "/")
         expect(saved.contains("https://example.com/normal") && saved.contains("#203040"), "a normal tab and its toolbar colour are saved")
