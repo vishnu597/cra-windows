@@ -51,7 +51,7 @@ public final class DownloadHistory {
     /// once its file is gone, and older downloads.json files can hold both.
     public var recent: [Listed] { recent(incognito: false) }
 
-    /// Incognito downloads stay in their own window for this session (#899).
+    /// Incognito downloads are shared by private windows for this process session, never saved (#899).
     public func recent(incognito: Bool = false) -> [Listed] {
         DownloadList.tray(entries: entries, live: live, screenshots: screenshots, limit: Self.listLimit, incognito: incognito, fileExists: fileExists)
     }

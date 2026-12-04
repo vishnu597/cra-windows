@@ -978,5 +978,45 @@ issue when a change touches that code anyway.
   pinned favicon repeatedly: the title/subtitle travel now takes 0.1 s as upstream #944, and
   reduced animation remains respected. Core/store regressions cover the policies; this checks
   native drawing and input. New Mac-only Peek gestures/questions, dialog palettes, extension
-  popovers, folder cards and private-download callback context remain explicit Windows gaps
+  popovers and folder cards remain explicit Windows gaps
   in PARITY.md; their presence in CraCore is not a native Windows test result.
+
+- **Windows typed-history import (#809, [fork PR #186](https://github.com/vishnu597/cra-windows/pull/186), unrun):** with a throwaway Cra data folder and made-up
+  Chromium/Arc profiles, run Import from Another Browser and onboarding. Confirm Ctrl+T completes
+  the imported site's name to its typed homepage on the destination profile, hidden/untyped pages
+  and unselected sources stay behind, and reimport/relaunch preserve counts. Include a flat Opera
+  profile and a missing/corrupt History. Check that the card stays responsive during the read.
+
+- **Windows private downloads (#899), unrun native checklist:** on a throwaway data folder and
+  synthetic download fixture, keep a normal window and two private windows open together. Start
+  running, paused, failed, cancelled and completed downloads in each context; check the hover
+  tray, Library search and empty states, row menus, progress text and badge in every window.
+  Private rows are shared across private windows, and normal rows across normal windows; neither
+  context appears in the other. Exercise real CEF callbacks and inherited popup hosts; a callback
+  forwarded to a window of different privacy must not throw a download glyph into that window.
+  Pause, resume and cancel from both tray and Library. Close a source tab while a download runs,
+  let the watchdog settle it, and verify its original privacy survives without a duplicate row;
+  a download-only tab must still close. Close the last private window, reopen one in the same
+  process, and verify its session rows remain. Quit and relaunch: private rows disappear from
+  both lists and downloads.json/.bak, while downloaded files remain on disk and normal history
+  reloads. Global quit protection must still ask while either context has a running download.
+  `PrivateDownloadHistoryTests` pins the shared history and actual JSONStore persistence, not
+  native callback/input wiring. Private Peek routing and Little Window creation currently lack
+  incognito propagation (#907), so those creation flows remain separate gaps; this change does
+  not establish their privacy behavior.
+
+- **Windows persistent reload policy (#942/#963):** in Developer Mode, choose Refresh (Ignore
+  Cache) in the sidebar's Refresh Options selector, or through More options at narrow widths.
+  The sidebar, toolbar and split-pane reload buttons show the second arrowhead, with matching
+  tooltip/accessibility names. Ctrl+R and F5 retain the choice after a restart and on another
+  page of that host; another host stays normal. Choose Reload to reset that site. A one-off
+  Force Refresh from a context menu or Ctrl+Shift+R/Ctrl+F5 never changes the saved choice.
+  During a slow load, clicking the sidebar, toolbar, pane or Peek refresh button stops it.
+  Repeat keyboard reload in a Little Window and button/keyboard reload in a Peek.
+  In a split, open the other pane's reload menu, then change selection while it is open: a
+  chosen action still reaches its original live page. Close that page or navigate it to another
+  address before picking: the stale menu does nothing. Clear Site Data appears only on a
+  Developer Mode site's reload menu, clears that origin's stored data and reloads past cache;
+  the command remains available independently of Developer Mode. Repeat at 100 % and 150 %
+  scaling in light and dark modes. Core tests pin policy/context/geometry; this check covers
+  actual CEF requests, storage, WinUI menu routing and native icon drawing.

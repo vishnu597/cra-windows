@@ -17,6 +17,19 @@ extension SidebarStore {
         public init() {}
     }
 
+    /// Apply the histories read in the background with the same merge and immediate-save policy
+    /// on every platform. A second import changes nothing and never lowers Cra's own counts.
+    @discardableResult
+    public func adoptTypedHistory(_ batches: [ImportedTypedHistory.Batch]) -> Int {
+        var changed = 0
+        for batch in batches {
+            let entries = ImportedTypedHistory.merging(batch.rows, into: history, profile: batch.source.profile)
+            adoptHistory(entries)
+            changed += entries.count
+        }
+        return changed
+    }
+
     /// Add a plan to the sidebar. Like Dia, every imported space is a new one (importing
     /// twice gives two of each), so people pick what to keep; a taken title gets a number
     /// ("JYSK 2"). Favorites on the current space skip URLs it already has. `replacing`

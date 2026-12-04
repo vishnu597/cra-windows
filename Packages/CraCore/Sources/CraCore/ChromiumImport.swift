@@ -30,7 +30,7 @@ public enum ChromiumImporter {
         // discovery reads it; the folder scan catches a profile it no longer lists.
         let listed = Set(names.keys).subtracting(["System Profile", "Guest Profile"])
         let found = ((try? fm.contentsOfDirectory(atPath: userData.path)) ?? []).filter(isProfileFolder)
-        let dirs = listed.union(found).filter { !$0.isEmpty && !$0.contains("/") && $0 != "." && $0 != ".." }
+        let dirs = listed.union(found).filter(isSafeProfileFolder)
             .sorted(by: profileOrder)
         var out = dirs.compactMap { d -> ChromiumProfile? in
             let dir = userData.appendingPathComponent(d, isDirectory: true)
@@ -39,6 +39,14 @@ public enum ChromiumImporter {
         }
         if out.isEmpty && hasData(userData) { out = [ChromiumProfile(id: "Default", name: "Default", dir: userData)] }
         return out
+    }
+
+    /// Profile IDs come from another browser's files. On Windows a backslash, colon or trailing
+    /// dot can name something other than a child folder, even when Foundation accepts the string.
+    public static func isSafeProfileFolder(_ name: String) -> Bool {
+        !name.isEmpty && !name.contains { "/\\:<>\"|?*".contains($0) }
+            && !name.unicodeScalars.contains { $0.value < 32 }
+            && name.last != "." && name.last?.isWhitespace != true
     }
 
     /// Chrome's "Default" and "Profile <n>" (Ardia's "Profile <id>"), and Yab's "space-<id>".

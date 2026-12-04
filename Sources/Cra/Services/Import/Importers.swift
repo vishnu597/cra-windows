@@ -241,18 +241,17 @@ extension SidebarStore {
     /// name as it did there. The Histories are read off the main thread; `done` hears how many entries changed.
     func importTypedHistory(userData: URL, sources: [ImportHistorySource], done: (@MainActor (Int) -> Void)? = nil) {
         // A folder name read from the other browser's files is only ever one folder under `userData`.
-        let sources = sources.filter { !$0.folder.isEmpty && !$0.folder.contains("/") && $0.folder != "." && $0.folder != ".." }
+        let sources = sources.filter { ChromiumImporter.isSafeProfileFolder($0.folder) }
         guard !sources.isEmpty else { done?(0); return }
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let rows = sources.map { (source: $0, rows: ChromiumImporter.typedHistory(profile: userData.appendingPathComponent($0.folder, isDirectory: true))) }
+            var snapshots: [URL: SQLiteSnapshot?] = [:]
+            let batches = ImportedTypedHistory.read(userData: userData, sources: sources) { file, query in
+                if snapshots[file] == nil { snapshots[file] = .some(SQLiteSnapshot(copying: file)) }
+                return snapshots[file]??.rows(query) ?? []
+            }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                var changed = 0
-                for (source, rows) in rows {
-                    let entries = ImportedTypedHistory.merging(rows, into: self.history, profile: source.profile)
-                    self.adoptHistory(entries)
-                    changed += entries.count
-                }
+                let changed = self.adoptTypedHistory(batches)
                 if changed > 0 { CraLog.note("import: \(changed) typed addresses into history") }
                 done?(changed)
             }
