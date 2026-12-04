@@ -583,7 +583,7 @@
 #305   Packages/CraCore/Tests/CraCoreTests/AddressBarPlacementTests.swift::startsInTheSidebar  fb73715b0ab0
 #306   Packages/CraCore/Tests/CraCoreTests/SpaceSearchEngineTests.swift::aSpaceSearchesItsOwnEngine  2162c1ba580b
 #306   Packages/CraCore/Tests/CraCoreTests/SpaceSearchEngineTests.swift::theEngineIsSavedWithTheSpace  0e82d53e86b9
-#306   Packages/CraCore/Tests/CraCoreTests/SpaceSearchEngineTests.swift::theSubmenuTicksTheSpacesEngine  fd32d0cc77ff
+#306   Packages/CraCore/Tests/CraCoreTests/SpaceSearchEngineTests.swift::theSubmenuTicksTheSpacesEngine  ad1cc03fa672
 #306   Packages/CraCore/Tests/CraCoreTests/SpaceSearchEngineTests.swift::withoutOneTheSpaceInheritsTheDefault  862d2c21caef
 #306   Tests/Scenarios/space-search-engine.scenario  305a5e5abcd0
 #307   Packages/CraCore/Tests/CraCoreTests/TabSearchScopeTests.swift::commandBarTabsFollowTheSetting  316e28600e93
@@ -1925,6 +1925,11 @@
 #809   Packages/CraCore/Tests/CraCoreTests/ImportedTypedHistoryTests.swift::onlyTypedWebPagesComeOver  c5acd292a97b
 #809   Packages/CraCore/Tests/CraCoreTests/ImportedTypedHistoryTests.swift::theEntriesAreOnTheProfileTheSpacesLandedOn  ba34980eb9ec
 #809   Packages/CraCore/Tests/CraCoreTests/ImportedTypedHistoryTests.swift::theHomepageTypedInDiaLeadsAfterTheImport  2376cea71fde
+#809   Packages/CraCore/Tests/CraCoreTests/TypedHistoryImportTests.swift::discoveredLinksCannotReadOutsideTheBrowser  b4a6fc0670c7
+#809   Packages/CraCore/Tests/CraCoreTests/TypedHistoryImportTests.swift::flatOperaUsesTheDiscoveredDirectory  f1ad438ee9b9
+#809   Packages/CraCore/Tests/CraCoreTests/TypedHistoryImportTests.swift::missingSchemaAndMalformedRowsAreIgnored  819118475070
+#809   Packages/CraCore/Tests/CraCoreTests/TypedHistoryImportTests.swift::selectedWindowsSourceReachesItsDestinationAndSurvivesReload  6ccb9bf0959e
+#809   Packages/CraCore/Tests/CraCoreTests/TypedHistoryImportTests.swift::untrustedFoldersAndUndiscoveredProfilesReadNothing  bf5cd64fdf28
 #809   Packages/CraCore/Tests/CraCoreTests/TypingUndoStepsTests.swift::closingStartsANewStep  1c71f400e23d
 #809   Packages/CraCore/Tests/CraCoreTests/TypingUndoStepsTests.swift::deletingAfterTypingIsTheNextStep  42eae02ca166
 #809   Packages/CraCore/Tests/CraCoreTests/TypingUndoStepsTests.swift::lettersTypedInARowAreOneStep  cd1ced0ba32e
@@ -1936,6 +1941,7 @@
 #809   Tests/FieldTypingUndoTests.swift::undoTakesBackWhatWasTypedPastTheCompletion  33ce7cf22b1c
 #809   Tests/Scenarios/arc-import-typed-addresses.scenario  88f5ba4dbf02
 #809   Tests/StoreTests.swift::importBringsTypedAddresses  120888e6989c
+#809   Tests/StoreTests.swift::typedHistoryReadsSyntheticDatabases  4f398114ec41
 #811   Tests/Scenarios/extension-discard-shown-page.scenario  9ba05797327c
 #816   Packages/CraCore/Tests/CraCoreTests/MobileTests.swift::aLoneCardSitsInTheMiddle  b7c3dcd36125
 #816   Packages/CraCore/Tests/CraCoreTests/MobileTests.swift::onlyTheCardInFocusShowsItsTitle  5eacdc53a690
@@ -2019,6 +2025,7 @@
 #851   Tests/CaptureOverlayTests.swift::checkEditRow  1f215ab319b9
 #851   Tests/EaselCanvasTests.swift::captureEditor  bf466e9417dc
 #852   Tests/Scenarios/little-window-open-in-keeps-page.scenario  2201e37d916c
+#853   Packages/CraCore/Tests/CraCoreTests/ReloadControlTests.swift::windowsSiteDataRequestsSerializeTheSharedPlanAndReloadMode  2357837cf0c8
 #853   Packages/CraCore/Tests/CraCoreTests/SiteDataClearingTests.swift::cookiesAndCacheStayArcs  afbb441d841c
 #853   Packages/CraCore/Tests/CraCoreTests/SiteDataClearingTests.swift::noSiteNoPlan  c2bd7cf77807
 #853   Packages/CraCore/Tests/CraCoreTests/SiteDataClearingTests.swift::siteDataClearsTheWholeOriginOnly  677e518daa0b
@@ -2102,6 +2109,9 @@
 #898   Tests/Scenarios/download-library-kind-site.scenario  4551446f6ce6
 #899   Packages/CraCore/Tests/CraCoreTests/DownloadListTests.swift::incognitoDownloadsAreNeverSaved  820772f70163
 #899   Packages/CraCore/Tests/CraCoreTests/DownloadListTests.swift::incognitoDownloadsStayInIncognitoWindows  0f2318080ad7
+#899   Packages/CraCore/Tests/CraCoreTests/PrivateDownloadHistoryTests.swift::aWatchdogRetainsTheSourcePrivacyAfterTheTabIsGone  f0a4e23dd9ea
+#899   Packages/CraCore/Tests/CraCoreTests/PrivateDownloadHistoryTests.swift::mixedDownloadStatesStayInTheirSessionListsAndProgress  cb4f99e36d94
+#899   Packages/CraCore/Tests/CraCoreTests/PrivateDownloadHistoryTests.swift::privateRowsNeverReachJSONOrBackupAndRelaunchLeavesTheirFiles  1f3b76838b4a
 #899   Tests/Scenarios/download-incognito-stays.scenario  48bd18230ba8
 #900   Packages/CraCore/Tests/CraCoreTests/MobileTests.swift::filePathsStaySearchesOnTheIPhone  276578e52b48
 #900   Packages/CraCore/Tests/CraCoreTests/SidebarAddressEditTests.swift::aFilePathLoadsInTheSidebarAddressField  989f6ad3bdd7
@@ -2178,6 +2188,11 @@
 #942   Packages/CraCore/Tests/CraCoreTests/PageTranslationTests.swift::fieldKeepsItsHeight  770a53e23bb6
 #942   Packages/CraCore/Tests/CraCoreTests/PageTranslationTests.swift::lineSaysTranslatedOnceTranslated  a89223d4271a
 #942   Packages/CraCore/Tests/CraCoreTests/PageTranslationTests.swift::translatedPopoverOffersUseOriginal  2eb0581d9944
+#942   Packages/CraCore/Tests/CraCoreTests/ReloadControlTests.swift::aMenuStaysWithItsOriginalLivePage  b69e0312785c
+#942   Packages/CraCore/Tests/CraCoreTests/ReloadControlTests.swift::anIdleButtonUsesTheSitesChoiceButALoadingButtonStops  acc3038840fd
+#942   Packages/CraCore/Tests/CraCoreTests/ReloadControlTests.swift::onlyTheDeveloperSelectorRemembersAMode  f7a80b74c1a9
+#942   Packages/CraCore/Tests/CraCoreTests/ReloadControlTests.swift::theSecondArrowheadKeepsItsPlaceAtBothScalesAndCanvasDirections  5d78c7ed2520
+#942   Packages/CraCore/Tests/CraCoreTests/ReloadControlTests.swift::theWindowsReloadMenuRowsAreRegisteredCommands  df0f0616482c
 #942   Packages/CraCore/Tests/CraCoreTests/SidebarSplitHoldTests.swift::anotherRowStartsOver  4da2d5dc6623
 #942   Packages/CraCore/Tests/CraCoreTests/SidebarSplitHoldTests.swift::draggedRowKeepsItsSize  8992976a9578
 #942   Packages/CraCore/Tests/CraCoreTests/SidebarSplitHoldTests.swift::splitWaitsForTheHold  2c4033095571
@@ -2531,6 +2546,7 @@
 #1125  Packages/CraCore/Tests/CraCoreTests/SidebarSplitHoldTests.swift::splitShowsAsSoonAsArcs  074321065576
 #1126  Packages/CraCore/Tests/CraCoreTests/WindowCoverageRecheckTests.swift::aHiddenAppLeavesNothing  0eb861dfd483
 #1126  Tests/Scenarios/pip-app-hidden.scenario  450ec71c0ef0
+#1128  Packages/CraCore/Tests/CraCoreTests/MCPAgentPresenceTests.swift::aFaceKeepsAnExactGapButMovesForPositiveAreaOverlap  d762b8e17361
 #1129  Tests/StoreTests.swift::restoredWithoutSelectingOutlivesTheNextArchivePass  726bd8cafc0f
 crash-1086-external-schemes Packages/CraCore/Tests/CraCoreTests/MobileExternalLinksTests.swift::aFrameWithoutATapDoesNothing  ddb0de68baae
 crash-1086-external-schemes Packages/CraCore/Tests/CraCoreTests/MobileExternalLinksTests.swift::aTappedLinkToAnotherAppsAddressOpensThatApp  4c21b7b69b3b

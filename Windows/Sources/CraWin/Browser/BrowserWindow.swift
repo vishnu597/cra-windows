@@ -129,8 +129,11 @@ final class BrowserWindow {
     /// a MenuFlyout made from Swift is only a wrapper, freed with its last Swift reference.
     private let backMenu = MenuFlyout()
     private let forwardMenu = MenuFlyout()
-    /// Right-click ↻ (the toolbar's or the sidebar's): ReloadMenuItems, as the Mac's ReloadMenu.
-    private let reloadMenu = MenuFlyout()
+    /// Context menus do one refresh; Developer Mode's selector also remembers the site's mode.
+    private var reloadMenu: ReloadMenuController!
+    private var reloadSelector: ReloadMenuController!
+    private var paneReloadMenus: [ReloadMenuController] = []
+    private let reloadIcon = ReloadIconView(size: 15)
     /// The shown page's history rows, as last read, and which page they are from.
     private var historyRows: [BackForwardMenu.Direction: [BackForwardMenu.Row]] = [:]
     private var historyPage: ObjectIdentifier?
@@ -167,7 +170,7 @@ final class BrowserWindow {
     private var tabSidebarWidth = WindowPrefs().sidebarWidth { didSet { syncHeaderLayout(); syncPillPins(reload: false) } }
     /// The sidebar header's row (Arc's regular or narrow layout, SidebarHeaderLayout) and its parts.
     private var headerRow: StackPanel?
-    private var headerButtons: (back: Button, forward: Button, reload: Button, more: Button)?
+    private var headerButtons: (back: Button, forward: Button, reload: Button, selector: Button, more: Button)?
     /// The narrow header's ••• menu (Reload, Toggle Sidebar), kept: a Swift MenuFlyout is a wrapper.
     private let headerMoreMenu = MenuFlyout()
     /// Tries the sidebar's keyboard focus again while the XAML is still loading (focusSidebar).
@@ -270,12 +273,12 @@ final class BrowserWindow {
                                   load: WinSuggestLoader.load)
         commandBar = CommandBarView(engine: engine, store: store, windowID: session.id)
         sidebar = SidebarView(store: store, windowID: session.id, actions: self)
-        downloads = DownloadsTray(history: .shared, dispatcher: dispatcher)
+        downloads = DownloadsTray(history: .shared, incognito: isIncognito, dispatcher: dispatcher)
         sidebar.attachNowPlaying(nowPlayingTray.root)
         sidebar.attachDownloads(button: downloads.button, list: downloads.list)
         // A private window shows only its own space: no Spaces page (Manage Spaces…).
         let spacesPage = incognito ? nil : SpacesManagerView(store: store, windowID: session.id, actions: self)
-        library = LibraryView(store: store, history: .shared, dispatcher: dispatcher, spaces: spacesPage, actions: self)
+        library = LibraryView(store: store, history: .shared, incognito: isIncognito, dispatcher: dispatcher, spaces: spacesPage, actions: self)
         downloads.onClick = { [weak self] in self?.toggleLibrary() }
         let pointer: () -> (x: Double, y: Double)? = { [weak self] in
             guard let self, let window = self.window, let host = HWND(bitPattern: self.hwnd) else { return nil }
@@ -761,16 +764,21 @@ final class BrowserWindow {
         forwardMenu.opening.addHandler { [weak self] _, _ in self?.openHistoryMenu(.forward) }
         toolbar.children.append(back)
         toolbar.children.append(forward)
-        let reload = UI.button("\u{27F3}") { [weak self] in self?.shownPage?.reload() }
-        for (i, group) in ReloadMenuItems.groups.enumerated() {
-            if i > 0 { reloadMenu.items.append(MenuFlyoutSeparator()) }
-            for id in group {
-                let title = WinKeyBindings.shared.action(id)?.name ?? id
-                reloadMenu.items.append(UI.menuItem(title, action: id) { [weak self] in _ = self?.perform(id) })
-            }
+        reloadMenu = makeReloadMenu(page: { [weak self] in self?.shownPage })
+        reloadSelector = makeReloadMenu(page: { [weak self] in self?.shownPage }, remembersMode: true)
+        let reload = UI.button(reloadIcon.root) { [weak self] in
+            guard let self else { return }
+            self.shownPage?.clickReload(settings: self.store.settings)
         }
-        reload.contextFlyout = reloadMenu
+        reload.contextFlyout = reloadMenu.menu
         toolbar.children.append(reload)
+        let selector = UI.button("\u{2304}") { [weak self] in
+            guard let self, let button = self.headerButtons?.selector else { return }
+            try? self.reloadSelector.menu.showAt(button)
+        }
+        ArcTip.set(selector, "Refresh Options")
+        try? AutomationProperties.setName(selector, "Refresh Options")
+        toolbar.children.append(selector)
         // Arc's narrow header (under 212): ← → and •••, whose menu has Reload and Toggle Sidebar.
         let more = UI.button("\u{2022}\u{2022}\u{2022}") { [weak self] in
             guard let self, let more = self.headerButtons?.more else { return }
@@ -778,16 +786,10 @@ final class BrowserWindow {
         }
         ArcTip.set(more, "More options")
         try? AutomationProperties.setName(more, "More options")
-        for (title, action) in [("Reload", "reload"), ("Toggle Sidebar", "toggleSidebar")] {
-            let entry = MenuFlyoutItem()
-            entry.text = title
-            if let key = WinKeyBindings.shared.action(action)?.primary { entry.keyboardAcceleratorTextOverride = key.windowsDisplay }
-            entry.click.addHandler { [weak self] _, _ in _ = self?.perform(action) }
-            headerMoreMenu.items.append(entry)
-        }
+        headerMoreMenu.opening.addHandler { [weak self] _, _ in self?.buildHeaderMoreMenu() }
         toolbar.children.append(more)
         headerRow = toolbar
-        headerButtons = (back, forward, reload, more)
+        headerButtons = (back, forward, reload, selector, more)
 
         address.fontSize = 13
         address.textTrimming = .characterEllipsis
@@ -837,7 +839,7 @@ final class BrowserWindow {
         try? Grid.setRow(translateLine, 1)
         try? Grid.setColumnSpan(translateLine, 3)
 
-        sidebarNavigation = [back, forward, reload, more, pill]
+        sidebarNavigation = [back, forward, reload, selector, more, pill]
         let parts: [FrameworkElement] = [toolbar, pill, sidebar.root]
         for (i, part) in parts.enumerated() {
             sidebarPanel.children.append(part)
@@ -1328,6 +1330,7 @@ final class BrowserWindow {
         case "captureFullPage": capture(fullPage: true)
         case "clearCache": shownPage?.clearSiteDataAndReload(cookies: false)
         case "clearCookies": shownPage?.clearSiteDataAndReload(cookies: true)
+        case "clearSiteData": shownPage?.clearSiteDataAndReload(.siteData)
         case "devTools": shownPage?.runDevTools(.toggle)
         case "jsConsole": shownPage?.runDevTools(.console)
         case "inspectElement": shownPage?.runDevTools(.inspect)
@@ -2009,7 +2012,7 @@ final class BrowserWindow {
         pageToolbar.root.visibility = bar == .toolbar ? .visible : .collapsed
         if bar == .toolbar { syncToolbar() }
         // The toolbar carries ← → ↻ and the address, so the sidebar's header doesn't (Arc).
-        let sidebarNav: Visibility = store.settings.showToolbar && paneIDs.count <= 1 ? .collapsed : .visible
+        let sidebarNav: Visibility = store.settings.showToolbar && bar != .developer && paneIDs.count <= 1 ? .collapsed : .visible
         for part in sidebarNavigation { part.visibility = sidebarNav }
         syncHeaderLayout()
         let floats = ToolbarAutoHide.floats(enabled: store.settings.autoHideToolbar, toolbarShown: bar == .toolbar, panes: max(1, paneIDs.count),
@@ -2082,17 +2085,30 @@ final class BrowserWindow {
         row.horizontalAlignment = toolbarHasNav ? .left : .right
         toggle.visibility = narrow && !toolbarHasNav ? .collapsed : .visible
         b.reload.visibility = narrow || toolbarHasNav ? .collapsed : .visible
+        let url = shownPage?.currentURL ?? ""
+        let developer = store.settings.isDeveloperMode(url: url)
+        b.selector.visibility = !narrow && !toolbarHasNav && developer ? .visible : .collapsed
         b.more.visibility = narrow && !toolbarHasNav ? .visible : .collapsed
         for button in [toggle, b.back, b.forward, b.reload, b.more] {
             button.width = size
             button.height = size
             button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         }
+        b.selector.width = 12
+        b.selector.height = size
+        b.selector.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        let state = ReloadControl(isLoading: shownPage?.isLoading ?? false, ignoresCache: store.settings.refreshesIgnoringCache(url: url))
+        reloadIcon.show(state, ink: sidebar.palette.text)
+        reloadIcon.root.opacity = shownPage == nil ? 0.4 : 1
+        let keys = WinKeyBindings.shared.action(state.isLoading ? "stop" : "reload")?.primary.map { " (\($0.windowsDisplay))" } ?? ""
+        ArcTip.set(b.reload, state.name + keys)
+        try? AutomationProperties.setName(b.reload, state.name)
     }
 
     /// The toolbar's buttons and colour for the open tab (its page's state, which isn't observed:
     /// the page's own callbacks call this too).
     private func syncToolbar() {
+        syncHeaderLayout()
         syncPaneBars()
         guard topBar == .toolbar else { return }
         let item = store.selectedTab(window: windowID)
@@ -2100,6 +2116,7 @@ final class BrowserWindow {
         if let item, let t = item.tab, !item.isEmptyTab {
             state.kind = .normal
             state.url = t.url
+            state.ignoresCache = store.settings.refreshesIgnoringCache(url: t.url)
             state.easelTitle = item.displayTitle
             state.themeColor = ToolbarColor.hex(reported: nil, remembered: t.themeColor)
         }
@@ -2119,7 +2136,7 @@ final class BrowserWindow {
     }
 
     private func makeToolbar() {
-        pageToolbar.menus = (backMenu, forwardMenu, reloadMenu)
+        pageToolbar.menus = (backMenu, forwardMenu, reloadMenu.menu)
         pageToolbar.onKey = { [weak self] key in self?.handleShortcut(key) ?? false }
         pageToolbar.onAction = { [weak self] id in
             guard let self else { return }
@@ -2152,7 +2169,27 @@ final class BrowserWindow {
     }
 
     private func reload(ignoringCache: Bool) {
-        if ignoringCache { shownPage?.reloadIgnoringCache() } else { shownPage?.reload() }
+        shownPage?.refresh(settings: store.settings, ignoringCache: ignoringCache)
+    }
+
+    private func makeReloadMenu(page: @escaping () -> WebPage?, remembersMode: Bool = false) -> ReloadMenuController {
+        ReloadMenuController(page: page, settings: { [weak self] in self?.store.settings }, remembersMode: remembersMode,
+                             choose: { [weak self] on, url in self?.store.settings.setRefreshIgnoresCache(on, url: url) })
+    }
+
+    private func buildHeaderMoreMenu() {
+        headerMoreMenu.items.clear()
+        for (title, action) in [("Reload", "reload"), ("Toggle Sidebar", "toggleSidebar")] {
+            headerMoreMenu.items.append(UI.menuItem(title, action: action) { [weak self] in _ = self?.perform(action) })
+        }
+        if store.settings.isDeveloperMode(url: shownPage?.currentURL ?? "") {
+            headerMoreMenu.items.append(UI.menuItem("Refresh Options…") { [weak self] in
+                _ = try? self?.dispatcher.tryEnqueue { [weak self] in
+                    guard let self, let button = self.headerButtons?.more else { return }
+                    try? self.reloadSelector.menu.showAt(button)
+                }
+            })
+        }
     }
 
     // MARK: Split view
@@ -2271,6 +2308,12 @@ final class BrowserWindow {
 
     private func makePaneBar(index: Int) -> ToolbarView {
         let bar = ToolbarView()
+        let menu = makeReloadMenu(page: { [weak self] in
+            guard let self, self.paneIDs.indices.contains(index) else { return nil }
+            return self.pages[self.paneIDs[index]]
+        })
+        paneReloadMenus.append(menu)
+        bar.reloadMenu = menu.menu
         bar.onKey = { [weak self] key in self?.handleShortcut(key) ?? false }
         bar.onHover = { [weak self] over in
             guard let self else { return }
@@ -2292,6 +2335,7 @@ final class BrowserWindow {
             if let item = store.item(id), let t = item.tab, !item.isEmptyTab {
                 state.kind = .normal
                 state.url = t.url
+                state.ignoresCache = store.settings.refreshesIgnoringCache(url: t.url)
                 state.easelTitle = item.displayTitle
                 state.themeColor = ToolbarColor.hex(reported: nil, remembered: t.themeColor)
             }
@@ -2693,6 +2737,9 @@ final class BrowserWindow {
         do {
             let plan = try source.plan(in: folders, sqlite: SQLiteSnapshot.reader())
             let result = store.apply(plan, includeArchive: true, includeSettings: source.kind == .arc, favicons: Favicons.folder)
+            if let userData = source.userData(in: folders) {
+                store.importTypedHistory(userData: userData, sources: result.historySources, dispatcher: dispatcher)
+            }
             if let first = result.spaceIDs.first { store.focusSpace(first, window: windowID) }
             summary = result.summary(from: source.name)
             profiles = result.profiles
@@ -3746,9 +3793,10 @@ extension BrowserWindow: WebPageDelegate {
             // Chrome's glyph would fly from the page's top left to a toolbar Cra hides; the
             // sidebar's downloads button shows the progress (ChromeDownloadAnimation on the Mac).
             cra_hide_download_started_animation()
-            if download.state == .inProgress { throwDownloadGlyph() }
+            if download.state == .inProgress, page.isIncognito == isIncognito { throwDownloadGlyph() }
         }
-        record(download)
+        // Little Window callbacks can reach a different window: privacy belongs to the source page.
+        record(download, incognito: page.isIncognito)
         // A tab whose page only downloaded closes, as Chrome's does (DownloadOnlyTabs).
         let key = ObjectIdentifier(page)
         switch downloadOnly.report(download.identifier, from: key, first: first, pageHasDocument: page.hasDocument,
@@ -3786,17 +3834,17 @@ extension BrowserWindow: WebPageDelegate {
     }
 
     /// Progress and failures show in the downloads list, as in Arc (it has no download toast);
-    /// a finished file joins downloads.json (MainWindowController.browserManager(download:)).
-    private func record(_ download: DownloadInfo) {
+    /// a finished file joins its session list (MainWindowController.browserManager(download:)).
+    private func record(_ download: DownloadInfo, incognito: Bool) {
         let path = download.fullPath
         let name = path.isEmpty ? download.suggestedName : URL(fileURLWithPath: path).lastPathComponent
         let history = DownloadHistory.shared
         history.report(id: download.identifier, name: name, path: path, received: download.receivedBytes,
                        total: download.totalBytes, percent: download.percent, complete: download.state == .complete,
                        cancelled: download.state == .cancelled, failed: download.state == .interrupted,
-                       paused: download.paused)
+                       paused: download.paused, incognito: incognito)
         if download.state == .complete, !path.isEmpty, finishedDownloads.insert(download.identifier).inserted {
-            history.add(path: path)
+            history.add(path: path, incognito: incognito)
         }
         if download.state == .inProgress, downloadWatchdog == nil {
             downloadWatchdog = try? dispatcher.createTimer()
@@ -3832,7 +3880,7 @@ extension BrowserWindow: WebPageDelegate {
             case .cancelled: (size, state) = (0, .cancelled)
             }
             record(DownloadInfo(identifier: t.id, url: "", fullPath: t.path, suggestedName: t.name, receivedBytes: size,
-                                totalBytes: t.total, percent: state == .complete ? 100 : t.percent, state: state))
+                                totalBytes: t.total, percent: state == .complete ? 100 : t.percent, state: state), incognito: t.incognito)
         }
     }
 

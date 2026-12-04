@@ -398,6 +398,7 @@ public enum KeyBindingDefaults {
             "toggleDeveloperMode": [KeyChord("d", ctrlShift)],
             "clearCache": [],
             "clearCookies": [],
+            "clearSiteData": [],
             // Arc for Windows' Little Arc key. Where AltGr+N types a letter (Polish ń), Cra lets it
             // type (WinKeyboard.typesCharacter) and doesn't take it from other apps.
             "newLittleWindow": [KeyChord("n", ctrlAlt)],

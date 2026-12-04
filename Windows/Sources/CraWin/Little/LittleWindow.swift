@@ -65,6 +65,7 @@ final class LittleWindow {
     private var readyToClose = false
     private var closeTimer: WinAppSDK.DispatcherQueueTimer?
     private var refreshQueued = false
+    private var reloadMenu: ReloadMenuController?
     /// The window's size when it was last saved or opened (a move alone isn't a resize).
     private var savedSize: (Double, Double) = (0, 0)
 
@@ -186,9 +187,12 @@ final class LittleWindow {
         peekBar?.onBack = { [weak self] in self?.page?.goBack() }
         peekBar?.onForward = { [weak self] in self?.page?.goForward() }
         peekBar?.onReload = { [weak self] in
-            guard let page = self?.page else { return }
-            if page.isLoading { page.stopLoading() } else { page.reload() }
+            guard let self else { return }
+            self.page?.clickReload(settings: self.store.settings)
         }
+        reloadMenu = ReloadMenuController(page: { [weak self] in self?.page }, settings: { [weak self] in self?.store.settings },
+                                          choose: { [weak self] on, url in self?.store.settings.setRefreshIgnoresCache(on, url: url) })
+        peekBar?.reloadMenu = reloadMenu?.menu
         peekBar?.onEditURL = { [weak self] in self?.openCommandBar() }
         peekBar?.onCopy = { [weak self] in self?.copyURL(markdown: false) }
         peekBar?.onKey = { [weak self] key in
@@ -296,7 +300,8 @@ final class LittleWindow {
     private func drawStrip() {
         if let peekBar {
             peekBar.show(url: hasPage ? currentURL : "", themeColor: themeColor, canGoBack: page?.canGoBack ?? false,
-                         canGoForward: page?.canGoForward ?? false, isLoading: page?.isLoading ?? false)
+                         canGoForward: page?.canGoForward ?? false, isLoading: page?.isLoading ?? false,
+                         ignoresCache: store.settings.refreshesIgnoringCache(url: currentURL))
             return
         }
         let space = store.space(targetSpaceID) ?? store.focusedSpace(window: store.lastNormalWindowID)
@@ -427,11 +432,12 @@ final class LittleWindow {
             case .none: break
             }
         case "goForward": page?.goForward()
-        case "reload": page?.reload()
-        case "hardReload": page?.reloadIgnoringCache()
+        case "reload": page?.refresh(settings: store.settings)
+        case "hardReload": page?.refresh(settings: store.settings, ignoringCache: true)
         case "stop": page?.stopLoading()
         case "clearCache": page?.clearSiteDataAndReload(cookies: false)
         case "clearCookies": page?.clearSiteDataAndReload(cookies: true)
+        case "clearSiteData": page?.clearSiteDataAndReload(.siteData)
         case "zoomIn": if let page { page.zoomLevel += 0.5 }
         case "zoomOut": if let page { page.zoomLevel -= 0.5 }
         case "resetZoom": page?.zoomLevel = 0

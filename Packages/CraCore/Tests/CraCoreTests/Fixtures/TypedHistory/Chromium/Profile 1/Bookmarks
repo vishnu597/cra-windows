@@ -1,0 +1,17 @@
+{
+  "roots": {
+    "bookmark_bar": {
+      "children": [
+        {
+          "type": "url",
+          "name": "Video",
+          "url": "https://www.youtube.com/watch?v=alpha809",
+          "date_added": "13437964800000000"
+        }
+      ]
+    },
+    "other": {
+      "children": []
+    }
+  }
+}

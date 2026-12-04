@@ -68,14 +68,11 @@ enum SidebarSymbols {
         let s = base.size
         let out = NSImage(size: s, flipped: false) { r in
             base.draw(in: r)
-            let w = s.width
-            let tip = NSPoint(x: w * (0.75 - 0.27), y: s.height * 0.73)
-            let arm = w * 0.16
+            let head = IgnoreCacheReloadGlyph.extraHead(size: s)
             let p = NSBezierPath()
-            p.move(to: NSPoint(x: tip.x - arm, y: tip.y + arm))
-            p.line(to: tip)
-            p.line(to: NSPoint(x: tip.x - arm, y: tip.y - arm))
-            p.lineWidth = w * 0.085
+            p.move(to: head[0])
+            for point in head.dropFirst() { p.line(to: point) }
+            p.lineWidth = IgnoreCacheReloadGlyph.strokeWidth(width: s.width)
             p.lineCapStyle = .round
             p.lineJoinStyle = .round
             NSColor.black.setStroke()
