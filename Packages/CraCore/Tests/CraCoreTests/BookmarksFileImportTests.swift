@@ -8,7 +8,8 @@ struct BookmarksFileImportTests {
 
     @Test(.bug("https://github.com/VictorKildahl/cra/issues/928"))
     func exportedBookmarksKeepTheirOrderFoldersAndSkippedAddresses() throws {
-        let plan = try #require(BookmarksFileImport.readSelection(Self.fixtures.appendingPathComponent("bookmarks_11_28_26.html")))
+        let selection = try BookmarksFileImport.readSelection(Self.fixtures.appendingPathComponent("bookmarks_11_28_26.html"))
+        let plan = try #require(selection)
         #expect(plan.source == "Bookmarks File" && plan.spaces.count == 1)
         let space = try #require(plan.spaces.first)
         #expect(space.title == "Bookmarks" && space.emoji == "🔖")
