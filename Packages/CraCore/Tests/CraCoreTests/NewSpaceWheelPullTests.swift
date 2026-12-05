@@ -44,6 +44,19 @@ struct NewSpaceWheelPullTests {
         #expect(p.travel == 0 && p.fullSince == nil)
     }
 
+    /// The setting may change while the timer that treats a quiet wheel as a lift is queued.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1003"))
+    func disablingSidebarNavigationCancelsAnAlreadyFullPull() {
+        var p = pulled(40)
+        #expect(NewSpaceSwipe.isActivated(overscroll: p.overscroll(width: width)))
+        #expect(p.fullSince != nil, "the pending pull would create a space with navigation enabled")
+        let disabledLift = p.lift(allowCreation: false)
+        #expect(!disabledLift, "a queued lift cannot create a space after the switch is off")
+        #expect(p.travel == 0 && p.fullSince == nil)
+        let nextLift = p.lift()
+        #expect(!nextLift, "reenabling cannot revive the cancelled pull")
+    }
+
     @Test
     func aRingFullTooBrieflyOrNotFullMakesNothing() {
         var short = pulled(3)
