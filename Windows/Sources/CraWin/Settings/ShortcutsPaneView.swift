@@ -81,6 +81,7 @@ final class ShortcutsPaneView {
         search.isSpellCheckEnabled = false
         search.textChanged.addHandler { [weak self] _, _ in self?.render() }
         try? AutomationProperties.setName(search, "Search shortcuts")
+        palette.searchTargets.mark("Search shortcuts", row: search, control: search)
         row.children.append(search)
 
         let filter = MenuFlyout()

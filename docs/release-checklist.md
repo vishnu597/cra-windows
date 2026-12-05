@@ -1032,3 +1032,19 @@ issue when a change touches that code anyway.
   turn it back on and the old pull does not return. Check both open browser windows and restart
   to confirm the setting stays off. Core tests cover classification and a disabled pending
   lift; these native WinUI routing, touchpad and timer checks have not been run.
+
+- **Windows Search Settings (Discussion #1089), unrun:** use a throwaway Cra data folder with
+  synthetic profiles and settings. In light/dark modes at 100 % and 150 % scaling, open Settings
+  and use its magnifier or Ctrl+F from a pane, a switch and Shortcuts' own search field. The field
+  receives focus; typing filters in shared rank order, arrows stop at the ends and Enter or a
+  click opens the named Windows pane, scrolls its target into view, highlights it and focuses
+  its actual control without toggling/activating it. Try a deep Tabs checkbox, Profiles' Search
+  engine and Download location, Privacy's Secure DNS and Block lists, Links' shortcut whose
+  displayed key was customized, General's App icon, and Keyboard shortcuts. Verify blank and
+  unmatched queries, rapid query changes, Esc, sidebar navigation, back/forward and close/reopen;
+  a row that is absent is removed rather than opening an unrelated control. Mac-only iCloud,
+  Dock, Max and Agents never appear. In the browser window Ctrl+F still opens Find in Page, and
+  Esc in the existing Settings sheets still closes those sheets. Core tests pin ranking,
+  filtering, target/pane aliases, missing targets and keyboard selection; this checklist covers
+  real WinUI key routing, scroll timing, focus, wrapper lifetimes and drawing. No native launch
+  or user-preference changes were performed for this implementation.

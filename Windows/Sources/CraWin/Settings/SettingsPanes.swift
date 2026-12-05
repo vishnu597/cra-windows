@@ -108,7 +108,9 @@ enum SettingsPanes {
         var syncs: [() -> Void] = []
         let warn = settingSwitch("Warn before quitting", detail: "Closing the last window asks “Quit Cra?” first.",
                                  \.warnBeforeQuitting, store: store, palette: palette, syncs: &syncs)
-        stack.children.append(card([cardRow("Default browser", trailing: browser, palette: palette),
+        let defaultBrowserRow = cardRow("Default browser", trailing: browser, palette: palette)
+        palette.searchTargets.mark("Default browser", row: defaultBrowserRow, control: setDefault)
+        stack.children.append(card([defaultBrowserRow,
                                     cardRow("Open Cra at login", trailing: toggle, palette: palette), warn], palette: palette))
         stack.children.append(hint)
         stack.children.append(footnote)
@@ -230,7 +232,9 @@ enum SettingsPanes {
         let buttons = StackPanel()
         buttons.orientation = .horizontal
         buttons.spacing = 8
-        buttons.children.append(UI.button("Choose Image…") { chooseImage() })
+        let choose = UI.button("Choose Image…") { chooseImage() }
+        palette.searchTargets.mark("Choose Image…", row: choose, control: choose)
+        buttons.children.append(choose)
         buttons.children.append(remove)
         let controls = StackPanel()
         controls.orientation = .vertical
@@ -315,6 +319,7 @@ enum SettingsPanes {
 
         let add = Button()
         add.content = UI.text("Add List…", trimmed: false)
+        palette.searchTargets.mark("Add List…", row: add, control: add)
         let flyout = Flyout()
         let field = TextBox()
         field.placeholderText = "https://example.com/list.txt"
@@ -597,6 +602,7 @@ enum SettingsPanes {
                 let on = get()
                 if box.isChecked != on { box.isChecked = on }
             }
+            palette.searchTargets.mark(title, row: box, control: box)
             return box
         }
         func checkbox(_ title: String, _ key: WritableKeyPath<AppSettings, Bool>) -> CheckBox {
@@ -709,6 +715,7 @@ enum SettingsPanes {
             if let sitesButton { keepActiveSites(sitesButton) }
         }
         keepRow.children.append(sitesButton)
+        palette.searchTargets.mark("Always Keep Sites Active…", row: sitesButton, control: sitesButton)
         func keptSummary() -> String {
             switch store.settings.keepActiveSites.count {
             case 0: return "No sites"
@@ -752,6 +759,7 @@ enum SettingsPanes {
                 let on = get()
                 if box.isChecked != on { box.isChecked = on }
             }
+            palette.searchTargets.mark(title, row: box, control: box)
             return box
         }
         func checkbox(_ title: String, _ key: WritableKeyPath<AppSettings, Bool>) -> CheckBox {
@@ -767,10 +775,12 @@ enum SettingsPanes {
         }
         let form = Form(palette: palette)
         let littleKey = WinKeyBindings.shared.action("newLittleWindow")?.primary?.windowsDisplay ?? "Ctrl+Alt+N"
+        let littleShortcut = checkbox("Open Little Window when I press \(littleKey) in any app", \.littleWindowShortcutEverywhere)
+        palette.searchTargets.mark("Little Window shortcut", row: littleShortcut, control: littleShortcut)
         form.group("Little Window:", [
             blurb("Little Window is a smaller, simpler window. It’s perfect for quick lookups and reading funny tweets your friends send you."),
             // Arc: "Open Little Arc when I press ⌥⌘N in any app" (#195).
-            checkbox("Open Little Window when I press \(littleKey) in any app", \.littleWindowShortcutEverywhere),
+            littleShortcut,
             checkbox("Links from other apps open in Little Window", \.openExternalLinksInLittleWindow),
         ])
         let otherSitesNote = note("Note: This only affects Favorites and Pinned tabs", palette: palette)
@@ -801,6 +811,7 @@ enum SettingsPanes {
             if let routesButton { airTrafficControl(routesButton) }
         }
         routesRow.children.append(routesButton)
+        palette.searchTargets.mark("Air Traffic Control…", row: routesButton, control: routesButton)
         let summary = UI.text(AirTrafficControl.summary(routes: store.settings.linkRoutes.count), size: 11, color: palette.secondaryText)
         summary.verticalAlignment = .center
         routesRow.children.append(summary)
@@ -960,7 +971,9 @@ enum SettingsPanes {
         buttons.verticalAlignment = .center
         row.children.append(buttons)
         try? Grid.setColumn(buttons, 1)
-        buttons.children.append(downloadLocationButton(name: name, profileID: profile?.id, store: store, owner: owner, keep: keep))
+        let download = downloadLocationButton(name: name, profileID: profile?.id, store: store, owner: owner, keep: keep)
+        buttons.children.append(download)
+        if profile == nil { palette.searchTargets.mark("Download location", row: row, control: download) }
         let languagesButton = Button()
         languagesButton.content = UI.text("Languages…", trimmed: false)
         languagesButton.isEnabled = !spaces.isEmpty
@@ -1176,6 +1189,7 @@ enum SettingsPanes {
         trailing.verticalAlignment = .center
         row.children.append(trailing)
         try? Grid.setColumn(trailing, 1)
+        palette.searchTargets.mark(title, row: row, control: trailing as? Control)
         return row
     }
 }

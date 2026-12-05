@@ -27,6 +27,15 @@ final class SettingsWindow {
     private var backButton: Button!
     private var forwardButton: Button!
     private let scroll = ScrollViewer()
+    private let searchField = TextBox()
+    private let searchGlyph = FontIcon()
+    private var searchButton: Button!
+    private var paneToolbar: UIElement?
+    private var searching = false
+    private var searchSelection = 0
+    private var searchResults: [WindowsSettingsSearch.Result] = []
+    private var searchRows: [Button] = []
+    private var unavailableSearchTargets: Set<WindowsSettingsSearch.Destination> = []
     private var shownPane: DiaSettingsPane?
     /// Puts the shown pane's controls in step with the settings (changed elsewhere, or by them).
     private var syncPane: () -> Void = {}
@@ -91,10 +100,12 @@ final class SettingsWindow {
     /// Shows the window on `pane` (the command bar notice's Search Settings… opens Profiles, as on the Mac).
     func show(over owner: HostWindow, pane: DiaSettingsPane) {
         show(over: owner)
+        endSearch()
         nav.show(pane)
     }
 
     func hide() {
+        endSearch()
         airTrafficControl.hide()
         keepActiveSites.hide()
         nav.isOpen = false
@@ -156,14 +167,29 @@ final class SettingsWindow {
         try? Grid.setColumnSpan(airTrafficControl.root, 3)
         root.children.append(keepActiveSites.root)
         try? Grid.setColumnSpan(keepActiveSites.root, 3)
+        // Local to this Settings island: the browser's Ctrl+F still opens Find in Page.
+        root.previewKeyDown.addHandler { [weak self] _, args in
+            guard let self, let args, !args.handled,
+                  !self.airTrafficControl.isShown, !self.keepActiveSites.isShown,
+                  Int32(truncatingIfNeeded: args.key.rawValue) == 0x46,
+                  GetKeyState(0x11) < 0, GetKeyState(0x12) >= 0 else { return }
+            args.handled = true
+            self.beginSearch()
+        }
         // Escape closes the sheet, wherever in it the keyboard is (a menu or a list that is open
         // takes its own Escape first).
         root.keyDown.addHandler { [weak self] _, args in
-            guard let self, let args, !args.handled, self.airTrafficControl.isShown || self.keepActiveSites.isShown,
+            guard let self, let args, !args.handled,
                   Int32(truncatingIfNeeded: args.key.rawValue) == 0x1B else { return }
-            args.handled = true
-            self.airTrafficControl.hide()
-            self.keepActiveSites.hide()
+            if self.airTrafficControl.isShown || self.keepActiveSites.isShown {
+                args.handled = true
+                self.airTrafficControl.hide()
+                self.keepActiveSites.hide()
+            } else if self.searching {
+                args.handled = true
+                self.endSearch()
+                _ = try? self.searchButton.focus(.programmatic)
+            }
         }
         return root
     }
@@ -213,7 +239,150 @@ final class SettingsWindow {
         titleText.foreground = palette.text
         titleText.verticalAlignment = .center
         row.children.append(titleText)
-        return row
+        paneToolbar = row
+
+        let toolbar = Grid()
+        toolbar.columnDefinitions.append(UI.column(UI.star))
+        toolbar.columnDefinitions.append(UI.column(UI.auto))
+        toolbar.children.append(row)
+        searchField.placeholderText = "Search every setting"
+        searchField.isSpellCheckEnabled = false
+        searchField.verticalAlignment = .center
+        searchField.margin = Thickness(left: 10, top: 0, right: 8, bottom: 0)
+        searchField.visibility = .collapsed
+        try? AutomationProperties.setName(searchField, "Search Settings")
+        searchField.textChanged.addHandler { [weak self] _, _ in
+            guard let self, self.searching else { return }
+            self.searchSelection = 0
+            self.renderSearchResults()
+            _ = try? self.scroll.changeView(nil, 0, nil, true)
+        }
+        searchField.previewKeyDown.addHandler { [weak self] _, args in
+            guard let self, let args, !args.handled else { return }
+            switch Int32(truncatingIfNeeded: args.key.rawValue) {
+            case 0x26, 0x28:
+                args.handled = true
+                let by = Int32(truncatingIfNeeded: args.key.rawValue) == 0x28 ? 1 : -1
+                guard let selection = WindowsSettingsSearch.selection(afterMoving: by, from: self.searchSelection,
+                                                                       count: self.searchResults.count) else { return }
+                self.searchSelection = selection
+                self.renderSearchResults()
+                try? self.scroll.updateLayout()
+                try? self.searchRows[selection].startBringIntoView()
+            case 0x0D:
+                args.handled = true
+                if self.searchResults.indices.contains(self.searchSelection) {
+                    self.revealSearchResult(self.searchResults[self.searchSelection])
+                }
+            default: break
+            }
+        }
+        toolbar.children.append(searchField)
+        searchGlyph.glyph = "\u{E721}"
+        searchGlyph.fontSize = 15
+        searchGlyph.foreground = palette.text
+        searchButton = UI.button(searchGlyph) { [weak self] in
+            guard let self else { return }
+            if self.searching { self.endSearch() } else { self.beginSearch() }
+        }
+        searchButton.margin = Thickness(left: 0, top: 0, right: 10, bottom: 0)
+        searchButton.verticalAlignment = .center
+        try? ToolTipService.setToolTip(searchButton, "Search Settings (Ctrl+F)")
+        try? AutomationProperties.setName(searchButton, "Search Settings")
+        toolbar.children.append(searchButton)
+        try? Grid.setColumn(searchButton, 1)
+        return toolbar
+    }
+
+    // MARK: Settings search
+
+    private func beginSearch() {
+        if !searching {
+            searching = true
+            paneToolbar?.visibility = .collapsed
+            searchField.visibility = .visible
+            searchGlyph.glyph = "\u{E711}"
+            try? AutomationProperties.setName(searchButton, "Close Settings search")
+            try? ToolTipService.setToolTip(searchButton, "Close Settings search (Esc)")
+            renderSearchResults()
+            _ = try? scroll.changeView(nil, 0, nil, true)
+        }
+        _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue { [weak self] in
+            guard let self, self.searching else { return }
+            _ = try? self.searchField.focus(.programmatic)
+            try? self.searchField.selectAll()
+        }
+    }
+
+    private func endSearch() {
+        guard searching else { return }
+        searching = false
+        searchField.visibility = .collapsed
+        paneToolbar?.visibility = .visible
+        searchGlyph.glyph = "\u{E721}"
+        try? AutomationProperties.setName(searchButton, "Search Settings")
+        try? ToolTipService.setToolTip(searchButton, "Search Settings (Ctrl+F)")
+        searchField.text = ""
+        searchRows = []
+        searchResults = []
+        showPane(nav.pane)
+        queueRefresh()
+    }
+
+    private func renderSearchResults() {
+        searchResults = WindowsSettingsSearch.results(for: searchField.text, unavailable: unavailableSearchTargets)
+        let stack = StackPanel()
+        stack.spacing = 2
+        stack.margin = Thickness(left: 14, top: 16, right: 14, bottom: 20)
+        searchRows = []
+        if searchResults.isEmpty {
+            let blank = searchField.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let text = blank ? "Type what you’re looking for: a setting, a switch or a pane."
+                : "No settings match “\(searchField.text)”."
+            let hint = UI.text(text, color: palette.secondaryText, trimmed: false)
+            hint.textWrapping = .wrap
+            stack.children.append(hint)
+        }
+        for (index, result) in searchResults.enumerated() {
+            let words = StackPanel()
+            words.spacing = 2
+            let title = UI.text(result.entry.title, color: palette.text, trimmed: false)
+            title.textWrapping = .wrap
+            words.children.append(title)
+            words.children.append(UI.text(result.destination.pane.title, size: 11, color: palette.secondaryText))
+            if !result.entry.detail.isEmpty {
+                let detail = UI.text(result.entry.detail, size: 11, color: palette.secondaryText, trimmed: false)
+                detail.textWrapping = .wrap
+                words.children.append(detail)
+            }
+            let button = UI.button(words, fill: index == searchSelection ? palette.pill : UI.clear) { [weak self] in
+                self?.revealSearchResult(result)
+            }
+            button.horizontalAlignment = .stretch
+            button.horizontalContentAlignment = .left
+            try? AutomationProperties.setName(button, "\(result.entry.title), \(result.destination.pane.title)")
+            stack.children.append(button)
+            searchRows.append(button)
+        }
+        scroll.content = stack
+    }
+
+    private func revealSearchResult(_ result: WindowsSettingsSearch.Result) {
+        nav.show(result.destination.pane)
+        endSearch()
+        guard let destination = WindowsSettingsSearch.destination(for: result.entry, availableTargets: palette.searchTargets.names) else {
+            // A conditional row vanished between searching and picking it. Remove it from subsequent
+            // results rather than treating an unrelated pane or its first row as a successful reveal.
+            unavailableSearchTargets.insert(result.destination)
+            beginSearch()
+            searchField.text = result.entry.title
+            return
+        }
+        _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue { [weak self] in
+            guard let self, !self.searching, self.shownPane == destination.pane else { return }
+            try? self.scroll.updateLayout()
+            self.palette.searchTargets.reveal(destination.target)
+        }
     }
 
     // MARK: Navigation → window
@@ -230,8 +399,10 @@ final class SettingsWindow {
             // Going back or forward with no history does nothing anyway; the arrow dims.
             backArrow.opacity = nav.back.isEmpty ? 0.3 : 0.75
             forwardArrow.opacity = nav.forward.isEmpty ? 0.3 : 0.75
-            if pane != shownPane { showPane(pane) }
-            syncPane()
+            if !searching {
+                if pane != shownPane { showPane(pane) }
+                syncPane()
+            }
         } onChange: { [weak self] in
             onMain { self?.queueRefresh() }
         }
@@ -263,7 +434,10 @@ final class SettingsWindow {
             content.children.append(icon)
             content.children.append(label)
             let row = UI.button(content, fill: isSelected ? palette.accent : nil,
-                                padding: Thickness(left: 12, top: 0, right: 8, bottom: 0)) { [weak self] in self?.nav.show(pane) }
+                                padding: Thickness(left: 12, top: 0, right: 8, bottom: 0)) { [weak self] in
+                self?.endSearch()
+                self?.nav.show(pane)
+            }
             row.height = 28
             row.horizontalAlignment = .stretch
             row.horizontalContentAlignment = .left
@@ -272,6 +446,7 @@ final class SettingsWindow {
     }
 
     private func showPane(_ pane: DiaSettingsPane) {
+        palette.searchTargets.clear()
         shownPane = pane
         let built: SettingsPaneContent
         switch pane {
@@ -334,6 +509,7 @@ final class SettingsWindow {
 /// with the system accent for the selected pane.
 @MainActor
 struct SettingsPalette {
+    let searchTargets = SettingsSearchTargets()
     let isDark: Bool
     let window: Brush
     let sidebar: Brush

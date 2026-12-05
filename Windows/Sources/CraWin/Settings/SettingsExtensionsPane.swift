@@ -26,10 +26,12 @@ extension SettingsPanes {
         let add = Button()
         add.content = UI.text("Add Unpacked Extension…", trimmed: false)
         buttons.children.append(add)
+        palette.searchTargets.mark("Add Unpacked Extension…", row: add, control: add)
         let manage = Button()
         manage.content = UI.text("Open Chrome’s Extension Manager", trimmed: false)
         manage.click.addHandler { _, _ in openURL(SiteControlCenter.manageExtensionsURL) }
         buttons.children.append(manage)
+        palette.searchTargets.mark("Open Chrome’s Extension Manager", row: manage, control: manage)
         try? Grid.setColumn(manage, 2)
         stack.children.append(buttons)
 
