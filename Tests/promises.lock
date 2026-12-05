@@ -2487,6 +2487,11 @@
 #1089  Packages/CraCore/Tests/CraCoreTests/SettingsSearchTests.swift::theIndexKnowsEveryTabAndCommonRows  0fd3a483570c
 #1089  Packages/CraCore/Tests/CraCoreTests/SettingsSearchTests.swift::theTabsNameFindsItsRows  6f0db2df860c
 #1089  Packages/CraCore/Tests/CraCoreTests/SettingsSearchTests.swift::titlesRankAboveSectionsAboveDetails  b49b52eb367f
+#1089  Packages/CraCore/Tests/CraCoreTests/WindowsSettingsSearchTests.swift::keyboardSelectionStopsAtTheEndsAndHandlesNoResults  31c8b78defbd
+#1089  Packages/CraCore/Tests/CraCoreTests/WindowsSettingsSearchTests.swift::missingAndConditionalTargetsAreRejectedBeforeRanking  40d0a328e457
+#1089  Packages/CraCore/Tests/CraCoreTests/WindowsSettingsSearchTests.swift::movedRowsAndAliasesRevealTheWindowsControl  a5609ebc2931
+#1089  Packages/CraCore/Tests/CraCoreTests/WindowsSettingsSearchTests.swift::rankingAndWindowsNamesUseTheSharedSearch  45b7ee458933
+#1089  Packages/CraCore/Tests/CraCoreTests/WindowsSettingsSearchTests.swift::unsupportedSettingsNeverBecomeResults  7e3c94ab0d5e
 #1089  Tests/Scenarios/settings-search.scenario  cf742bcde67c
 #1090  Tests/Scenarios/quit-leave-site-stay-engine.scenario  3f8b8615c4d8
 #1091  Packages/CraCore/Tests/CraCoreTests/DownloadLocationTests.swift::aFileWithoutALastFolderSavesAsBefore  e7a59359d0f1
