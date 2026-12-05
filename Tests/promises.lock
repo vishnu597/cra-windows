@@ -2338,7 +2338,7 @@
 #1002  iOS/CraUITests/PageZoomTests.swift::testAZoomedPageIsLaidOutAgainWhenTurned  9a539a81ba03
 #1002  iOS/CraUITests/PageZoomTests.swift::testZoomingOutLaysThePageOutWider  d535641d699f
 #1003  Packages/CraCore/Tests/CraCoreTests/LibrarySwipeTests.swift::swipeBetweenSpacesOffPagesNothing  6176c6d2e385
-#1003  Packages/CraCore/Tests/CraCoreTests/NewSpaceWheelPullTests.swift::disablingSidebarNavigationCancelsAnAlreadyFullPull  9152eb416415
+#1003  Packages/CraCore/Tests/CraCoreTests/NewSpaceWheelPullTests.swift::disablingSidebarNavigationCancelsAnAlreadyFullPull  974528dd01c2
 #1003  Packages/CraCore/Tests/CraCoreTests/WheelSpaceSwitchTests.swift::swipeBetweenSpacesOffStopsTheWheel  dbc5c416800c
 #1003  Packages/CraCore/Tests/CraCoreTests/WindowsSidebarWheelTests.swift::enabledSidebarKeepsPlainVerticalWheelsForScrolling  ed73fbcdbd91
 #1003  Packages/CraCore/Tests/CraCoreTests/WindowsSidebarWheelTests.swift::enabledWindowsWheelsKeepTheirDirectionAndFlickThreshold  c428625e9e9f
