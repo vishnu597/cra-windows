@@ -18,6 +18,7 @@ final class ImportDialogView {
 
     /// The browser, whether its passwords and sign-ins come too, and the extensions picked.
     var onImport: (WindowsImportSource, Bool, [ExtensionImport.Candidate]) -> Void = { _, _, _ in }
+    var onBookmarksFile: () -> Void = {}
     var onCancel: () -> Void = {}
     /// The browser's extensions, and the IDs Cra has already (left off the list).
     var extensionsOf: (WindowsImportSource) -> (candidates: [ExtensionImport.Candidate], installed: Set<String>) = { _ in ([], []) }
@@ -74,21 +75,24 @@ final class ImportDialogView {
         } else {
             content.children.append(paragraph("Each profile comes over as a Space, with its bookmarks bar pinned and its open tabs in Today. Arc’s Spaces, folders, favorites, archive and Air Traffic Control come over as they are."))
             content.children.append(credentials)
-            let list = StackPanel()
-            list.orientation = .vertical
-            list.spacing = 6
-            list.margin = Thickness(left: 0, top: 18, right: 0, bottom: 0)
-            for entry in sources {
-                let button = rowButton(entry.source, profiles: entry.profiles)
-                list.children.append(button)
-                rows.append(button)
-            }
-            let scroll = ScrollViewer()
-            scroll.maxHeight = 300
-            scroll.content = list
-            content.children.append(scroll)
         }
-        content.children.append(footer(sources.isEmpty ? "Close" : "Cancel"))
+        let list = StackPanel()
+        list.orientation = .vertical
+        list.spacing = 6
+        list.margin = Thickness(left: 0, top: 18, right: 0, bottom: 0)
+        for choice in WindowsImportChoice.offered(sources.map(\.source)) {
+            let profiles: [ChromiumProfile]
+            if case .browser(let source) = choice { profiles = sources.first { $0.source == source }?.profiles ?? [] }
+            else { profiles = [] }
+            let button = rowButton(choice, profiles: profiles)
+            list.children.append(button)
+            rows.append(button)
+        }
+        let scroll = ScrollViewer()
+        scroll.maxHeight = 300
+        scroll.content = list
+        content.children.append(scroll)
+        content.children.append(footer("Cancel"))
         return measuredHeight()
     }
 
@@ -191,11 +195,11 @@ final class ImportDialogView {
 
     // MARK: Pieces
 
-    private func rowButton(_ source: WindowsImportSource, profiles: [ChromiumProfile]) -> Button {
+    private func rowButton(_ choice: WindowsImportChoice, profiles: [ChromiumProfile]) -> Button {
         let stack = StackPanel()
         stack.orientation = .vertical
-        stack.children.append(UI.text(source.name, size: 14, color: Self.white, trimmed: false))
-        let detail = source.detail(profiles: profiles.map(\.name))
+        stack.children.append(UI.text(choice.name, size: 14, color: Self.white, trimmed: false))
+        let detail = choice.detail(profiles: profiles.map(\.name))
         let line = UI.text(detail, size: 12, color: Self.muted, trimmed: true)
         stack.children.append(line)
         let button = Button()
@@ -205,9 +209,12 @@ final class ImportDialogView {
         button.padding = Thickness(left: 14, top: 9, right: 14, bottom: 9)
         button.background = Self.row
         button.clickMode = .release
-        try? AutomationProperties.setName(button, "Import from \(source.name)")
+        try? AutomationProperties.setName(button, "Import from \(choice.name)")
         button.click.addHandler { [weak self] _, _ in
-            self?.pick(source)
+            switch choice {
+            case .browser(let source): self?.pick(source)
+            case .bookmarksFile: self?.onBookmarksFile()
+            }
         }
         return button
     }
