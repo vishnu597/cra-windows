@@ -2157,11 +2157,17 @@ final class BrowserWindow {
 
     // MARK: Keys
 
+    private var commandBarHasFront: Bool {
+        guard let commandWindow, commandWindow.isVisible else { return false }
+        return UInt(bitPattern: GetForegroundWindow()) == commandWindow.hwnd
+    }
+
     /// Shortcuts Cra keeps from the page: Windows' table with the user's own keys (Settings ▸
     /// Shortcuts, keybindings.json).
     /// A Ctrl+Alt chord that types a character on the keyboard layout (AltGr+N is ń on Polish
     /// keyboards) is left to type.
     private func handleShortcut(_ key: KeyPress) -> Bool {
+        if case .move = commandBar.routeSelectionKey(key, visible: commandBarHasFront) { return true }
         guard !WinKeyboard.typesCharacter(key),
               let chord = KeyChord(windowsVirtualKey: key.keyCode, control: key.control, shift: key.shift, alt: key.alt),
               let action = WinKeyBindings.shared.action(matching: chord) else { return false }
@@ -3750,7 +3756,11 @@ extension BrowserWindow: WebPageDelegate {
     /// handleUnhandledKey if it leaves them alone (the Mac's handleReservedKey).
     func page(_ page: WebPage, handleKey key: KeyPress) -> Bool {
         if tabSwitcher?.isOpen == true { return switcherKey(key) }
-        guard !key.isRepeat || key.keyCode == 0x09 else { return false }
+        switch commandBar.routeSelectionKey(key, visible: commandBarHasFront) {
+        case .move: return true
+        case .pass: return false
+        case .shortcuts: break
+        }
         let action = WinShortcutRouting.beforePage(key) { [weak self] action, at in self?.watchUseBoth(action, pressedAt: at) }
         guard let action else { return false }
         return perform(action.id)
