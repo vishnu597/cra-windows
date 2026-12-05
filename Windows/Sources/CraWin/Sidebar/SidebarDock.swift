@@ -224,8 +224,10 @@ extension SidebarView {
     /// (WheelSpaceSwitch, #93). The Library isn't paged to from here.
     func wheelOverSidebar(delta: Int, horizontal: Bool) -> Bool {
         let shift = GetKeyState(0x10) < 0
-        guard horizontal || shift else { return false }
-        let dx = WheelSpaceSwitch.lines(windowsDelta: delta, horizontal: horizontal)
+        let swipeOff = !store.settings.swipeBetweenSpaces
+        if swipeOff { cancelSidebarWheelNavigation() }
+        guard let dx = WheelSpaceSwitch.sidebarLines(windowsDelta: delta, horizontal: horizontal,
+                                                     shift: shift, swipeOff: swipeOff) else { return false }
         let paged = store.pagedSpaces(window: windowID).filter { !store.hidesSpaceHeader($0.id) }
         // A touchpad's sideways swipe on the last space pulls Arc's "+" out instead (#564).
         let onLast = paged.last?.id == store.focusedSpaceID(window: windowID)

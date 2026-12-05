@@ -51,9 +51,10 @@ public struct NewSpaceWheelPull: Equatable, Sendable {
     }
 
     /// The fingers lifted: whether Arc's Create a Space page comes in (the ring was full for
-    /// NewSpaceSwipe.holdBeforeLift). The "+" goes back and the pull starts over.
-    public mutating func lift() -> Bool {
-        let creates = NewSpaceSwipe.createsOnLift(fullFor: fullSince.map { lastEventTime - $0 })
+    /// NewSpaceSwipe.holdBeforeLift). The "+" goes back and the pull starts over. Recheck permission at the lift:
+    /// Settings may have disabled sidebar navigation while its quiet-wheel timer was queued (#1003).
+    public mutating func lift(allowCreation: Bool = true) -> Bool {
+        let creates = allowCreation && NewSpaceSwipe.createsOnLift(fullFor: fullSince.map { lastEventTime - $0 })
         self = Self()
         return creates
     }

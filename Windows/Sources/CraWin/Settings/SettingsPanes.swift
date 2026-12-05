@@ -491,6 +491,14 @@ enum SettingsPanes {
                           detail: "Closing the last window keeps Cra running behind its icon by the clock, so a window or Little Window opens at once. Quit Cra from the icon’s menu.",
                           \.keepInMenuBar, store: store, palette: palette, syncs: &syncs),
         ], palette: palette))
+        let sidebar = header("Sidebar", palette: palette)
+        sidebar.margin = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 20, right: 0, bottom: 8)
+        stack.children.append(sidebar)
+        stack.children.append(card([
+            settingSwitch("Swipe between spaces in the sidebar",
+                          detail: "A sideways swipe or wheel, or Shift + wheel, switches spaces. Turn this off to keep those gestures from switching spaces. Space icons, keyboard shortcuts and mouse back/forward buttons still work.",
+                          \.swipeBetweenSpaces, store: store, palette: palette, syncs: &syncs),
+        ], palette: palette))
         // Arc's Advanced tile: the video of a tab left goes on playing in Picture in Picture.
         let media = header("Media", palette: palette)
         media.margin = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 20, right: 0, bottom: 8)

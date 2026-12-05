@@ -245,6 +245,8 @@ final class SidebarView {
 
     /// Draws the focused space. Everything it reads from the store is what a change redraws.
     func build() {
+        // Observe the switch so disabling it cancels a pending "+" pull in every sidebar at once (#1003).
+        if !store.settings.swipeBetweenSpaces { cancelSidebarWheelNavigation() }
         let space = store.focusedSpace(window: windowID)
         // An Auto theme shows its light or dark half by View ▸ Appearance (WinAppearance.forcedDark,
         // set from this setting): reading it here redraws the sidebar when it changes.
