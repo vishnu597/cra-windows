@@ -117,6 +117,17 @@ built release app with a test profile. Note anything that fails in the release's
 
 ### Sidebar, tabs and the command bar
 
+- **Windows command-bar navigation (#1102, [Windows PR #189](https://github.com/vishnu597/cra-windows/pull/189)):**
+  with an isolated `CRA_DATA_DIR`, open Ctrl+T and type a query with several rows. Ctrl+J twice then
+  Ctrl+K selects rows 1, 2, 1, with each row's address previewed; at either end the selection wraps
+  as the arrows do. Hold Ctrl+J and Ctrl+K: every repeated press moves one row, and Downloads never
+  opens. Repeat in Ctrl+L and in a scoped search; Return, Tab and Escape still do what they did.
+  Plain j/k type; Ctrl+Shift, Ctrl+Alt (AltGr) and Ctrl+Win combinations do not move the row, and
+  Ctrl+A still selects text. Close the bar: Ctrl+J opens Downloads; Ctrl+N/P retain New Window/Print
+  outside it, and are never row-navigation aliases. Open two windows, move focus between them,
+  click the page to dismiss the bar and switch to another app: only the foreground open bar takes
+  navigation, including just before the deactivation poll hides it. The shared routing tests pin
+  the decision; real held-key, TextBox, CEF and foreground-window delivery need this native check.
 - **Discussions #637:** with Settings ▸ Tabs ▸ Tab height at 28 pt and Text size at 11 and at 14, a busy sidebar (favorites,
   pinned folders, a split, a tab playing sound, developer-mode rows with their host line) looks tidy: titles, favicons, the
   close button and the speaker are centred and not clipped, and dragging either slider changes every open window at once.

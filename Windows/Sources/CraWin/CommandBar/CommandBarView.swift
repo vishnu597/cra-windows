@@ -247,10 +247,29 @@ final class CommandBarView {
 
     // MARK: Keys
 
+    /// The field's keys and any page/sidebar press that arrived while the bar has the front
+    /// take the same route. Navigation repeats too, before the app shortcut repeat guard.
+    func routeSelectionKey(_ key: KeyPress, visible: Bool) -> CommandBarSelectionKeys.WindowsRoute {
+        var modifiers: KeyChord.Modifiers = []
+        if key.control { modifiers.insert(.control) }
+        if key.shift { modifiers.insert(.shift) }
+        if key.alt { modifiers.insert(.option) }
+        if GetKeyState(0x5B) < 0 || GetKeyState(0x5C) < 0 { modifiers.insert(.command) }
+        let route = CommandBarSelectionKeys.route(windowsVirtualKey: key.keyCode, modifiers: modifiers,
+                                                 visible: visible && isOpen, isRepeat: key.isRepeat)
+        if case .move(let step) = route { moveSelection(by: step) }
+        return route
+    }
+
     private func keyDown(_ args: KeyRoutedEventArgs) {
         let vk = Int32(truncatingIfNeeded: args.key.rawValue)
         let control = GetKeyState(0x11) < 0
         let alt = GetKeyState(0x12) < 0
+        let key = KeyPress(keyCode: vk, control: control, shift: GetKeyState(0x10) < 0, alt: alt)
+        if case .move = routeSelectionKey(key, visible: true) {
+            args.handled = true
+            return
+        }
         switch vk {
         case 0x28: moveSelection(by: 1)  // Down
         case 0x26: moveSelection(by: -1)  // Up
