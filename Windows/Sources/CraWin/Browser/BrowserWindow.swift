@@ -2686,6 +2686,10 @@ final class BrowserWindow {
         importDialog.onImport = { [weak self] source, credentials, extensions in
             self?.runImport(source, credentials: credentials, extensions: extensions)
         }
+        importDialog.onBookmarksFile = { [weak self] in
+            guard let self else { return }
+            self.showImportOutcome(self.importBookmarksFile(owner: self.importWindow?.hwnd ?? self.hwnd))
+        }
         importDialog.onCancel = { [weak self] in self?.hideImportDialog() }
         importDialog.extensionsOf = { [weak self] source in self?.importableExtensions(source) ?? ([], []) }
         importDialog.onHeightChange = { [weak self] height in
@@ -2719,7 +2723,13 @@ final class BrowserWindow {
     /// over, as the Mac's progress step does. With nothing but the sidebar it used to close and
     /// leave a toast, which went unseen (PR #43's PC test saw no result at all).
     private func runImport(_ source: WindowsImportSource, credentials: Bool, extensions: [ExtensionImport.Candidate] = []) {
-        switch importData(source, credentials: credentials, extensions: extensions) {
+        showImportOutcome(importData(source, credentials: credentials, extensions: extensions))
+    }
+
+    private func showImportOutcome(_ outcome: OnboardingView.ImportOutcome) {
+        switch outcome {
+        case .cancelled:
+            importDialog.focus()
         case .failed(let error):
             hideImportDialog()
             showToast(error)
@@ -2742,11 +2752,10 @@ final class BrowserWindow {
         var profiles = ImportProfileMap()
         do {
             let plan = try source.plan(in: folders, sqlite: SQLiteSnapshot.reader())
-            let result = store.apply(plan, includeArchive: true, includeSettings: source.kind == .arc, favicons: Favicons.folder)
+            let result = applyImportPlan(plan, includeArchive: true, includeSettings: source.kind == .arc)
             if let userData = source.userData(in: folders) {
                 store.importTypedHistory(userData: userData, sources: result.historySources, dispatcher: dispatcher)
             }
-            if let first = result.spaceIDs.first { store.focusSpace(first, window: windowID) }
             summary = result.summary(from: source.name)
             profiles = result.profiles
         } catch {
@@ -2773,6 +2782,26 @@ final class BrowserWindow {
         if let userData = source.userData(in: folders) { ExtensionPins.shared.seedImport(userData: userData, map: profiles) }
         let details = [report.summary(from: source.name), ExtensionImport.summary(imported: copied, failed: failed)].compactMap { $0 }
         return .done(summary: summary, credentials: details.isEmpty ? nil : details.joined(separator: " "))
+    }
+
+    /// A successful file read uses the same apply/focus path as profile import. Cancel and
+    /// invalid files never apply a plan, create a space or report success.
+    private func importBookmarksFile(owner: UInt) -> OnboardingView.ImportOutcome {
+        do {
+            guard let plan = try BookmarksFileImport.readSelection(WinShell.pickBookmarksFile(owner: owner)) else { return .cancelled }
+            let result = applyImportPlan(plan, includeArchive: false, includeSettings: false)
+            let skipped = result.report[.tabs].skipped.count
+            let detail = skipped == 0 ? nil : "\(skipped) bookmark\(skipped == 1 ? " was" : "s were") left out."
+            return .done(summary: result.summary(from: plan.source), credentials: detail)
+        } catch {
+            return .failed((error as? LocalizedError)?.errorDescription ?? "Could not import the bookmarks file.")
+        }
+    }
+
+    private func applyImportPlan(_ plan: ImportPlan, includeArchive: Bool, includeSettings: Bool) -> SidebarStore.ImportResult {
+        let result = store.apply(plan, includeArchive: includeArchive, includeSettings: includeSettings, favicons: Favicons.folder)
+        if let first = result.spaceIDs.first { store.focusSpace(first, window: windowID) }
+        return result
     }
 
     /// The browser's extensions, and the IDs Cra has already, for the import's extensions page.
@@ -2807,6 +2836,15 @@ final class BrowserWindow {
             let outcome = self.importData(source, credentials: credentials, extensions: extensions)
             // Showing the imported space brings this window forward; the card takes the
             // keyboard back so Return still presses Continue (PR #38's PC test).
+            _ = try? self.dispatcher.tryEnqueue { [weak self] in
+                guard let self, let window = self.onboardingWindow, window.isVisible else { return }
+                window.show { [weak self] in self?.onboarding?.focus() }
+            }
+            return outcome
+        }
+        view.importBookmarksFile = { [weak self] in
+            guard let self else { return .cancelled }
+            let outcome = self.importBookmarksFile(owner: self.onboardingWindow?.hwnd ?? self.hwnd)
             _ = try? self.dispatcher.tryEnqueue { [weak self] in
                 guard let self, let window = self.onboardingWindow, window.isVisible else { return }
                 window.show { [weak self] in self?.onboarding?.focus() }

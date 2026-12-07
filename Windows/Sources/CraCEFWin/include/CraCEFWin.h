@@ -184,6 +184,8 @@ int cra_popup_menu(uintptr_t owner, const char *const *titles, size_t count);
 int cra_pick_folder_dialog(uintptr_t owner, const char *title, char *out, size_t capacity);
 /// The same for one existing file (Settings ▸ Privacy ▸ Block lists ▸ Choose File…).
 int cra_pick_file_dialog(uintptr_t owner, const char *title, char *out, size_t capacity);
+/// One existing file matching a named shell filter (for example "*.html;*.htm"). Modal.
+int cra_pick_file_dialog_filtered(uintptr_t owner, const char *title, const char *filter_name, const char *extensions, char *out, size_t capacity);
 /// The file itself on the clipboard, as Explorer's Copy puts it (CF_HDROP): it pastes into
 /// Explorer, Mail or a chat. 1 when it's there.
 int cra_clipboard_set_file(const char *path);

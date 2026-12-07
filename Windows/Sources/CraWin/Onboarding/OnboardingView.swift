@@ -26,11 +26,13 @@ final class OnboardingView {
     enum ImportOutcome {
         case done(summary: String, credentials: String?)
         case failed(String)
+        case cancelled
     }
 
     // Wired by the browser window.
     /// The import: the browser, whether its passwords and sign-ins come, and the extensions picked.
     var importData: (WindowsImportSource, Bool, [ExtensionImport.Candidate]) -> ImportOutcome = { _, _, _ in .failed("") }
+    var importBookmarksFile: () -> ImportOutcome = { .cancelled }
     /// The browser's extensions, and the IDs Cra has already (left off the list).
     var extensionsOf: (WindowsImportSource) -> (candidates: [ExtensionImport.Candidate], installed: Set<String>) = { _ in ([], []) }
     /// Most visited sites from `source` (nil: any browser on this PC), as candidates and the ones
@@ -203,20 +205,23 @@ final class OnboardingView {
             return
         }
         if let choice = extensionChoice { return showExtensions(choice) }
-        guard !sources.isEmpty else {
-            body.children.append(paragraph("Cra didn’t find \(WindowsImportSource.names) data on this PC. You can import later from Settings ▸ General."))
-            setButtons(primary: "Continue", back: true) { [weak self] in self?.advance() }
-            return
+        if sources.isEmpty {
+            body.children.append(paragraph("Cra didn’t find \(WindowsImportSource.names) data on this PC. You can choose a bookmarks HTML file instead."))
         }
-        body.children.append(paragraph("Pick a browser: each profile comes over as a Space, with its bookmarks bar pinned and its open tabs in Today. Arc’s Spaces, favorites and archive come over as they are."))
-        let credentials = checkbox("Passwords and sign-ins", on: wantsCredentials) { [weak self] in self?.wantsCredentials = $0 }
-        credentials.margin = Thickness(left: 0, top: 14, right: 0, bottom: 0)
-        body.children.append(credentials)
+        body.children.append(paragraph("Pick a browser or choose a bookmarks HTML file. Each profile comes over as a Space, with its bookmarks bar pinned and its open tabs in Today. Arc’s Spaces, favorites and archive come over as they are."))
+        if !sources.isEmpty {
+            let credentials = checkbox("Passwords and sign-ins", on: wantsCredentials) { [weak self] in self?.wantsCredentials = $0 }
+            credentials.margin = Thickness(left: 0, top: 14, right: 0, bottom: 0)
+            body.children.append(credentials)
+        }
         let list = StackPanel()
         list.orientation = .vertical
         list.spacing = 6
-        for entry in sources {
-            let button = sourceButton(entry)
+        for choice in WindowsImportChoice.offered(sources.map(\.source)) {
+            let profiles: [ChromiumProfile]
+            if case .browser(let source) = choice { profiles = sources.first { $0.source == source }?.profiles ?? [] }
+            else { profiles = [] }
+            let button = sourceButton(choice, profiles: profiles)
             list.children.append(button)
             controls.append(button)
         }
@@ -228,11 +233,11 @@ final class OnboardingView {
         setButtons(primary: "Skip", back: true) { [weak self] in self?.advance() }
     }
 
-    private func sourceButton(_ entry: Source) -> Button {
+    private func sourceButton(_ choice: WindowsImportChoice, profiles: [ChromiumProfile]) -> Button {
         let stack = StackPanel()
         stack.orientation = .vertical
-        stack.children.append(UI.text(entry.source.name, size: 14, color: Self.white, trimmed: false))
-        let detail = entry.source.detail(profiles: entry.profiles.map(\.name))
+        stack.children.append(UI.text(choice.name, size: 14, color: Self.white, trimmed: false))
+        let detail = choice.detail(profiles: profiles.map(\.name))
         stack.children.append(UI.text(detail, size: 12, color: Self.muted, trimmed: true))
         let button = Button()
         button.content = stack
@@ -241,8 +246,14 @@ final class OnboardingView {
         button.padding = Thickness(left: 14, top: 9, right: 14, bottom: 9)
         button.background = Self.row
         button.clickMode = .release
-        try? AutomationProperties.setName(button, "Import from \(entry.source.name)")
-        button.click.addHandler { [weak self] _, _ in self?.pick(entry.source) }
+        try? AutomationProperties.setName(button, "Import from \(choice.name)")
+        button.click.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            switch choice {
+            case .browser(let source): self.pick(source)
+            case .bookmarksFile: self.showImportOutcome(self.importBookmarksFile())
+            }
+        }
         return button
     }
 
@@ -288,12 +299,18 @@ final class OnboardingView {
     }
 
     private func runImport(_ source: WindowsImportSource, extensions: [ExtensionImport.Candidate]) {
-        switch importData(source, wantsCredentials, extensions) {
+        let outcome = importData(source, wantsCredentials, extensions)
+        if case .done = outcome { imported = source }
+        showImportOutcome(outcome)
+    }
+
+    private func showImportOutcome(_ outcome: ImportOutcome) {
+        switch outcome {
+        case .cancelled: return
         case .done(let summary, let words):
-            imported = source
             importResult = [summary] + (words.map { [$0] } ?? [])
         case .failed(let error):
-            importResult = [error.isEmpty ? "Cra couldn’t import from \(source.name)." : error]
+            importResult = [error.isEmpty ? "Cra couldn’t import the selected data." : error]
         }
         show(.importData)
     }
