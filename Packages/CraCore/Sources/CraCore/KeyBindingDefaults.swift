@@ -48,6 +48,11 @@ public enum KeyBindingDefaults {
             // Discussion #470 (not in Arc): the page in front as an app of its own, with a window and a Dock icon.
             KeyAction(id: "installApp", name: "Install Page as App…", section: .file, shortcuts: [],
                       triggers: ["install app", "add to dock", "web app", "create shortcut"]),
+            // Cra's own (Max ▸ Notify Me, after Safari's): Cra checks the page on a schedule and says when what you described
+            // shows up. No menu item (Arc's File menu is pinned, #279): the command bar and a tab's menu offer it, only
+            // while that setting is on and the page can be watched (PageWatchCommand).
+            KeyAction(id: "notifyMe", name: "Notify Me When This Page Changes…", section: .none, shortcuts: [],
+                      triggers: ["notify", "watch", "monitor", "alert", "track page"], symbol: "bell.badge"),
             KeyAction(id: "print", name: "Print", section: .file, shortcuts: [KeyChord("p", cmd)]),
             // Edit
             KeyAction(id: "copyURL", name: "Copy URL", section: .edit, shortcuts: [KeyChord("c", cmdShift)], triggers: ["copy link"]),
@@ -76,6 +81,10 @@ public enum KeyBindingDefaults {
                       triggers: ["switch dark mode", "dark mode", "night mode", "dark websites"], symbol: "moon.stars.fill"),
             // Arc: View ▸ Collapse Pinned Tabs / Expand Pinned Tabs.
             KeyAction(id: "collapsePinned", name: "Collapse Pinned Tabs", section: .view, shortcuts: [], triggers: ["collapse pinned", "expand pinned"]),
+            // Not in Arc (#1202, Victor's call; Arc Search's Reader on the iPhone): the page's article alone, over the page.
+            // ⌥⌘R, R for Reader: free in Cra and in Arc; ⇧⌘R is Force Refresh, as in Arc.
+            KeyAction(id: "readerMode", name: "Show Reader", section: .view, shortcuts: [KeyChord("r", cmdOpt)],
+                      triggers: ["reader", "reader mode", "reading mode", "reader view", "article", "read"], symbol: "doc.plaintext"),
             KeyAction(id: "stop", name: "Stop Loading", section: .view, shortcuts: [KeyChord(".", cmd)], inCommandBar: false),
             KeyAction(id: "reload", name: "Refresh the Page", section: .view, shortcuts: [KeyChord("r", cmd)], triggers: ["refresh", "reload"]),
             KeyAction(id: "hardReload", name: "Force Refresh the Page", section: .view, shortcuts: [KeyChord("r", cmdShift)]),
@@ -151,6 +160,9 @@ public enum KeyBindingDefaults {
             KeyAction(id: "duplicateTab", name: "Duplicate Tab", section: .tabs, shortcuts: [], triggers: ["duplicate"]),
             KeyAction(id: "resetTab", name: "Reset Pinned Tab", section: .tabs, shortcuts: [], triggers: ["reset", "home"]),
             KeyAction(id: "muteTab", name: "Mute / Unmute Tab", section: .tabs, shortcuts: [], triggers: ["mute"]),
+            // Not in Arc (Zen's Unload Tab; asked on X, Victor 5 Dec 2026): the open tab's page closes now (TabUnload).
+            KeyAction(id: "unloadTab", name: "Unload Tab", section: .none, shortcuts: [],
+                      triggers: ["unload", "sleep", "free memory", "discard"], symbol: "moon.zzz"),
             // Not in Arc (#438): pauses what plays in every loaded page; also AppleScript's `pause media`.
             KeyAction(id: "pauseAllMedia", name: "Pause All Media", section: .none, shortcuts: [],
                       triggers: ["pause", "pause all", "stop music", "stop video", "media", "silence"], symbol: "pause.fill"),
@@ -513,6 +525,9 @@ public enum ShortcutDescriptions {
         "capturePage": "Take a screenshot of the page.",
         "print": "Print the page.",
         "installApp": "Make the page an app of its own, with its own window and Dock icon.",
+        "notifyMe": "Have Cra check the page now and then, and tell you when what you described shows up.",
+        "readerMode": "Show the page’s article alone as clean text, or go back to the page.",
+        "unloadTab": "Close the open tab’s page to free memory. The tab stays, and loads again when you open it.",
         "copyURL": "Copy the page’s URL.",
         "copyURLMarkdown": "Copy the page’s title and URL as a Markdown link.",
         "pasteAndGo": "Open the copied link as a new tab, or search the copied text. In a text field it just pastes.",

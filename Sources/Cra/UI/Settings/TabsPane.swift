@@ -30,6 +30,12 @@ struct TabsPane: View {
                 SettingsToggleRow("Edit the address in place",
                                   detail: "Clicking the address, at the top of the sidebar or in the toolbar, lets you edit it right there instead of opening the command bar. \(KeyBindingRegistry.shared.action("editURL")?.primary?.display ?? "⌘L") still opens the command bar.",
                                   isOn: $store.settings.editAddressInPlace)
+                SettingsCardDivider()
+                // Not in Arc (Zen's and Chrome's address bar; asked on X, Victor 5 Dec 2026): Arc opens the centred bar
+                // from the toolbar's address on ordinary sites (ToolbarAddressPanel).
+                SettingsToggleRow("Show suggestions under the toolbar’s address",
+                                  detail: "With the toolbar on, clicking its address or pressing \(KeyBindingRegistry.shared.action("editURL")?.primary?.display ?? "⌘L") edits the address right where it is, with suggestions dropping down under it. Off, as in Arc, the command bar opens in the middle of the window.",
+                                  isOn: $store.settings.suggestionsUnderToolbarAddress)
             }
             .padding(.top, 12)
 
@@ -64,8 +70,13 @@ struct TabsPane: View {
                 SettingsCardDivider()
                 // GitHub #971, not in Arc (Dia has it): open folders on cards (SidebarFolderCards).
                 SettingsSwitchRow("Open folders on cards",
-                                  detail: "An open folder and its tabs sit on a rounded card, as in Dia, so you can see where the folder ends. A folder open inside it gets a card of its own. A Tidy Tabs group sits on a card too, and opens and closes as a folder does. A folder’s or group’s name has a chevron after it, and a closed one is a plain row.",
+                                  detail: "An open folder and its tabs sit on a rounded card, as in Dia, so you can see where the folder ends. A folder open inside it gets a card of its own. A Tidy Tabs group sits on a card too, and opens and closes as a folder does. A folder’s or group’s name has a chevron after it, and a closed one is a plain row. A folder or group takes one of eight colors, or a color of its own, from the top of its menu.",
                                   isOn: $store.settings.folderCards) { SettingsArt.folderCards }
+                SettingsCardDivider()
+                // Discussion #1031, not in Arc: Arc keeps only the open tab of a closed folder in sight (FolderPeek.shown).
+                SettingsSwitchRow("Show loaded tabs in closed folders",
+                                  detail: "A closed folder or Tidy Tabs group keeps every tab whose page is loaded in sight under it, not only the tab you’re on. A tab put to sleep to free memory goes back inside. Off, as in Arc, a closed folder shows only the tab you’re on.",
+                                  isOn: $store.settings.showLoadedTabsInClosedFolders) { SettingsArt.loadedTabsInClosedFolders }
                 SettingsCardDivider()
                 SettingsSwitchRow("Colorful favorite outline",
                                   detail: "The open favorite’s rim follows every color in its logo, around the tile, instead of its main color.",
@@ -163,6 +174,16 @@ struct TabsPane: View {
                 SettingsToggleRow("Fade pinned tabs that aren’t loaded",
                                   detail: "A pinned tab whose page isn’t open, because it hasn’t loaded since you opened Cra or was put to sleep to free memory, shows its icon and name faded. It loads when you open it. Off, as in Arc, every pinned tab looks the same.",
                                   isOn: $store.settings.fadeUnloadedPinnedTabs)
+                SettingsCardDivider()
+                // Not in Arc (asked on X, Victor 5 Dec 2026): the same fade for Today's tabs (UnloadedTabFade).
+                SettingsToggleRow("Fade Today tabs that aren’t loaded",
+                                  detail: "A tab in Today whose page isn’t open, because it hasn’t loaded since you opened Cra or was put to sleep to free memory, shows its icon and name faded. It loads when you open it. Off, as in Arc, every tab in Today looks the same.",
+                                  isOn: $store.settings.fadeUnloadedTodayTabs)
+                SettingsCardDivider()
+                // Not in Arc (Zen's; asked on X, Victor 5 Dec 2026): Arc keeps each pinned tab where it was (PinnedLaunchReset).
+                SettingsToggleRow("Reset pinned tabs when Cra opens",
+                                  detail: "Every pinned tab and Favorite starts on its pinned page each time you open Cra, wherever you had browsed to in it. Off, as in Arc, each opens on the page you left it on.",
+                                  isOn: $store.settings.resetPinnedTabsOnLaunch)
             }
 
             SettingsHeader("Memory").padding(.top, 20)

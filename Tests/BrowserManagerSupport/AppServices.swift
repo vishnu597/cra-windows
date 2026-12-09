@@ -155,23 +155,35 @@ enum LinkTabPlacement { typealias Slot = SidebarStore.LinkSlot }
     /// Settings ▸ Links ▸ "Group links you ⌘-click" (#999) is off in these tests: no link is grouped.
     func linkGroupSlot(for source: UUID) -> LinkSlot? { nil }
     func linkOpenedUngrouped(_ tab: UUID, from source: UUID) {}
+    /// Settings ▸ Links ▸ "⌥⇧-click opens tab in group": the clicks asked about, in order, each answered with
+    /// `groupLinkClick` (nil: the click stays a Shift-click); CraCore's GroupLinkClickTests pin the rule.
+    var groupLinkClickRequests: [(url: String, source: UUID, clickModifiers: UInt, clickAge: TimeInterval)] = []
+    var groupLinkClick: LinkSlot?
+    func groupLinkClickSlot(_ url: String, from source: UUID, clickModifiers: UInt, clickAge: TimeInterval) -> LinkSlot? {
+        groupLinkClickRequests.append((url, source, clickModifiers, clickAge))
+        return groupLinkClick
+    }
 
     func linkTabSlot(below source: UUID, afterEarlierLinks: Bool) -> LinkSlot? {
         linkSlotRequests.append((source, afterEarlierLinks))
         return linkSlot
     }
-    /// The Tidy Tabs group slot (LinkTabPlacement.inTabGroup): the sources asked for, in order, each answered
-    /// with `tabGroupSlot` (nil: the source isn't in a group).
+    /// The Tidy Tabs group slot (LinkTabPlacement.inTabGroup), or on cards where new tabs go in any group (inGroup): the sources
+    /// asked for, in order, each answered with `tabGroupSlot` (nil: the source isn't in a group).
     var tabGroupSlotRequests: [UUID] = []
     var tabGroupSlot: LinkSlot?
     func linkTabGroupSlot(for source: UUID) -> LinkSlot? {
         tabGroupSlotRequests.append(source)
         return tabGroupSlot
     }
-    func updateTab(_ id: UUID, url: String? = nil, title: String? = nil) {
+    /// The error page's title a tab's row shows while it shows one (SidebarItem.errorPageTitle), never saved.
+    var errorPageTitles: [UUID: String] = [:]
+    func updateTab(_ id: UUID, url: String? = nil, title: String? = nil, errorPage: Bool = false) {
         if let url { items[id]?.tab?.url = url }
-        if let title { items[id]?.tab?.savedTitle = title }
+        guard let title else { return }
+        if errorPage { errorPageTitles[id] = title } else { errorPageTitles[id] = nil; items[id]?.tab?.savedTitle = title }
     }
+    func endErrorPage(_ id: UUID) { errorPageTitles[id] = nil }
     func setThemeColor(_ id: UUID, _ hex: String) { items[id]?.tab?.themeColor = hex }
     func setFaviconKey(_ id: UUID, _ key: String) { items[id]?.tab?.faviconKey = key }
     /// The URLs a finished load counted as visits, in order.

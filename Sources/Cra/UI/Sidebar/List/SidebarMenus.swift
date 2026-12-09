@@ -68,9 +68,11 @@ enum SidebarMenus {
 
     // MARK: Tab groups
 
-    /// Arc's Tab Group Context Menu: one item, "Remove header" (the tabs stay, loose).
+    /// Arc's Tab Group Context Menu: one item, "Remove header" (the tabs stay, loose). On Open folders on cards, Dia's
+    /// color swatches above it (colorRow).
     static func tabGroup(_ id: UUID, list: SpaceListView) -> NSMenu {
         let menu = menu()
+        if let item = list.store.item(id) { colorRow(menu, item, list: list) }
         add(menu, "Remove header") { list.store.removeGroupHeader(id) }
         return menu
     }
@@ -107,6 +109,10 @@ enum SidebarMenus {
         muteItem(menu, id, tab, ui: ui, store: store, actions: actions)
         // Not in Arc's tab menu (View ▸ Cast there): Cra's, on Victor's call after an X DM (22 Nov 2026).
         if web != nil { add(menu, action: "cast", "Cast…") { actions.performAction("castTab:\(id.uuidString)") } }
+        // Cra's own (Max ▸ Notify Me): for this row's page, which is not always the open one.
+        if PageWatchCommand.offered(url: tab.url, incognito: store.isIncognito(item: id)) {
+            add(menu, action: PageWatchCommand.id, "Notify Me When This Page Changes…") { actions.performAction("notifyMe:\(id.uuidString)") }
+        }
         if open, web?.host != nil { add(menu, "Customize Page…") { actions.performAction("newBoost") } }
         menu.addItem(.separator())
         // Arc: "Add Split View" on the open tab, "Open in Split View" on any other.
@@ -119,6 +125,10 @@ enum SidebarMenus {
         moveToItems(menu, [id], list: list)
         moveToFolderItems(menu, id, list: list)
         menu.addItem(.separator())
+        // Not in Arc (Zen's Unload Tab; asked on X, Victor 5 Dec 2026): dimmed while the tab has no live page (TabUnload).
+        add(menu, action: "unloadTab", "Unload Tab", enabled: TabUnload.isEnabled(awake: ui.awakeTabIDs.contains(id))) {
+            actions.performAction("unloadTab:\(id.uuidString)")
+        }
         if m.pinned {
             // Arc's Remove Pin archives the tab (StorableArchiveItems, reason manual).
             add(menu, "Remove Pin") { store.archiveTab(id, reason: .manual) }
@@ -303,10 +313,28 @@ enum SidebarMenus {
         }
     }
 
+    /// Open folders on cards: Dia's 8 color swatches at the top of a group's menu, then the ring for a color of its own,
+    /// a separator under them. The color the group draws is ringed, its own or the one it inherits (GroupColorSwatches);
+    /// a pick saves it as the group's own, in a group inside a group too, as Dia allows, and a second click on its own
+    /// color removes it (GroupColor.clicked). The ring opens the picker beside the group (showGroupColorPicker). With
+    /// cards off the menu has no swatches, as Arc's.
+    private static func colorRow(_ menu: NSMenu, _ item: SidebarItem, list: SpaceListView) {
+        let store = list.store, id = item.id
+        guard store.settings.folderCards else { return }
+        let row = NSMenuItem(title: "Color", action: nil, keyEquivalent: "")
+        row.view = GroupColorSwatches(current: GroupColor.drawn(id, cards: true, item: { store.item($0) }), own: item.groupColor,
+                                      pick: { store.setGroupColor(GroupColor.clicked($0, own: store.item(id)?.groupColor), for: id) },
+                                      custom: { [weak list] in list?.showGroupColorPicker(id) })
+        menu.addItem(row)
+        menu.addItem(.separator())
+    }
+
+    /// Arc's folder menu. On Open folders on cards, Dia's color swatches above it (colorRow).
     static func folder(_ item: SidebarItem, list: SpaceListView) -> NSMenu {
         let store = list.store, ui = list.ui
         let id = item.id
         let menu = menu()
+        colorRow(menu, item, list: list)
         add(menu, "Change Icon…") { list.showFolderIconPicker(id) }
         add(menu, "Rename…") { ui.renamingID = id }
         add(menu, "New Folder Inside") {
@@ -333,13 +361,15 @@ enum SidebarMenus {
         return menu
     }
 
-    /// The live folder's menu (Arc: SidebarMenu+ListContextMenu liveFolderContextMenu).
+    /// The live folder's menu (Arc: SidebarMenu+ListContextMenu liveFolderContextMenu). On Open folders on cards, Dia's
+    /// color swatches above it (colorRow).
     static func liveFolder(_ item: SidebarItem, list: SpaceListView) -> NSMenu {
         let store = list.store, ui = list.ui, actions = list.actions
         let manager = LiveFolderManager.shared
         let id = item.id
         let live = item.liveFolder ?? LiveFolderData()
         let menu = menu()
+        colorRow(menu, item, list: list)
         let entry = LiveFolderPluginStore.shared.entry(for: live)
         let requests = submenu(menu, entry?.presentation.menuTitle ?? item.title ?? "Live Folder", image: entry?.icon)
         note(requests, manager.refreshing.contains(id) ? "Updating…" : LiveFolderText.lastUpdate(live))
