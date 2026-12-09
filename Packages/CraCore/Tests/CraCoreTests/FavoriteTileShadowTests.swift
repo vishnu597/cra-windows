@@ -21,6 +21,7 @@ struct FavoriteTileShadowTests {
         #expect(FavoriteTileShadow.arc(selected: false) == nil)
     }
 
+    #if canImport(CoreGraphics)
     @Test(.bug("https://github.com/VictorKildahl/cra/issues/1237"))
     func theShadowNeverShowsUnderTheTile() {
         // The open tile's fill is translucent: a shadow under it greyed the fill (#F9F9F9 drew as #EDEDED).
@@ -37,4 +38,5 @@ struct FavoriteTileShadowTests {
         // Far enough out for the whole blur (2 pt radius, 1 pt down).
         #expect(area.contains(CGPoint(x: 76, y: 47 + 10), using: .evenOdd))
     }
+    #endif
 }

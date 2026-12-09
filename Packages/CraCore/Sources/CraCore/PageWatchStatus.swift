@@ -53,10 +53,24 @@ public enum PageWatchStatus {
     /// "just now", "5 minutes ago", "yesterday". English whatever the Mac's language, like the rest of Cra's wording.
     static func age(_ date: Date, now: Date) -> String {
         if now.timeIntervalSince(date) < 60 { return "just now" }
+        #if canImport(Darwin)
         let f = RelativeDateTimeFormatter()
         f.locale = Locale(identifier: "en_US")
         f.unitsStyle = .full
         f.dateTimeStyle = .named
         return f.localizedString(for: date, relativeTo: now)
+        #else
+        // swift-corelibs-foundation has no RelativeDateTimeFormatter (Linux, Windows): its English, written out.
+        let seconds = Int(now.timeIntervalSince(date))
+        func ago(_ n: Int, _ unit: String) -> String { n == 1 ? "1 \(unit) ago" : "\(n) \(unit)s ago" }
+        if seconds < 3_600 { return ago(seconds / 60, "minute") }
+        if seconds < 86_400 { return ago(seconds / 3_600, "hour") }
+        let days = seconds / 86_400
+        if days == 1 { return "yesterday" }
+        if days < 7 { return ago(days, "day") }
+        if days < 30 { return ago(days / 7, "week") }
+        if days < 365 { return ago(days / 30, "month") }
+        return ago(days / 365, "year")
+        #endif
     }
 }
