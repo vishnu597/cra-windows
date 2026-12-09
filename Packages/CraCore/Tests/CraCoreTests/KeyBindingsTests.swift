@@ -49,8 +49,8 @@ struct KeyBindingsTests {
         #expect(mac["newWindow"]?.inCommandBar == false)
         #expect(mac["recentTabAllSpaces"]?.shortcuts == [Self.chord(KeyChord.tab, [.control, .option])])
         #expect(mac["pauseAllMedia"]?.shortcuts == [])
-        // 116 built-in commands, four split-pane actions and 27 numbered tab/space actions.
-        #expect(KeyBindingDefaults.mac.count == 116 + 4 + 27)
+        // 117 built-in commands, four split-pane actions and 27 numbered tab/space actions.
+        #expect(KeyBindingDefaults.mac.count == 117 + 4 + 27)
     }
 
     /// Windows' table names only actions the Mac has, in the Mac's order, and its keys don't
