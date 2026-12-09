@@ -697,7 +697,7 @@ public struct MCPConsoleLog {
     }
 
     fileprivate static func nonEmpty(_ raw: Any?) -> String? { (raw as? String).flatMap { $0.isEmpty ? nil : $0 } }
-    private static func isBool(_ n: NSNumber) -> Bool { CFGetTypeID(n) == CFBooleanGetTypeID() }
+    private static func isBool(_ n: NSNumber) -> Bool { JSONNumber.isBoolean(n) }
     fileprivate static func boolValue(_ raw: Any?) -> Bool? { (raw as? NSNumber).flatMap { isBool($0) ? $0.boolValue : nil } }
     fileprivate static func intValue(_ raw: Any?) -> Int? {
         guard let n = raw as? NSNumber, !isBool(n) else { return nil }

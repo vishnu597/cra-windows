@@ -112,7 +112,7 @@ public enum PageWatchStructured {
         let text: String
         switch value {
         // JSON's true and false are NSNumbers too.
-        case let number as NSNumber where CFGetTypeID(number) != CFBooleanGetTypeID(): text = number.stringValue
+        case let number as NSNumber where !JSONNumber.isBoolean(number): text = number.stringValue
         case let string as String: text = PageWatch.oneLine(string)
         default: return nil
         }

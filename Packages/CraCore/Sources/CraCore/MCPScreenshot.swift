@@ -1,4 +1,3 @@
-import CoreFoundation
 #if canImport(CoreGraphics)
 import CoreGraphics
 #endif
@@ -342,7 +341,7 @@ public enum MCPScreenshot {
 
     private static func boolFlag(_ value: Any?) -> Bool? {
         guard let value else { return nil }
-        guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
+        guard let number = value as? NSNumber, JSONNumber.isBoolean(number) else { return nil }
         return number.boolValue
     }
 
