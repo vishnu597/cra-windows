@@ -129,6 +129,12 @@ public final class SuggestionEngine {
     /// tabs, history and commands don't fill, so the bar keeps its height while you type.
     /// More rows than that scroll behind them (CommandBarRowWindow, #805).
     public static let maxRows = CommandBarRowWindow.visibleRows
+    /// "Open in Safari's Engine" or "Open in Chromium" for the page in front, nil for no such command
+    /// (#1203; MainWindowController.safariEngineCommandTitle).
+    public var safariEngineCommand: () -> String? = { nil }
+    /// Max ▸ Notify Me (`notifyMe`): whether the page at that URL, in an incognito window or not, may be watched.
+    /// The Mac's PageWatchCommand.offered; nothing else offers it, so the command stays out.
+    public var pageWatchOffered: (_ url: String?, _ incognito: Bool) -> Bool = { _, _ in false }
 
     public typealias SearchEngineReader = @MainActor (_ profilePath: String?, _ legacy: SearchEngine)
         -> (default: ChromiumSearchEngine, keywords: [ChromiumSearchEngine])
@@ -663,7 +669,9 @@ public final class SuggestionEngine {
             if n.contains(q) { return 50 }
             return 0
         }
+        let pageURL = currentTabID.flatMap { store.item($0)?.tab?.url }
         for a in commands() {
+            if a.id == "notifyMe", !pageWatchOffered(pageURL, incognito) { continue }
             let s = nameScore(a.name, triggers: a.triggers)
             guard s > 0 else { continue }
             out.append((Suggestion(id: "cmd:\(a.id)", kind: .command(a.id), title: a.name, subtitle: "Command",
@@ -677,6 +685,16 @@ public final class SuggestionEngine {
                 let id = NewDocumentApp.commandID
                 out.append((Suggestion(id: "cmd:\(id)", kind: .command(id), title: doc.commandName, subtitle: "Command",
                                        url: nil, faviconKey: nil, symbol: "doc.badge.plus", trailing: nil, score: s),
+                            store.ranking.commandUsage[id] ?? 0))
+            }
+        }
+        // Either engine for the page in front (#1203): the Site Control Center's Safari's Engine switch.
+        if let title = safariEngineCommand() {
+            let s = nameScore(title, triggers: SafariEngineCommand.triggers)
+            if s > 0 {
+                let id = SafariEngineCommand.id
+                out.append((Suggestion(id: "cmd:\(id)", kind: .command(id), title: title, subtitle: "Command",
+                                       url: nil, faviconKey: nil, symbol: "safari", trailing: nil, score: s),
                             store.ranking.commandUsage[id] ?? 0))
             }
         }

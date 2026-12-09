@@ -397,12 +397,13 @@ final class WebKitBrowser: CraBrowser, WKNavigationDelegate, WKUIDelegate, WKDow
         // A web page never opens local files (Chromium's rule; Cra's own file:// pages are Chromium's).
         if scheme == "file" { return decisionHandler(.cancel, preferences) }
         if !["http", "https", "about", "blob", "data"].contains(scheme) {
-            // zoommtg:, spotify:, itms-apps: go to their app after Chrome's "Open <app>?". A click
-            // asks each time; the page's own redirect (Spotify's "open in the app" when a link
-            // to it opens) asks once per page it loads, from the main frame, as Chrome's flood
-            // guard lets it.
-            let click = action.navigationType == .linkActivated
-            let asks = click || (action.targetFrame?.isMainFrame == true && appRedirects.mayAsk(userGesture: false))
+            // zoommtg:, spotify:, itms-apps: go to their app after Chrome's "Open <app>?". A click,
+            // or a click's script sending a frame there (Apple Music's "Open in Music", #1228), asks
+            // each time; the page's own redirect (Spotify's "open in the app" when a link to it
+            // opens) asks once per page it loads, from the main frame, as Chrome's flood guard lets it.
+            let asks = AppLinks.webKitMayAsk(linkClick: action.navigationType == .linkActivated,
+                                             userInitiated: Self.isUserInitiated(action),
+                                             mainFrame: action.targetFrame?.isMainFrame == true, redirects: &appRedirects)
             AppLinkPrompt.handle(url.absoluteString, from: self, userGesture: asks)
             return decisionHandler(.cancel, preferences)
         }
@@ -418,7 +419,7 @@ final class WebKitBrowser: CraBrowser, WKNavigationDelegate, WKUIDelegate, WKDow
         let mods = action.modifierFlags
         // ⌘-click and middle-click: a new tab, in the background unless ⇧ is down too (Chrome).
         if mods.contains(.command) || action.buttonNumber == 2 {
-            delegate?.browser(self, requestsNewTabWithURL: s, inBackground: !mods.contains(.shift))
+            openLinkTab(s, inBackground: !mods.contains(.shift))
             return decisionHandler(.cancel, preferences)
         }
         guard mainFrame else { return allow() }
@@ -427,10 +428,19 @@ final class WebKitBrowser: CraBrowser, WKNavigationDelegate, WKUIDelegate, WKDow
             return decisionHandler(.cancel, preferences)
         }
         if mods.contains(.shift) {
-            delegate?.browser(self, requestsNewTabWithURL: s, inBackground: false)
+            openLinkTab(s, inBackground: false)
             return decisionHandler(.cancel, preferences)
         }
         allow()
+    }
+
+    /// Whether a click or key press started `action`: WebKit's own word for it (WKNavigationAction's _isUserInitiated,
+    /// what Safari asks before it opens another app). A script run by a click is no link click, but is the person's:
+    /// Apple Music's "Open in Music" sends a hidden frame to music:// from its button's click (#1228). False on a
+    /// WebKit without it.
+    static func isUserInitiated(_ action: WKNavigationAction) -> Bool {
+        guard action.responds(to: NSSelectorFromString("_isUserInitiated")) else { return false }
+        return action.value(forKey: "_isUserInitiated") as? Bool ?? false
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
@@ -474,8 +484,12 @@ final class WebKitBrowser: CraBrowser, WKNavigationDelegate, WKUIDelegate, WKDow
         if e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled { return }
         if e.domain == "WebKitErrorDomain" && (e.code == 102 || e.code == 204) { return }
         let url = (e.userInfo[NSURLErrorFailingURLStringErrorKey] as? String) ?? webView.url?.absoluteString ?? pendingURL
+        let failing = !closed && e.domain == NSURLErrorDomain ? URL(string: url) : nil
+        // The error page's own load starts no page of its own. A page that had committed ends before the failure is
+        // told, as from Chromium, so the error page's title is not taken for the tab's name (ErrorPageTitle).
+        if failing != nil { setCommitted(false) }
         delegate?.browser?(self, didFailLoadingURL: url, errorCode: Self.netError(e))
-        guard !closed, e.domain == NSURLErrorDomain, let failing = URL(string: url) else { return }
+        guard !closed, let failing else { return }
         // Chrome's error page shows the address that failed; Reload tries it again (reload()).
         failedURL = url
         webView.loadSimulatedRequest(URLRequest(url: failing), responseHTML: Self.errorPage(host: failing.host ?? url, message: e.localizedDescription))
@@ -524,15 +538,25 @@ final class WebKitBrowser: CraBrowser, WKNavigationDelegate, WKUIDelegate, WKDow
             if opensLittleWindow(action) || opensSplit(action) { return nil }
             let mods = action.modifierFlags
             if mods.contains(.command) || action.buttonNumber == 2 {
-                delegate?.browser(self, requestsNewTabWithURL: url, inBackground: !mods.contains(.shift))
+                openLinkTab(url, inBackground: !mods.contains(.shift))
             } else if delegate?.browser?(self, opensPeekForURL: url, shiftClick: mods.contains(.shift), newTab: true) != true {
-                delegate?.browser(self, requestsNewTabWithURL: url, inBackground: false)
+                openLinkTab(url, inBackground: false)
             }
             return nil
         }
         // window.open: a popup that keeps its opener (sign-in windows).
         guard let host = delegate?.browser(self, popupHostForURL: url, inBackground: false) as? WebKitBrowser else { return nil }
         return host.adoptPopup(configuration: configuration)
+    }
+
+    /// A link this page opens in a new tab: where a Chromium page's new tab goes, when the delegate places one
+    /// (WebKitPageDelegate, a tab's page); else the delegate's new tab (a Peek's page).
+    private func openLinkTab(_ url: String, inBackground background: Bool) {
+        if let pages = delegate as? WebKitPageDelegate {
+            pages.webKitPage(self, opensLinkTabWithURL: url, inBackground: background)
+        } else {
+            delegate?.browser(self, requestsNewTabWithURL: url, inBackground: background)
+        }
     }
 
     /// window.close(): the tab goes, like Chrome.
@@ -926,6 +950,20 @@ final class WebKitBrowser: CraBrowser, WKNavigationDelegate, WKUIDelegate, WKDow
 
     override func executeJavaScript(_ script: String) {
         MainActor.assumeIsolated { webView?.evaluateJavaScript(script) { _, _ in } }
+    }
+
+    /// The page's own script, run with no click, as Chromium's engine runs `cra://debug?pageJS=`. WebKit's
+    /// evaluateJavaScript runs as a click (forceUserGesture), so once a click's navigation could open another app
+    /// (#1228) a scenario's "page's own redirect" would have counted as one. Debug only: the app's own scripts keep
+    /// evaluateJavaScript, which a page's player needs to play.
+    func executeJavaScriptWithoutClick(_ script: String) {
+        MainActor.assumeIsolated {
+            guard let web = webView else { return }
+            let sel = NSSelectorFromString("_evaluateJavaScriptWithoutUserGesture:completionHandler:")
+            guard web.responds(to: sel) else { return executeJavaScript(script) }
+            typealias Evaluate = @convention(c) (AnyObject, Selector, NSString, @convention(block) (Any?, Error?) -> Void) -> Void
+            unsafeBitCast(web.method(for: sel), to: Evaluate.self)(web, sel, script as NSString, { _, _ in })
+        }
     }
 
     override func executeJavaScript(_ script: String, inDevTools: Bool) {

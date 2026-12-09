@@ -68,6 +68,7 @@ built release app with a test profile. Note anything that fails in the release's
 - **#189:** colour swatches grow on hover and shrink when pressed; "Back to Pinned URL" slides
   in over 0.16 s.
 - **#88:** importing from Arc copies its Show Full URL setting.
+- **#1201:** on macOS 15 or later, Translate on a page in a language the Mac hasn't downloaded (System Settings ▸ General ▸ Language & Region ▸ Translation Languages) shows macOS's download prompt in the window; after Download the page is translated, and Cancel ends with Arc's "Translation error" toast and the page as it was.
 - **PR #269:** in Settings, the selected source-list row is inset 10 pt from both sidebar edges
   (glyph 20 pt and label 49 pt from the edge, as in Dia 1.55.1), and scrolling Performance or Advanced
   never draws under the back/forward pill or the pane title.
@@ -94,6 +95,10 @@ built release app with a test profile. Note anything that fails in the release's
   page and a pink one: its top rests 5 pt below the screen's edge and its shadow touches it all round,
   with no strip of page colour above it. macOS 26 places the panels right without the fix, so
   FloatingSidebarTests (AppKit's own constraint) and `floating-sidebar-shadow` stand in; ask the reporter.
+- **#1238 (macOS 27 only):** with a window in macOS full screen, ⇧⌘N, then close the new window with the close
+  button in the title bar macOS slides down (and once with ⇧⌘W): it leaves full screen, closes, and Mission Control
+  shows no black "Fullscreen" Space left behind. macOS 26's own close takes the Space, so FullScreenWindowCloseTests
+  and `close-fullscreen-window-space` (the macOS 27 way forced) stand in; ask the reporter.
 
 ### Boosts
 
@@ -150,6 +155,14 @@ built release app with a test profile. Note anything that fails in the release's
   pointer, on a dark space and a light one: a hollow ring 2 pt before the favicons, then a line to 3 pt
   inside the row, near-white on dark. Put it next to Arc's on the same spaces; Arc's ink was measured
   only on a dark space (#EFEFEC over #383830), so check the light one.
+
+- **#971, Dia's drag gap:** with Open folders on cards on, drag a Today tab down past three tabs, into an
+  open group, past its last tab, onto a closed folder, and an open group by its header, with a real
+  pointer, next to Dia 1.60.1: no line; the rows slide 41 pt in about 0.12 s, easing out; the floating
+  row is the open tab's look with its ✕, a little see-through, no shadow, 38 pt high, its middle 9 pt
+  above the pointer, and it takes the width and indent of the level it will land at as Dia's does,
+  without a jump (a dragged open group floats as its whole card); a closed folder's box slides down in
+  its color with the rows; a dropped row is in place at once.
 
 - **#393, Ask on Page:** with Apple Intelligence on and Settings ▸ Max ▸ Ask on Page on, press ⌘F on a
   long article: the card reads "Find or ask…"; typing a word finds it (count, ↑ ↓, highlights in the
@@ -281,6 +294,10 @@ built release app with a test profile. Note anything that fails in the release's
   mouse: the top row stays selected (Return opens it); type, and the rows that change under the
   still pointer leave the top row selected too; move the pointer a little and the row under it
   takes the selection. HoverGateTests pins the rule; this checks AppKit's events on a real screen.
+
+- **#1217:** in Google Sheets (signed in), put `60%` in A1 and `0.04` in A2, copy A1, select A2 and press ⌥⌘V: A2
+  shows `4%` (Paste format only), as in Chrome. In a plain field on another site ⌥⌘V still pastes, and with nothing
+  focused it opens the copied link (#610). The `paste-and-go` scenario checks a field that keeps the key; this is Sheets.
 
 ### Peek, Little Window, Picture in Picture, split view, Capture
 
@@ -764,6 +781,30 @@ built release app with a test profile. Note anything that fails in the release's
   Chip once Intel Macs have updated. None means released copies aren't checking in (docs/sharing.md,
   "Install count"); the `install-checkin` scenario only proves a test copy does.
 
+### Notify Me
+
+- **Max ▸ Notify Me (Cra's own):** on a release build with Apple Intelligence on, watch a real page (a product page, a
+  status page) for a sentence, and press Check Now in Settings ▸ Max ▸ Watched Pages once the page says it. The macOS notification shows as a banner with the page's name and the page's own line (or the amounts compared), with Cra behind another
+  app, and clicking it brings Cra forward and shows the page (the tab already open, else a new one in the watch's profile).
+  The `page-watch` scenario checks the unread dot and what was delivered with a fake model; it can't see a banner or a click.
+- **First watch:** the first Notify Me made on a Mac that never answered asks for permission to send notifications, once;
+  allowing it posts banners, and refusing (or System Settings ▸ Notifications turning Cra off) leaves the popover and
+  Settings saying matches show in Cra only, while the dot and the toast still work. A test copy never shows the prompt.
+- **Signed-in page:** a page behind a real sign-in (a site you are signed in to in that space's profile) is read as you, and a
+  watch on it records a failed check, not a changed page, after you sign out of the site (it redirects to its sign-in page).
+- **A shop's stated price:** watch a real product page whose source has a schema.org offer for "the price drops below" an
+  amount above its price: the notification comes at once and reads "Price: <amount> <currency>". The harness checks the
+  lines and `PageWatchStructuredTests` the reading; only a real shop shows what its markup really holds.
+- **A shop's discount:** watch a real product page on sale (amazon.de shows the discount as a badge, "-40 %") for "the
+  discount is more than" an amount under its badge: the notification comes at once and reads the badge as the page writes
+  it. `PageWatchConditionTests` and the harness check the comparison and --real the model's reading on amazon.de's lines
+  of 5 Dec 2026; only a real shop shows how it writes a discount today.
+- **A watch that keeps failing:** sign out of a watched site and press Check Now six times in Settings ▸ Max ▸ Watched Pages
+  (or wait out the backoff): one banner says the page asks to sign in, clicking it opens the page, and the row says the same.
+- **Real model:** a real page judged by the real model: a price drop, a restock or "registration opens" sentence matches its
+  change, and a page that only changed a date or a rotating teaser does not (scripts/test-page-watch.sh --real measures
+  recorded diffs; this is a real page).
+
 ### Sync
 
 - **PR #289:** with a signed build on two Macs and Sync with iCloud on, a tab opened on one Mac
@@ -783,6 +824,20 @@ built release app with a test profile. Note anything that fails in the release's
   unfolded: App Settings from the tab switcher's gear opens at full height; the bottom bar's tab and menu buttons sit
   within 540 pt in the middle; the onboarding Next button and the Spaces sync intro's buttons are no wider than 540 pt;
   the tab switcher shows a phone-sized card in the middle with its neighbours. Folded, everything is as on an iPhone.
+- **#1230 #1231 #1232, the closed iPhone Duo:** on a TestFlight build on a real iPhone Duo, closed: turned clockwise
+  and back the other way, the bar's ⌃ and tab buttons stand clear of the camera; on a dark page that declares white
+  (`<meta name=theme-color content=white>` over a dark body) the bar is dark and the time white, upright and on its side;
+  held upright, a swipe up and a little to the side scrolls a Wikipedia page without sliding it sideways, and the
+  scroll indicator runs down the screen's edge. XCUIDevice can't turn the closed Duo's simulator, and the Duo layout
+  readout `DuoLayoutTests` needs isn't on main (Discussion #1233).
+- **#1242, the widget's mic button:** on a TestFlight build on a real iPhone with Cra's small and medium widgets on the
+  home screen, tap the mic, with Cra running in the background and again after quitting it: Cra opens listening. The
+  mic runs the app's Voice Search intent (`openAppWhenRun`, performed in the app), not a `cra://voice` link, which iOS
+  hands over with no source app; `scripts/lint.py` (`widget-voice-intent`) keeps it so. Widget buttons do nothing in
+  the iOS 26 simulator. Then open `cra://voice` from a note or Safari: Cra opens on the search sheet, not listening.
+- **#1241, a page's location:** on a TestFlight build on a real iPhone, open a store finder or weather site that asks
+  for the location: iOS asks for Cra, then the page gets the position. `LocationTests` checks it on the simulator's
+  simulated location.
 - **#939, pinch on a page that forbids zooming:** on a TestFlight build on an iPhone with iOS 17 or 18, open a page
   whose viewport says `maximum-scale=1, user-scalable=no` (ads.vk.com was the report's) and pinch out, then turn to
   landscape and pinch in: the page zooms both ways, as in Safari. iOS 27's WebKit zooms such pages anyway, so

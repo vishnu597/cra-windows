@@ -59,8 +59,18 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
     /// Pinning the content offset calls this delegate again; this stops the recursion.
     private var isPinningScroll = false
 
-    /// Hosts whose unverifiable certificate the user chose to go on with, for this run of the app.
+    /// Hosts whose unverifiable certificate the user chose to go on with in a normal tab, for this run of the app.
     static var certificateExceptions = MobileCertificateExceptions()
+    /// A private tab's own, gone with it (`MobileCertificateExceptions.keeper`, #1210).
+    private var ownCertificateExceptions = MobileCertificateExceptions()
+    /// The list this tab's choice goes in and its loads read.
+    var certificateExceptions: MobileCertificateExceptions {
+        get { MobileCertificateExceptions.keeper(incognito: isIncognito) == .app ? Self.certificateExceptions : ownCertificateExceptions }
+        set {
+            if MobileCertificateExceptions.keeper(incognito: isIncognito) == .app { Self.certificateExceptions = newValue }
+            else { ownCertificateExceptions = newValue }
+        }
+    }
     /// Browse for Me is making this tab's page.
     var isBrowsing = false
     /// The page's saved history is being restored and the saved scroll is small: put it at the
@@ -116,6 +126,16 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
                 webView.pageZoom = CGFloat(zoom)
             }
         }
+    }
+    /// The colours the page shows under the bar and under the status icons, as hex, where no
+    /// status band shows (`MobilePageColor`); nil elsewhere, or with nothing opaque there.
+    private(set) var shownUnderBar: String?
+    private(set) var shownUnderStatus: String?
+    private var lastColourRead: CFTimeInterval = 0
+    /// Where the bar stands over this page, in the web view's coordinates: its colour is read
+    /// there (`MobilePageColor.barReadPoint`). nil: the bar runs along the bottom.
+    var barMiddle: CGPoint? {
+        didSet { if barMiddle != oldValue { readShownColours(now: true) } }
     }
 
     init(tab: MobileTab, configuration supplied: WKWebViewConfiguration? = nil, opener: WebPage? = nil) {
@@ -179,13 +199,21 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
                 self?.changed()
             },
             // The band behind the status bar takes these colours (MobileStatusBand, #657).
-            webView.observe(\.themeColor) { [weak self] _, _ in self?.changed() },
-            webView.observe(\.underPageBackgroundColor) { [weak self] _, _ in self?.changed() },
+            webView.observe(\.themeColor) { [weak self] _, _ in
+                self?.changed()
+                self?.readShownColours(now: true)
+            },
+            webView.observe(\.underPageBackgroundColor) { [weak self] _, _ in
+                self?.changed()
+                self?.readShownColours(now: true)
+            },
             // A page whose content shrinks until it fits its screen has nothing behind the bar
             // to hide, so its bar comes back (`MobileBarCollapse.contentChanged`).
             webView.scrollView.observe(\.contentSize) { [weak self] _, _ in
                 guard let self else { return }
                 self.delegate?.webPageDidResizeContent(self)
+                // A page laid out again, or the screen turned: what sits under the bar may have changed.
+                self.readShownColours()
             },
         ]
         applyBlocking(for: URL(string: tab.url))
@@ -458,6 +486,7 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         markDrawn()
+        readShownColours(now: true)
         delegate?.webPage(self, didFinishLoading: true)
     }
 
@@ -529,6 +558,7 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
     }
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate { readShownColours(now: true) }
         guard isPulling else { return }
         // A slow pull's last scroll event can be short of where the finger actually let go.
         pull = max(0, max(pull, dragTranslation(of: scrollView) - pullStartTranslation))
@@ -552,7 +582,40 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate, UIScrollViewD
         delegate?.webPageDidEndPull(self, full: full)
     }
 
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        readShownColours(now: true)
+    }
+
+    /// Reads the colours the page shows under the bar and the status icons, where no status band
+    /// shows (`MobilePageColor`), and tells the delegate when they change. While the page scrolls,
+    /// at most every `MobilePageColor.readInterval`; `now` reads at once.
+    func readShownColours(now: Bool = false) {
+        guard MobilePageColor.readsShownColours(safeTop: webView.window?.safeAreaInsets.top ?? 1) else {
+            if shownUnderBar != nil || shownUnderStatus != nil {
+                shownUnderBar = nil
+                shownUnderStatus = nil
+                changed()
+            }
+            return
+        }
+        let time = CACurrentMediaTime()
+        guard now || time - lastColourRead >= MobilePageColor.readInterval else { return }
+        lastColourRead = time
+        let at = MobilePageColor.barReadPoint(at: barMiddle, in: webView.bounds.size)
+        webView.callAsyncJavaScript(MobilePageColor.readScript, arguments: ["barX": at.x, "barY": at.y],
+                                    in: nil, in: .defaultClient) { [weak self] result in
+            guard let self, case .success(let value) = result, let colours = value as? [Any], colours.count == 2 else { return }
+            let bar = (colours[0] as? String).flatMap(MobilePageColor.hex(css:))
+            let status = (colours[1] as? String).flatMap(MobilePageColor.hex(css:))
+            guard bar != self.shownUnderBar || status != self.shownUnderStatus else { return }
+            self.shownUnderBar = bar
+            self.shownUnderStatus = status
+            self.changed()
+        }
+    }
+
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        readShownColours()
         let offset = scrollView.contentOffset.y + scrollView.adjustedContentInset.top
         // A page being put back reports places that are not its saved one on the way (the empty
         // page's own bounce, the load's jumps). The saved place is a small positive scroll, and

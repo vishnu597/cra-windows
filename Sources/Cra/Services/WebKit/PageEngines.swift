@@ -16,6 +16,9 @@ protocol WebKitPageDelegate: AnyObject {
     /// The system Picture in Picture window's back-to-tab button was pressed for this page's
     /// video: WebKit is about to put the video back in the page.
     func webKitPageReturnsFromPictureInPicture(_ browser: CraBrowser)
+    /// A link the page opens in a new tab: a ⌘-click, a middle click, a ⇧⌘- or ⇧-click, a target=_blank link. A Chromium
+    /// page makes that tab itself and Cra places it as the page's new tab (popupHostForURL); this one goes to the same places.
+    func webKitPage(_ browser: CraBrowser, opensLinkTabWithURL url: String, inBackground background: Bool)
 }
 
 @MainActor
@@ -64,6 +67,14 @@ enum PageEngines {
     /// The user's choice for `url`'s site (the Site Control Center's switch), kept and in force at once.
     static func choose(_ engine: PageEngine, for url: String) {
         choices = choices.choosing(engine, for: url)
+        file.saveNow(choices)
+        sites = load()
+    }
+
+    /// Settings' list of the sites with a chosen engine (#1203): `site`'s choice removed, so it opens in
+    /// the engine Cra picks by itself from the next page on. Pages open now stay where they are.
+    static func forget(_ site: String) {
+        choices = choices.forgetting(site)
         file.saveNow(choices)
         sites = load()
     }
