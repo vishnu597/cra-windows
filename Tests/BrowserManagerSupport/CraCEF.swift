@@ -87,6 +87,14 @@ open class CraBrowser {
         restoredHistory = history
     }
 
+    /// An extension's page made as a side panel's is, no tab to its extension (#265; the page window that stands in
+    /// for a popup, #1378).
+    public private(set) var isExtensionSidePanel = false
+    public convenience init(frame: NSRect, extensionSidePanelURL url: String, delegate: CraBrowserDelegate?, profilePath: String?) {
+        self.init(frame: frame, url: url, delegate: delegate, incognito: false, profilePath: profilePath)
+        isExtensionSidePanel = true
+    }
+
     /// A page made ahead for the next tab (SparePages); `takenURL` is what the tab that took it loads.
     public private(set) var isSpare = false
     public private(set) var takenURL: String?
@@ -140,8 +148,11 @@ open class CraBrowser {
     /// The page's own protocol events (PageCloseAsk listens for its dialog's).
     public var devToolsEventHandler: ((String, String) -> Void)?
     public private(set) var lastParams = ""
+    /// For each `Cra.autoPictureInPicture` "hidden" Cra sent: whether the page's view was hidden by then (#1044).
+    public private(set) var hiddenWhenAskedForCall: [Bool] = []
     public func sendDevToolsMethod(_ method: String, params: String, completion: @escaping (String?, String?) -> Void) {
         lastParams = params
+        if method == "Cra.autoPictureInPicture", params.contains("hidden") { hiddenWhenAskedForCall.append(containerView.isHidden) }
         replies.append((method, params, completion))
     }
     /// Scripts run in the page's own world (a Boost's JavaScript), in order.
@@ -180,7 +191,16 @@ open class CraBrowser {
         guard let index = replies.firstIndex(where: { $0.method == method }) else { fatalError("No pending \(method)") }
         replies.remove(at: index).completion(nil, error)
     }
+    /// Main-frame navigations started: each setLoading(true) is one; a frame's load (setFrameLoading) isn't.
+    public var navigationStarts = 0
     public func setLoading(_ loading: Bool) {
+        if loading { navigationStarts += 1 }
+        isLoading = loading
+        delegate?.browser(self, didChangeLoading: loading, canGoBack: false, canGoForward: false)
+    }
+    /// A frame of the page loading (an ad, a widget): WebContents::IsLoading() turns with it, but no main-frame
+    /// navigation starts.
+    public func setFrameLoading(_ loading: Bool) {
         isLoading = loading
         delegate?.browser(self, didChangeLoading: loading, canGoBack: false, canGoForward: false)
     }

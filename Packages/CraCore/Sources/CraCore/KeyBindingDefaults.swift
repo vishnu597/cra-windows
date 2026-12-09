@@ -571,7 +571,7 @@ public enum ShortcutDescriptions {
         "nextSplitPane": "Focus the next split pane.",
         "previousSplitPane": "Focus the previous split pane.",
         "nextSpace": "Switch to the next space, or out of the Library to the first one.",
-        "previousSpace": "Switch to the previous space. On the first space, open the Library.",
+        "previousSpace": "Switch to the previous space. On the first space, go to the last one.",
         "editSpace": "Change the space’s name, emoji and theme.",
         "editTheme": "Open the space’s theme editor: its colours, grain and light or dark.",
         "renameSpace": "Give the current space a new name.",

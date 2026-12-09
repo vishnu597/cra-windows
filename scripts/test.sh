@@ -34,6 +34,7 @@ suite "Web features map" python3 -I scripts/web-features.py
 suite "Settings search index (#1089)" python3 -I scripts/settings-index.py --check
 suite "Web features check" python3 Tests/test_web_features.py
 suite "Harness list" python3 Tests/test_harnesses.py
+suite "CI workflow" python3 Tests/test_ci_workflow.py
 suite "Test runner (scripts/suites.py)" python3 Tests/test_suites.py
 suite "Discord release post" python3 Tests/test_discord_release.py
 suite "Discord iPhone release post" python3 Tests/test_discord_release_ios.py
@@ -42,10 +43,12 @@ suite "Load paths (#720)" scripts/test-load-paths.sh
 suite "Mach-O files (one file call)" scripts/test-macho-files.sh
 suite "Install app (CRA_INSTALL_DIR)" scripts/test-install-app.sh
 suite "Linked SDK (#876)" scripts/test-sdk-version.sh
+suite "Release entitlements (passkeys, sync)" scripts/test-entitlements.sh
 suite "SwiftPM bin folder, asked once" scripts/test-swift-bin-path.sh
 suite "Dev app (dev.sh on the engine)" scripts/test-dev-app.sh
 suite "Back-deployed Date operators (crash-date-compare-27-2-beta)" scripts/test-weak-imports.sh
 suite "Scenario files" scripts/test-scenario-files.sh
+suite "Scenario helpers, built once" scripts/test-scenario-helper.sh
 suite "Scenario lines" scripts/test-scenario-line.sh
 suite "Scenario stalls" scripts/test-scenario-stalls.sh
 if [ "${1:-}" != core ]; then
@@ -59,6 +62,7 @@ if [ "${1:-}" != core ]; then
   suite "iOS popup ownership" scripts/test-mobile-popup.sh
   suite "iPhone SDK check" scripts/test-ios-sdk-check.sh
   suite "CraCore for iPhone" scripts/test-cracore-ios.sh
+  suite "CraCore for iPhone check" scripts/test-cracore-ios-check.sh
   suite "TestFlight upload" scripts/test-ios-testflight.sh
   suite "Floating sidebar" scripts/test-floating-sidebar.sh
   suite "Space pages mask" scripts/test-pager-mask.sh
@@ -126,6 +130,9 @@ if [ "${1:-}" != core ]; then
   suite "Harness compile cache" scripts/test-harness-cache.sh
   suite "Harness incremental builds" scripts/test-harness-incremental.sh
   suite "App icon cache" scripts/test-app-icon-cache.sh
+  suite "Composed app icons (#1399)" scripts/test-layered-app-icons.sh
+  suite "Composed app icon cache (#1399)" scripts/test-layered-app-icon-cache.sh
+  suite "Dock tile plug-in (#1399)" scripts/test-dock-tile-plugin.sh
   suite "Slim app module (debug builds)" scripts/test-slim-app-module.sh
   suite "Lint rules" python3 Tests/test_lint.py
   suite "Lint" scripts/lint.py

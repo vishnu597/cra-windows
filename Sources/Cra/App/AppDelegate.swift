@@ -98,11 +98,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             mainWindows.contains { $0.window.map { $0.isVisible && !$0.isOnActiveSpace } ?? false }
         }
         // Coming forward for a press on Picture in Picture's window (#741), AppKit raised a browser window over the app
-        // the user was in for a moment, even one that couldn't take the keyboard (Victor, 24 Nov 2026): those behind
-        // another window are out of sight while the activation lands and come back where they were, and meanwhile no
-        // browser window takes the keyboard or main.
-        PictureInPictureChrome.shared.browserWindowsComingForward = { [unowned self] in
-            let behind = BrowserWindowsBehind(mainWindows.compactMap(\.window), stack: StackedWindow.onScreen())
+        // the user was in for a moment, even one that couldn't take the keyboard (Victor, 24 Nov 2026), and with those
+        // out of the way Settings, to stay (#1411): every window of Cra's behind another app's is out of sight while the
+        // activation lands and comes back where it was, and meanwhile none takes the keyboard or main.
+        PictureInPictureChrome.shared.windowsComingForward = {
+            // A second press before the first has landed picks its windows afresh: held back, none would count.
+            CraWindow.stayBehindWhileComingForward = false
+            let behind = BrowserWindowsBehind(forPictureInPicture: NSApp.windows, stack: StackedWindow.onScreen())
+            CraLog.note("pip: behind while Cra comes forward: \(behind.names)")
             CraWindow.stayBehindWhileComingForward = true
             behind.takeOut()
             return { last in
@@ -511,7 +514,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func noteAutoArchived(_ count: Int) {
         guard count > 0 else { return }
-        autoArchiveNotice.archived(count)
+        autoArchiveNotice.archived(count, toastOn: store.settings.autoArchiveToast)
         CraLog.note("auto archive: \(count) tabs, \(autoArchiveNotice.pending) waiting for the toast")
         showAutoArchiveNotice(becameActive: false)
     }
@@ -520,7 +523,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard autoArchiveNotice.pending > 0, !isOnboarding, !mainWindows.isEmpty else { return }
         let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
         let present = becameActive || AutoArchiveNotice.userPresent(appActive: NSApp.isActive, idleSeconds: idle)
-        guard let text = autoArchiveNotice.take(userPresent: present) else {
+        guard let text = autoArchiveNotice.take(userPresent: present, toastOn: store.settings.autoArchiveToast) else {
             watchForReturnToAutoArchiveNotice()
             return
         }
@@ -569,6 +572,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         ChromiumProfileNames.apply(store: store)
         // …and Dark websites (Discussion #751).
         DarkWebsitesSetting.apply(store: store)
+        // …and no "Sync history" card on chrome://history (#1344).
+        ChromeSyncPromoSetting.apply(store: store)
         for w in mainWindows {
             w.browsers.freezeIdleTabs(hiddenLongerThan: freezeAfter)
             w.releaseHiddenFrames(now: composition.clock.now)
@@ -618,6 +623,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         CraCEFRuntime.setSecureDNSChangeHandler { [store] in
             // Called first once Chromium is ready: Default has loaded, so it takes its name now (#666).
             ChromiumProfileNames.apply(store: store)
+            // …and loses Chrome's "Sync history" card, which opens a Google 404 page in Cra (#1344).
+            ChromeSyncPromoSetting.apply(store: store)
             let setting = SecureDNSSetting.shared
             setting.refresh()
             guard let line = setting.inEffect?.line else { return }
@@ -1531,14 +1538,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Arc's Peek: a Little Window over `parent` that closes when a click lands past it.
     /// One per tab (#242): a Peek another tab left waiting stays.
     /// `reopenedAt`: ⇧⌘T brought it back, the pointer there (screen coordinates, #944).
-    func openPeek(url: String, over parent: MainWindowController, fromTab tabID: UUID? = nil, reopenedAt: NSPoint? = nil) {
+    /// `opener`: a page's pop-up (#1371), which `opener` fills: the Peek hosts it and returns its browser.
+    @discardableResult
+    func openPeek(url: String, over parent: MainWindowController, fromTab tabID: UUID? = nil, reopenedAt: NSPoint? = nil,
+                  opener: CraBrowser? = nil) -> CraBrowser? {
         for p in littleWindows where p.peekParent === parent && (!p.isParked || p.peekSourceTab == tabID) { p.closeWindow() }
-        let w = LittleWindowController(app: self, url: url, peekOver: parent, fromTab: tabID)
+        let w = LittleWindowController(app: self, url: opener == nil ? url : nil, peekOver: parent, opener: opener, fromTab: tabID)
+        if opener != nil { w.state.url = url }
         littleWindows.append(w)
         // Arc badges the tab the Peek came from with the peeked page's favicon (modalIcon), also
         // while the Peek waits on it.
         if let tabID { parent.sidebarUI.peekBadges[tabID] = .init(iconKey: FaviconKey.sectionKey(for: url)) }
         w.showAsPeek(fromTab: tabID, reopenedAt: reopenedAt)
+        return w.browser
     }
 
     func removeLittleWindow(_ w: LittleWindowController) {
@@ -2206,9 +2218,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// Arc: ⇧⌘T brings back the tab closed last, whether pinned, archived or a closed Peek. A Peek grows from the
     /// pointer (`pointer`, screen coordinates; the mouse's own unless a test gives one) and closes back into it (#944).
-    /// `undo` is ⌘Z's (undoClosedTab): after Delete Folder it brings the folder back with its tabs at once.
+    /// `undo` is ⌘Z's (undoClosedTab): after Delete Folder it brings the folder back with its tabs at once. In an
+    /// Incognito window it brings back the tab closed there last, kept in memory only (#1369).
     func reopenClosedTab(pointer: NSPoint? = nil, undo: Bool = false) {
-        guard !main.isIncognito else { return }  // incognito tabs leave nothing to restore
         let peek = main.closedPeek.map { ReopenClosedTab.ClosedPeek(url: $0.url, tabID: $0.tabID, closedAt: $0.at) }
         let outcome = store.reopenLastClosed(in: main.windowID, peek: peek, undo: undo)
         if case .peek(let url, let tabID)? = outcome {
@@ -2295,6 +2307,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return
         }
         store.recordCommandUse(id)
+        // A shortcut that moves the window to another tab closes the command bar over it, as Arc's does when the
+        // focus moves (#1428): ⌘Y, ⌘1, ⌃Tab. One that works in the bar keeps it, and so does a space switch, which
+        // the bar follows (#721; CommandBarShortcut).
+        let barWindow = main
+        let barOpen = barWindow?.commandBar.isOpen == true, tabBefore = barWindow?.selectedTab?.id
+        let spaceBefore = barWindow?.focusedSpaceID
+        defer {
+            if let barWindow, CommandBarShortcut.closesBar(openBefore: barOpen, openAfter: barWindow.commandBar.isOpen,
+                                                           tabBefore: tabBefore, tabAfter: barWindow.selectedTab?.id,
+                                                           spaceChanged: barWindow.focusedSpaceID != spaceBefore) {
+                CraLog.note("command bar: \(id) moved to another tab, the bar closes")
+                barWindow.commandBar.close()
+            }
+        }
         // An extension's own window (Arc: BrowserExtensionWindowController.closeCurrentItem:)
         // closes on ⌘W instead of the tab behind it.
         if ["closeTab", "closeWindow"].contains(id), let key = NSApp.keyWindow, CraCEFRuntime.isExtensionWindow(key) {
@@ -2498,7 +2524,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case "joinNextMeeting":
             if let url = LiveCalendarClient.shared.nextCall()?.meetingURL { main.sidebarActions.openURL(url) } else { NSSound.beep() }
         // A pane has no row of its own: its split's name is edited.
-        case "renameTab": main.sidebarUI.renamingID = current.map { store.splitContaining($0)?.id ?? $0 }
+        // A favorite has no row to rename in: Arc's Rename Tab… dialog (#1372).
+        case "renameTab":
+            let target = current.map { store.splitContaining($0)?.id ?? $0 }
+            if let target, TabRenameDialog.asks(isFavorite: store.isFavorite(target)) {
+                main.showRenameTabDialog(target)
+            } else {
+                main.sidebarUI.renamingID = target
+            }
         // Arc's Duplicate Current Tab (command bar) leaves the copy in the background too (#600).
         case "duplicateTab": if let c = current { store.duplicateTab(c, window: main.windowID) }
         // Dia's New Group with Tab on the open tab, with its name ready to type, as the tab's menu does (Open folders on cards).

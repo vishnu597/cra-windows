@@ -68,6 +68,16 @@ struct TabsPane: View {
                                    trailing: { SettingsPointsSlider("Text size", value: $store.settings.tabTextSize,
                                                                     range: TabSize.textRange, clamp: TabSize.clampedText) })
                 SettingsCardDivider()
+                // Discord #help (Abid, 8 Dec 2026), not in Arc, which stops at four (FavoritesLayout, TabSize.favoritesPerRow).
+                SettingsFeatureRow("Favorites per row",
+                                   detail: "How many favorites can sit side by side at the top of the sidebar, from 4 to 8. Arc’s is 4. Past 4 they turn into small squares, and only as many fit as the sidebar is wide enough for, so widen it to fit more.",
+                                   picture: { SettingsArt.favoritesPerRow(store.settings.favoritesPerRow) },
+                                   trailing: { SettingsPointsSlider("Favorites per row",
+                                                                    value: Binding(get: { Double(store.settings.favoritesPerRow) },
+                                                                                   set: { store.settings.favoritesPerRow = FavoritesLayout.clampedPerRow(Int($0.rounded())) }),
+                                                                    range: Double(FavoritesLayout.perRowRange.lowerBound)...Double(FavoritesLayout.perRowRange.upperBound),
+                                                                    clamp: { Double(FavoritesLayout.clampedPerRow(Int($0.rounded()))) }, unit: "") })
+                SettingsCardDivider()
                 // Discussions #988 (tronic1983), not in Arc: denser favorites, pinned extensions and space dock (TabSize.narrow).
                 SettingsSwitchRow("Fit more in a narrow sidebar",
                                   detail: "Favorites stay four to a row as small squares, pinned extensions sit closer together, and the spaces at the bottom of the sidebar show their icons, smaller, instead of turning into dots. Made for a sidebar under 200 pt wide.",
@@ -189,6 +199,11 @@ struct TabsPane: View {
                 SettingsToggleRow("Share Favorites across Spaces",
                                   detail: "Spaces on the same profile show the same Favorites, as in Arc. Turning it on combines their Favorites; turning it off gives each Space its own copy.",
                                   isOn: Binding(get: { store.settings.sharedFavorites }, set: { store.setFavoritesShared($0) }))
+                SettingsCardDivider()
+                // GitHub #1422, not in Arc: Arc's "Auto archived N tabs" toast always shows (AutoArchiveNotice).
+                SettingsToggleRow("Show a toast when tabs are archived",
+                                  detail: "After tabs you haven’t used are archived, a toast says how many, and clicking it opens the Archive. Off, tabs are still archived, without the toast. On, as in Arc.",
+                                  isOn: $store.settings.autoArchiveToast)
                 SettingsCardDivider()
                 // GitHub #601, not in Arc: Arc's ⇧⌘T switches to the space of the tab closed last.
                 SettingsToggleRow("Reopen tabs from this Space only",

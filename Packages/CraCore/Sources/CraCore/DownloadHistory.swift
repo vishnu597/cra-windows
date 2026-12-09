@@ -68,6 +68,13 @@ public final class DownloadHistory {
 
     public func progress(incognito: Bool = false) -> Double? { DownloadList.progress(live.filter { $0.incognito == incognito }) }
 
+    /// Chrome dropped the download from its own list (an extension took it over, #1382): its row goes, a finished
+    /// file stays (`DownloadList.removedByChrome`).
+    public func removedByChrome(id: UInt32, now: Date = Date()) {
+        if live.first(where: { $0.id == id })?.running == true { lastEnded = now }
+        live = DownloadList.removedByChrome(id, from: live)
+    }
+
     /// Chromium's report on a download: running ones update their row, a finished one leaves for
     /// `add(path:)`, a failed or cancelled one stays listed for this session.
     public func report(id: UInt32, name: String, path: String, received: Int64, total: Int64, percent: Int,

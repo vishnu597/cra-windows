@@ -143,6 +143,9 @@ public struct SplitData: Codable, Equatable {
     /// A grid split's column and row sizes (Links ▸ "Show four panes as a grid", Discussion #1050; not
     /// in Arc). Nil until a grid divider is dragged: equal shares. Older Cra skips the key.
     public var grid: SplitGridFactors?
+    /// A split whose panes sit in stacks (Links ▸ "Stack panes in a split", not in Arc): its lines and
+    /// their panes, with their sizes (`SplitStacks`). Nil for Arc's one row or column. Older Cra skips the key.
+    public var stacks: SplitStacks?
 
     /// The icon as the picker gives it; `.none` clears it. A picture isn't offered for a split.
     public var icon: SpaceIcon {
@@ -163,6 +166,7 @@ public struct SplitData: Codable, Equatable {
         emoji = try c.decodeIfPresent(String.self, forKey: .emoji)
         symbol = try c.decodeIfPresent(String.self, forKey: .symbol)
         grid = try? c.decodeIfPresent(SplitGridFactors.self, forKey: .grid)
+        stacks = try? c.decodeIfPresent(SplitStacks.self, forKey: .stacks)
     }
 }
 
@@ -228,6 +232,10 @@ public struct SidebarItem: Identifiable, Codable, Equatable {
     /// The icon picked in a group's Change Icon… on Open folders on cards (`GroupIcon`): a favicon cache
     /// key, as a tab's `customIconKey` is. Saved only when set, so a Cra that predates it reads the folder as a plain one.
     public var groupIconKey: String? = nil
+    /// Arc's folder glyph picked in a group's Change Icon… on Open folders on cards (#1426): the logo `GroupIcon` gives a
+    /// group is only where it starts, and this takes it back to the folder that opens and closes. Saved only when true,
+    /// so a Cra that predates it reads the folder as one that shows its first tab's logo.
+    public var groupShowsFolder: Bool? = nil
     /// The title of the engine's error page, the failed page's host, while a tab shows it (ErrorPageTitle). The row
     /// shows it, as Arc's does. Never saved: sidebar.json keeps the title of the last page that loaded.
     public var errorPageTitle: String? = nil
@@ -249,7 +257,8 @@ public struct SidebarItem: Identifiable, Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case id, parentID, title, children, isUnread, createdAt, data, folderIcon, folderSymbol, folderSystemSymbol, folderEmoji,
-             folderIconReplaces, liveFolder, pluginFolder, tabGroup, linkGroup, linkGroupSource, groupColor, groupIconKey
+             folderIconReplaces, liveFolder, pluginFolder, tabGroup, linkGroup, linkGroupSource, groupColor, groupIconKey,
+             groupShowsFolder
     }
 
     public init(from decoder: Decoder) throws {
@@ -274,6 +283,7 @@ public struct SidebarItem: Identifiable, Codable, Equatable {
         // A color a newer Cra adds loads as none, not as a sidebar.json that can't be read.
         groupColor = try c.decodeIfPresent(String.self, forKey: .groupColor).flatMap(GroupColor.init(rawValue:))
         groupIconKey = try c.decodeIfPresent(String.self, forKey: .groupIconKey)
+        groupShowsFolder = try c.decodeIfPresent(Bool.self, forKey: .groupShowsFolder)
     }
 
     /// A folder from a plugin with no GitHub or GitLab source of its own (Jira, an installed plugin)
@@ -299,6 +309,7 @@ public struct SidebarItem: Identifiable, Codable, Equatable {
         try c.encodeIfPresent(linkGroupSource, forKey: .linkGroupSource)
         try c.encodeIfPresent(groupColor, forKey: .groupColor)
         try c.encodeIfPresent(groupIconKey, forKey: .groupIconKey)
+        try c.encodeIfPresent(groupShowsFolder == true ? true : nil, forKey: .groupShowsFolder)
     }
 
     public var tab: TabData? {
@@ -674,6 +685,10 @@ public struct AppSettings: Codable, Equatable {
     /// side panel), off by default: the panel's header sits on the window's colour above a card that holds only the
     /// page (`ExtensionSidePanelLook.headerAbove`). Off, the header is inside the card, as Chrome's is.
     public var sidePanelHeaderAbove: Bool = false
+    /// Settings ▸ Extensions ▸ Popups ▸ "Attach popups to their icon" (#1379; not Arc, which shows a popup in a detached
+    /// titled window), off by default: an extension's popup shows as a popover with an arrow pointing at its button
+    /// (`ExtensionPopupStyle.popover`). Off, it is Arc's window.
+    public var extensionPopupsAttachedToIcon: Bool = false
     /// Air Traffic Control's "Default": where links from other apps open when no route
     /// matches. Arc's "Links from other apps open in Little Arc" switch is this set to
     /// Little Arc (on) or the most recent space (off).
@@ -715,6 +730,12 @@ public struct AppSettings: Codable, Equatable {
     /// Cra's own, not in Arc (Discussion #1050), off by default: a split of four or more panes shows
     /// them in a grid, two by two for four, instead of one row or column (`SplitGridLayout`).
     public var splitGrid: Bool = false
+    /// Cra's own, not in Arc (after a split Joyce sent on X, 7 Dec 2026), on by default (Victor, 8 Dec 2026): a tab
+    /// dropped on a split pane's top or bottom edge (its sides when the split is flipped) is stacked with that pane
+    /// instead of taking its place (`SplitStacks`, `SplitDropProposal`), and a pane's split menu lists the layouts.
+    public var splitStacks: Bool = true
+    /// 0.1.68 saved `splitStacks` off for everyone, by the old default; settings without this mark turn it on once.
+    public var splitStacksDefaultMigrated: Bool = true
     /// Cra's own, not in Arc (GitHub #498), off by default: a link middle-clicked in a split's pane opens
     /// as a new pane beside it instead of a tab behind the page (`LinkSplitClick.middleClickAddsPane`).
     public var splitMiddleClickAddsPane: Bool = false
@@ -813,6 +834,9 @@ public struct AppSettings: Codable, Equatable {
     /// Dia's Tabs ▸ "Clean up tabs I haven't used in:" checkbox; `autoArchive` keeps the
     /// threshold while this is off.
     public var autoArchiveEnabled: Bool = true
+    /// Settings ▸ Tabs ▸ "Show a toast when tabs are archived" (#1422, not in Arc, whose "Auto archived N tabs" always
+    /// shows): off, archive passes say nothing (AutoArchiveNotice). On by default, as in Arc.
+    public var autoArchiveToast: Bool = true
     /// Tabs ▸ "Force tabs out of memory after:" (GitHub #153): on at Arc's 4 hours, like 0.1.28,
     /// which had no setting. Off, the clock closes no page. Keys of their own: the switch 0.1.22–0.1.27
     /// saved (tabSleepEnabled, tabSleep) must not turn this off on update.
@@ -988,12 +1012,16 @@ public struct AppSettings: Codable, Equatable {
     /// Settings ▸ Tabs ▸ "Fit more in a narrow sidebar" (Discussions #988, tronic1983; not in Arc), off by default:
     /// four favorites per row, pinned extensions closer together and every space's icon in the dock (TabSize.narrow).
     public var narrowSidebar: Bool = false
+    /// Settings ▸ Tabs ▸ Favorites per row (Discord #help, Abid, 8 Dec 2026; not in Arc): Arc's 4 by default, up to 8
+    /// (FavoritesLayout, TabSize.favoritesPerRow).
+    public var favoritesPerRow: Int = FavoritesLayout.arcPerRow
     /// Settings ▸ General ▸ "Show the hidden sidebar without waiting", Cra's own, not in Arc (GitHub #1229, as in Zen), off by
     /// default: the hidden sidebar comes out the moment the pointer reaches the edge strip
     /// (`FloatingSidebarGeometry.revealWait`). Off is Arc's 0.1 s wait, so an edge brushed in passing shows nothing (#293).
     public var revealHiddenSidebarAtOnce: Bool = false
     /// The three as the sidebar draws them.
-    public var tabSize: TabSize { TabSize(height: tabHeight, text: tabTextSize, narrow: narrowSidebar) }
+    public var tabSize: TabSize { TabSize(height: tabHeight, text: tabTextSize, narrow: narrowSidebar,
+                                                    favoritesPerRow: favoritesPerRow) }
     /// Settings ▸ Tabs ▸ "Click beside the Library closes it" (not in Arc), off by default: a left click on the page
     /// beside the open Library leaves it, as its back arrow does, and goes no further (LibraryClickBeside).
     public var libraryClickBesideCloses: Bool = false
@@ -1314,6 +1342,7 @@ extension AppSettings {
         ignoreCacheHosts = try c.decodeIfPresent(Set<String>.self, forKey: .ignoreCacheHosts) ?? []
         chromeEngine = try c.decodeIfPresent(Bool.self, forKey: .chromeEngine) ?? true
         sidePanelHeaderAbove = try c.decodeIfPresent(Bool.self, forKey: .sidePanelHeaderAbove) ?? false
+        extensionPopupsAttachedToIcon = try c.decodeIfPresent(Bool.self, forKey: .extensionPopupsAttachedToIcon) ?? false
         autoPictureInPicture = try c.decodeIfPresent(Bool.self, forKey: .autoPictureInPicture) ?? true
         autoPictureInPictureOnSpaceSwitch = try c.decodeIfPresent(Bool.self, forKey: .autoPictureInPictureOnSpaceSwitch) ?? false
         autoPictureInPictureSites = (try? c.decodeIfPresent([String: Bool].self, forKey: .autoPictureInPictureSites)) ?? [:]
@@ -1352,6 +1381,9 @@ extension AppSettings {
         openLinksInForeground = try c.decodeIfPresent(Bool.self, forKey: .openLinksInForeground) ?? false
         splitMorePanes = try c.decodeIfPresent(Bool.self, forKey: .splitMorePanes) ?? false
         splitGrid = try c.decodeIfPresent(Bool.self, forKey: .splitGrid) ?? false
+        if try c.decodeIfPresent(Bool.self, forKey: .splitStacksDefaultMigrated) == true {
+            splitStacks = try c.decodeIfPresent(Bool.self, forKey: .splitStacks) ?? true
+        }
         splitMiddleClickAddsPane = try c.decodeIfPresent(Bool.self, forKey: .splitMiddleClickAddsPane) ?? false
         groupCommandClickedLinks = try c.decodeIfPresent(Bool.self, forKey: .groupCommandClickedLinks) ?? false
         optionShiftClickOpensTabInGroup = try c.decodeIfPresent(Bool.self, forKey: .optionShiftClickOpensTabInGroup) ?? false
@@ -1371,6 +1403,7 @@ extension AppSettings {
         powerSavingOnBatteryOnly = try c.decodeIfPresent(Bool.self, forKey: .powerSavingOnBatteryOnly) ?? false
         keepInMenuBar = try c.decodeIfPresent(Bool.self, forKey: .keepInMenuBar) ?? false
         autoArchiveEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoArchiveEnabled) ?? true
+        autoArchiveToast = (try? c.decodeIfPresent(Bool.self, forKey: .autoArchiveToast)) ?? true
         tabSleepTimerEnabled = try c.decodeIfPresent(Bool.self, forKey: .tabSleepTimerEnabled) ?? true
         tabSleepAfter = (try? c.decodeIfPresent(TabSleepThreshold.self, forKey: .tabSleepAfter)) ?? .fourHours
         tabSleepOnMemoryPressure = try c.decodeIfPresent(Bool.self, forKey: .tabSleepOnMemoryPressure) ?? false
@@ -1436,6 +1469,7 @@ extension AppSettings {
         tabHeight = (try? c.decodeIfPresent(Double.self, forKey: .tabHeight)) ?? sidebarDensity.tabHeight
         tabTextSize = (try? c.decodeIfPresent(Double.self, forKey: .tabTextSize)) ?? TabSize.arcText
         narrowSidebar = try c.decodeIfPresent(Bool.self, forKey: .narrowSidebar) ?? false
+        favoritesPerRow = FavoritesLayout.clampedPerRow((try? c.decodeIfPresent(Int.self, forKey: .favoritesPerRow)) ?? FavoritesLayout.arcPerRow)
         revealHiddenSidebarAtOnce = try c.decodeIfPresent(Bool.self, forKey: .revealHiddenSidebarAtOnce) ?? false
         libraryClickBesideCloses = try c.decodeIfPresent(Bool.self, forKey: .libraryClickBesideCloses) ?? false
         readerFont = (try? c.decodeIfPresent(ReaderSettings.Font.self, forKey: .readerFont)) ?? .serif

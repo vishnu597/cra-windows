@@ -23,12 +23,18 @@ extension AppDelegate {
         }
         // What the side panel's close button does (scripts/scenario.sh).
         if dict["sidePanel"] == "close" { main.sidePanel.hide(); return true }
+        // A click in the side panel's page: it takes the focus (sidePanel=focus).
+        if dict["sidePanel"] == "focus" { main.sidePanel.debugFocus(); return true }
         // An expression's value in the side panel's page, to cra.log (a relaunched Cra's stdout isn't kept).
         if let js = dict["sidePanelJS"] { main.sidePanel.debugEvaluate(js); return true }
         // sidePanelHeaderAboveOn=1|0: Settings ▸ Extensions ▸ Side panels ▸ "Show the side panel's name above its page"
         // switched. sidePanelLook=<label>: "side panel look <label>: setting=<0|1> look=… panel=… header=… card=… page=…
         // round=… gap=…", the front window's panel as laid out (ShellView.sidePanelReadout).
         if let v = dict["sidePanelHeaderAboveOn"] { store.settings.sidePanelHeaderAbove = v == "1"; return true }
+        // extensionPopupsAttachedOn=1|0: Settings ▸ Extensions ▸ Popups ▸ "Attach popups to their icon" switched (#1379).
+        if let v = dict["extensionPopupsAttachedOn"] { store.settings.extensionPopupsAttachedToIcon = v == "1"; return true }
+        // extensionPageWindow=<label>: "extension page window <label>: closed", or "popover tip over <id>" / "window".
+        if let label = dict["extensionPageWindow"] { main.debugExtensionPageWindow(label); return true }
         if let label = dict["sidePanelLook"] {
             CraLog.note("side panel look \(label): setting=\(store.settings.sidePanelHeaderAbove ? 1 : 0) \(main.shell.sidePanelReadout)")
             return true
@@ -93,6 +99,23 @@ extension AppDelegate {
         // floatingSidebarColour=<label> (#1304): the floating sidebar's colour as composited, and the ground under it.
         if let label = dict["floatingSidebarColour"] {
             CraLog.note("floating sidebar colour \(label): \(main.floatingSidebar?.colourReadout ?? "no controller") active=\(main.shell.windowActive ? 1 : 0)")
+            return true
+        }
+        if let label = dict["floatingSidebarGround"] {
+            CraLog.note("floating sidebar ground \(label): \(main.floatingSidebar?.spaceGroundReadout ?? "none")")
+            return true
+        }
+        if dict["floatingSidebarColourReference"] == "1" {
+            main.floatingSidebar?.captureColourReference()
+            return true
+        }
+        if let label = dict["floatingSidebarColourFrames"] {
+            let time = min(4, max(0.25, dict["seconds"].flatMap(Double.init) ?? 2))
+            main.floatingSidebar?.recordColour(label, seconds: time, verifyTransition: dict["verifyTransition"] == "1")
+            return true
+        }
+        if let label = dict["floatingSidebarTintCoverage"] {
+            CraLog.note("floating sidebar tint coverage \(label): \(main.floatingSidebar?.tintCoverageReadout ?? "none")")
             return true
         }
         // frontWindow=<label> (#1081): which browser window (oldest first) is in front of the others.
@@ -577,6 +600,16 @@ extension AppDelegate {
         // favoriteMenu=<n>[&label=][&run=<row>]: the n-th favorite tile's menu, see testFavoriteMenu (#387); run=- reads the lists only.
         if let n = dict["favoriteMenu"].flatMap(Int.init) {
             main.testFavoriteMenu(tile: n, label: dict["label"] ?? "\(n)", run: dict["run"])
+            return true
+        }
+        // favoriteName=<n>[&label=]: the n-th favorite of the front space, its own name ("-" for none) and the name it
+        // shows, the one Rename Tab… opens on (#1372).
+        if let n = dict["favoriteName"].flatMap(Int.init) {
+            let label = dict["label"] ?? "\(n)"
+            let favorites = store.children(of: store.focusedSpace(window: main.windowID).favoritesContainerID)
+            guard favorites.indices.contains(n - 1) else { CraLog.note("favorite name \(label): no favorite \(n)"); return true }
+            let item = favorites[n - 1]
+            CraLog.note("favorite name \(label): own=\(item.title ?? "-") shown=\(item.displayTitle)")
             return true
         }
         // liveTabs=<label>: each live folder's tabs, the address each shows and its item's, so a scenario sees

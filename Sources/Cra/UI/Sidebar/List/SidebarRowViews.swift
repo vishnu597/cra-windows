@@ -449,14 +449,34 @@ final class SidebarGlyphButton: NSView {
 
     override func mouseEntered(with event: NSEvent) { hovering = true }
     override func mouseExited(with event: NSEvent) { hovering = false }
+    /// A repeated press (clickCount > 1) that AppKit sent here although another view is under it now, and that view.
+    private weak var passedOn: NSView?
+
+    /// AppKit sends the second and later presses of a multi-click to the view that took its first, without hitting
+    /// again. A row's × that faded out on the first press got them, and closed nothing: the next tab's × had slid under
+    /// the pointer, as in Arc, where each rapid click archives the tab under it (#1347). Such a press goes on to the
+    /// view under it now.
+    private func viewUnder(_ event: NSEvent) -> NSView? {
+        guard event.clickCount > 1, let frameView = window?.contentView?.superview,
+              let hit = frameView.hitTest(frameView.convert(event.locationInWindow, from: nil)), hit !== self else { return nil }
+        return hit
+    }
+
     override func mouseDown(with event: NSEvent) {
+        passedOn = viewUnder(event)
+        if let passedOn { return passedOn.mouseDown(with: event) }
         if hold.down(event, enabled: enabled, secondary: secondaryAction.map { f in { [weak self] in if let self { f(self) } } }) { return }
         if turnsOnPress, enabled { glyph.pressTurn(true) }
     }
     override func mouseDragged(with event: NSEvent) {
+        if let passedOn { return passedOn.mouseDragged(with: event) }
         if turnsOnPress, enabled { glyph.pressTurn(hitArea.contains(convert(event.locationInWindow, from: nil))) }
     }
     override func mouseUp(with event: NSEvent) {
+        if let view = passedOn {
+            passedOn = nil
+            return view.mouseUp(with: event)
+        }
         if turnsOnPress { glyph.pressTurn(false) }
         if hold.up() { return }
         if enabled, hitArea.contains(convert(event.locationInWindow, from: nil)) { action() }
@@ -672,6 +692,12 @@ extension NSView {
 
 @MainActor
 class SidebarRowView: NSView {
+    /// A row whose item left the list fades out over the rows moving up, and takes no clicks while it does: in Arc
+    /// (1.175, #1347) the next click on the same × archives the tab that slid under the pointer, not the one already gone.
+    var isLeaving = false
+
+    override func hitTest(_ point: NSPoint) -> NSView? { isLeaving ? nil : super.hitTest(point) }
+
     /// Arc's selection while a row's name is edited (#944): the row's ink at 20 % over the row, as the URL field's,
     /// not the system's accent colour. The window's field editor is shared, so its colours go back when the edit ends.
     private var savedRenameSelection: [NSAttributedString.Key: Any]?
@@ -1452,7 +1478,7 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
     private func slideSubtitle(appearing: Bool, titleFrom old: CGPoint?, leavingText: String) {
         layoutSubtreeIfNeeded()
         let duration = PinnedIconHover.duration
-        guard window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+        guard window != nil, !ReduceMotion.isOn,
               let layer = titleLabel.layer, let old else { return }
         let move = CABasicAnimation(keyPath: "position")
         move.isAdditive = true
@@ -1612,7 +1638,7 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
     /// Arc's pulse: the red toward white and back, forever; still under Reduce Motion.
     private func syncCapturePulse() {
         guard let layer = captureDot.layer else { return }
-        let pulse = showsCaptureDot && window != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let pulse = showsCaptureDot && window != nil && !ReduceMotion.isOn
         guard pulse != (layer.animation(forKey: "pulse") != nil) else { return }
         guard pulse else { layer.removeAnimation(forKey: "pulse"); return }
         let red = NSColor.systemRed
@@ -1903,7 +1929,8 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
         guard let m = model, let list, !m.editing,
               SidebarRowPress.selectsOnPress(pressRow, clickCount: event.clickCount,
                                              modified: !event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty,
-                                             inPicks: list.closeGroup(for: m.id).count > 1),
+                                             inPicks: list.closeGroup(for: m.id).count > 1,
+                                             outsideShownSplit: list.outsideShownSplit(m.id)),
               !(canReset && iconRegion.contains(point)) else { return false }
         list.ui.iconWentBack = nil
         list.ui.tabBeforePress = list.store.selectedTabID(window: list.ui.windowID)
@@ -2984,7 +3011,7 @@ final class InstantLinksRowView: SidebarRowView {
 
     /// One turn a second, linear, for as long as it works; Reduce Motion leaves it still.
     private func refreshSpin() {
-        let spins = model?.failed == false && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let spins = model?.failed == false && !ReduceMotion.isOn
         if !spins { spinner.removeAnimation(forKey: "spin"); return }
         guard spinner.animation(forKey: "spin") == nil else { return }
         let turn = CABasicAnimation(keyPath: "transform.rotation.z")

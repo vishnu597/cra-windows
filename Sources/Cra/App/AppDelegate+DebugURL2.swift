@@ -477,6 +477,12 @@ extension AppDelegate {
             CraLog.note("free while zone moves: \(result)")
             return true
         }
+        // fileStreamCloseDropped=1: a file stream's close task deleted unrun, as at quit (crash-quit-file-guard).
+        if dict["fileStreamCloseDropped"] != nil {
+            let result = CraCEFRuntime.responds(to: #selector(CraCEFRuntime.debugFileStreamCloseDropped)) ? CraCEFRuntime.debugFileStreamCloseDropped() : "unknown"
+            CraLog.note("file stream close dropped: \(result)")
+            return true
+        }
         // pageHostTabAnimations=<label>: tab animations started in Chrome's (never shown) page-host windows since launch
         // (crash-tab-close-animation).
         if let label = dict["pageHostTabAnimations"] {
@@ -525,8 +531,9 @@ extension AppDelegate {
                     main.sidebarUI.spaceSwipe = swipe
                     main.sidebarUI.spaceSwipeTracking = wasTracking
                 } else if dict["release"] == "1" {
-                    main.sidebarUI.spaceSwipe = 0
+                    // As a lifted swipe does: tracking ends, then the swipe returns to rest (endSpaceSwipe).
                     main.sidebarUI.spaceSwipeTracking = false
+                    main.sidebarUI.spaceSwipe = 0
                 }
                 return true
             }
@@ -695,6 +702,9 @@ extension AppDelegate {
         // closeLeavesFullScreenFirst=1 (#1238): a window closed in full screen leaves it first and closes once out, as on
         // macOS 27, where closing it on its Space left the Space behind ("full screen close: …" lines).
         if let v = dict["closeLeavesFullScreenFirst"] { MainWindowController.closeLeavesFullScreenFirstForTests = v == "1"; return true }
+        // failFullScreenEntry=<n> (#1289): AppKit fails the next n of Cra's own full-screen entries, as macOS 27 failed
+        // ⌘N's window from a window in full screen ("full screen: failed to enter, trying once more").
+        if let v = dict["failFullScreenEntry"], let n = Int(v) { MainWindowController.failFullScreenEntryForTests = max(0, n); return true }
         if let spec = dict["snapshot"], let out = dict["out"] { ViewSnapshot.write(spec, in: main.window, to: out); return true }
         // newTabRow=<label> (#788): "new tab row <label>: fill=… ink=… lifted=… hovered=…", how the sidebar's New Tab
         // row draws now (NewTabRowView.debugLook).
@@ -800,6 +810,19 @@ extension AppDelegate {
             tiles.sort { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
             let rims = tiles.enumerated().compactMap { i, t in t.rimReadout.map { "tile\(i + 1) \($0)" } }
             NSLog("Cra favorite rims %@: %@", label, rims.isEmpty ? "none" : rims.joined(separator: ", "))
+            return true
+        }
+        // favoriteFills=<label>: the open favorite tiles' fills (colour and opacity), in grid order (#1396).
+        if let label = dict["favoriteFills"] {
+            var tiles: [FavoriteTileView] = []
+            func collect(_ v: NSView) {
+                if let t = v as? FavoriteTileView, !t.isHiddenOrHasHiddenAncestor { tiles.append(t) }
+                v.subviews.forEach(collect)
+            }
+            main.window?.contentView.map(collect)
+            tiles.sort { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+            let fills = tiles.enumerated().compactMap { i, t in t.fillReadout.map { "tile\(i + 1) \($0)" } }
+            NSLog("Cra favorite fills %@: %@", label, fills.isEmpty ? "none" : fills.joined(separator: ", "))
             return true
         }
         // favoriteShadows=<label>: the shadow each favorite tile casts, in grid order (#1237).

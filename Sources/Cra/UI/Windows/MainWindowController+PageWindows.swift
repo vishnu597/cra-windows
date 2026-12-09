@@ -985,11 +985,17 @@ extension MainWindowController {
                 return false
             }
         }
+        // The user's full screen (#1398): the page has Esc first (its dialog, menu, game or input method); only a press it
+        // hands back unused counts toward leaving.
+        escapeLeavesWindowFullscreen(event, origin: .reachingPage, from: "the page")
         // An extension's shortcut comes before the page, as in Chrome and Arc: ⌘ keys reach Cra only here (#744).
         if app.runExtensionCommandBeforePage(event) { return true }
         return app.handleReservedKey(event)
     }
-    func browserManagerHandleUnhandledKey(_ event: NSEvent) -> Bool { app.handleUnhandledKey(event) }
+    func browserManagerHandleUnhandledKey(_ event: NSEvent) -> Bool {
+        if escapeLeavesWindowFullscreen(event, origin: .pageLeftIt, from: "the page left it") { return true }
+        return app.handleUnhandledKey(event)
+    }
     /// A page took the keyboard focus. Split view: clicking into another pane focuses it (Arc: focusedContentID follows
     /// the click); its toolbar gets the options button and shortcuts act on it. Not while the ⌘T bar is open (#923):
     /// see PageFocusSelection. A hidden page asking for focus: the Picture in Picture window's "back to tab" button.
@@ -1052,6 +1058,15 @@ extension MainWindowController {
                                                fromPinned: store.isPinned(tabID), settings: store.settings) else { return false }
         app.openPeek(url: url, over: self, fromTab: tabID)
         return true
+    }
+
+    /// A pinned tab's pop-up in a Peek (PeekTrigger.popUpPeeks, #1371): the Peek hosts the page Chromium made for it.
+    func browserManagerPeekPopupHost(url: String, fromTab tabID: UUID, pageURL: String, reopenedFromBlocked: Bool,
+                                     opener: CraBrowser) -> CraBrowser? {
+        guard PeekTrigger.popUpPeeks(url, from: pageURL, inBackground: false, reopenedFromBlocked: reopenedFromBlocked,
+                                     fromPinned: store.isPinned(tabID), settings: store.settings) else { return nil }
+        CraLog.note("peek: a page's pop-up")
+        return app.openPeek(url: url, over: self, fromTab: tabID, opener: opener)
     }
 
     /// Arc's ⌥⌘-click (LittleWindowTrigger, decided by BrowserManager): the link opens in a Little Window and the

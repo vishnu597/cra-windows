@@ -45,11 +45,11 @@ extension AppDelegate {
             if let label = dict["commandBarShown"] { CraLog.note("command bar shown \(label): \(main.debugCommandBarShownNow)") }
             return true
         }
-        // commandBarScroll=<dy>[&precise=1][&pointerRow=<n>] (#1333): a scroll event over the open bar's list, in lines
-        // as a wheel's notch or with precise in points as a trackpad's (dy < 0 scrolls down), with the pointer over row n
-        // or over none; then "command bar scrolled: listed=… first=… inView=… selected=…".
+        // commandBarScroll=<dy>[&precise=1] (#1333): a scroll event over the open bar's list, in lines
+        // as a wheel's notch or with precise in points as a trackpad's (dy < 0 scrolls down); then
+        // "command bar scrolled: listed=… first=… inView=… selected=… offset=…".
         if let dy = dict["commandBarScroll"].flatMap(Int32.init) {
-            let shown = main.debugCommandBarScroll(dy, precise: dict["precise"] == "1", pointerRow: dict["pointerRow"].flatMap(Int.init))
+            let shown = main.debugCommandBarScroll(dy, precise: dict["precise"] == "1")
             CraLog.note("command bar scrolled: \(shown)")
             return true
         }
@@ -207,6 +207,25 @@ extension AppDelegate {
         // of its own ("<label> peek:"). icons=1: each row with the icon it draws after it, "{picture}" for its
         // favicon on hand, else "{<symbol>}", as CommandBarView draws a row (a group's icon, GroupIcon).
         // commandBarField=<label> (#1074): what the open bar's field shows, the highlighted row's fill or what was typed.
+        // commandBarLeavesCra=<label>: ⌘T, then at once Cra stops being the active app, as ⌘Tab to another app right
+        // after ⌘T does (#1427). commandBarKeys=<label>: whether the bar is open, its panel holds the keys, and Cra is
+        // the active app. While another app is in front the panel must not hold them: what's typed there went into it.
+        if let label = dict["commandBarLeavesCra"] {
+            main.openCommandBar(.newTab)
+            // Finder comes to the front, as ⌘Tab brings an app: Cra hands it the activation (macOS 14's cooperative
+            // activation), and it takes it.
+            let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first
+            if let finder {
+                NSApp.yieldActivation(to: finder)
+                finder.activate()
+            }
+            CraLog.note("command bar leaves cra \(label): opened, \(finder == nil ? "no Finder" : "Finder activated")")
+            return true
+        }
+        if let label = dict["commandBarKeys"] {
+            CraLog.note("command bar keys \(label): open=\(main.commandBar.isOpen ? 1 : 0) panelKey=\(main.commandPanel.isKeyWindow ? 1 : 0) craActive=\(NSApp.isActive ? 1 : 0)")
+            return true
+        }
         if let label = dict["commandBarField"] {
             CraLog.note("command bar field \(label): \(main.commandBar.previewText ?? main.commandBar.query)")
             return true
@@ -463,7 +482,8 @@ extension AppDelegate {
         // pipAx=<label>: what accessibility answers for the Picture in Picture windows and the main window.
         if let label = dict["pipAx"] { CraLog.note(PictureInPictureAccessibility.readout(label, main: main.window)); return true }
         if let edge = dict["docPipDrop"] { DocumentPictureInPictureSpring.shared.debugDrop(edge); return true }
-        if let count = dict["pipClick"].flatMap(Int.init) { PictureInPictureChrome.shared.debugClick(count); return true }
+        if let count = dict["pipClick"].flatMap(Int.init) { PictureInPictureChrome.shared.debugClick(count, behind: dict["behind"] == "1"); return true }
+        if dict["pipPoint"] != nil { CraLog.note("pip point: \(PictureInPictureChrome.shared.debugPoint())"); return true }
         if let at = dict["pipSeek"].flatMap(Double.init) { PictureInPictureChrome.shared.debugSeek(at); return true }
         if let name = dict["pipButton"] { PictureInPictureChrome.shared.debugPress(name); return true }
         // pipForget=1: Cra forgets the open Picture in Picture videos as if it never heard them open (#1061).
@@ -497,6 +517,7 @@ extension AppDelegate {
         // peekClose=<label>[&attempt=closeButton|closeShortcut|escape|background]: the front window's
         // Peek after that close attempt: whether it is still open, whether its page uses the camera or
         // microphone, and its Close button, round or Arc's red Confirm pill (#425).
+        if let v = dict["peekWait"] { PeekSource.forcedWait = v == "off" ? nil : Double(v); return true }
         if let label = dict["peekClose"] {
             guard let peek = littleWindows.first(where: { $0.isPeek && !$0.isParked && $0.peekParent === main }) else {
                 CraLog.note("peek close \(label): no Peek"); return true
@@ -601,6 +622,27 @@ extension AppDelegate {
         }
         // splitGrid=on|off: Links ▸ "Show four panes as a grid" switched (Discussion #1050).
         if let v = dict["splitGrid"] { store.settings.splitGrid = v == "on"; return true }
+        // splitStacks=on|off: Links ▸ "Stack panes in a split" switched.
+        if let v = dict["splitStacks"] { store.settings.splitStacks = v == "on"; return true }
+        // splitLayout=<preset>&pane=<text>: the split menu of the pane whose address holds `text` (the selected one without
+        // it), its layout pictures and the one marked, then a click on <preset>'s: "split menu: columns mainLeft … current=columns".
+        if let name = dict["splitLayout"] {
+            let panes = main.selectedTab.flatMap { store.splitContaining($0.id) }?.children ?? []
+            let pane = dict["pane"].flatMap { t in panes.first { store.item($0)?.tab?.url.contains(t) == true } } ?? main.selectedTab?.id
+            guard let pane, let section = SplitLayoutMenu.section(store: store, pane: pane, choose: { [weak main] in main?.applySplitLayout($0, main: pane) })
+            else { CraLog.note("split menu: no layouts"); return true }
+            CraLog.note("split menu: \(section.presets.map(\.rawValue).joined(separator: " ")) current=\(section.current?.rawValue ?? "-")")
+            let rows = section.items.map { ($0.isSectionHeader ? "[\($0.title)]" : $0.title) + ($0.state == .on ? " ✓" : "") }
+            CraLog.note("split menu rows: \(rows.joined(separator: " | "))")
+            let layoutRows = section.items.filter { !$0.isSectionHeader }
+            CraLog.note("split menu pictures: \(layoutRows.filter(SplitLayoutMenu.showsPicture).count) of \(layoutRows.count) rows")
+            // A click on the row: its own action, as the menu sends it.
+            if let preset = SplitLayoutPreset(rawValue: name), let i = section.presets.firstIndex(of: preset) {
+                let item = section.items[i + 1]
+                if let action = item.action { NSApp.sendAction(action, to: item.target, from: item) }
+            }
+            return true
+        }
         // paneFrames=<label>: each pane card in pane order as x,y,wxh from the panes' top left, whether
         // they show as a grid, and the split's stored grid sizes: "pane frames <label>: grid 0,0,595x369 |
         // 605,0,595x369 | … columns=0.50,0.50 rows=-" (Discussion #1050).
@@ -612,7 +654,7 @@ extension AppDelegate {
             }
             let grid = main.selectedTab.flatMap { store.splitContaining($0.id) }?.split?.grid
             func list(_ v: [Double]?) -> String { v.map { $0.isEmpty ? "-" : $0.map { String(format: "%.2f", $0) }.joined(separator: ",") } ?? "-" }
-            CraLog.note("pane frames \(label): \(shell.showsGrid ? "grid" : shell.splitOrientation.rawValue) \(frames.joined(separator: " | ")) columns=\(list(grid?.columns)) rows=\(list(grid?.rows))")
+            CraLog.note("pane frames \(label): \(shell.showsGrid ? "grid" : shell.showsStacks ? "stacks" : shell.splitOrientation.rawValue) \(frames.joined(separator: " | ")) columns=\(list(grid?.columns)) rows=\(list(grid?.rows))")
             return true
         }
         // paneCards=<label>: each pane card in pane order, its size and whether it shows: "pane cards <label>:
