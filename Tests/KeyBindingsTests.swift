@@ -83,12 +83,12 @@ enum KeyBindingsTests {
     /// stays Blank Window's alone. A person gives New Group with Tab a key in Settings ▸ Shortcuts.
     @MainActor
     static func newGroupWithTabKey(_ registry: KeyBindingRegistry) {
-        let blankWindow = Shortcut("n", [.command, .control])
+        let blankWindow = Shortcut("n", [NSEvent.ModifierFlags.command, .control])
         expect(registry.action("newGroupWithTab")?.shortcuts == [], "New Group with Tab is a command with no default shortcut")
         expect(registry.action("newBlankWindow")?.shortcuts == [blankWindow], "Blank Window is ⌃⌘N")
         let others = registry.actions.filter { $0.id != "newBlankWindow" && $0.shortcuts.contains(blankWindow) }.map(\.id)
         expect(others.isEmpty, "no other command is ⌃⌘N: \(others)")
-        let chord = Shortcut("g", [.command, .control])
+        let chord = Shortcut("g", [NSEvent.ModifierFlags.command, .control])
         registry.setShortcuts([chord], for: "newGroupWithTab")
         expect(registry.action("newGroupWithTab")?.shortcuts == [chord], "New Group with Tab takes a shortcut when one is set")
         registry.resetShortcuts(for: "newGroupWithTab")
@@ -100,7 +100,7 @@ enum KeyBindingsTests {
     /// so does a key a person gave New Group with Tab.
     @MainActor
     static func newTabInGroupKey(_ registry: KeyBindingRegistry) {
-        let chord = Shortcut("t", [.command, .option])
+        let chord = Shortcut("t", [NSEvent.ModifierFlags.command, .option])
         expect(registry.action("newTabInGroup")?.shortcuts == [chord], "New Tab in Group is ⌥⌘T")
         let others = registry.actions.filter { $0.id != "newTabInGroup" && $0.shortcuts.contains(chord) }.map(\.id)
         expect(others.isEmpty, "no other command is ⌥⌘T: \(others)")
@@ -111,7 +111,7 @@ enum KeyBindingsTests {
         guard let optionCommandT = press("t", 17, [.command, .option]), let controlCommandG = press("g", 5, [.command, .control]) else {
             return expect(false, "set up: key events")
         }
-        let group = Shortcut("g", [.command, .control])
+        let group = Shortcut("g", [NSEvent.ModifierFlags.command, .control])
         registry.setShortcuts([group], for: "newGroupWithTab")
         defer {
             registry.resetShortcuts(for: "newGroupWithTab")
