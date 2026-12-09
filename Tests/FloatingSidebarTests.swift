@@ -25,6 +25,7 @@ enum FloatingSidebarTests {
         expect(sidebar.isShown && shell.sidebarDetached, "show attaches the sidebar to its panel")
         let panel = window.childWindows!.first { $0 is FloatingSidebarPanel }!
         windowButtonGroup(panel: panel, window: window, sidebar: sidebar)
+        buttonsOutliveTheirWindow()
         arcsReveal(window: window, sidebar: sidebar, panel: panel)
 
         sidebar.hide(animated: true)
@@ -673,6 +674,33 @@ enum FloatingSidebarTests {
         override func toggleFullScreen(_ sender: Any?) { pressed = .zoomButton }
     }
 
+    /// The window buttons the floating sidebar carries can outlive the window they act on. Holding it unowned, a press
+    /// on the red button then quit Cra (swift_abortRetainUnowned in FloatingTrafficLights.closeWindow, a 0.1.63 crash
+    /// report). Now the press does nothing.
+    // promise: crash-floating-lights-window-gone
+    @MainActor
+    private static func buttonsOutliveTheirWindow() {
+        let panel = NSPanel(contentRect: NSRect(x: -10000, y: -10000, width: 300, height: 300),
+                            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
+        panel.isReleasedWhenClosed = false
+        var lights: FloatingTrafficLights?
+        weak var gone: NSWindow?
+        autoreleasepool {
+            let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 100, height: 100),
+                                  styleMask: [.titled], backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            gone = window
+            lights = FloatingTrafficLights(panel: panel, browserWindow: window)
+        }
+        expect(gone == nil, "the window the buttons act on is gone")
+        var acted = 0
+        lights?.willAct = { acted += 1 }
+        let close = lights?.subviews.compactMap { $0 as? NSButton }.first { $0.action == NSSelectorFromString("closeWindow") }
+        expect(close != nil, "the group has its red button")
+        if let close, let action = close.action { NSApp.sendAction(action, to: close.target, from: close) }
+        expect(acted == 1, "the red button of a gone window is pressed and does nothing")
+    }
+
     // promise: #1107
     /// AppKit gives the window's own buttons their shared hover state and chooses the green
     /// button's arrows when the window supports full screen. Detached copies showed only a plus.
@@ -922,6 +950,8 @@ struct SpacePalette {
     var vibrant = false
     var isDark = false
     var glass = false
+    var solid = false
+    var lightMaterial = false
 }
 
 final class PaletteBackgroundView: NSView {

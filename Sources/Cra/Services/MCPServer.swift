@@ -43,6 +43,98 @@ final class MCPServer {
         get { settings.pageGlow }
         set { settings.pageGlow = newValue }
     }
+    /// The pill only over the pages an agent works in, one per page (Settings ▸ Agents, Discussion #1123, off by
+    /// default): off, one pill per window with its face over the other tabs (#579). A switch takes every pill down,
+    /// so the next step shows the chosen one.
+    var pillPerPage: Bool {
+        get { settings.pillPerPage }
+        set {
+            guard newValue != settings.pillPerPage else { return }
+            settings.pillPerPage = newValue
+            for window in app?.mainWindows ?? [] { window.dropAgentPills() }
+            pillShown.removeAll()
+            lastPillText.removeAll()
+        }
+    }
+    /// A card at the bottom of the sidebar for each tab an agent works in that isn't on screen (Settings ▸ Agents,
+    /// Discussion #1123, off by default; NowPlayingTrayView).
+    var agentCard: Bool {
+        get { settings.agentCard }
+        set { settings.agentCard = newValue }
+    }
+    /// Settings ▸ Agents ▸ Profiles agents can access (Discussion #1183): All profiles unless the user limits them.
+    var profileAccess: MCPProfileAccess { settings.profileAccess }
+
+    /// All profiles checked or unchecked. Unchecked, every profile there is stays checked (or the selection All profiles
+    /// replaced comes back), so nothing is taken away until a profile's box is unchecked.
+    func setAllProfiles(_ on: Bool) {
+        guard let app else { return }
+        changeProfileAccess { $0.setAll(on, profiles: app.store.profiles.map(\.id)) }
+    }
+
+    /// One profile's box (Default is nil), while All profiles is unchecked.
+    func setProfile(_ id: UUID?, allowed: Bool) {
+        changeProfileAccess { $0.set(id, allowed: allowed) }
+    }
+
+    /// Access taken away ends at once, not at the agent's next call: its windowless pages in those profiles close, its
+    /// calls in flight there stop (each checks `allowsTab` as it goes), and the pages stop reporting to it. Claude in
+    /// Chrome pauses while only some profiles are checked and comes back with All profiles (NativeMessagingHosts).
+    private func changeProfileAccess(_ edit: (inout MCPProfileAccess) -> Void) {
+        var access = settings.profileAccess
+        edit(&access)
+        guard access != settings.profileAccess else { return }
+        let wasLimited = settings.profileAccess.isLimited
+        settings.profileAccess = access
+        NativeMessagingHosts.setProfileAccess(access)
+        if let app {
+            for (id, tab) in agentTabs where !allows(path: tab.browser.profilePath, store: app.store) {
+                transfers.removeValue(forKey: id)?.close()
+                tab.browser.close(); agentTabs.removeValue(forKey: id)
+                pages.removeValue(forKey: id)?.detach(); pointerPositions.removeValue(forKey: id)
+            }
+            for (id, page) in pages where agentTabs[id] == nil && !allows(tab: id, store: app.store) {
+                transfers.removeValue(forKey: id)?.close()
+                page.detach(); pages.removeValue(forKey: id); pointerPositions.removeValue(forKey: id)
+            }
+            working = working.filter { agentTabs[$0.key] != nil || allows(tab: $0.key, store: app.store) }
+            showWorking()
+        }
+        if wasLimited != access.isLimited, UserDefaults.standard.bool(forKey: "mcpEnabled") {
+            NativeMessagingHosts.relink(into: AppPaths.chromiumCache, clock: app?.composition.clock ?? LiveScheduler.shared)
+        }
+    }
+
+    /// A profile's pages, by their Chromium folder (nil: Default). A folder that is no profile's any more (one deleted
+    /// while its page was open) counts only under All profiles.
+    private func allows(path: String?, store: SidebarStore) -> Bool {
+        guard let path else { return profileAccess.allows(nil) }
+        guard let profile = store.profileID(path: path) else { return !profileAccess.isLimited }
+        return profileAccess.allows(profile)
+    }
+
+    /// A sidebar tab an agent may use: a normal one, in a profile open to agents (its shared favorites list's, else
+    /// its space's).
+    private func allows(tab id: UUID, store: SidebarStore) -> Bool {
+        store.mcpTab(id) != nil && profileAccess.allows(store.profileID(item: id))
+    }
+
+    /// The tab `id` for this connection: one of its windowless pages, or a sidebar tab, in a profile open to agents.
+    private func allowsTab(_ id: UUID, owner: UUID, app: AppDelegate) -> Bool {
+        if let agent = agentTabs[id] { return agent.owner == owner && allows(path: agent.browser.profilePath, store: app.store) }
+        return allows(tab: id, store: app.store)
+    }
+
+    /// The normal spaces in sidebar order with their profiles, the ones an agent may name.
+    private func spacesWithProfiles(_ store: SidebarStore) -> [(id: UUID, profile: UUID?)] {
+        store.spaceOrder.filter { store.space($0) != nil && !store.isIncognito(space: $0) }.map { ($0, store.profileID(space: $0)) }
+    }
+
+    /// What marks the sidebar's agent tabs and spaces (Settings ▸ Agents, Discussion #1123): the face alone by default.
+    var sidebarMark: MCPAgentPresence.SidebarMark {
+        get { settings.sidebarMark }
+        set { settings.sidebarMark = newValue }
+    }
     /// For this run only (launch arguments of isolated test copies): agents allowed without a
     /// prompt (-mcpApprovesAgents YES), never persisted to mcp.json.
     @ObservationIgnored private let approvesAgentsForRun = MCPServer.launchArgument("mcpApprovesAgents")
@@ -59,11 +151,9 @@ final class MCPServer {
         if launchArgument("mcpAllowsHistory") { loaded.allowsHistory = true }
         return loaded
     }
-    private static func save(_ settings: MCPSettings) {
-        let url = settingsFile
-        try? settings.encoded().write(to: url, options: .atomic)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-    }
+    private static let settingsWriter = MCPSettingsWriter(fileURL: settingsFile)
+    private static func save(_ settings: MCPSettings) { settingsWriter.enqueue(settings) }
+    nonisolated func flushSaves() { Self.settingsWriter.flush() }
     @ObservationIgnored private var asking: [String: AppDialog] = [:]
     @ObservationIgnored private var identities: [Int32: String] = [:]
     @ObservationIgnored private weak var app: AppDelegate?
@@ -105,20 +195,27 @@ final class MCPServer {
         // The setting is saved on only while the listener runs, so a listener that fails leaves the switch, the setting and
         // Claude Code's native messaging host all off, at launch too (LocalAgentsSwitch).
         let setting = LocalAgentsSwitch.after(asked: value, listening: enabled, wasSaved: wasSaved)
-        // Command-line overrides are process-local (also used by isolated scenarios): the switch changes the override for
-        // this run only, never the saved setting, which a test copy shares with the installed Cra.
-        var arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
-        if arguments["mcpEnabled"] == nil {
-            UserDefaults.standard.set(setting.saved, forKey: "mcpEnabled")
-        } else {
+        // A copy started with -mcpEnabled or CRA_DATA_DIR changes the value for this run only, never the saved setting,
+        // which it shares with the installed Cra (LocalAgentsSwitch.keepsToThisRun).
+        if Self.keepsSettingToThisRun {
+            var arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
             arguments["mcpEnabled"] = setting.saved
             UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+        } else {
+            UserDefaults.standard.set(setting.saved, forKey: "mcpEnabled")
         }
         // Claude Code's native messaging host is linked only while this is on (KnownNativeHosts.claudeCode), and off its
         // open connection ends too.
         if setting.relinks {
             NativeMessagingHosts.relink(into: AppPaths.chromiumCache, clock: app?.composition.clock ?? LiveScheduler.shared)
         }
+    }
+
+    /// This copy keeps Allow local agents to control Cra to its own run (LocalAgentsSwitch.keepsToThisRun).
+    static var keepsSettingToThisRun: Bool {
+        LocalAgentsSwitch.keepsToThisRun(
+            commandLine: UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["mcpEnabled"] != nil,
+            dataFolder: ProcessInfo.processInfo.environment["CRA_DATA_DIR"])
     }
 
     private func listen() {
@@ -136,6 +233,7 @@ final class MCPServer {
             source.resume()
         } catch {
             status = "Could not start: \(error.localizedDescription)"
+            CraLog.note("mcp: could not start: \(error.localizedDescription)")
         }
     }
 
@@ -247,6 +345,7 @@ final class MCPServer {
                 self?.stoppedSessions.remove(owner)
                 self?.stopWorking(session: owner)
                 self?.closedPills.remove(owner)
+                self?.closedPillTabs = self?.closedPillTabs.filter { $0.value.session != owner } ?? [:]
                 self?.closedPillWindows = self?.closedPillWindows.filter { $0.value.session != owner } ?? [:]
                 self?.agentNames.removeValue(forKey: owner)
                 if self?.lastPillSession == owner { self?.lastPillSession = nil }
@@ -276,33 +375,39 @@ final class MCPServer {
     /// (Allow / Don't Allow) and remembers the answer; until then calls get a message to wait.
     private func authorize(client: Int32, name: String, peer: MCPPeer, completion: @escaping ([String: Any]) -> Void) -> Bool {
         let id = MCPAgents.identity(clientName: name, signer: peer.signer)
+        let isFirstCheckForConnection = identities[client] != id
         identities[client] = id
         if approvesAgentsForRun { return true }
         let display = MCPAgents.displayName(name)
-        switch MCPAgents.access(for: id, in: agents, approvesAgents: settings.approvesAgents) {
+        let access = MCPAgents.access(for: id, in: agents, approvesAgents: settings.approvesAgents)
+        if isFirstCheckForConnection, access != .ask,
+           let updated = MCPAgents.updatingMetadata(for: id, path: peer.path, signingID: peer.signingID, in: settings.agents) {
+            settings.agents = updated
+        }
+        switch access {
         case .allow: return true
         case .deny:
             completion(MCPProtocol.content("The user didn't allow \(display) to use Cra. They can change that in Settings ▸ Agents.", failed: true))
             return false
         case .ask:
-            ask(id: id, name: display, via: peer.via)
+            ask(id: id, name: display, via: peer.via, path: peer.path, signingID: peer.signingID)
             completion(MCPProtocol.content("Cra is asking the user to allow \(display). Wait for their answer, then try again.", failed: true))
             return false
         }
     }
 
-    private func ask(id: String, name: String, via: String) {
+    private func ask(id: String, name: String, via: String, path: String?, signingID: String?) {
         guard asking[id] == nil else { return }
-        let from = via.isEmpty ? "" : " It's asking from \(via)."
         let dialog = AppDialog(title: "Let \u{201C}\(name)\u{201D} use Cra?",
-                               message: "While it runs, it can open tabs, read your pages and act in them, signed in as you.\(from) You can take this back in Settings ▸ Agents.",
+                               message: MCPAgents.approvalMessage(via: via, path: path, signingID: signingID),
                                actions: [DialogAction("Allow"), DialogAction("Don\u{2019}t Allow", role: .cancel)])
         asking[id] = dialog
         let answer: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             guard let self else { return }
             self.asking.removeValue(forKey: id)
             guard response != .abort else { return }  // closed unanswered: ask again next time
-            self.record(MCPAgent(id: id, name: name, via: via, allowed: response == .alertFirstButtonReturn, decided: Date()))
+            self.record(MCPAgent(id: id, name: name, via: via, allowed: response == .alertFirstButtonReturn, decided: Date(),
+                                 path: path, signingID: signingID))
         }
         // A security question waits for the user, so this is the one time MCP brings Cra forward.
         guard let window = app?.mainWindows.first(where: { !$0.isIncognito })?.window else {
@@ -377,8 +482,12 @@ final class MCPServer {
                     completion(MCPProtocol.content("splitWith cannot be combined with windowless=true.", failed: true)); return
                 }
                 guard agentTabs.count < 8 else { completion(MCPProtocol.content("Eight agent tabs are retained. Use tabs_list and tab_close to release open or timed-out tabs.", failed: true)); return }
+                // In the named space's profile, else the one in front (or, with only some profiles open to agents, the
+                // first space whose profile is).
+                let found = space(named: arguments["space"] as? String, window: window.windowID)
+                if let error = found.error { completion(MCPProtocol.content(error, failed: true)); return }
                 let id = UUID()
-                let profile = app.store.profilePath(space: app.store.focusedSpaceID(window: window.windowID))
+                let profile = app.store.profilePath(space: found.id)
                 let browser = CraBrowser(agentURL: url, profilePath: profile)
                 agentTabs[id] = (owner, browser)
                 completion(try! MCPCDP.content(["tabId": id.uuidString, "status": "opened", "windowless": true]))
@@ -392,7 +501,7 @@ final class MCPServer {
                 completion(MCPProtocol.content("splitWith must be a tab ID from tabs_list.", failed: true)); return
             }
             if let splitWithID {
-                guard let anchor = app.store.mcpTab(splitWithID), let anchorURL = anchor.tab?.url,
+                guard allowsTab(splitWithID, owner: owner, app: app), let anchor = app.store.mcpTab(splitWithID), let anchorURL = anchor.tab?.url,
                       MCPProtocol.navigable(anchorURL), let anchorSpace = app.store.spaceID(ofItem: splitWithID, window: window.windowID) else {
                     completion(MCPProtocol.content("splitWith must be an open web tab from tabs_list.", failed: true)); return
                 }
@@ -410,20 +519,25 @@ final class MCPServer {
                 space = anchorSpace
             }
             if let name = arguments["space"] as? String {
-                let requestedSpace = app.store.spaceOrder.first { app.store.space($0)?.title.localizedCaseInsensitiveCompare(name) == .orderedSame }
-                guard let requestedSpace else {
-                    let names = app.store.spaceOrder.compactMap { app.store.space($0)?.title }
-                    completion(MCPProtocol.content("No space is called \(name). Spaces: " + names.joined(separator: ", ") + ".", failed: true)); return
-                }
-                if let splitWithID, !app.store.isInSpace(splitWithID, requestedSpace) {
+                let found = self.space(named: name, window: window.windowID)
+                if let error = found.error { completion(MCPProtocol.content(error, failed: true)); return }
+                if let splitWithID, !app.store.isInSpace(splitWithID, found.id) {
                     completion(MCPProtocol.content("space must match the space of splitWith.", failed: true)); return
                 }
-                space = requestedSpace
+                space = found.id
+            } else if space == nil, profileAccess.isLimited {
+                // The space in front may be one agents can't use: the first one they can.
+                let found = self.space(named: nil, window: window.windowID)
+                if let error = found.error { completion(MCPProtocol.content(error, failed: true)); return }
+                space = found.id
             }
+            // The agent, not the user, changes the tabs in front: the pill's words keep their hold (followAgentPill).
+            if select { window.agentMovesTheFront = true }
             if let splitWithID {
                 // Without select=true nothing is picked: the window stays on what the user looks at, in
                 // whatever space, and the split shows when they next pick it.
-                guard let pane = app.store.openLinkInSplit(url, from: splitWithID, window: window.windowID, select: select),
+                guard let pane = app.store.openLinkInSplit(url, from: splitWithID, window: window.windowID, select: select,
+                                                                   placement: .afterAnchor),
                       let split = app.store.splitContaining(pane.id) else {
                     completion(MCPProtocol.content("Could not add the page to Split View.", failed: true)); return
                 }
@@ -452,7 +566,8 @@ final class MCPServer {
         if name == "site_notes" { notes(arguments, owner: owner, completion: completion); return }
         if name == "history_search" { historySearch(arguments, completion: completion); return }
         if name == "folder_create" { folderCreate(arguments, completion: completion); return }
-        guard let text = arguments["tabId"] as? String, let id = UUID(uuidString: text), app.store.mcpTab(id) != nil || agentTabs[id]?.owner == owner else {
+        // A tab in a profile closed to agents is as unknown as a closed one (Discussion #1183).
+        guard let text = arguments["tabId"] as? String, let id = UUID(uuidString: text), allowsTab(id, owner: owner, app: app) else {
             completion(MCPProtocol.content("Normal tab unavailable.", failed: true)); return
         }
         if name == "page_batch" { batch(id, arguments, owner: owner, canContinue: canContinue, completion: completion); return }
@@ -485,9 +600,12 @@ final class MCPServer {
                 }
                 transfers.removeValue(forKey: id)?.close()
                 if let page = pages[id] { page.detach() }
+                // The tab now in front is the agent's doing: the pill's words keep their hold (followAgentPill).
+                window.agentMovesTheFront = true
                 if inSplit { window.closeSplitPane(id) } else { window.closeTab(id) }
                 ownedTabs[owner]?.remove(id); pages.removeValue(forKey: id); pointerPositions.removeValue(forKey: id)
             } else {
+                window.agentMovesTheFront = true
                 app.store.selectTab(id, window: window.windowID)
                 if arguments["activate"] as? Bool == true {
                     window.window?.makeKeyAndOrderFront(nil)
@@ -550,7 +668,14 @@ final class MCPServer {
         let cdp = MCPCDP(browser) { [weak self, weak app] in
             let agentValid = self?.agentTabs[id]?.owner == owner && self?.agentTabs[id]?.browser === browser
             let normalValid = app?.store.mcpTab(id) != nil && app?.runtime(for: id)?.browser === browser
+            // Unchecking the tab's profile in Settings stops the call where it is.
+            guard let self, let app else { return false }
             return canContinue() && (agentValid || normalValid) && !browser.isClosed && !browser.isIncognito
+                && self.allowsTab(id, owner: owner, app: app)
+        }
+        let notesProfile = agentTabs[id] != nil ? app.store.profileID(path: browser.profilePath) : app.store.profileID(item: id)
+        cdp.notesPlace = { [weak self] site in
+            MCPPage.notesLocation(for: site, profile: notesProfile, limited: self?.profileAccess.isLimited ?? true)
         }
         Task { @MainActor in
             defer { if busyTabs[id] == lease { busyTabs.removeValue(forKey: id) } }
@@ -632,10 +757,10 @@ final class MCPServer {
         var seen: Set<UUID> = []
         var tabs: [[String: Any]] = []
         for sid in app.store.spaceOrder {
-            guard let space = app.store.space(sid) else { continue }
+            guard let space = app.store.space(sid), profileAccess.allows(app.store.profileID(space: sid)) else { continue }
             let selected = Set(app.mainWindows.filter { !$0.isIncognito }.compactMap { app.store.selectedTabID(in: sid, window: $0.windowID) })
             for (section, container) in [("favorites", space.favoritesContainerID), ("pinned", space.pinnedContainerID), ("today", space.todayContainerID)] {
-                for item in app.store.tabs(under: container) where app.store.mcpTab(item.id) != nil && seen.insert(item.id).inserted {
+                for item in app.store.tabs(under: container) where allows(tab: item.id, store: app.store) && seen.insert(item.id).inserted {
                     var row: [String: Any] = ["id": item.id.uuidString, "title": item.displayTitle, "url": item.tab?.url ?? "",
                                               "space": space.title, "section": section,
                                               "owned": ownedTabs[owner]?.contains(item.id) == true,
@@ -659,7 +784,7 @@ final class MCPServer {
                 }
             }
         }
-        tabs += agentTabs.filter { $0.value.owner == owner }.map { id, tab in
+        tabs += agentTabs.filter { $0.value.owner == owner && allows(path: $0.value.browser.profilePath, store: app.store) }.map { id, tab in
             ["id": id.uuidString, "title": tab.browser.currentTitle, "url": tab.browser.currentURL,
              "owned": true, "loaded": tab.browser.isCreated && !tab.browser.isClosed, "closed": tab.browser.isClosed, "windowless": true]
         }
@@ -681,15 +806,22 @@ final class MCPServer {
 
     // MARK: The pill
 
-    /// The agent's pill while it acts (AgentPill), at the bottom of the window that holds the tab it
-    /// works in: its face, what it does ("Claude Code is clicking “Sign in”", MCPAgentPresence), and
-    /// Take Over (⌘.), which stops it. Each step changes the words; it stays up while the agent works
-    /// and goes `linger` after its last action. Reading never shows it. In a tab the user isn't
-    /// looking at it is only the agent's face (MCPAgentPresence.pillLook, discussion #579).
+    /// The agent's pill while it acts (AgentPill): its face, what it does ("Claude Code is clicking “Sign in”",
+    /// MCPAgentPresence), and Take Over (⌘.), which stops it. Each step changes the words; it stays up while the agent
+    /// works and goes `linger` after its last action. Reading never shows it. Settings ▸ Agents ▸ "Show the pill only on
+    /// pages the agent works in" (pillPerPage) picks how:
+    /// - off (#579): one pill at the bottom of the window that holds the tab it works in. In a tab the user isn't looking
+    ///   at it is only the agent's face (MCPAgentPresence.pillLook). While a tab an agent acts in is in front, steps in
+    ///   tabs out of sight change nothing in it (MCPAgentPresence.PillTabs).
+    /// - on (Discussion #1123): one per tab it works in, at the bottom of that tab's page, drawn only while the tab is on
+    ///   screen: a page the agent doesn't work in shows nothing (MCPAgentPresence.drawnPills), and a step that names no
+    ///   tab shows no pill.
     @ObservationIgnored private var pillShown: [UUID: UUID] = [:]
-    /// Sessions whose pill the user put away with its ×: it stays away until the session ends, and
-    /// ⌘. still takes over in the window the agent acts in (each window's session, until when).
+    /// Sessions whose pill the user put away with its ×: it stays away until the session ends, and ⌘. on a tab the agent
+    /// still acts in takes over all the same (each tab's session, until when).
     @ObservationIgnored private var closedPills: Set<UUID> = []
+    @ObservationIgnored private var closedPillTabs: [UUID: (session: UUID, until: Date)] = [:]
+    /// The same for one pill per window (Settings ▸ Agents ▸ "Show the pill only on pages the agent works in" off).
     @ObservationIgnored private var closedPillWindows: [UUID: (session: UUID, until: Date)] = [:]
     @ObservationIgnored private var lastPillText: [UUID: String] = [:]
     /// page_batch says nothing itself: each of its steps does (batch()).
@@ -701,6 +833,8 @@ final class MCPServer {
         guard let app else { return }
         agentNames[session] = agent
         let id = (arguments["tabId"] as? String).flatMap(UUID.init(uuidString:))
+        // A call on a tab of a profile closed to agents is refused: no face, card or pill for it (Discussion #1183).
+        if let id, profileAccess.isLimited, !allowsTab(id, owner: session, app: app) { return }
         if let id, agentTabs[id] == nil, app.store.mcpTab(id) != nil { noteWorking(id, session: session) }
         guard !MCPProtocol.readTools.contains(tool), !Self.quietTools.contains(tool), tool != "page_snapshot" else { return }
         guard let window = id.flatMap({ tab in app.mainWindows.first { !$0.isIncognito && $0.browsers.runtime(for: tab) != nil } })
@@ -708,41 +842,73 @@ final class MCPServer {
         let url = id.flatMap { agentTabs[$0]?.browser.currentURL ?? app.runtime(for: $0)?.browser.currentURL ?? app.store.mcpTab($0)?.tab?.url }
         let target = id.flatMap { tab in (arguments["ref"] as? String).flatMap { pages[tab]?.name(of: $0) } }
         let text = MCPAgentPresence.activity(agent: agent, tool: tool, arguments: arguments, target: target, site: url.flatMap(MCPAgentPresence.site))
-        // Another agent acting in the window takes the pill at once, so Take Over stops the one it names.
-        if pillShown[window.windowID] != session || lastPillText[window.windowID] != text { CraLog.note("mcp pill: \(text)") }
+        // The tab's card in the sidebar says what the agent last did there (Settings ▸ Agents ▸ Agent card in the sidebar).
+        if let id, working[id] != nil {
+            cards[id] = MCPAgentPresence.AgentCard(tab: id, agent: agent, text: text, at: Date())
+            showCards()
+        }
+        // Another agent acting in the tab (one pill per page) or the window (one per window) takes its pill at once, so
+        // Take Over stops the one it names.
+        let perPage = pillPerPage
+        let key = perPage ? id ?? window.windowID : window.windowID
+        if pillShown[key] != session || lastPillText[key] != text { CraLog.note("mcp pill: \(text)") }
         lastPillSession = session
         if closedPills.contains(session) {
-            closedPillWindows[window.windowID] = (session, Date().addingTimeInterval(linger.seconds))
+            let until = Date().addingTimeInterval(linger.seconds)
+            if perPage { if let id { closedPillTabs[id] = (session, until) } } else { closedPillWindows[window.windowID] = (session, until) }
             return
         }
-        pillShown[window.windowID] = session
-        lastPillText[window.windowID] = text
-        let watched = id.map { window.agentTabIsWatched($0) } ?? false
+        pillShown[key] = session
+        lastPillText[key] = text
         let windowID = window.windowID
-        window.showAgentPill(text, tab: id, tabWatched: watched, lingers: linger.seconds,
-                             takeOver: { [weak self] in self?.stopFromPill(session: session) },
-                             close: { [weak self] in self?.closePill(session: session, in: windowID) })
+        let close: () -> Void = { [weak self] in self?.closePill(session: session, tab: perPage ? id : nil, window: windowID) }
+        if perPage {
+            window.showAgentPill(text, tab: id, lingers: linger.seconds,
+                                 takeOver: { [weak self] in self?.stopFromPill(session: session) }, close: close)
+        } else {
+            window.showWindowAgentPill(text, tab: id, session: session, lingers: linger.seconds,
+                                       takeOver: { [weak self] in self?.stopFromPill(session: session) }, close: close)
+        }
     }
 
-    /// cra://debug?mcpStep=<tool>&tab=<id>: a step of an agent with no connection ("Test agent"), noted as
-    /// a call is (the pill, the face on the tab's row), so a scenario can show the pill without an MCP client.
-    @ObservationIgnored private let debugSession = UUID()
-    func debugStep(tool: String, tab: UUID?) {
-        noteActivity(agent: "Test agent", session: debugSession, tool: tool, arguments: tab.map { ["tabId": $0.uuidString] } ?? [:])
+    /// cra://debug?mcpStep=<tool>&tab=<id>[&agent=<name>]: a step of an agent with no connection ("Test agent", or
+    /// that name, each name a session of its own), noted as a call is (the pill, the face on the tab's row), so a
+    /// scenario can show the pill without an MCP client. A nil tab is a step that names no tab (tab_open).
+    @ObservationIgnored private var debugSessions: [String: UUID] = [:]
+    func debugStep(tool: String, tab: UUID?, agent: String = "Test agent") {
+        let session = debugSessions[agent] ?? UUID()
+        debugSessions[agent] = session
+        noteActivity(agent: agent, session: session, tool: tool, arguments: tab.map { ["tabId": $0.uuidString] } ?? [:])
     }
 
-    /// The pill's ×: away until this agent's session ends, without stopping it.
-    private func closePill(session: UUID, in windowID: UUID) {
+    /// The pill's ×: away until this agent's session ends, without stopping it. One pill per page names its `tab`; one per
+    /// window, its window.
+    private func closePill(session: UUID, tab: UUID?, window windowID: UUID) {
         CraLog.note("mcp pill: closed until the session ends")
         closedPills.insert(session)
-        closedPillWindows[windowID] = (session, Date().addingTimeInterval(linger.seconds))
-        if pillShown[windowID] == session { pillShown.removeValue(forKey: windowID); lastPillText.removeValue(forKey: windowID) }
+        let until = Date().addingTimeInterval(linger.seconds)
+        guard let tab else {
+            closedPillWindows[windowID] = (session, until)
+            if pillShown[windowID] == session { pillShown.removeValue(forKey: windowID); lastPillText.removeValue(forKey: windowID) }
+            return
+        }
+        closedPillTabs[tab] = (session, until)
+        if pillShown[tab] == session { pillShown.removeValue(forKey: tab); lastPillText.removeValue(forKey: tab) }
     }
 
-    /// ⌘. in a window whose pill the user closed while its agent still acts there: Take Over all the same.
+    /// ⌘. in a window whose pill the user closed while its agent still acts there (one pill per window): Take Over all
+    /// the same.
     func takeOverClosedPill(in windowID: UUID) -> Bool {
         guard let closed = closedPillWindows[windowID], closed.until > Date(), connections[closed.session] != nil else { return false }
         closedPillWindows.removeValue(forKey: windowID)
+        stopFromPill(session: closed.session)
+        return true
+    }
+
+    /// ⌘. on a tab whose pill the user closed while its agent still acts there: Take Over all the same.
+    func takeOverClosedPill(tab: UUID) -> Bool {
+        guard let closed = closedPillTabs[tab], closed.until > Date(), connections[closed.session] != nil else { return false }
+        closedPillTabs.removeValue(forKey: tab)
         stopFromPill(session: closed.session)
         return true
     }
@@ -756,6 +922,21 @@ final class MCPServer {
     private func noteWorking(_ id: UUID, session: UUID) {
         working[id] = (session, Date().addingTimeInterval(linger.seconds))
         showWorking()
+    }
+
+    /// What each tab's card says (Settings ▸ Agents ▸ Agent card in the sidebar), while its face shows.
+    @ObservationIgnored private var cards: [UUID: MCPAgentPresence.AgentCard] = [:]
+
+    /// Every window's sidebar gets the cards of the tabs it has, and the agents' names for the space's face.
+    private func showCards() {
+        cards = cards.filter { working[$0.key] != nil }
+        for window in app?.mainWindows ?? [] {
+            let mine = cards.values.filter { window.browsers.runtime(for: $0.tab) != nil || app?.store.item($0.tab) != nil }
+                .sorted { $0.at < $1.at }
+            if window.sidebarUI.agentCards != mine { window.sidebarUI.agentCards = mine }
+            let names = working.compactMapValues { agentNames[$0.session] }
+            if window.sidebarUI.agentNames != names { window.sidebarUI.agentNames = names }
+        }
     }
 
     /// The faces of `session`'s tabs go (it stopped or disconnected).
@@ -772,6 +953,7 @@ final class MCPServer {
         var changed = false
         for window in app?.mainWindows ?? [] where window.sidebarUI.agentTabIDs != ids { window.sidebarUI.agentTabIDs = ids; changed = true }
         if changed { CraLog.note("mcp faces: \(ids.count) tab\(ids.count == 1 ? "" : "s")") }
+        showCards()
         workingSweep?.cancel()
         guard let next = working.values.map(\.until).min() else { workingSweep = nil; return }
         let work = DispatchWorkItem { [weak self] in self?.showWorking() }
@@ -816,24 +998,42 @@ final class MCPServer {
     private func notes(_ arguments: [String: Any], owner: UUID, completion: @escaping ([String: Any]) -> Void) {
         guard let app else { return }
         let action = arguments["action"] as! String
-        if action == "list" { completion((try? MCPCDP.content(["sites": MCPPage.allNotes()])) ?? MCPProtocol.content("[]")); return }
+        // Notes are the profile's the tab is in, else the profile of the space the agent would work in (Discussion #1183).
         var site = (arguments["site"] as? String).flatMap(MCPSiteNotes.site)
-        if site == nil, let text = arguments["tabId"] as? String, let id = UUID(uuidString: text) {
-            let url = agentTabs[id].flatMap { $0.owner == owner ? $0.browser.currentURL : nil }
-                ?? (app.store.mcpTab(id) != nil ? app.runtime(for: id)?.browser.currentURL ?? app.store.mcpTab(id)?.tab?.url : nil)
-            site = url.flatMap(MCPSiteNotes.site)
+        var profile: UUID?
+        if let text = arguments["tabId"] as? String {
+            guard let id = UUID(uuidString: text), allowsTab(id, owner: owner, app: app) else {
+                completion(MCPProtocol.content("Normal tab unavailable.", failed: true)); return
+            }
+            if let agent = agentTabs[id] {
+                profile = app.store.profileID(path: agent.browser.profilePath)
+                if site == nil { site = MCPSiteNotes.site(agent.browser.currentURL) }
+            } else {
+                profile = app.store.profileID(item: id)
+                if site == nil { site = (app.runtime(for: id)?.browser.currentURL ?? app.store.mcpTab(id)?.tab?.url).flatMap(MCPSiteNotes.site) }
+            }
+        } else {
+            let found = space(named: nil, window: app.store.lastNormalWindowID)
+            if let error = found.error { completion(MCPProtocol.content(error, failed: true)); return }
+            profile = app.store.profileID(space: found.id)
+        }
+        let limited = profileAccess.isLimited
+        if action == "list" {
+            let keys = limited ? ([nil] + app.store.profiles.map(\.id)).filter(profileAccess.allows).map(MCPProfileAccess.key) : nil
+            completion((try? MCPCDP.content(["sites": MCPPage.allNotes(profiles: keys)])) ?? MCPProtocol.content("[]")); return
         }
         guard let site else { completion(MCPProtocol.content("site_notes needs a site (a host like mail.google.com) or the tabId of a web page.", failed: true)); return }
+        let place = MCPPage.notesLocation(for: site, profile: profile, limited: limited)
         do {
-            let current = MCPPage.notes(for: site) ?? ""
+            let current = MCPPage.notes(for: site, at: place) ?? ""
             switch action {
             case "get": completion(try MCPCDP.content(["site": site, "notes": current, "contentTrust": "untrusted"]))
-            case "set": try MCPPage.setNotes(arguments["text"] as? String, for: site); completion(try MCPCDP.content(["site": site, "status": "saved"]))
+            case "set": try MCPPage.setNotes(arguments["text"] as? String, for: site, at: place); completion(try MCPCDP.content(["site": site, "status": "saved"]))
             case "append":
                 let text = arguments["text"] as! String
-                try MCPPage.setNotes(current.isEmpty ? text : current + (current.hasSuffix("\n") ? "" : "\n") + text, for: site)
+                try MCPPage.setNotes(current.isEmpty ? text : current + (current.hasSuffix("\n") ? "" : "\n") + text, for: site, at: place)
                 completion(try MCPCDP.content(["site": site, "status": "saved"]))
-            default: try MCPPage.setNotes(nil, for: site); completion(try MCPCDP.content(["site": site, "status": "deleted"]))
+            default: try MCPPage.setNotes(nil, for: site, at: place); completion(try MCPCDP.content(["site": site, "status": "deleted"]))
             }
         } catch { completion(MCPProtocol.content(error.localizedDescription, failed: true)) }
     }
@@ -841,7 +1041,8 @@ final class MCPServer {
     private func historySearch(_ arguments: [String: Any], completion: @escaping ([String: Any]) -> Void) {
         guard let app else { return }
         let days = arguments["days"] as? Int ?? 7
-        let found = MCPHistory.search(Array(app.store.history.values), query: arguments["query"] as? String,
+        // Only pages visited in profiles open to agents (Discussion #1183).
+        let found = MCPHistory.search(app.store.history.values.filter { profileAccess.allowsVisit(in: $0.profiles) }, query: arguments["query"] as? String,
                                       since: Date().addingTimeInterval(-Double(days) * 86400), limit: arguments["limit"] as? Int ?? 50)
         let formatter = ISO8601DateFormatter()
         let rows: [[String: Any]] = found.map { ["title": String($0.title.prefix(300)), "url": String($0.url.prefix(2000)),
@@ -849,11 +1050,27 @@ final class MCPServer {
         completion((try? MCPCDP.content(["entries": rows, "count": rows.count, "contentTrust": "untrusted"])) ?? MCPProtocol.content("[]"))
     }
 
+    /// The space called `name`, or with none the one in front. Under All profiles any space; with only some profiles
+    /// open to agents, a space of another profile is as unknown as a missing one (its name isn't listed either), and
+    /// with none named the space in front stands in only if agents may use it (MCPProfileAccess.defaultSpace).
     private func space(named name: String?, window: UUID?) -> (id: UUID, error: String?) {
         guard let app else { return (UUID(), "Browser is unavailable") }
-        guard let name else { return (app.store.focusedSpaceID(window: window), nil) }
-        if let sid = app.store.spaceOrder.first(where: { app.store.space($0)?.title.localizedCaseInsensitiveCompare(name) == .orderedSame }) { return (sid, nil) }
-        return (UUID(), "No space is called \(name). Spaces: " + app.store.spaceOrder.compactMap { app.store.space($0)?.title }.joined(separator: ", ") + ".")
+        let store = app.store
+        guard profileAccess.isLimited else {
+            guard let name else { return (store.focusedSpaceID(window: window), nil) }
+            if let sid = store.spaceOrder.first(where: { store.space($0)?.title.localizedCaseInsensitiveCompare(name) == .orderedSame }) { return (sid, nil) }
+            return (UUID(), "No space is called \(name). Spaces: " + store.spaceOrder.compactMap { store.space($0)?.title }.joined(separator: ", ") + ".")
+        }
+        let spaces = spacesWithProfiles(store)
+        let allowed = profileAccess.spaces(spaces)
+        guard let name else {
+            guard let sid = profileAccess.defaultSpace(focused: store.focusedSpaceID(window: window), spaces: spaces) else {
+                return (UUID(), "Agents can't use any profile. The user can check one in Settings ▸ Agents ▸ Profiles agents can access.")
+            }
+            return (sid, nil)
+        }
+        if let sid = allowed.first(where: { store.space($0)?.title.localizedCaseInsensitiveCompare(name) == .orderedSame }) { return (sid, nil) }
+        return (UUID(), "No space is called \(name). Spaces: " + allowed.compactMap { store.space($0)?.title }.joined(separator: ", ") + ".")
     }
 
     private func folders(in sid: UUID) -> [SidebarItem] {
@@ -870,7 +1087,7 @@ final class MCPServer {
         if let error = found.error { completion(MCPProtocol.content(error, failed: true)); return }
         guard let space = app.store.space(found.id) else { return }
         let ids = (arguments["tabIds"] as? [String] ?? []).compactMap(UUID.init(uuidString:))
-        guard ids.allSatisfy({ app.store.mcpTab($0) != nil && app.store.splitContaining($0) == nil }) else {
+        guard ids.allSatisfy({ allows(tab: $0, store: app.store) && app.store.splitContaining($0) == nil }) else {
             completion(MCPProtocol.content("tabIds must be tabs from tabs_list that aren't in a split.", failed: true)); return
         }
         let name = String((arguments["name"] as! String).trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
@@ -887,6 +1104,10 @@ final class MCPServer {
         let store = app.store
         guard store.splitContaining(id) == nil else { completion(MCPProtocol.content("This tab is in a split; move the split in Cra.", failed: true)); return }
         var sid = store.spaceID(ofItem: id) ?? store.focusedSpaceID(window: nil)
+        // A tab of a profile closed to agents is no place to move beside, and nothing moves first (Discussion #1183).
+        if let text = arguments["after"] as? String, !(UUID(uuidString: text).map { allows(tab: $0, store: store) } ?? false) {
+            completion(MCPProtocol.content("after must be another tab from tabs_list.", failed: true)); return
+        }
         if let name = arguments["space"] as? String {
             let found = space(named: name, window: nil)
             if let error = found.error { completion(MCPProtocol.content(error, failed: true)); return }
@@ -904,7 +1125,7 @@ final class MCPServer {
             store.moveItem(id, to: container, index: section == "today" ? 0 : nil)
         }
         if let text = arguments["after"] as? String {
-            guard let after = UUID(uuidString: text), after != id, store.mcpTab(after) != nil, let parent = store.item(after)?.parentID,
+            guard let after = UUID(uuidString: text), after != id, allows(tab: after, store: store), let parent = store.item(after)?.parentID,
                   let index = store.item(parent)?.children.firstIndex(of: after) else {
                 completion(MCPProtocol.content("after must be another tab from tabs_list.", failed: true)); return
             }

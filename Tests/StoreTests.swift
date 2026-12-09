@@ -110,6 +110,7 @@ enum StoreTests {
         pinnedURL()
         tabFavicons()
         folderSymbols()
+        folderSystemSymbols()
         moveTabToSpace()
         moveTabToFolder()
         moveFolderToSpace()
@@ -156,6 +157,8 @@ enum StoreTests {
         clearTodayArchivesInOnePass()
         settingsSync()
         twoUsersOfOneMacSync()
+        syncKeepsChangesHereWhenTheOtherMacWroteFromAnOlderBundle(exchanged: true)
+        syncKeepsChangesHereWhenTheOtherMacWroteFromAnOlderBundle(exchanged: false)
         syncKeepsASplitMadeWhileTheOtherMacLooked()
         thinSplitsGoOnLoad()
         syncLeavesBlankWindowsOnTheirMac()
@@ -175,6 +178,7 @@ enum StoreTests {
         revealInSidebar()
         oneWindowAtLaunch()
         openLinkInSplit()
+        openLinkInSplitAddsAtTheEnd()
         fullSplitTakesNoMorePanes()
         backToReferrer()
         recentTabsTakeBackgroundTabs()
@@ -3991,6 +3995,28 @@ enum StoreTests {
         expect(store.closeSuccessor(ofPinned: pl.id, window: main) == nil, "a pinned split hands over to nothing (Arc)")
     }
 
+    /// Change Icon…'s search on a folder (PR #1185): any SF Symbol, saved beside Arc's glyph, one replacing the other.
+    @MainActor private static func folderSystemSymbols() {
+        let store = AppComposition(clock: ManualScheduler()).store
+        let folder = store.createFolder(named: "Home", in: store.focusedSpace.pinnedContainerID)
+        store.setFolderSymbol(.code, for: folder.id)
+        store.setFolderIconPick(.system("house.fill"), for: folder.id)
+        expect(store.item(folder.id)?.folderIconPick == .system("house.fill") && store.item(folder.id)?.folderSymbol == nil,
+               "an SF Symbol replaces Arc's glyph")
+        store.setFolderIconPick(.system("leaf"), for: store.focusedSpace.pinnedContainerID)
+        expect(store.item(store.focusedSpace.pinnedContainerID)?.folderSystemSymbol == nil, "SF Symbols are only set on folders")
+        store.saveAll()
+        let reloaded = AppComposition(clock: ManualScheduler()).store
+        expect(reloaded.item(folder.id)?.folderIconPick == .system("house.fill"), "a folder's SF Symbol survives a store reload")
+        reloaded.setFolderSymbol(.star, for: folder.id)
+        expect(reloaded.item(folder.id)?.folderIconPick == .arc(.star) && reloaded.item(folder.id)?.folderSystemSymbol == nil,
+               "Arc's glyph replaces the SF Symbol")
+        reloaded.setFolderIconPick(.system("house.fill"), for: folder.id)
+        reloaded.setFolderIconPick(nil, for: folder.id)
+        expect(reloaded.item(folder.id)?.folderIconPick == nil, "Remove Icon clears an SF Symbol")
+        reloaded.saveAll()
+    }
+
     @MainActor
     private static func folderSymbols() {
         let store = AppComposition(clock: ManualScheduler()).store
@@ -5122,6 +5148,73 @@ enum StoreTests {
         let one = sequential.archive.prefix(3).map { again.firstIndex(of: $0.id) ?? -1 }
         let many = batch.archive.prefix(3).map { lot.firstIndex(of: $0.id) ?? -1 }
         expect(one == many && one == [2, 1, 0], "a batch archives in the order one-by-one archiving did (\(one) vs \(many))")
+    }
+
+    // promise: #1199
+    /// Two users of one Mac through OneDrive (Discord #help, 4 Dec): the first pinned two tabs and turned on a setting,
+    /// and wrote a bundle at every change, more than SyncHistory.limit; the second, whose folder hadn't brought any of
+    /// it yet, wrote from the bundle both had before. That bundle had no base on the first Mac any more and replaced its
+    /// sidebar and settings whole. Now the bundle both Macs had outlasts the limit, so the merge keeps both Macs'
+    /// changes and a tab closed on the second goes on the first too (`exchanged`). With no bundle in common (the second
+    /// never wrote between), nothing here is lost: the two are put together and nothing is deleted.
+    @MainActor
+    private static func syncKeepsChangesHereWhenTheOtherMacWroteFromAnOlderBundle(exchanged: Bool) {
+        let what = "older bundle (\(exchanged ? "after an exchange" : "no bundle in common"))"
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("cra-sync-\(UUID().uuidString)", isDirectory: true)
+        let delayed = FileManager.default.temporaryDirectory.appendingPathComponent("cra-sync-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder); try? FileManager.default.removeItem(at: delayed) }
+        let clockA = ManualScheduler(), clockB = ManualScheduler(now: clockA.now)
+        let a = SidebarStore(clock: clockA)
+        let shared = a.createTab(url: "https://example.com/shared", title: "Shared")
+        let syncA = SettingsSyncService(store: a, clock: clockA, device: "MacBook Pro", deviceID: "user-1")
+        expect(syncA.enable(folder: folder) == .synced, "\(what): the first user writes its bundle")
+        let b = SidebarStore(clock: clockB)
+        let syncB = SettingsSyncService(store: b, clock: clockB, device: "MacBook Pro", deviceID: "user-2")
+        guard case .bundleFound = syncB.enable(folder: folder) else { return expect(false, "\(what): the second user finds the bundle") }
+        syncB.useRemote()
+        if exchanged {
+            clockB.advance(by: 10)
+            let fromB = b.createTab(url: "https://example.com/from-b", title: "From B")
+            syncB.poll()
+            clockA.advance(by: 10)
+            syncA.poll()
+            expect(a.item(fromB.id) != nil, "\(what): the second user's tab reaches the first")
+        }
+        // What the second user's folder holds from here on: OneDrive brings it nothing for hours.
+        let bundle = folder.appendingPathComponent(SettingsSync.folderName, isDirectory: true)
+        try? FileManager.default.copyItem(at: bundle, to: delayed)
+
+        clockA.advance(by: 20)
+        let pins = [a.createTab(url: "https://example.com/pin-1", title: "Pin 1", pinned: true),
+                    a.createTab(url: "https://example.com/pin-2", title: "Pin 2", pinned: true)]
+        a.settings.fadeUnloadedPinnedTabs = true
+        syncA.poll()
+        var busy: [UUID] = []
+        for i in 0..<(SyncHistory.limit + 4) {
+            clockA.advance(by: 30)
+            busy.append(a.createTab(url: "https://example.com/busy-\(i)", title: "Busy \(i)").id)
+            syncA.poll()
+        }
+
+        try? FileManager.default.removeItem(at: bundle)
+        try? FileManager.default.copyItem(at: delayed, to: bundle)
+        clockB.advance(by: 3600)
+        b.archiveTab(shared.id, reason: .manual)
+        syncB.poll()
+        clockA.advance(by: 3600)
+        syncA.poll()
+        expect(pins.allSatisfy { a.item($0.id) != nil }, "\(what): the first user's new pinned tabs stay")
+        expect(a.settings.fadeUnloadedPinnedTabs, "\(what): and the setting it turned on stays on")
+        expect(busy.allSatisfy { a.item($0) != nil }, "\(what): and every tab opened there since")
+        if exchanged { expect(a.item(shared.id) == nil, "\(what): the tab the second user closed goes on the first too") }
+        expect(a.integrityProblems().isEmpty, "\(what): the first user's sidebar is sound: \(a.integrityProblems())")
+        clockB.advance(by: 60)
+        syncB.poll()
+        expect(pins.allSatisfy { b.item($0.id) != nil } && b.settings.fadeUnloadedPinnedTabs,
+               "\(what): the pins and the setting reach the second user with the next bundle")
+        syncA.disable()
+        syncB.disable()
     }
 
     /// Two macOS users on one MacBook, each with its own Cra and the same folder synced by OneDrive (Discord #help,
@@ -7844,8 +7937,8 @@ enum StoreTests {
     }
 
     // promise: #257
-    /// A page's "Open Link in Split View" (#257): the link opens in a new pane right after the
-    /// page it was clicked in, as the open pane; a split of four panes takes no more.
+    /// A page's "Open Link in Split View" (#257): the link opens in a new pane of the page's split, at its end since
+    /// #1112 (Arc), as the open pane; a split of four panes takes no more.
     @MainActor
     private static func openLinkInSplit() {
         let store = AppComposition(clock: ManualScheduler()).store
@@ -7862,10 +7955,10 @@ enum StoreTests {
         expect(store.children(of: today).map(\.id) == [split!.id], "the split takes the tab's place in Today")
 
         let second = store.openLinkInSplit("https://example.com/entry-2", from: list.id, window: main)!
-        expect(store.paneTabIDs(for: list.id) == [list.id, second.id, entry!.id],
-               "from a pane of a split the link joins it right after that pane")
+        expect(store.paneTabIDs(for: list.id) == [list.id, entry!.id, second.id],
+               "from a pane of a split the link joins it at the end, as in Arc (#1112)")
         let third = store.openLinkInSplit("https://example.com/entry-3", from: entry!.id, window: main)!
-        expect(store.paneTabIDs(for: list.id) == [list.id, second.id, entry!.id, third.id], "up to four panes")
+        expect(store.paneTabIDs(for: list.id) == [list.id, entry!.id, second.id, third.id], "up to four panes")
         expect(store.openLinkInSplit("https://example.com/entry-4", from: list.id, window: main) == nil
                && store.paneTabIDs(for: list.id).count == 4 && store.selectedTabID(window: main) == third.id,
                "a fifth is refused and nothing changes (the window says Cannot Add New Pane)")
@@ -7877,6 +7970,23 @@ enum StoreTests {
                "a pinned tab stays where it is: the split goes in Today with a copy of its page, as Add Split View does")
         expect(store.openLinkInSplit("https://example.com/x", from: UUID(), window: main) == nil, "no tab, no pane")
         expect(store.integrityProblems().isEmpty, "and the sidebar stays sound")
+    }
+
+    // promise: #1112
+    /// Open Link in Split View (and ⌥-click) from the left pane of a split adds the link's pane at the end, as Arc does:
+    /// Arc 1.175.0 measured 3 Dec 2026, a Blank Window with A | B, focus on A, A's link "Open Link in Split View" gave
+    /// A | B | C. Cra put it right after A (A | C | B), so the order came out reversed against Arc (#1112, neoswallow).
+    @MainActor
+    private static func openLinkInSplitAddsAtTheEnd() {
+        let store = AppComposition(clock: ManualScheduler()).store
+        let sid = store.createSpace(title: "Link Split End", emoji: "🔗").id
+        let main = store.activeWindowID
+        let a = store.createTab(url: "https://example.com/a", in: sid, window: main)
+        let b = store.openLinkInSplit("https://example.com/b", from: a.id, window: main)!
+        expect(store.paneTabIDs(for: a.id) == [a.id, b.id], "from a lone tab the link opens beside it")
+        let c = store.openLinkInSplit("https://example.com/c", from: a.id, window: main)!
+        expect(store.paneTabIDs(for: a.id) == [a.id, b.id, c.id], "from the left pane the link goes at the end (Arc)")
+        expect(store.selectedTabID(window: main) == c.id, "and is the open pane")
     }
 
     // promise: #498

@@ -38,6 +38,10 @@ enum NowPlayingMetrics {
     static let controlWidths: [CGFloat] = [16, 13, 8.5, 13, 19]
     static let controlsLeading: CGFloat = 14
     static let controlsTrailing: CGFloat = 12.5
+    /// A call card's buttons (#1054), Arc 1.176.1: glyph centres from the card's right edge, and their symbols' size.
+    static let microphoneCentreFromRight: CGFloat = 50
+    static let cameraCentreFromRight: CGFloat = 21.75
+    static let callIconSize: CGFloat = 13.5
 
     /// Height the tab list gives up while the player rests (with its gap to the list).
     static func restHeight(cards: Int) -> CGFloat { tray.restHeight(cards: cards) }
@@ -91,6 +95,12 @@ protocol NowPlayingCard: NSView {
     /// Moves the progress row on while the card is open.
     func tick(now: TimeInterval)
     var debugReadout: String { get }
+    /// The card's height in the open stack at a width, when it isn't the style's open card (an agent card's).
+    func openHeight(width: CGFloat) -> CGFloat?
+}
+
+extension NowPlayingCard {
+    func openHeight(width: CGFloat) -> CGFloat? { nil }
 }
 
 extension NowPlayingCard {
@@ -185,6 +195,9 @@ final class NowPlayingTrayView: NSView {
     private let favicons: FaviconCache
     private var cards: [UUID: any NowPlayingCard] = [:]
     private var order: [UUID] = []
+    /// The key of each agent tab's card in `cards` (Settings ▸ Agents ▸ Agent card in the sidebar): its own, as the same
+    /// tab can have a playing card too.
+    private var agentKeys: [UUID: UUID] = [:]
     private var expanded = false
     /// Arc's cards or the island (Settings ▸ Tabs ▸ "Player with artwork", Discussion #761).
     private(set) var style: NowPlayingStyle = .arc
@@ -207,6 +220,7 @@ final class NowPlayingTrayView: NSView {
         style = new
         for card in cards.values { card.removeFromSuperview() }
         cards = [:]
+        agentKeys = [:]
         order = []
         expanded = false
         drawerID = nil
@@ -266,8 +280,16 @@ final class NowPlayingTrayView: NSView {
         // replaced may still fire once, and then does nothing.
         observation &+= 1
         let generation = observation
+        var agents: [MCPAgentPresence.AgentCard] = []
         let shown = withObservationTracking { () -> [(NowPlaying.Entry, NowPlayingCardModel)] in
-            ui.nowPlaying.shown.map { e in
+            // Agent cards join the stack (Discussion #1123): a tab an agent works in, while its page isn't on screen.
+            let onScreen = ui.nowPlaying.onScreen
+            let stack = MCPAgentPresence.cardStack(media: [], agents: ui.agentCards, onScreen: onScreen, enabled: MCPServer.shared.agentCard)
+            agents = stack.compactMap { item in
+                guard case .agent(let tab) = item else { return nil }
+                return ui.agentCards.first { $0.tab == tab }
+            }
+            return ui.nowPlaying.shown.map { e in
                 let item = store.item(e.id)
                 let icon = favicons.image(forKey: item?.tab?.iconKey)
                 // What's playing: the page's own title (a video's name), not a favorite's or a
@@ -275,7 +297,7 @@ final class NowPlayingTrayView: NSView {
                 let live = item?.tab?.savedTitle ?? ""
                 var model = NowPlayingCardModel(title: live.isEmpty ? item?.displayTitle ?? "" : live, icon: icon, playing: e.playing,
                                                 muted: item?.tab?.muted ?? false, hasPrevious: e.hasPrevious, hasNext: e.hasNext,
-                                                hasVideo: e.hasVideo, volume: e.volume)
+                                                hasVideo: e.hasVideo, volume: e.volume, call: e.call)
                 // The island's artwork (Discussion #761): the page's picture, else the site's icon.
                 if style == .island {
                     model.media = e.media
@@ -290,16 +312,27 @@ final class NowPlayingTrayView: NSView {
                 self.observe()
             }
         }
-        apply(shown)
+        apply(shown, agents: agents)
     }
 
-    private func apply(_ shown: [(NowPlaying.Entry, NowPlayingCardModel)]) {
-        let ids = shown.map(\.0.id)
+    private func apply(_ shown: [(NowPlaying.Entry, NowPlayingCardModel)], agents: [MCPAgentPresence.AgentCard] = []) {
+        // Oldest first, the newest in front: the playing tabs, then the agents' by their last step (cardStack).
+        for gone in agentKeys.keys where !agents.contains(where: { $0.tab == gone }) { agentKeys.removeValue(forKey: gone) }
+        let agentIDs = agents.map { card in
+            let key = agentKeys[card.tab] ?? UUID()
+            agentKeys[card.tab] = key
+            return key
+        }
+        let ids = shown.map(\.0.id) + agentIDs
         for (e, m) in shown {
             let fresh = cards[e.id] == nil
             let card = cards[e.id] ?? makeCard(e.id)
             card.apply(m)
             if fresh, style == .island { ui.nowPlaying.perform(e.id, .refreshMedia) }
+        }
+        for (key, a) in zip(agentIDs, agents) {
+            let card = cards[key] as? AgentCardView ?? makeAgentCard(key, tab: a.tab)
+            card.apply(card: a)
         }
         for (id, card) in cards where !ids.contains(id) {
             cards[id] = nil
@@ -317,6 +350,29 @@ final class NowPlayingTrayView: NSView {
         if let d = drawerID, !ids.contains(d) { drawerID = nil }
         place(animated: true)
         if countChanged { onCountChange?() }
+    }
+
+    /// An agent tab's card: a click opens its page in this window.
+    private func makeAgentCard(_ key: UUID, tab: UUID) -> AgentCardView {
+        let card = AgentCardView(tab: tab, colors: colors) { [weak self] in
+            guard let self else { return }
+            CraLog.note("agent card: opens its page")
+            self.store.selectTab(tab, window: self.ui.windowID)
+        }
+        card.restHeight = layoutStyle.collapsedHeight
+        card.frame = restFrame(level: 0)
+        card.alphaValue = 0
+        addSubview(card, positioned: .below, relativeTo: nil)
+        cards[key] = card
+        return card
+    }
+
+    /// cra://debug?agentCards=<label>: the agent cards in the stack, front first, with their words.
+    var debugAgentCards: [String] { order.reversed().compactMap { (cards[$0] as? AgentCardView).map { "'\($0.text)'" } } }
+    /// cra://debug?agentCardClick=1: the front agent card's click.
+    func debugClickAgentCard() {
+        guard let card = order.reversed().lazy.compactMap({ self.cards[$0] as? AgentCardView }).first else { return CraLog.note("agent card: none to click") }
+        _ = card.accessibilityPerformPress()
     }
 
     private func makeCard(_ id: UUID) -> any NowPlayingCard {
@@ -358,7 +414,8 @@ final class NowPlayingTrayView: NSView {
             card.drawerOpen = expanded && drawerID == id
             card.setOpened(expanded, animated: animated && window != nil)
             if expanded {
-                let h = m.expandedHeight(width: bounds.width - 2 * m.inset) + (card.drawerOpen ? m.drawerHeight : 0)
+                let w = bounds.width - 2 * m.inset
+                let h = (card.openHeight(width: w) ?? m.expandedHeight(width: w)) + (card.drawerOpen ? m.drawerHeight : 0)
                 let f = NSRect(x: m.inset, y: y, width: bounds.width - 2 * m.inset, height: h)
                 y += h + m.gap
                 frames.append((card, f, f.maxY <= bounds.height ? 1 : 0))
@@ -495,6 +552,8 @@ struct NowPlayingCardModel: Equatable {
     var hasNext: Bool
     var hasVideo: Bool
     var volume: Double
+    /// The tab is in a call (#1054): the card shows the call's microphone and camera instead of the player's controls.
+    var call: PlayerCall? = nil
     /// The island's (Discussion #761): what the page says plays, where it is, and its artwork.
     var media: NowPlayingMedia?
     var clock: NowPlayingClock?
@@ -516,6 +575,9 @@ final class NowPlayingCardView: NSView, NowPlayingCard {
     private let playPause: SidebarGlyphButton
     private let next: SidebarGlyphButton
     private let volume: SidebarGlyphButton
+    /// A call's buttons (#1054), in place of previous, play/pause, next and volume.
+    private let microphone: SidebarGlyphButton
+    private let camera: SidebarGlyphButton
     private let slider = NowPlayingVolumeSlider()
     /// A resting card behind the front one shows a faint, inert copy of its controls (no buttons,
     /// so it can't take the front card's hover or tooltips).
@@ -539,7 +601,7 @@ final class NowPlayingCardView: NSView, NowPlayingCard {
     var ghostVisible = false {
         didSet {
             guard ghostVisible != oldValue else { return }
-            if ghostVisible { ghost.show(from: [icon, previous, playPause, next, volume]) }
+            if ghostVisible { ghost.show(from: rowControls) }
             ghost.isHidden = !ghostVisible
             needsLayout = true
         }
@@ -559,6 +621,9 @@ final class NowPlayingCardView: NSView, NowPlayingCard {
         playPause = button("pause.fill", 13.5, "Pause", .togglePlayback)
         next = button("forward.end.fill", 13.5, "Next Track", .next)
         volume = button("speaker.wave.3.fill", 14, "Adjust Tab Volume", .toggleMute)
+        // Arc's call card (1.176.1): `mic` and `video.fill`, 10.5 × 15 and 17 × 11.5 pt of ink = 13.5 pt symbols.
+        microphone = button("mic", NowPlayingMetrics.callIconSize, "Toggle Microphone", .call(.microphone))
+        camera = button("video.fill", NowPlayingMetrics.callIconSize, "Toggle Camera", .call(.camera))
         fill = NowPlayingFillView(colors: colors)
         super.init(frame: .zero)
         wantsLayer = true
@@ -573,8 +638,10 @@ final class NowPlayingCardView: NSView, NowPlayingCard {
         slider.isHidden = true
         slider.onChange = { v in perform(.setVolume(v)) }
         pip.isHidden = true
+        microphone.isHidden = true
+        camera.isHidden = true
         titleRow.addSubview(title)
-        for v in [titleRow, pip, close, icon, previous, playPause, next, volume, slider] as [NSView] { content.addSubview(v) }
+        for v in [titleRow, pip, close, icon, previous, playPause, next, volume, microphone, camera, slider] as [NSView] { content.addSubview(v) }
         addSubview(content)
         ghost.isHidden = true
         ghost.alphaValue = NowPlayingMetrics.ghostAlpha
@@ -586,6 +653,9 @@ final class NowPlayingCardView: NSView, NowPlayingCard {
 
     @objc private func titleClicked() { perform(.show) }
 
+    /// The row's controls as shown: the player's, or a call's icon, microphone and camera.
+    private var rowControls: [NSView] { model?.call == nil ? [icon, previous, playPause, next, volume] : [icon, microphone, camera] }
+
     private func applyColors() {
         fill.colors = colors
         title.textColor = colors.title
@@ -593,6 +663,19 @@ final class NowPlayingCardView: NSView, NowPlayingCard {
         slider.colors = colors
         for b in [pip, close, playPause, volume] { b.colors = colors.buttonColors; b.tint = colors.foreground }
         refreshTrackButtons()
+        refreshCallButtons()
+    }
+
+    /// A call's microphone and camera (#1054): Arc's glyph for each state, dimmed with no hover and no tooltip
+    /// where the page has no handler for it.
+    private func refreshCallButtons() {
+        guard let call = model?.call else { return }
+        for (b, which) in [(microphone, PlayerCall.Button.microphone), (camera, .camera)] {
+            b.setSymbol(call.symbol(which), iconSize: NowPlayingMetrics.callIconSize, help: call.help(which))
+            b.colors = colors.buttonColors
+            b.enabled = call.enabled(which)
+            b.tint = call.enabled(which) ? colors.foreground : colors.disabled
+        }
     }
 
     /// Previous/next without a media session handler are dimmed, with no hover and no tooltip.
@@ -620,8 +703,16 @@ final class NowPlayingCardView: NSView, NowPlayingCard {
             volume.setSymbol(symbol, iconSize: 14, help: "Adjust Tab Volume")
         }
         if !slider.isTracking { slider.value = m.volume }
-        pip.isHidden = !m.hasVideo
+        let inCall = m.call != nil
+        // Arc's call card has no player controls: no track buttons, play/pause, volume or Picture in Picture.
+        for v in [previous, playPause, next, volume] as [NSView] { v.isHidden = inCall }
+        microphone.isHidden = !inCall
+        camera.isHidden = !inCall
+        if inCall { drawerOpen = false }
+        pip.isHidden = !m.hasVideo || inCall
         refreshTrackButtons()
+        refreshCallButtons()
+        if old.map({ ($0.call == nil) != (m.call == nil) }) ?? false, ghostVisible { ghost.show(from: rowControls) }
         needsLayout = true
     }
 
@@ -644,6 +735,11 @@ final class NowPlayingCardView: NSView, NowPlayingCard {
             let cx = x + glyphWidth / 2
             v.frame = NSRect(x: cx - s.width / 2, y: (row - s.height / 2).rounded(), width: s.width, height: s.height)
             x += glyphWidth + gap
+        }
+        // A call's microphone and camera sit at the right end, centred 50 and 21.75 pt from the edge (Arc 1.176.1).
+        for (v, fromRight) in [(microphone, m.microphoneCentreFromRight), (camera, m.cameraCentreFromRight)] {
+            let s = v.frame.size == .zero ? NSSize(width: 24, height: 23) : v.frame.size
+            v.frame = NSRect(x: w - fromRight - s.width / 2, y: (row - s.height / 2).rounded(), width: s.width, height: s.height)
         }
         let top = h - m.titleCentreFromTop
         close.frame = NSRect(x: w - m.closeCentreFromRight - 12, y: (top - 11.5).rounded(), width: 24, height: 23)

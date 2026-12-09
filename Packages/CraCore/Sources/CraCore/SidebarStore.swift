@@ -51,6 +51,7 @@ public final class SidebarStore {
             if settings.tidyTabs != oldValue.tidyTabs { tidyTabsChanged(settings.tidyTabs) }
             if settings.fiveSecondPreviews != oldValue.fiveSecondPreviews { fiveSecondPreviewsChanged(settings.fiveSecondPreviews) }
             if settings.tidyTabTitles != oldValue.tidyTabTitles { tidyTabTitlesChanged(settings.tidyTabTitles) }
+            if settings.tidyGroupNames != oldValue.tidyGroupNames { tidyGroupNamesChanged(settings.tidyGroupNames) }
         }
     }
     @ObservationIgnored public var fiveSecondPreviewsChanged: (Bool) -> Void = { _ in }
@@ -87,6 +88,9 @@ public final class SidebarStore {
     /// A tab came into a space's pinned tabs from elsewhere (⌘D, a drag, a menu): Tidy Tab Titles
     /// may give it a shorter name (TidyTitlesService).
     @ObservationIgnored public var tabPinned: (UUID) -> Void = { _ in }
+    /// A link group got a tab, or a tab in one its title: Max ▸ Tidy Group Names may name it (LinkGroupNames).
+    @ObservationIgnored public var linkGroupChanged: (UUID) -> Void = { _ in }
+    @ObservationIgnored public var tidyGroupNamesChanged: (Bool) -> Void = { _ in }
     /// A page Chrome keeps out of incognito was opened from an incognito window and went to this
     /// normal window instead (#412): AppDelegate brings that window to the front.
     @ObservationIgnored public var pageLeftIncognito: (UUID) -> Void = { _ in }
@@ -141,6 +145,8 @@ public final class SidebarStore {
         for var s in doc.spaces {
             // An Auto theme saved before #677 gets today's dark half: its colours as Arc keeps them, not darkened.
             if let theme = SpaceThemeVariants.upgradedDarkHalf(s.theme) { s.theme = theme }
+            // And one saved with the lifted light half (a pale lavender grey) gets the pad's colours as they are, as Light.
+            if let theme = SpaceThemeVariants.upgradedLightHalf(s.theme) { s.theme = theme }
             spaces[s.id] = s
             if s.standaloneWindowID != nil { blankSpaceIDs.insert(s.id) }
         }
@@ -922,8 +928,10 @@ public final class SidebarStore {
         // `items` re-renders the sidebar's lists: only real changes are written.
         guard t != it.tab else { return }
         let wasEmpty = it.isEmptyTab
+        let retitled = title != nil && t.savedTitle != it.tab?.savedTitle
         it.data = .tab(t)
         items[id] = it
+        if retitled, let p = it.parentID, items[p]?.isLinkGroup == true { linkGroupChanged(p) }
         // The window's layout (refresh) only depends on a tab becoming or ceasing to be an
         // empty pane; the rows and the toolbar observe the tab themselves.
         if it.isEmptyTab != wasEmpty { revision &+= 1 }
@@ -972,6 +980,15 @@ public final class SidebarStore {
         it.title = (trimmed?.isEmpty ?? true) ? nil : trimmed
         // A link group someone names is theirs to keep: it stays when its tabs go (LinkGroupFolder).
         if it.isLinkGroup, it.title != nil { it.linkGroup = nil; it.linkGroupSource = nil }
+        items[id] = it
+        touch()
+    }
+
+    /// Max ▸ Tidy Group Names: the name Apple Intelligence gave a link group. Unlike `rename`, it stays a link group: the
+    /// name is Cra's, so ⌘-clicked links still gather in it and it still goes when its tabs do (LinkGroupFolder).
+    public func nameLinkGroup(_ id: UUID, to name: String) {
+        guard var it = items[id], it.isLinkGroup else { return }
+        it.title = name
         items[id] = it
         touch()
     }
@@ -1098,6 +1115,7 @@ public final class SidebarStore {
         s.emoji = data.emoji
         s.symbol = data.symbol
         s.widthFactors = Dictionary(uniqueKeysWithValues: data.widthFactors.compactMap { k, v in copies[k].map { ($0, v) } })
+        s.grid = data.grid
         s.focusTabID = data.focusTabID.flatMap { copies[$0] } ?? split.children.first
         split.data = .split(s)
         items[split.id] = split
@@ -1310,8 +1328,11 @@ public final class SidebarStore {
         case .none:
             return nil
         case .append(let folder, let index):
+            linkGroupChanged(folder)
             return LinkTabPlacement.Slot(parent: folder, index: index)
         case .group(let parentID, let index, let name):
+            // Named after the site the links come from (#999), "Group N" for a page that isn't one.
+            let name = LinkGroupNames.newGroupName(sourceURL: items[source]?.tab?.url, otherwise: name)
             var group = SidebarItem.folder(name, parent: parentID)
             group.linkGroup = true
             group.children = [source]
@@ -1324,11 +1345,13 @@ public final class SidebarStore {
             prefs.expandedFolders.insert(group.id)
             // Should the link's tab never come, the next change takes the group away again.
             linkGroupsToCheck.insert(group.id)
+            linkGroupChanged(group.id)
             return LinkTabPlacement.Slot(parent: group.id, index: 1)
         case .gather(let parentID, let index, let name, let first):
             // A pinned tab's or a favorite's second link (#999, Dia 1.58.2): its first link's tab and this one in a
             // group in the first's place, the pinned tab or favorite staying where it is.
             guard var parent = items[parentID] else { return nil }
+            let name = LinkGroupNames.newGroupName(sourceURL: items[source]?.tab?.url, otherwise: name)
             var group = SidebarItem.folder(name, parent: parentID)
             group.linkGroup = true
             group.linkGroupSource = source
@@ -1341,6 +1364,7 @@ public final class SidebarStore {
             prefs.expandedFolders.insert(group.id)
             linkTabsWaitingForASecond[source] = nil
             linkGroupsToCheck.insert(group.id)
+            linkGroupChanged(group.id)
             return LinkTabPlacement.Slot(parent: group.id, index: 1)
         }
     }
@@ -1644,14 +1668,16 @@ public final class SidebarStore {
         addEmptyPane(nextTo: tabID, placement: after ? .afterAnchor : .beforeAnchor, url: url, title: title, window: window, select: select)
     }
 
-    /// A page's "Open Link in Split View" (#257): the link opens in a new pane right after the
-    /// page it was clicked in (`tabID`), in that tab's split or a new one, and is the open pane.
+    /// A page's "Open Link in Split View" (#257): the link opens in a new pane of the split of the page it was
+    /// clicked in (`tabID`), or a new split beside it, and is the open pane. It goes at the end of the split, as in
+    /// Arc (`NewPanePlacement.openLink`, #1112); an agent's tab beside a tab passes `.afterAnchor`.
     /// Nil when the split already has its most panes, Arc's four or Cra's eight (`splitPaneLimit`; the
     /// window says "Cannot Add New Pane").
     @discardableResult
-    public func openLinkInSplit(_ url: String, from tabID: UUID, window: UUID? = nil, select: Bool = true) -> SidebarItem? {
+    public func openLinkInSplit(_ url: String, from tabID: UUID, window: UUID? = nil, select: Bool = true,
+                                placement: NewPanePlacement = .openLink) -> SidebarItem? {
         guard items[tabID]?.isTab == true, paneTabIDs(for: tabID).count < splitPaneLimit else { return nil }
-        return addEmptyPane(nextTo: tabID, url: url, window: window, select: select)
+        return addEmptyPane(nextTo: tabID, placement: placement, url: url, window: window, select: select)
     }
 
     /// Add an existing tab as a pane of a split (Arc: onDropSidebarItem). A
@@ -1749,6 +1775,15 @@ public final class SidebarStore {
     public func setSplitWidthFactors(_ splitID: UUID, _ factors: [UUID: Double]) {
         guard var split = items[splitID], var s = split.split else { return }
         s.widthFactors = factors
+        split.data = .split(s)
+        items[splitID] = split
+        touch()
+    }
+
+    /// A grid split's column and row sizes after a divider drag; nil goes back to equal shares (Discussion #1050).
+    public func setSplitGridFactors(_ splitID: UUID, _ factors: SplitGridFactors?) {
+        guard var split = items[splitID], var s = split.split else { return }
+        s.grid = factors
         split.data = .split(s)
         items[splitID] = split
         touch()
@@ -2133,9 +2168,14 @@ public final class SidebarStore {
     }
 
     public func setFolderSymbol(_ symbol: FolderSymbol?, for id: UUID) {
+        setFolderIconPick(symbol.map(FolderIconPick.arc), for: id)
+    }
+
+    /// Change Icon… on a folder: one of Arc's glyphs or any SF Symbol (the picker's search), nil to remove it.
+    public func setFolderIconPick(_ pick: FolderIconPick?, for id: UUID) {
         guard var item = items[id], item.isFolder, !item.isLiveFolder, !item.isTabGroup,
-              item.folderSymbol != symbol else { return }
-        item.folderSymbol = symbol
+              item.folderIconPick != pick else { return }
+        item.folderIconPick = pick
         items[id] = item
         touch()
     }

@@ -22,7 +22,7 @@ FILES = [
                  "Sources/Cra/UI/Settings/KeepActiveSitesView.swift"]),
     ("profiles", ["Sources/Cra/UI/Settings/ProfilesPane.swift"]),
     ("max", ["Sources/Cra/UI/Settings/MaxPane.swift"]),
-    ("agents", ["Sources/Cra/UI/Settings/AgentsPane.swift", "Sources/Cra/UI/Settings/MCPAgentTiles.swift"]),
+    ("agents", ["Sources/Cra/UI/Settings/AgentsPane.swift", ("Sources/Cra/UI/Settings/AnsweredAgentRow.swift", "Agents that asked"), "Sources/Cra/UI/Settings/MCPAgentTiles.swift"]),
     ("links", ["Sources/Cra/UI/Settings/LinksPane.swift", "Sources/Cra/UI/Settings/AirTrafficControlView.swift"]),
     ("shortcuts", ["Sources/Cra/UI/Settings/ShortcutsPane.swift"]),
     ("icon", ["Sources/Cra/UI/Settings/AppIconPicker.swift"]),
@@ -36,6 +36,8 @@ LIT = r'"((?:[^"\\\n]|\\.)*)"'
 # Rows that carry a title (and often a detail) and mark themselves for a search (SettingsSearchTarget).
 ROW = re.compile(r"\bSettings(?:SwitchRow|ToggleRow|PlainRow|FeatureRow|SwitchLine|TileRow)\(\s*" + LIT)
 HEADER = re.compile(r"\bSettingsHeader\(\s*" + LIT)
+# A row with no title of its own to read (a line in a card) names itself for search: .settingsSearchTarget("…").
+TARGET = re.compile(r"\.settingsSearchTarget\(\s*" + LIT)
 LABEL = re.compile(r"\b(?:Button|Toggle|Picker)\(\s*" + LIT)
 DETAIL = re.compile(r"\bdetail:\s*(?:Text\(\s*)?(" + LIT + r"(?:\s*\+\s*" + LIT + r")*)")
 # Labels too plain to find anything by.
@@ -56,17 +58,19 @@ def entries():
     seen = set()
     out = []
     for tab, files in FILES:
-        for path in files:
+        for item in files:
+            path, section = item if isinstance(item, tuple) else (item, "")
             src = open(os.path.join(ROOT, path), encoding="utf-8").read()
             marks = []
             for m in HEADER.finditer(src):
                 marks.append((m.start(), "header", text(m.group(1)), m.end()))
             for m in ROW.finditer(src):
                 marks.append((m.start(), "row", text(m.group(1)), m.end()))
+            for m in TARGET.finditer(src):
+                marks.append((m.start(), "row", text(m.group(1)), m.end()))
             for m in LABEL.finditer(src):
                 marks.append((m.start(), "label", text(m.group(1)), m.end()))
             marks.sort()
-            section = ""
             for i, (start, kind, title, end) in enumerate(marks):
                 if not title or "…" == title:
                     continue

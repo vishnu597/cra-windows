@@ -29,4 +29,11 @@ import Testing
         #expect(SidebarTones.favoriteRim(dark: true) == .init(white: true, alpha: 0.14))
         #expect(SidebarTones.favoriteRim(dark: false) == .init(white: false, alpha: 0.17))
     }
+
+    /// Arc 1.176.0's ↓ Clear at rest, in the sidebar and on the Library ▸ Spaces cards: over a dark space dimmer than
+    /// the palette's tertiary text (white 0.38), over a light one as dim.
+    @Test func todayClearAtRestIsArcsGrey() {
+        #expect(SidebarTones.todayClear(dark: true) == .init(white: true, alpha: 0.30))
+        #expect(SidebarTones.todayClear(dark: false) == .init(white: false, alpha: 0.38))
+    }
 }

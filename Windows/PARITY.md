@@ -4,9 +4,10 @@ Every feature of the Mac app, what the Windows app has of it, and where the code
 can share lives. The goal is the Mac app's features on Windows, built on the Mac's own logic:
 what decides something goes in CraCore once and both shells call it (CLAUDE.md, rule 1).
 
-<!-- upstream-reviewed: 6e170290 -->
-Upstream reviewed through **6e170290** (VictorKildahl/cra main, 3 Dec 2026). Sync #39
-triages all 192 commits after c3641d4a. The preceding sync #38's 197 commits and sync #37's
+<!-- upstream-reviewed: 899b1bca -->
+Upstream reviewed through **899b1bca** (VictorKildahl/cra main, 4 Dec 2026). Sync #40
+triages the 169 commits after 6e170290; upstream had 959 by 9 Dec, so the rest follow in the next syncs. Sync #39
+triaged all 192 commits after c3641d4a. The preceding sync #38's 197 commits and sync #37's
 235 commits remain recorded below. Windows gaps remain explicit: a shared model arriving
 does not imply its native shell exists.
 
@@ -26,18 +27,18 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Window, pages and toolbar | 11 | 15 | 0 | 1 | 1 |
 | Sidebar | 10 | 17 | 0 | 2 | 0 |
 | Command bar and shortcuts | 4 | 6 | 0 | 0 | 0 |
-| Split view | 3 | 2 | 0 | 0 | 0 |
+| Split view | 3 | 2 | 0 | 1 | 0 |
 | Little Windows, Peek and the Library | 1 | 7 | 0 | 2 | 0 |
 | Tabs and memory | 2 | 5 | 0 | 2 | 0 |
 | Media and capture | 0 | 4 | 0 | 1 | 1 |
 | Profiles, privacy and site data | 7 | 3 | 0 | 4 | 0 |
 | DevTools and Developer Mode | 2 | 0 | 0 | 1 | 0 |
 | Extensions | 0 | 4 | 0 | 1 | 0 |
-| Settings | 1 | 8 | 0 | 3 | 0 |
+| Settings | 1 | 8 | 0 | 4 | 0 |
 | Import and onboarding | 0 | 6 | 0 | 0 | 1 |
 | Arc Max (on-device AI) | 0 | 0 | 0 | 1 | 6 |
-| System integration and release | 6 | 7 | 0 | 4 | 9 |
-| **All** | 47 | 84 | 0 | 22 | 18 |
+| System integration and release | 6 | 7 | 0 | 5 | 9 |
+| **All** | 47 | 84 | 0 | 25 | 18 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -131,6 +132,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Switch to Split View 1–4 (`splitPaneN`), Open in Split View and Add Split View on the tab menu, a tab dropped on a pinned tab makes a pinned split (#180) | ✅ [#49] [#81] | `MainWindowController.swift`, `SidebarMenus.swift` | `SidebarStore` (`createSplit(inPlace:)`, `combineIntoSplit`, `canAddPane`, `joinSplit`), `SplitPanePick` | Upstream 56a5232, b2955ba. Windows: the tab menu's Add Split View and Open in Split View [#49]. Switch to Split View 1–4 [#81] (`SidebarStore.selectSplitPane`, shared with the Mac) work with no default keys, since the Mac's ⌃⇧2 would be Ctrl+Shift+2, Capture, and Ctrl+Alt is AltGr; Settings ▸ Shortcuts can bind them. Since #71, a tab dropped on a tab's middle in the sidebar makes a split there, a pinned one on a pinned tab [#71](https://github.com/vishnu597/cra-windows/pull/71). Sync #25: an open tab picked for Add Split View's new pane comes into the split instead of switching to it (#645, `SplitPanePick`). |
 | Expand Current Split (`expandSplitPane`): the focused pane takes the window, the others keep Arc's 220 pt minimum | ✅ [#49] | `MainWindowController.swift`, `SplitPaneTransition.swift` | `SplitPaneLayout` | Upstream 9629fd1. `SplitPaneLayout.expanding` and the 220 pt minimum are shared and lay Windows' panes out; Windows runs it from the command bar, with no key, as on the Mac. |
 | Drag a sidebar tab or a page's link onto the page to split it, on the side it's let go (#419) | 🟡 [#73](https://github.com/vishnu597/cra-windows/pull/73) | `PageDropRouter.swift`, `PageSplitDrop.swift`, `SplitDropRegionView.swift` | `SplitDropProposal`, `SplitDrop` | Upstream 60cf686, 2908a25. Windows: a sidebar tab dragged off the sidebar over the panes asks `SplitDropProposal` (in DIPs, y up) and tints the region a new pane would take, or the pane a drop would replace, with an owned see-through window (`CraOverlay`); letting go makes the split (`SplitDrop.drop`, the Mac's `PageSplitDrop.drop`). The press opens the dragged tab, so over a lone page Arc's swap shows the tab from before the press again (`SplitDrop.showing`). Left: a page's link dropped on a pane's edge (Chromium's own drop target takes drags over the page), the panes making room for the region as it opens, Arc's dark card as the drag image. |
+| Four panes as a grid (Settings ▸ Links ▸ "Show four panes as a grid", off by default, Discussion #1050) | ❌ | `SplitPaneLayout.swift`, `PaneCardView.swift` | `SplitGridLayout`, `SplitPaneLayout` (`dividers`), `SidebarStore` (`setSplitGridFactors`) | Upstream ace98ff7 (sync #40). A grid split keeps its column and row shares (`SplitData.grid`), which Windows loads and saves but lays out as one row; its divider hit test (`SplitPaneLayout.Result.divider(at:)`) still counts gaps, not `Divider` axes. Next: draw the grid from `SplitGridLayout` and drag both kinds of divider. |
 
 ## Little Windows, Peek and the Library
 
@@ -224,6 +226,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Plugins | ❌ | `PluginsPane.swift` | `LiveFolderPlugin`, `LiveFolderPluginPackage` | With the live-folder plugin runtime: install, permission summary, enable/disable, reload and remove packages. |
 | Advanced: engine, export bookmarks, versions | 🟡 [#65] [#188](https://github.com/vishnu597/cra-windows/pull/188) | `AdvancedPane.swift`, `SidebarExport.swift` | `BookmarksExport` | The bookmarks-file writer is CraCore's `BookmarksExport` ([#65]); the Mac's `SidebarExport` keeps its save panel. Windows: Settings ▸ General ▸ Your data ▸ Export spaces and pinned tabs, with Windows' Save dialog. Windows [#114]: Settings ▸ Advanced ▸ About shows Cra.exe's version (its VERSIONINFO, `cra_app_version`; a local 0.0.0 build says just "Cra", `CraVersion.windowsTitle`), the engine (`EngineVersion.label`) and the data folder; a click on the version copies it with the engine for a bug report (#461, `CraVersion.windowsLine`), and Help ▸ Copy Cra Info now names the version too. Left: the brand mark on the card and the update channel rows (with the updater). Windows [#188](https://github.com/vishnu597/cra-windows/pull/188), upstream #1003: the Sidebar card exposes the shared `swipeBetweenSpaces` preference and keeps it in step across Settings/browser windows; it gates sideways swipe/wheel and Shift + wheel navigation, including the last-space “+” pull. Native Settings reachability/persistence/input checks remain in the release checklist. |
 | Max, Performance | ❌ | `MaxPane.swift`, `PerformancePane.swift` | | See Arc Max and DevTools. |
+| Settings ▸ Advanced ▸ Power saving mode: Off, On battery or Always (#1068) | ❌ | `PowerSource.swift`, `AdvancedPane.swift` | `AppSettings` | Upstream b3d6b16a (sync #40): On battery drops the window shadow only while on battery. Windows would read `GetSystemPowerStatus`/power notifications; not started. |
 
 | Search Settings | ❌ | `SettingsWindowController.swift`, `SettingsKit.swift` | `SettingsSearch`, `SettingsIndex+Entries` | Sync #39: the Mac searches generated settings entries, opens the matching tab and highlights the row (discussion #1089). Windows has neither the search field nor navigation/highlight wiring. |
 
@@ -283,6 +286,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Feature flags | ❌ | `FeatureFlags.swift` | | |
 | Persistence of the data folder | ✅ [#5] | `Persistence.swift`, `SidebarStore+App.swift`, `Scheduler.swift` | `JSONStore`, `Scheduling`, `SidebarStore` | `%LOCALAPPDATA%\Cra` holds the same files. Keep both versions of `Persistence.swift` in step: Mac tests compile it with CraCore. Sync #39: `DirectoryEntry` bounds readdir names by Darwin d_namlen or Linux d_reclen/NUL, retaining guard-page and real-folder tests; Windows uses Foundation enumeration and exposes no POSIX dirent API. |
 | Portability helpers, CraCore seen by every Mac file | ✅ [#1] [#16] | `CraCoreExports.swift`, `TestScreen+AppKit.swift` | `CGVector+Portable`, `CGAffineTransform+Portable`, `ChromiumLocale`, `TestScreen` | `TestScreen` is the portable test-display decision; `TestScreen+AppKit.swift` applies it only on the Mac. New shared geometry helpers stay guarded for Linux and Windows. |
+| Sites as apps: Install Page as App… (`installApp`), Settings ▸ Links ▸ Apps…, links from an app through Air Traffic Control (Discussion #470) | ❌ | `InstallPageAsApp.swift`, `InstalledApps.swift`, `InstalledAppsView.swift` | `WebApps` | Upstream 53aa55ad, 1ecfdf3b (sync #40): the Mac engine (159.0.8154.74-10) installs, lists, removes and opens web apps and writes their launchers. Windows CEF has no web-app install; a Windows version would write a Start menu shortcut that starts Cra.exe with the app's URL in its own window. |
 
 The #31 PC test also reproduced black text on a dark background on an unstyled page, over
 both file:// and localhost HTTP. The cause is still open. Escape worked during ordinary sheet
@@ -1738,6 +1742,182 @@ Resolutions and deliberate behavior transitions:
 | `ab9acfd8` | Sidebar: a split favorite's agent face keeps clear of every pane's icon (#1128) | Agents in Cra: permissioned local MCP server and bridge; Favorites: FavoriteTileCells extracts pane/icon grid geometry; tileFaceFrame keeps one-pixel clearance by shifting between icons or shrinking to>=8pt. Mac split favorites use actual icon frames; short-tile scenario and matrix tests added. Windows: Portable split-tile geometry available, native agent face remains absent. Preserve main clearance fix when merging older contributor face commit. |
 | `e3d1e1a8` | Sidebar: a favorite's tile wears the agent's face while an agent works in its tab, as a pinned or Today tab's row does | Agents in Cra: permissioned local MCP server and bridge; Favorites: MCPAgentPresence adds tileShowsFace and11pt bottom-right face geometry; Mac FavoritesGrid observes agentTabIDs and overlays non-hit-testing AgentFaceView for single/split favorite, with scenario checks. Windows: Windows has no MCP presence, agent face, or listener. Shared favorite-agent metrics do not implement native Windows agent support. |
 | `6e170290` | Merge PR #1128 (tonibiocic): a favorite's tile wears the agent's face while an agent works in its tab | Agents in Cra: permissioned local MCP server and bridge; Favorites: PR #1128 merge has empty first-parent and combined diffs. Main retains favorite agent face with ab9acfd8 split-icon clearance geometry; incoming e3d1e1a8 earlier geometry is only a duplicate branch. Windows: Merge carrier of reviewed upstream work. Windows impact follows the original patches; shared core changes do not supply native WinUI/CEF behavior. |
+
+### Sync #40: 169 commits after 6e170290, through 899b1bca
+
+New Mac files: `InstalledApps.swift`, `InstalledAppsView.swift`, `InstallPageAsApp.swift` (sites as apps), `PageLoading.swift` (loading controls clear with the main document), `PowerSource.swift` (power saving), `TidyGroupNamesService.swift` (Max, ➖), `AgentProfilesLine.swift`, `AnsweredAgentRow.swift`, `AgentSidebarMarks.swift` (agents, ➖), `FolderIconPickImages.swift` (SF Symbols on folders), `FolderPreviewColors.swift` (folder previews in the browser's appearance), `LittleExtensionsPopup.swift` (Little Window extensions menu). New CraCore: `AgentMarks`, `MCPConsole`, `MCPProfileAccess`, `MCPScreenshot` (agents, ➖ on Windows); `DownloadBin`, `EaselCaptureBar`, `ExtensionSidePanelLook`, `FolderIconPick`, `IDNDisplay`, `LibraryClickBeside`, `LinkGroupNames`, `LittleExtensionsMenu`, `PlayerCall`, `PlayerToggle`, `ReloadClick`, `SFSymbolCatalog`, `SFSymbolCatalog+Data`, `SidebarRowShadow`, `SpaceCardClick`, `SpaceHeaderLook`, `SplitGridLayout`, `TabGroupHeader`, `UnloadedTabFade`, `UpdatedCardRows`, `WebApps`; `MobilePrivacyCover` is the iPhone's. New command: `installApp` (sites as apps, not on Windows). Fork ports: `installApp` and its description into `KeyBindingDefaults`; `SidebarSurface` takes the glass's `dark` (#1144); `SidebarStore`'s new API is public; new CraCore files guard `import CoreGraphics`.
+
+| Commit | Upstream change | Windows |
+|---|---|---|
+| `2a5137ef` | iPhone: a UI test that an incognito tab writes nothing to disk | iPhone only; no Windows change. |
+| `7f937f97` | Extensions: the side panel's header above a card of the page alone, as in Dia 1.59, behind a setting that is off by default | Extensions: `ExtensionSidePanelLook` (header above the page card, off by default). Windows side panels (Extensions row) keep Chrome's header; adopt with that row. |
+| `e9090e81` | Extensions: Settings ▸ Extensions ▸ Side panels ▸ "Show the side panel’s name above its page", with its picture | Settings ▸ Extensions side-panel switch, `ExtensionSidePanelLook`. Not on Windows yet. |
+| `7c2fbc9d` | Library: Settings ▸ Tabs ▸ "Click beside the Library closes it", off by default: a click on the page beside the open Library leaves it, as the back arrow does | Library: `LibraryClickBeside` (Settings ▸ Tabs, off by default). Windows Library has no click-beside close yet; the shared setting loads and saves. |
+| `391b2621` | Library click beside: the scenario takes the screen, because a click posted behind other apps never reached the page | Mac tests, scenarios or docs; no Windows change. |
+| `ee29ef43` | Sidebar: make folder previews follow the browser appearance | Mac folder previews follow the browser appearance (`FolderPreviewColors.swift`). Windows folder previews ([#134]) keep their own colours; adopt with the Folders row. |
+| `757bad29` | Merge remote-tracking branch 'origin/main' into land-1134 | Merge; carries the commits listed with it. |
+| `b5149a4f` | Scenarios: preserve file paths and arguments in the runner | Mac tests, scenarios or docs; no Windows change. |
+| `60eb4732` | Merge remote-tracking branch 'origin/main' into land-1134 | Merge; carries the commits listed with it. |
+| `4e5f4292` | Tests: cover snapshot and crash-report filenames in the scenario runner | Mac tests, scenarios or docs; no Windows change. |
+| `a83cbd54` | Tests: document the scenario filename checks | Mac tests, scenarios or docs; no Windows change. |
+| `5750b5c7` | Merge remote-tracking branch 'origin/main' into land-1145 | Merge; carries the commits listed with it. |
+| `96590f85` | Window: a double click on the strip above the card zooms the window and it stays zoomed | Mac: double click on the strip above the card zooms the window (edge to edge). Windows uses its own caption double-click. |
+| `e791906b` | Scenarios: compare recorded stalls within each launch (#1138) | Mac tests, scenarios or docs; no Windows change. |
+| `abeada15` | Picture in Picture: a session the browser drops ends Picture in Picture in the page, so YouTube no longer stays stuck on "Playing in picture-in-picture"; engine .74-7 (#1061) | Engine patch: Picture in Picture ends when the browser drops the session. Mac engine only; Windows CEF PiP needs its own check. |
+| `b85aee19` | Merge remote-tracking branch 'origin/main' into land-1145 | Merge; carries the commits listed with it. |
+| `e3762d8d` | MCP: show launcher path and signing info in Settings \▸ Agents | Settings ▸ Agents launcher path and signing info. Mac only (agents are ➖ on Windows). |
+| `75d59a31` | Docs: Cra's folder preview is light in a light appearance since #1145, Arc's stays dark | Mac tests, scenarios or docs; no Windows change. |
+| `5cc077d1` | Tests: pip-document-window's simulated drop goes past the desktop's own edge, on any arrangement of displays (#702) | Mac only; no shared decision for Windows. |
+| `b698cbe0` | Split View: a link opened in Split View goes at the end of the split, as in Arc (#1112) | Split View: a link opened in Split View goes to the end of the split (`NewPanePlacement.openLink`, #1112). Shared `SidebarStore.openLinkInSplit`, so Windows follows it. |
+| `e25f5793` | MCP: save settings off main thread and test launcher wiring | MCP settings writer. ➖ on Windows. |
+| `354a9699` | MCP: flush saves on quit, preserve agent search section, and document harness | MCP. ➖ on Windows. |
+| `b7368d5f` | Merge branch 'pr-1147-new' into land-runner | Merge; carries the commits listed with it. |
+| `bc7ac1f3` | Merge branch 'pr-1150' into land-runner | Merge; carries the commits listed with it. |
+| `94f82308` | MCP: keep update relaunch off disk and test save flush on exit | MCP. ➖ on Windows. |
+| `115cff2c` | Merge remote-tracking branch 'origin/main' into land-1151b | Merge; carries the commits listed with it. |
+| `67aadb3b` | Scenarios: a click a test posts on a page reaches the page again: #947's rule no longer takes it for the click that brought Cra forward | Mac only; no shared decision for Windows. |
+| `0c1c194d` | Merge remote-tracking branch 'origin/main' into land-1151b | Merge; carries the commits listed with it. |
+| `f0f96873` | MCP: avoid GCD pool starvation in MCPSettingsWriter flush test | MCP test. |
+| `5db75ed8` | Merge remote-tracking branch 'origin/main' into land-1151b | Merge; carries the commits listed with it. |
+| `2719f770` | Merge PR #1151 (gwsbhqt): its last commit, a steadier MCPSettingsWriter flush test | Merge; carries the commits listed with it. |
+| `8ba598b0` | Clear page loading controls when the main document finishes | Loading controls clear when the main document finishes (`PageLoading.swift`, `showsPageLoading`). Windows loading bar ([#91]) still follows CEF's isLoading; adopt with the loading-bar row. |
+| `4fefedad` | Record Arc’s loading bar with a pending child frame | Mac tests, scenarios or docs; no Windows change. |
+| `03da4e12` | Verify the loader in Arc’s main browser window | Mac tests, scenarios or docs; no Windows change. |
+| `8674ce51` | Tests: split-middle-click-pane fails every run without 67aadb3bb, and rename-waking-tab sees its pinned page go again | Mac only; no shared decision for Windows. |
+| `1a7915e1` | Toasts: a toast wider than its window is cut to start 9 pt in from the window's left edge, and its text ends in "…" | Toasts: a toast wider than its window is cut with an ellipsis (`ToastPlacement`). Windows toasts not yet using it. |
+| `93537b41` | Toasts: a toast that stays is laid out again when a resize cuts it more or less, so it is cut in a narrow window and whole in a wide one | Mac only; no shared decision for Windows. |
+| `2329bf75` | Toasts: a toast that stays follows the page only after the window is laid out at its new size | Mac only; no shared decision for Windows. |
+| `64e097b5` | Scenarios: a screen scenario's cra://debug?activate=1 brings the copy forward from outside, so they run on a Mac in use | Mac tests, scenarios or docs; no Windows change. |
+| `b0c3aa23` | Agent pill: while an agent's tab is in front, a step in a tab out of sight changes nothing over it, and with two agents the pill is the one whose tab is in front (Discussion #579) | Agent pill: Mac agents only (`MCPAgentPresence`). |
+| `4df72254` | Tests: agent-pill-two-tabs steps in two tabs by turns, and with a second agent, and expects the whole pill over the agent's tab in front | Mac only; no shared decision for Windows. |
+| `3081483d` | Agent pill: a step the pill does not show still reaches the page glow, so a step that names no tab takes the glow down | Mac only; no shared decision for Windows. |
+| `210b9275` | Sidebar: on Open folders on cards VoiceOver's press on a Tidy Tabs group's header opens or closes the group, as a click does | Mac only; no shared decision for Windows. |
+| `9c9b52cd` | Sidebar: on Open folders on cards a group's header is Dia's: its glyph, its name in semibold and a chevron after it | Open folders on cards: Dia's group header (`TabGroupHeader`). Windows has no folder cards yet (Folders row). |
+| `7ea82ece` | Sidebar: on Open folders on cards a closed group is a plain row, and the pointer gives it the card as its box | Open folders on cards: closed group as a plain row (`SidebarFolderCards`). Windows: no folder cards yet. |
+| `71678ffc` | Sidebar: on Open folders on cards a closed group's preview ends in a + row that opens a new tab at its end | Open folders on cards: closed group's preview ends in a + row. Windows: no folder cards yet. |
+| `fd168ea9` | Settings: Open folders on cards says that a folder's or group's name has a chevron after it and a closed one is a plain row | Settings words for Open folders on cards. |
+| `8999d3f0` | Sidebar: a closed group's preview closes when the group opens, as a folder's does since #1118 | Mac only; no shared decision for Windows. |
+| `39303c04` | MCP: add fullPage, element, PNG and export options to page_screenshot | MCP page_screenshot options (`MCPScreenshot`). Agents are ➖ on Windows. |
+| `e31292e7` | Sidebar: one click on the name renames a space with nothing pinned, a double-click on the name of a space with pinned tabs only folds and unfolds them, and a space without an icon has its name at the edge, as in Arc 1.176.0 (#39) | Space header: one click on the name renames a space with nothing pinned (`SpaceHeaderLook`). Windows space header renames on double-click; adopt with the Spaces row. |
+| `769e1c9f` | Library ▸ Spaces: the pointer on a card's icon shows a dashed square and "Edit Space icon", a click there changes the icon, and one click on the name renames the space in place, as in Arc 1.176.0 | Library ▸ Spaces: a click on a card's icon edits it (`SpaceCardClick`). Windows Library ▸ Spaces not yet. |
+| `43d45457` | Merge #1079: iPhone: test that an incognito tab writes nothing to disk (jefvel) | Merge; carries the commits listed with it. |
+| `276255a1` | MCP: match responseTimeout to extended screenshots and guard document changes\n\n- Align MCPProtocol.responseTimeout with MCPScreenshot.Options.isExtended (120s for fullPage, export, PNG, ref, and selector; 20s for default viewport JPEG) so 30s CDP captures never outlive the server deadline.\n- Record the main document loaderId before measuring full-page/element bounds and verify it before and after Page.captureScreenshot (before inline return or disk export) to refuse mid-capture navigations. | MCP. ➖ on Windows. |
+| `b94dbac5` | Tests: the agent page glow goes with a closed window, goes at once from a fade-out when another tab comes to the front, and comes back after a cover (#1130) (#1154) | Mac only; no shared decision for Windows. |
+| `f073151f` | MCP: add object previews and id-based detail lookup to page_console | MCP page_console previews (`MCPConsole`). Agents are ➖ on Windows. |
+| `f9f4b97a` | Agents: the page glow is Dia's theme gradient, a thin soft edge | Agent page glow gradient. ➖ on Windows. |
+| `05e30279` | iPhone: -CraTracePrivateDisk in docs/ios.md's launch arguments, and its comment wrapped (#1079) | iPhone only; no Windows change. |
+| `f18647db` | Merge remote-tracking branch 'origin/main' into land-1079 | Merge; carries the commits listed with it. |
+| `e9df8bd3` | MCP: extract captureGuarded helper and add document-change regression tests\n\n- Move the pre/post-capture loaderId guard into MCPScreenshot.captureGuarded so MCPPage.screenshot shares the exact guarded execution path covered by unit tests.\n- Add regression tests in MCPScreenshotTests verifying that a document change before or during capture refuses the screenshot without returning an image or writing an export. | MCP. ➖ on Windows. |
+| `23f43b87` | MCP: harden page_console array indices, numeric bounds, JSON sizing and Map/Set expansion | MCP. ➖ on Windows. |
+| `176647d7` | iPhone: an incognito tab's download is listed only while the app runs, never written to downloads.json, as on the Mac | iPhone only; no Windows change. |
+| `b5b1a1be` | MCP: preserve positional prefix when console args hit storage budget | MCP. ➖ on Windows. |
+| `cd5b7ce9` | Toasts: a harness reads the toast's own layers: cut, its text ends in "…" before its buttons, and whole again, drawn as before | Mac tests, scenarios or docs; no Windows change. |
+| `b34e6775` | Sidebar: in a closed group's preview ↑↓ reach the + row and ↩ there opens the new tab | Open folders on cards: keys in a closed group's preview. Windows: no folder cards. |
+| `bfddc416` | Agent pill: words that wait for the hold go when the user goes to another agent's tab, also when its step says what the pill says | Agent pill. ➖ on Windows. |
+| `83ef4de2` | Sync: with iCloud Drive off, Settings ▸ Sync asks to sign in to iCloud and turn on iCloud Drive, not only to sign in (#1167) | Sync: Settings ▸ Sync asks for iCloud Drive. Mac only (iCloud). |
+| `7e275b41` | Tests: the long-title tooltip scenario also locks #1159, the same clipped tip #1120 fixed in 0.1.63 (#1159) | Mac tests, scenarios or docs; no Windows change. |
+| `6a24a119` | Merge pull request #1161 from tonibiocic/agent-pill-tab-in-front | Merge; carries the commits listed with it. |
+| `f0ace88e` | Merge pull request #1160 from tonibiocic/toast-width-cap | Merge; carries the commits listed with it. |
+| `9d734232` | Sidebar: on Open folders on cards VoiceOver's press on a Tidy Tabs group's header opens or closes the group, as a click does (#1163) | Mac only; no shared decision for Windows. |
+| `66f87c5e` | Sidebar: ↓ Clear above Today shows while the pointer is anywhere over the sidebar, and on each Library ▸ Spaces card, as in Arc (#1165) | Sidebar: ↓ Clear above Today shows while the pointer is over the sidebar (`SidebarTones.todayClear`, #1165). Windows Clear Today shows on hover of its row; adopt with the Today row. |
+| `c45b8b24` | Sidebar: ⌘S over a video in full screen slides the sidebar out over the page, and again back, as in Arc (#1171) | ⌘S over a full-screen video slides the sidebar out (#1171). Windows hidden-sidebar row: full-screen pages still left. |
+| `7a3a5896` | Pages keep taking keys, clicks and scrolling after an input event they can't read: engine -8 (#1173) | Engine -8: pages keep taking input after an unreadable event. Mac engine only. |
+| `84f2ce09` | Loading bar: clears when the main document finishes, also while a late iframe still loads, as in Arc 1.173.1 (#1155, #1156) | Loading bar clears when the main document finishes (#1155). Windows loading bar to follow (`PageLoading.swift`). |
+| `765c9428` | Merge pull request #1156 from dombavetta/feat/page-loader-main-document (landed as 84f2ce097) | Merge; carries the commits listed with it. |
+| `5672bced` | Address bar: Cyrillic and other international domain names read as people write them, not as Punycode (#1148) | Address bar: international domain names read as written, not Punycode (`IDNDisplay`, #1148). Shared; Windows address pill and command bar still show the host as CEF gives it: adopt. |
+| `7104c9e3` | Agent pill: when the agent's own step brings another of its tabs to the front, that tab's words wait for the hold, as a step's do | Agent pill. ➖ on Windows. |
+| `e7e67fe2` | Little Window: the puzzle piece opens Arc's extensions menu, and the profile sits at the address field's left (#1157) | Little Window: the puzzle piece opens Arc's extensions menu (`LittleExtensionsMenu`, `LittleExtensionsPopup.swift`, #1157). Windows Little Window has no extensions menu yet. |
+| `c70aeb95` | Theme editor: Light and Dark change the sidebar out over the page too, and the editor opens beside it instead of on top of it (#1144) | Theme editor: Light and Dark change the floating sidebar too (#1144). Windows theme editor to follow. |
+| `08863db4` | iPhone: the incognito toggle holds still as it is switched | iPhone only; no Windows change. |
+| `151d27fc` | Merge pull request #1176 from tonibiocic/agent-pill-close-hold | Merge; carries the commits listed with it. |
+| `093cd1eb` | Merge pull request #1179 from jefvel/iphone-incognito-toggle-steady | Merge; carries the commits listed with it. |
+| `30b03740` | Full screen: the green button leaves full screen after the hidden sidebar has slid out, and the traffic lights stay hidden on the way out (#1175) | Mac full screen green button and traffic lights. Mac only. |
+| `c1fa431a` | iPhone: show all pinned sites instead of 4, allow removing pinned URLs in list (#1170) | iPhone only; no Windows change. |
+| `b9e3e2d5` | Downloads: the Library button's indicator is Arc's blue ring while a download runs and opens Downloads, and a running download shows its speed on hover (#1172) | Downloads: Arc's blue ring on the Library button while a download runs, speed on the row (`DownloadBin`). Windows Downloads row: not yet. |
+| `7765aa14` | Sidebar: a developer-mode tab's address line shows only while it fits inside the ring, so short tabs keep both lines off it (#1174) | Developer-mode tab: the address line shows only while it fits in the ring (`TabSize.fitsSubtitle`, #1174). Windows `DeveloperTabRing` to adopt. |
+| `6d1ab93a` | Tests: mcp_agent.py's "out of sight" pill checks hold with the copy on screen: cra://debug?mcpWatched=never counts no tab as watched | Mac only; no shared decision for Windows. |
+| `950eabe6` | Theme editor: with View ▸ Appearance on Light or Dark, the sun and moon move it, so the sidebar follows them, and the editor opens on what the sidebar shows (#1144) | Theme editor: sun and moon move View ▸ Appearance (`SpaceTheme.themeEditorAppearance`, #1144). Windows theme editor to follow. |
+| `777c6491` | Find: Chrome's own find bar no longer leaves a 1×1 window at the display's corner, so Exposé and Mission Control outline only Cra's windows: engine -9 (#1108) | Engine: Chrome's find bar 1×1 window. Mac engine only. |
+| `530b1a3d` | MCP: page_screenshot leaves the page at its size, also when the capture times out (#1180) | MCP screenshot. Agents ➖ on Windows. |
+| `3db31dd7` | Merge upstream/main and integrate #1180 unclipped viewport capture | Merge carrying #1180. |
+| `d3f959e5` | MCP: avoid CDP clip for in-viewport elements and restore view on clipped capture failure | MCP. ➖ on Windows. |
+| `bd98de90` | MCP: guard Swift-cropped element screenshots against viewport scroll or resize | MCP. ➖ on Windows. |
+| `588cd20c` | Agents: the page glow stays on a page an agent works in through other agents' steps, and goes round the toolbar too | Agent page glow. Agents ➖ on Windows. |
+| `e5b05d96` | Merge pull request #1162 from gwsbhqt/feat/mcp-console-details | Merge; carries the commits listed with it. |
+| `e5b1b8bd` | Merge upstream/main (#1162) | Merge carrying #1162. |
+| `27b38d96` | Merge pull request #1158 from gwsbhqt/feat/mcp-screenshot-options | Merge; carries the commits listed with it. |
+| `561cf28c` | MCP: page_screenshot leaves out #1158's export option; full-page and element captures come back inline | MCP. ➖ on Windows. |
+| `0a48bfdd` | Merge pull request #1164 from tonibiocic/tab-group-closed-row | Merge; carries the commits listed with it. |
+| `f4e359fd` | Merge pull request #1166 from tonibiocic/space-header-one-click-rename | Merge; carries the commits listed with it. |
+| `8ab8ce03` | Space header: a double-click on the name of a space with something pinned still renames it, as before #1166 | Space header: double-click still renames a space with pinned tabs (`SpaceHeaderLook`). |
+| `f290bb46` | Themes: an Auto space on a light Mac is the theme editor's Light, its colours as they are, as Arc on Automatic draws them (#677) | Themes: an Auto space on a light system is the editor's Light (#677). Shared `SpaceTheme`, so Windows' Auto light half follows. |
+| `4367958d` | Settings ▸ General: "Fade pinned tabs that aren't loaded", off by default, draws a pinned tab with no live page faded | Settings ▸ General ▸ Fade pinned tabs that aren't loaded (`UnloadedTabFade`). Not on Windows yet. |
+| `98d4edb4` | Merge remote-tracking branch 'origin/main' into HEAD | Merge; carries the commits listed with it. |
+| `dff4421e` | Theme editor: the sun, moon and Auto set View ▸ Appearance from Automatic too, as Arc's do (#1144) | Theme editor sets View ▸ Appearance from Automatic (#1144). Windows theme editor to follow. |
+| `0d5bdc53` | Merge remote-tracking branch 'origin/main' into HEAD | Merge; carries the commits listed with it. |
+| `ba3dfebb` | Merge remote-tracking branch 'origin/main' into HEAD | Merge; carries the commits listed with it. |
+| `70744df3` | Little Window: its strip takes the browser's appearance as it opens, View ▸ Appearance included, never the page's colour, as Little Arc (#1178) | Little Window strip takes the browser's appearance, never the page colour (#1178). Windows Little Window strip to check. |
+| `29cb729a` | Merge remote-tracking branch 'origin/main' into HEAD | Merge; carries the commits listed with it. |
+| `f3761994` | Settings ▸ Tabs: Tab height goes to 44 pt and Text size to 16 pt, a little past Arc's 40 and 14, which stay the defaults (#1152) | Settings ▸ Tabs: Tab height to 44 pt and Text size to 16 pt (`SidebarDensity`, #1152). Shared ranges; Windows sidebar density follows where it reads them. |
+| `10967c7a` | Translucent sidebar: the space's Light or Dark picks the glass, Auto as macOS shows, and the text follows it (#1144) | Translucent sidebar: the space's Light or Dark picks the glass (`SidebarGlass.isDark`, `SidebarSurface` dark override, #1144). Windows translucent sidebar to adopt. |
+| `5b98ba98` | Reload: ⌘-click on ↻ duplicates the tab, as in Arc, Safari and Chrome; ⌘⇧-click brings the copy to the front (#1149) | Reload: Ctrl-click on ↻ duplicates the tab (`ReloadClick`, #1149). Not on Windows yet. |
+| `d57bcfc7` | MCP: page_screenshot works in WebKit tabs again; the viewport capture no longer reads the device pixel ratio (#1158) | MCP. ➖ on Windows. |
+| `41e96856` | Max: Tidy Group Names names a ⌘-click link group from its tabs with Apple Intelligence | Max ▸ Tidy Group Names (`TidyGroupNamesService.swift`, Apple Intelligence). ➖ on Windows (Arc Max). |
+| `9b24f217` | Links: a ⌘-click link group is named after the site its links came from ("YouTube", "nytimes.com"), and Max's name replaces it when Apple Intelligence gives one (#999) | Links: a ⌘-click link group is named after its site (`LinkGroupNames.newGroupName`). Shared `SidebarStore`, so Windows link groups get the name. |
+| `251c52b4` | Easels: a capture's hover bar has Arc's ▶ beside the ↗, which shows the live website, and ⏸ on a live card, which goes back to the screenshot (#1168) | Easels: capture hover bar ▶/⏸ (`EaselCaptureBar`). Windows has no Easels. |
+| `53aa55ad` | Sites as apps (Discussion #470): the engine installs, lists, removes and opens web apps, and their launchers get written | Sites as apps (#470): engine installs and lists web apps (`WebApps`, `InstalledApps.swift`). Not on Windows (new row). |
+| `1ecfdf3b` | Sites as apps (#470): Install Page as App…, Settings ▸ Links ▸ Apps…, links in apps through Air Traffic Control | Sites as apps: Install Page as App… (`installApp`, `InstallPageAsApp.swift`, `InstalledAppsView.swift`). Not on Windows (new row). |
+| `d9355ecf` | Sites as apps (#470): a scenario hook that clicks a link in an app's window, and a same-window link out of the fixture app | Mac only; no shared decision for Windows. |
+| `90296094` | File ▸ Install Page as App… after Save Page As (#470), as Victor asked for the install in the menu (#279's lock updated) | File ▸ Install Page as App… after Save Page As (#279 lock updated). |
+| `413373bd` | Engine 159.0.8154.74-10: web apps for sites installed as apps (#470), and the settings index for its Links rows | Engine 159.0.8154.74-10 web apps. Mac engine only. |
+| `2f7cc7c0` | Web apps (#470): cra://debug clickInApp clicks the page in the app's own window (display mode standalone), not the Cra tab it was installed from at the same URL | Mac only; no shared decision for Windows. |
+| `a0d1bd40` | Merge remote-tracking branch 'origin/main' into pr-1136 | Merge; carries the commits listed with it. |
+| `c6b984f5` | Library: "Click beside the Library closes it" is a plain row (it changes no look), and a press with the switch off skips the hit test (#1136) | Library click beside is a plain row (#1136). |
+| `f269cb66` | Library: lock #1136's click-beside tests and scenario | Test locks for `LibraryClickBeside`. |
+| `a5959ea9` | Merge pull request #1136 from tonibiocic/library-click-beside-closes | Merge; carries the commits listed with it. |
+| `494e468d` | iPhone: sign-in pages that turn off Google and Apple in an app's built-in browser (alphaxiv.org) take Cra for a standard browser, pinned by tests (#1186) | iPhone only; no Windows change. |
+| `ed8193ea` | iPhone: version 0.1.5, for the App Store update after 0.1.4 | iPhone only; no Windows change. |
+| `67ee5838` | Links: a ⌘-click or middle click that Air Traffic Control sends to another space says "New Tab Created in <space>", with the sidebar out too, as in Arc (#1184) | Links: a link ATC sends to another space says "New Tab Created in <space>". Windows ATC toast to adopt. |
+| `5bfa9c1a` | iPhone: the incognito disk trace compares dates without Foundation's >=, which an iOS 27.2 beta lacks; CI now checks a device build for it | iPhone only; no Windows change. |
+| `3a199292` | Space icon: the Icon tab searches every SF Symbol the Mac can draw, by name or keyword, and its menu browses by category (#1185) | Space icon: Icon tab searches every SF Symbol (`SFSymbolCatalog`, `SFSymbolCatalog+Data`, #1185). Windows has no SF Symbols; its picker keeps emoji and Arc's glyphs. |
+| `1e730e42` | Player: Pause pauses Spotify and other pages that play outside the document, as in Arc (#1188) | Player: Pause pauses pages that play outside the document (`PlayerToggle`, #1188). Windows sidebar player to adopt. |
+| `db7273e0` | Agents: Discussion #1123's marks as settings in Settings ▸ Agents, each off by default, on today's main | Agents marks (`AgentMarks`, `AgentSidebarMarks.swift`, `AnsweredAgentRow.swift`). ➖ on Windows. |
+| `4373ffa5` | Tests: the MCP agent row test builds AgentMarks.swift, which MCPSettings' agent marks need (Discussion #1123) | Mac tests, scenarios or docs; no Windows change. |
+| `1fc0136f` | Agent card: as tall as its words, one line at the player's rest height, not the player's open card (Discussion #1123) | Agent card height. ➖ on Windows. |
+| `9d49d024` | Agent card: words that wrap draw both lines, centred with the face and ring (Discussion #1123) | Mac only; no shared decision for Windows. |
+| `730f80d0` | Tests: the TestFlight upload test stands in scripts/ios-weak-imports.sh, which ios-testflight.sh calls since 5bfa9c1a3 | Mac tests, scenarios or docs; no Windows change. |
+| `d2412766` | Tests: the Little Window menu snapshots seed a light appearance, which #1178 made them depend on | Mac tests, scenarios or docs; no Windows change. |
+| `f57cb6aa` | iPhone: the status bar's text stays black on the light first-run home under the drawer (#1189) | iPhone only; no Windows change. |
+| `458318b0` | iPhone: a private page is covered in the iOS app switcher, in incognito's dark with the mask, as Safari and Chrome do (#1190) | iPhone only; no Windows change. |
+| `09a7d7b1` | Typed host and port addresses have a regression test (#1191) | Typed host and port test (#1191). |
+| `ca573359` | Typed dotted hosts with a port open over HTTPS (#1191) | Typed dotted hosts with a port open over HTTPS (#1191). Shared address parsing, so Windows follows. |
+| `53489292` | Merge pull request #1193 from 0xJeu/factory/031-host-port-address | Merge; carries the commits listed with it. |
+| `2a868922` | Tests: the sidebar out over a full-screen window stays on that window's Space, so the screen doesn't slide to an empty desktop (#1177) | Mac full-screen Space test. Mac only. |
+| `685a28fd` | Screen sharing goes through macOS's own picker on macOS 15 and later, as in Chrome, and asks for no Screen Recording permission (#1194) | Screen sharing through macOS's picker (#1194). Mac only; Windows CEF screen picker separate. |
+| `8015e520` | Tests: the floating sidebar's white fill follows every real click after a tab is dragged to the bottom there (#831) | Mac only; no shared decision for Windows. |
+| `7151fbd6` | Window: out of full screen with the sidebar hidden, the traffic lights stay hidden, also when macOS shows them again as the window leaves (#1177) | Mac traffic lights after full screen. Mac only. |
+| `6e1c137b` | Sidebar player: a tab in a call gets Arc's call card, its microphone and camera, on engine 159.0.8154.74-11 (#1054) | Sidebar player call card (`PlayerCall`, #1054). Windows player not yet. |
+| `7f148f2e` | Island player: a call shows its microphone and camera, as Arc's call card (#1054) | Island player call (#1054). Mac only. |
+| `df63b602` | Crash: the floating sidebar's window buttons no longer quit Cra when pressed after their window is gone (crash-floating-lights-window-gone) | Mac only; no shared decision for Windows. |
+| `9e2078fd` | Crash: a tooltip no longer quits Cra when macOS throws while ordering it in (crash-tooltip-attach-exception) | Mac only; no shared decision for Windows. |
+| `5890901a` | Folder icons: Change Icon… on a folder searches every SF Symbol, as a space's Icon tab does (PR #1185) | Folder Change Icon… searches every SF Symbol (`FolderIconPick`, `FolderIconPickImages.swift`). Windows keeps Arc's 24 glyphs; `folderSystemSymbol` loads and saves. |
+| `1e612b9c` | Sidebar: a ⌘-click group's header offers Tidy's ✕ under the pointer, closing its tabs as Dia's group header does (Discussion #1104) | ⌘-click group header offers Tidy's ✕ (Discussion #1104). Windows not yet. |
+| `ace98ff7` | Split View: four panes as a grid, behind Links ▸ "Show four panes as a grid" (Discussion #1050) | Split View: four panes as a grid (`SplitGridLayout`, Links ▸ Show four panes as a grid, #1050). Not on Windows (new row): Windows lays a grid split out as one row. |
+| `b1083ede` | Agents: a test copy no longer saves Allow local agents to control Cra off for the installed Cra | Agents test copy. ➖ on Windows. |
+| `f8c58112` | Typed addresses: pin host and port queries without a path (#1191) | Typed host and port tests (#1191). |
+| `a623e989` | Typed addresses: open host and port queries over HTTPS (#1191) | Typed host:port queries open over HTTPS (#1191). Shared. |
+| `197a38d3` | Sidebar: on Open folders on cards a folder's card inside another starts where its parent's rows start their fill, a level in, as in Dia (#971) (#1195) | Open folders on cards nesting (#971). Windows: no folder cards. |
+| `b3d6b16a` | Settings ▸ Advanced ▸ Power saving mode: Off, On battery or Always; On battery drops the shadow only on battery (#1068) | Settings ▸ Advanced ▸ Power saving mode (`PowerSource.swift`, #1068). Not on Windows (new row). |
+| `80636b94` | Crash: an extension popup that asks with alert() no longer quits Cra (crash-extension-popup-alert) | Crash: extension popup alert(). Mac only; Windows popups use CEF dialogs. |
+| `d553df38` | Stable is Cra 0.1.64 | Mac tests, scenarios or docs; no Windows change. |
+| `37dd8d5c` | Picture in Picture: a call left for a tab whose video comes home from Picture in Picture gets its window once the video's has closed (#1044) | PiP call window (#1044). Mac only. |
+| `b088bcf7` | Agents: Profiles agents can access, so a local agent can work in some profiles and not others (Discussion #1183) | Agents: profiles agents can access (`MCPProfileAccess`). ➖ on Windows. |
+| `b741cb58` | Agents: profiles agents can access as a Profiles menu line in the status card (Discussion #1183) | Agents profiles line (`AgentProfilesLine.swift`). ➖ on Windows. |
+| `8c7340ed` | Sync: a bundle written from an older sidebar is merged, not applied whole (#1199) | Sync: older bundle merged, not applied (#1199). iCloud sync is Mac only. |
+| `6240ecb1` | Sidebar: the open tab's row casts Arc's shadow, below the row, and keeps it in the slid-out sidebar (#831) | Sidebar: the open tab's row casts Arc's shadow (`SidebarRowShadow`, #831). Windows tab rows not yet. |
+| `284aa991` | Merge pull request #1198 from 0xJeu/factory/032-host-port-query | Merge; carries the commits listed with it. |
+| `d1fa5ca0` | Updated card: Star on GitHub, the last row until it's clicked; Help ▸ Star Cra on GitHub; Sponsor and Star counted through crabrowser.app/go/… | Updated card rows (`UpdatedCardRows`): Star on GitHub. Windows has no updated card yet. |
+| `899b1bca` | Picture in Picture: Cra's log says where a call's window is a second after asking for it and when the call comes back, and the scenario runs Brady's steps (#1044) | Mac only; no shared decision for Windows. |
 
 ## Keeping this current
 

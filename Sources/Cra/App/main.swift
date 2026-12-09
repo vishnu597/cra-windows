@@ -60,6 +60,8 @@ MainActor.assumeIsolated {
         ProfileCleanup.run()
     }
 
+    // Claude in Chrome pauses while only some profiles are open to agents (Discussion #1183).
+    NativeMessagingHosts.setProfileAccess(MCPServer.shared.profileAccess)
     NativeMessagingHosts.link(into: AppPaths.chromiumCache)
 
     let extensions = ExtensionStore.loadList(profileIsFree: profileIsFree)
@@ -130,7 +132,8 @@ MainActor.assumeIsolated {
         DispatchQueue.main.async { delegate.bootstrapIfNeeded() }
         HitchMonitor.startIfRequested()
     }
-    // Chrome's own window occlusion checker leaves pages white on macOS 27 (#848, ChromiumStartFeatures).
+    // Chromium features for this macOS (ChromiumStartFeatures): no occlusion checker on 27 (#848), macOS's share
+    // picker from 15 (#1194).
     let productVersion: String = {
         var size = 0
         guard sysctlbyname("kern.osproductversion", nil, &size, nil, 0) == 0, size > 0 else { return "" }
@@ -141,7 +144,7 @@ MainActor.assumeIsolated {
     let macOS = ChromiumStartFeatures.macOSMajor(environment: ProcessInfo.processInfo.environment,
                                                  actual: ChromiumStartFeatures.major(productVersion: productVersion)
                                                      ?? ProcessInfo.processInfo.operatingSystemVersion.majorVersion)
-    CraCEFRuntime.setEnabledFeatures(ChromiumStartFeatures.enabled(macOSMajor: macOS))
+    CraCEFRuntime.setEnabledFeatures(ChromiumStartFeatures.all(macOSMajor: macOS))
     CraCEFRuntime.runMessageLoop()
     if !ready { didNotStart() }
     PerfRecorder.quit()

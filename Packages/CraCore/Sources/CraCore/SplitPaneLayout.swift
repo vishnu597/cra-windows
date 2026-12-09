@@ -23,6 +23,9 @@ public struct SplitPaneLayout {
         public var factors: [UUID: CGFloat] = [:]
         /// Panes kept out of sight while another is in full screen (`fullscreenPane`); their frames stay the split's.
         public var hidden: Set<UUID> = []
+        /// What each gap divides, in `gaps` order: in one row or column every divider has the split's
+        /// orientation and its index; a grid (`SplitGridLayout`) has both kinds.
+        public var dividers: [Divider] = []
 
         public init() {}
 
@@ -31,6 +34,14 @@ public struct SplitPaneLayout {
         public func divider(at point: CGPoint, outset: CGFloat = Constants.handleHitOutset) -> Int? {
             gaps.firstIndex { $0.insetBy(dx: -outset, dy: -outset).contains(point) }
         }
+    }
+
+    /// A divider between two panes: `axis` is the way the panes it divides sit (`.horizontal`, side by
+    /// side, is dragged left and right), `index` the divider's place among that axis's dividers.
+    public struct Divider: Equatable, Sendable {
+        public var axis: SplitOrientation
+        public var index: Int
+        public init(axis: SplitOrientation, index: Int) { self.axis = axis; self.index = index }
     }
 
     public enum Constants {
@@ -146,6 +157,7 @@ public struct SplitPaneLayout {
                 let gapStart = end
                 let gapEnd = snap(cursor + lengths[i] + gap)
                 result.gaps.append(horizontal ? CGRect(x: gapStart, y: 0, width: gapEnd - gapStart, height: cross) : stacked(gapStart, gapEnd))
+                result.dividers.append(Divider(axis: orientation, index: i))
             }
             cursor += lengths[i] + gap
         }
@@ -155,6 +167,7 @@ public struct SplitPaneLayout {
             result.hidden = Set(panes.map(\.id)).subtracting([full])
             result.frames[full] = CGRect(origin: .zero, size: containerSize)
             result.gaps = []
+            result.dividers = []
         }
         return result
     }
