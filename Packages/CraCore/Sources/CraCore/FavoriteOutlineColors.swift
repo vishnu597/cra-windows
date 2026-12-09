@@ -68,10 +68,13 @@ public struct FavoriteTileShadow: Equatable, Sendable {
     /// Where the shadow may show: around the tile, never under it. The open tile's fill is translucent, so a shadow
     /// cast under the whole tile shows through and greys it (#1237: #F9F9F9 drew as #EDEDED on a light space). Even-odd:
     /// a rectangle `reach` past the tile with the tile's rounded shape cut out of it.
+    // CGPath is Apple's alone: swift-corelibs-foundation has CGRect but no paths (Linux, Windows).
+    #if canImport(CoreGraphics)
     public static func area(tile: CGRect, corner: CGFloat, reach: CGFloat = 12) -> CGPath {
         let path = CGMutablePath()
         path.addRect(tile.insetBy(dx: -reach, dy: -reach))
         path.addRoundedRect(in: tile, cornerWidth: corner, cornerHeight: corner)
         return path
     }
+    #endif
 }
