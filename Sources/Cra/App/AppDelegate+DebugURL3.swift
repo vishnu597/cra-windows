@@ -22,6 +22,44 @@ extension AppDelegate {
             NSLog("Cra favorite badges %@: %@", label, badges.isEmpty ? "none" : badges.joined(separator: ", "))
             return true
         }
+        // favoriteBadgeHost=<host>:<gmail|x|whatsApp|messenger>: the test server's host counts as one of the badged apps
+        // (FavoriteBadge); set before the page's favorite is made.
+        if let spec = dict["favoriteBadgeHost"] {
+            let parts = spec.split(separator: ":", maxSplits: 1).map(String.init)
+            if parts.count == 2, let app = FavoriteBadge.App(rawValue: parts[1]) {
+                FavoriteTileView.badgeHostsForScenarios[parts[0]] = app
+                CraLog.note("favorite badge host \(parts[0]) counts as \(app.rawValue)")
+            }
+            return true
+        }
+        // favoriteBadgeDots=<label>: the favorite tiles wearing Arc's Top App badge, in grid order, with its frame in the
+        // tile, how far in from the bottom right, and its colour.
+        if let label = dict["favoriteBadgeDots"] {
+            var tiles: [FavoriteTileView] = []
+            func collect(_ v: NSView) {
+                if let t = v as? FavoriteTileView, !t.isHiddenOrHasHiddenAncestor { tiles.append(t) }
+                v.subviews.forEach(collect)
+            }
+            main.window?.contentView?.layoutSubtreeIfNeeded()
+            main.window?.contentView.map(collect)
+            tiles.sort { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+            let dots = tiles.enumerated().compactMap { i, t in t.badgeDotReadout.map { "tile\(i + 1) \($0)" } }
+            NSLog("Cra favorite badge dots %@: %@", label, dots.isEmpty ? "none" : dots.joined(separator: ", "))
+            return true
+        }
+        // favoriteBadgeFade=<label>: the first favorite tile's dot sampled for a second as it fades (FavoriteBadge).
+        if let label = dict["favoriteBadgeFade"] {
+            var tiles: [FavoriteTileView] = []
+            func collect(_ v: NSView) {
+                if let t = v as? FavoriteTileView, !t.isHiddenOrHasHiddenAncestor { tiles.append(t) }
+                v.subviews.forEach(collect)
+            }
+            main.window?.contentView.map(collect)
+            tiles.sort { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+            guard let tile = tiles.first else { CraLog.note("favorite badge fade \(label): no tile"); return true }
+            tile.sampleBadgeFade { CraLog.note("favorite badge fade \(label): \($0)") }
+            return true
+        }
         // favoriteAgentFaces=<label>: the favorite tiles wearing an agent's face, in grid order, with the face's frame in
         // the tile, how far in from its bottom right, whether it keeps clear of the icons, and what a click on it reaches.
         if let label = dict["favoriteAgentFaces"] {
@@ -637,6 +675,24 @@ extension AppDelegate {
             }
             return true
         }
+        // videoSpace=<label>: each browser window's video Spaces (Settings ▸ Advanced ▸ "Full-screen videos in their own
+        // Space"): `video space <label>: main<i> spaces=<n> standIns=<cards> window fullscreen=<0|1> <tab> fullscreen=<0|1>
+        // key=<0|1> page=<0|1>`, then the window that is key. `&go=1` presses the stand-in's Go to Video for the shown tab,
+        // `&exit=1` its Exit Full Screen, `&leave=1` takes the first Space's window out of full screen as its green button does.
+        if let label = dict["videoSpace"] {
+            guard let m = main else { return true }
+            let shown = m.browsers.visibleTabID
+            if dict["go"] == "1", let id = shown { m.showVideoSpace(id) }
+            if dict["exit"] == "1", let id = shown { m.browsers.runtime(for: id)?.browser.exitFullscreen() }
+            if dict["leave"] == "1", let space = m.videoSpaceWindows.values.first { space.window.toggleFullScreen(nil) }
+            for (i, w) in mainWindows.enumerated() {
+                CraLog.note("video space \(label): main\(i) \(w.videoSpaceReadout())")
+            }
+            let key = NSApp.keyWindow
+            let keyName = key.map { k in m.videoSpaceTab(of: k) != nil ? "video" : mainWindows.contains { $0.window === k } ? "main" : String(describing: type(of: k)) } ?? "none"
+            CraLog.note("video space \(label): key=\(keyName) shownTab=\(shown.map { String($0.uuidString.prefix(8)) } ?? "-")")
+            return true
+        }
         // sidebarColour=<label>: what the window server shows at the middle of the docked sidebar, "RRGGBB", the colour a
         // person sees there with the material, the blur and the theme's fill composited (#1144).
         if let label = dict["sidebarColour"] {
@@ -751,6 +807,9 @@ extension AppDelegate {
                       side(space.theme.shown.isDark), side(m.shell.isDarkTheme), drawn, m.sidebarUI.libraryPage.map { "\($0)" } ?? "-", material,
                       m.window?.isOpaque == false && !(m.shell.vibrancy.isHidden && m.shell.backdropHost.isHidden) ? 1 : 0,
                       space.theme.shown.vibrant ? 1 : 0, space.theme.shown.intensity, m.shell.windowActive ? 1 : 0, ground)
+                // The gradient's first colour on screen, after an inactive window's shift (#1401).
+                NSLog("Cra theme colour %@: space=%@ active=%d top=%@", label, space.title, m.shell.windowActive ? 1 : 0,
+                      (m.shell.backgroundHost as? SpaceBackgroundView)?.topColour ?? "-")
             }
             return true
         }

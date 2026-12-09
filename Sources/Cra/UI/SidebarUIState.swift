@@ -86,6 +86,10 @@ final class SidebarUIState {
     /// Cra is the frontmost app (Arc darkens the sidebar header's glyphs then).
     var appActive = true
 
+    /// The window draws its active look (ShellView.windowActive, SidebarBackdrop.windowActive): an opaque theme's
+    /// gradient shifts while it is false, as Arc's does (#1401).
+    var windowActive = true
+
     /// Page theme colour of the visible tab ("#RRGGBB" or "").
     var pageThemeColor = ""
 
@@ -140,6 +144,10 @@ final class SidebarUIState {
     /// Tab chosen from the keyboard in another space (the tab switcher); Arc draws its
     /// yellow/black dashed ring around it until the mouse picks another tab.
     var keyboardFocusID: UUID?
+
+    /// ⌃Space with the address in the sidebar (SidebarKeyRing, #1387): the row Arc's solid ring stands on while the
+    /// sidebar's field has the keys; nil while it doesn't.
+    var keyRing: SidebarKeyRing.Stop?
 
     @ObservationIgnored var onPointerOverDraggableChange: (Bool) -> Void = { _ in }
 
@@ -364,6 +372,8 @@ final class SidebarActions {
     var shareCra: () -> Void = {}
     var restoreArchived: (UUID) -> Void = { _ in }
     var resetPinnedTab: (UUID) -> Void = { _ in }
+    /// Close the Peeks a tab opened (a favorite going back to its pinned page, #1460).
+    var dropPeeks: (UUID) -> Void = { _ in }
     /// Arc's "Share this tab instead" on a row (TabSharing): the call shares that tab, which shows.
     var shareTabInstead: (UUID) -> Void = { _ in }
     var separatePinnedTab: (UUID) -> Void = { _ in }
@@ -385,6 +395,10 @@ final class SidebarActions {
     var separatePane: (UUID) -> Void = { _ in }
     /// Split view: put the panes in a layout from the pane's split menu, that pane the big one (Links ▸ "Stack panes in a split").
     var applySplitLayout: (SplitLayoutPreset, UUID) -> Void = { _, _ in }
+    /// Split view: two panes trade places (the pane menu's Swap Panes, a pane dragged onto another; #1417).
+    var swapPanes: (UUID, UUID) -> Void = { _, _ in }
+    /// Split view: a pane dragged by its bar is at this screen point; it trades places with the pane there (#1417).
+    var movePane: (UUID, NSPoint) -> Void = { _, _ in }
     /// Split view: pane-level navigation (goBack/goForward/reload by tab).
     var paneNavigate: (UUID, String) -> Void = { _, _ in }
     /// Split view: open the command bar for one pane (edit its URL / fill an empty pane).

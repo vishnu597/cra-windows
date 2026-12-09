@@ -398,6 +398,12 @@ extension AppDelegate {
                 main.showSpaceStyleEditor(space: store.focusedSpace, click: NSPoint(x: w.frame.minX + 20, y: w.frame.maxY - y))
                 return true
             }
+            // themeEditor=hex:<codes>: codes entered in the hex field, without # (a URL's # starts its fragment), apart by
+            // commas; hexField:<label>: "theme editor hex field <label>: <text>", what the field shows (#1454).
+            if parts.count == 2, parts[0] == "hex" || parts[0] == "hexField" {
+                NotificationCenter.default.post(name: SpaceStyleTick.debugSet, object: nil, userInfo: [parts[0]: parts[1]])
+                return true
+            }
             // themeEditor=controls:<label>: "theme editor controls <label>: on|off slider=… dial=… ticks=…", where the
             // slider and the dial stand (#1214).
             if parts.count == 2, parts[0] == "controls" {
@@ -494,6 +500,56 @@ extension AppDelegate {
             }
             CraLog.note("click row: \(store.item(id)?.displayTitle ?? "?")")
             TestGesture.click(at: p, in: w, modifiers: NSEvent.ModifierFlags(rawValue: dict["mods"].flatMap(UInt.init) ?? 0))
+            return true
+        }
+        // dividerCursor=<label>: the real pointer on a split's first divider, as a hand uses it (#1417): a click on the left
+        // pane's page (so the page window is key, as it is while you read), then onto the divider in steps, then a drag
+        // 100 pt right, back to 8 pt from the middle (the 50/50 snap) and far left past the left pane's minimum. Logs
+        // "divider cursor <label>: hover=… drag=… snapped=… clamped=… after=… ticks=<n> lengths=<a>|<b>", the cursor macOS
+        // showed at each step (resize|arrow|other) and the snaps the drag ticked. Moves the pointer and clicks: screen only.
+        if let label = dict["dividerCursor"], let window = main.window, let shell = main.shell {
+            guard let handle = shell.dividerHandles.first, let left = shell.paneCards.first else { CraLog.note("divider cursor \(label): no divider"); return true }
+            let top = NSScreen.screens.first?.frame.maxY ?? 0
+            func screen(_ v: NSView, _ p: NSPoint) -> CGPoint {
+                let s = window.convertPoint(toScreen: v.convert(p, to: nil))
+                return CGPoint(x: s.x, y: top - s.y)
+            }
+            let mid = screen(handle, NSPoint(x: handle.bounds.midX, y: handle.bounds.midY))
+            let page = screen(left, NSPoint(x: left.bounds.midX, y: left.bounds.midY))
+            func post(_ type: CGEventType, _ p: CGPoint) {
+                CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
+            }
+            func cursor() -> String {
+                func same(_ a: NSCursor?, _ b: NSCursor) -> Bool { a.map { $0.hotSpot == b.hotSpot && $0.image.size == b.image.size } ?? false }
+                let c = NSCursor.currentSystem
+                return same(c, .resizeLeftRight) ? "resize" : same(c, .arrow) ? "arrow" : "other"
+            }
+            let ticks = shell.dividerSnapTicks
+            var steps: [(TimeInterval, () -> Void)] = []
+            var t: TimeInterval = 0
+            func at(_ dt: TimeInterval, _ run: @escaping () -> Void) { t += dt; steps.append((t, run)) }
+            var seen: [String] = []
+            at(0) { post(.mouseMoved, page) }
+            at(0.1) { post(.leftMouseDown, page) }
+            at(0.05) { post(.leftMouseUp, page) }
+            // Onto the divider from the page, as a hand moves.
+            for dx in stride(from: -160.0, through: 0, by: 20) { at(0.03) { post(.mouseMoved, CGPoint(x: mid.x + dx, y: mid.y)) } }
+            at(0.4) { seen.append("hover=\(cursor())") }
+            at(0.05) { post(.leftMouseDown, mid) }
+            for dx in stride(from: 10.0, through: 100, by: 10) { at(0.03) { post(.leftMouseDragged, CGPoint(x: mid.x + dx, y: mid.y)) } }
+            at(0.3) { seen.append("drag=\(cursor())") }
+            for dx in stride(from: 90.0, through: 8, by: -10) { at(0.03) { post(.leftMouseDragged, CGPoint(x: mid.x + dx, y: mid.y)) } }
+            at(0.03) { post(.leftMouseDragged, CGPoint(x: mid.x + 8, y: mid.y)) }
+            at(0.3) { seen.append("snapped=\(cursor())") }
+            for dx in stride(from: -50.0, through: -1500, by: -50) { at(0.02) { post(.leftMouseDragged, CGPoint(x: mid.x + dx, y: mid.y)) } }
+            at(0.3) { seen.append("clamped=\(cursor())") }
+            at(0.05) { post(.leftMouseUp, CGPoint(x: mid.x - 1500, y: mid.y)) }
+            at(0.4) { seen.append("after=\(cursor())") }
+            at(0.05) {
+                let lengths = shell.paneCards.map { String(format: "%.0f", $0.frame.width) }.joined(separator: "|")
+                CraLog.note("divider cursor \(label): \(seen.joined(separator: " ")) ticks=\(shell.dividerSnapTicks - ticks) lengths=\(lengths)")
+            }
+            for (when, run) in steps { DispatchQueue.main.asyncAfter(deadline: .now() + when, execute: run) }
             return true
         }
         // pointerCursor=<label>: the real pointer moved from 200 pt to its left onto the middle of the side panel's grab strip, where it is or was
@@ -776,6 +832,11 @@ extension AppDelegate {
             CraLog.note("developer glyph \(label): \(bar?.debugPressDeveloperGlyph() ?? "no bar")")
             return true
         }
+        // attachThrows=<n>[&window=<class>]: the next n windows (of that class) ordered in by an addChildWindow throw there
+        // (crash-child-window-attach-exception).
+        if let count = dict["attachThrows"].flatMap(Int.init) {
+            DockedWindowAccessibility.debugAttachThrows(count, windowClass: dict["window"]); return true
+        }
         // tooltipAttachThrows=<n>: the next n tips throw while AppKit orders them in (crash-tooltip-attach-exception).
         if let count = dict["tooltipAttachThrows"].flatMap(Int.init) { ArcTooltipController.shared.debugAttachThrows(count); return true }
         if let label = dict["tooltipShown"] {
@@ -840,6 +901,8 @@ extension AppDelegate {
         // the window's sidebar (#1003: none with Swipe between spaces off).
         if let label = dict["wheelPages"] { CraLog.note("wheel pages \(label): \(main.debugWheelPages)"); return true }
         if let label = dict["swipeTicks"] { CraLog.note("swipe ticks \(label): \(SidebarSwipeTick.count)"); return true }
+        // swipeTicksLifted=<label>: those of them asked for once the fingers were off, which a trackpad can't play (#1392).
+        if let label = dict["swipeTicksLifted"] { CraLog.note("swipe ticks lifted \(label): \(SidebarSwipeTick.lifted)"); return true }
         return false
     }
 

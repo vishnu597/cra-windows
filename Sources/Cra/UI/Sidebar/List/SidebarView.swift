@@ -122,6 +122,11 @@ final class SidebarView: NSView {
     private var libraryHost: LibraryView?
     /// Scenarios (#649): the Library's first download row hovered, its ••• and menu.
     var debugLibraryDownloadMore: String { libraryHost?.debugDownloadMore() ?? "no library" }
+    /// cra://debug?libraryTipStays=<label>: see LibraryListView.debugTipStays.
+    func debugLibraryTipStays(_ done: @escaping (String) -> Void) {
+        guard let libraryHost else { return done("no library") }
+        libraryHost.debugTipStays(done)
+    }
     /// cra://debug?libraryRestore=<text>: see LibraryListView.debugRestore.
     func debugLibraryRestore(_ text: String) -> String { libraryHost?.debugRestore(text) ?? "no library" }
     /// cra://debug?libraryRail=<page>: see LibraryRailView.debug.
@@ -718,7 +723,7 @@ final class SidebarTopBarView: NSView {
     /// Scenarios (#1148): what the field reads.
     var debugURLFieldShows: String { pill.isHidden ? "hidden" : pill.shownText }
 
-    /// Scenarios (#1400): the field as drawn, "text=Search... glass=17.5 textX=34 fits=1 ink=white 0.30".
+    /// Scenarios (#1400): the field as drawn, "text=Search... glass=17.5 textX=34 fits=1 weight=medium ink=white 0.30".
     var debugURLFieldLook: String {
         layoutSubtreeIfNeeded()
         return pill.isHidden ? "hidden" : pill.debugLook
@@ -907,7 +912,9 @@ final class SidebarTopBarView: NSView {
                       reader: (tab.map { ui.navState(for: $0.id).reader } ?? .none).shown(store.settings.showReaderButton),
                       tabID: tab?.id,
                       // An empty split pane has no address: the bar's "Search or Enter URL…" fills it.
-                      editInPlace: store.settings.editAddressInPlace && tab?.isEmptyTab != true)
+                      editInPlace: store.settings.editAddressInPlace && tab?.isEmptyTab != true,
+                      // ⌃Space gave the field the keys: it reads its search placeholder (SidebarKeyRing, #1387).
+                      searching: ui.keyRing != nil)
             let tabID = tab?.id
             pill.onTranslate = { [weak self] in
                 guard let self, let tabID else { return }
@@ -1148,8 +1155,11 @@ final class SidebarURLPill: NSView, NSTextFieldDelegate {
         let fmt = { (v: CGFloat) in String(format: "%g", Double(v)) }
         let drawn = (label.stringValue as NSString).size(withAttributes: [.font: label.font ?? .systemFont(ofSize: 13)]).width
         let ink = label.textColor?.usingColorSpace(.sRGB)
+        let weights: [(String, NSFont.Weight)] = [("regular", .regular), ("medium", .medium), ("semibold", .semibold), ("bold", .bold)]
+        let font = label.font ?? NSFont.systemFont(ofSize: 13)
+        let weight = weights.first { NSFont.systemFont(ofSize: font.pointSize, weight: $0.1) == font }?.0 ?? "other"
         return "text=\(label.stringValue) glass=\(glass.isHidden ? "-" : fmt(glass.frame.midX)) textX=\(fmt(label.frame.minX + SidebarText.inset)) "
-            + "fits=\(drawn <= label.frame.width - 2 * SidebarText.inset ? 1 : 0) "
+            + "fits=\(drawn <= label.frame.width - 2 * SidebarText.inset ? 1 : 0) weight=\(weight) "
             + "ink=\((ink?.redComponent ?? 0) > 0.5 ? "white" : "black") \(String(format: "%.2f", Double(ink?.alphaComponent ?? 0)))"
     }
     private var tabID: UUID?
@@ -1234,7 +1244,7 @@ final class SidebarURLPill: NSView, NSTextFieldDelegate {
     func show(text: String, url: String, hasTab: Bool, colors: SidebarColors, active: Bool,
               pinned: [(String, String, NSImage?)], protectedMedia: String? = nil, translate: String? = nil,
               reader: ToolbarComposition.ReaderButton = .none,
-              tabID: UUID? = nil, editInPlace: Bool = false, peek: Bool = false) {
+              tabID: UUID? = nil, editInPlace: Bool = false, peek: Bool = false, searching: Bool = false) {
         // Another tab, or the option turned off, ends the edit; the same tab loading keeps it. A Peek
         // passes its own id, so the field going over to it, or back to the tab, ends an edit too (#648).
         if field != nil, tabID != editingTab || !editInPlace { endEditing(commit: false) }
@@ -1252,8 +1262,9 @@ final class SidebarURLPill: NSView, NSTextFieldDelegate {
         self.colors = colors
         self.hasTab = hasTab
         tip.text = url
-        let reads = SidebarAddressField.reads(address: text, hasPage: hasTab)
+        let reads = SidebarAddressField.reads(address: text, hasPage: hasTab, searching: searching)
         label.stringValue = reads.text
+        label.font = .systemFont(ofSize: 13, weight: reads.textIsMedium ? .medium : .regular)
         textLeading = CGFloat(reads.textLeading)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -1265,7 +1276,7 @@ final class SidebarURLPill: NSView, NSTextFieldDelegate {
         // A page's address is dim on a dark space, as Arc's (#1397); with the translate line it takes the field's
         // secondary ink (Arc, #942).
         let address = SidebarTones.address(dark: colors.isDark).map { (($0.white ? NSColor.white : NSColor.black)).withAlphaComponent($0.alpha) }
-        label.textColor = !hasTab ? placeholder : translate != nil && TranslateURLLine.addressIsSecondary ? colors.textSecondary : address ?? colors.textPrimary
+        label.textColor = !hasTab || searching ? placeholder : translate != nil && TranslateURLLine.addressIsSecondary ? colors.textSecondary : address ?? colors.textPrimary
         model = (pinned, active)
         refreshAccessories(animated: false)
         refreshFill()
@@ -1497,17 +1508,11 @@ final class SidebarURLPill: NSView, NSTextFieldDelegate {
 private final class SidebarFieldGlass: CAShapeLayer {
     override init() {
         super.init()
-        typealias F = SidebarAddressField
-        let c = CGFloat(F.glassRingCentre), r = CGFloat(F.glassRingRadius), end = CGFloat(F.glassHandleEnd)
         // SidebarAddressField measures from the top left, as the pill's flipped layer does.
-        let path = CGMutablePath()
-        path.addEllipse(in: CGRect(x: c - r, y: c - r, width: 2 * r, height: 2 * r))
-        let start = c + r * CGFloat(0.5.squareRoot())
-        path.move(to: CGPoint(x: start, y: start))
-        path.addLine(to: CGPoint(x: end, y: end))
-        self.path = path
+        let side = CGFloat(SidebarAddressField.glassBox)
+        path = ArcGlassImage.path(side: side)
         fillColor = nil
-        lineWidth = CGFloat(F.glassStroke)
+        lineWidth = ArcGlassImage.stroke(side: side)
         lineCap = .round
     }
 

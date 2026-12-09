@@ -157,6 +157,17 @@ struct AirTrafficControlView: View {
         }
     }
 
+    @ViewBuilder
+    private func spaceChoice(_ space: Space) -> some View {
+        let title = SpaceMenuTitle.plain(space.title)
+        if let image = SpaceMenuIcon.image(for: space) {
+            Label { Text(title.title) } icon: { Image(nsImage: image) }
+                .help(title.fullTitle)
+        } else {
+            Text(title.title).help(title.fullTitle)
+        }
+    }
+
     private func binding<T>(_ id: UUID, _ key: WritableKeyPath<LinkRoute, T>) -> Binding<T> {
         Binding(
             get: { store.settings.linkRoutes.first { $0.id == id }.map { $0[keyPath: key] } ?? LinkRoute()[keyPath: key] },

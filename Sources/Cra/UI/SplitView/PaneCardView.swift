@@ -86,6 +86,18 @@ final class PaneCardView: NSView {
             syncShadow()
         }
     }
+    /// The page's fill as the window's blur sees it (#1402): its frame in this card, a corner radius at least the card's
+    /// (the fill sits inside the card's round), and whether it hides what is behind it. A card without a page, a page of
+    /// Cra's own that lets the backdrop through (an Easel), a hidden or fading fill: not opaque.
+    var backdropCover: BackdropCutout.Fill {
+        let fill = pageBackground.layer
+        let opaque = hasPage && !pageBackground.isHidden && pageBackground.alphaValue == 1 && alphaValue == 1
+            && (fill?.opacity ?? 0) == 1 && (fill?.backgroundColor?.alpha ?? 0) >= 1
+        return .init(frame: pageBackground.frame, cornerRadius: Double(max(cornerRadius, fill?.cornerRadius ?? 0)), opaque: opaque)
+    }
+    /// Told when the fill's colour or frame changes, so the window's blur follows it at once.
+    var onBackdropCoverChange: (() -> Void)?
+
     /// White page card, or Arc's tinted translucent empty pane.
     var hasPage = true { didSet { refreshBackground(); syncShadow(); if floatsToolbar, hasPage != oldValue { needsLayout = true } } }
     var isDark = false { didSet { refreshBackground() } }
@@ -208,8 +220,19 @@ final class PaneCardView: NSView {
             elsewhereView.layer?.contents = elsewhereSnapshot.flatMap(Self.blurred)
         }
     }
-    var showsElsewhere = false { didSet { elsewhereView.isHidden = !showsElsewhere } }
+    var showsElsewhere = false { didSet { elsewhereView.isHidden = !showsElsewhere && videoAway == nil } }
     private let elsewhereView = PagePlace()
+    /// Settings ▸ Advanced ▸ "Full-screen videos in their own Space": the tab's page is full screen on a Space of its
+    /// own. The card shows its blurred snapshot, as for a page in another window, and this over it (VideoSpaceStandIn).
+    var videoAway: NSView? {
+        didSet {
+            guard videoAway !== oldValue else { return }
+            oldValue?.removeFromSuperview()
+            if let videoAway { addSubview(videoAway, positioned: .above, relativeTo: webArea) }
+            elsewhereView.isHidden = !showsElsewhere && videoAway == nil
+            needsLayout = true
+        }
+    }
     /// Arc's ring around the focused split pane (its focusBorderLayer, GitHub #178): 2 pt in the
     /// space's shadedDark, along the card's rounded edge, over the bar and the page. nil = none.
     var focusRing: NSColor? {
@@ -265,6 +288,7 @@ final class PaneCardView: NSView {
         tabID = id
         (toolbarHost as? PaneToolbarView)?.paneTabID = id == ShellView.noTabID ? nil : id
         frozenWebBounds = nil
+        videoAway = nil
         showsElsewhere = false
         elsewhereSnapshot = nil
         needsLayout = true
@@ -334,6 +358,7 @@ final class PaneCardView: NSView {
         hairline.isHidden = hasPage || noTab || !showToolbar
         hairline.layer?.backgroundColor = NSColor(white: isDark ? 1 : 0, alpha: 0.08).cgColor
         floatingEdge.layer?.backgroundColor = NSColor(white: 0, alpha: 0.14).cgColor
+        onBackdropCoverChange?()
     }
 
     /// Slides the floating bar out over the page's top, or back out of the card.
@@ -402,8 +427,10 @@ final class PaneCardView: NSView {
         pageBackground.layer?.maskedCorners = th == 0 ? [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
                                                       : [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         elsewhereView.frame = fill
+        videoAway?.frame = fill
         elsewhereView.layer?.cornerRadius = pageBackground.layer?.cornerRadius ?? 0
         elsewhereView.layer?.maskedCorners = pageBackground.layer?.maskedCorners ?? []
+        onBackdropCoverChange?()
         let barHeight = min(infoBarStrip.height, webArea.frame.height)
         infoBarStrip.isHidden = barHeight == 0
         infoBarStrip.frame = NSRect(x: webArea.frame.minX, y: webArea.frame.maxY - barHeight, width: webArea.frame.width, height: barHeight)

@@ -42,7 +42,7 @@ public enum MCPAgentPresence {
     /// (FavoriteTileCells.iconFrames: one, or one per pane of a split favorite):
     /// - 4 pt in from its bottom right corner, away from the marks at the top right (the unread dot, Live Calendar's
     ///   countdown, a Peek's badge). On every one-icon tile of Arc's grid it stays clear of the icon and inside the
-    ///   open tile's rim.
+    ///   open tile's rim. Arc's unread badge (FavoriteBadge) shares the corner and makes way while the face shows.
     /// - A split's right pane's icon can reach that corner on a tile shorter than 47 pt (a lower Tab height). Then
     ///   between two icons side by side, over the cut, nearest the corner first;
     /// - else smaller in the corner, down to `tileFaceMinimum`;
@@ -291,6 +291,12 @@ public enum MCPAgentPresence {
         case "page_viewport":
             what = (arguments["reset"] as? Bool == true ? "is resetting the viewport" : "is adjusting the viewport") + on
         case "page_evaluate": what = site.map { "is running a script on \($0)" } ?? "is running a script"
+        case "page_mock":
+            switch arguments["action"] as? String {
+            case "list": what = "is checking mocks\(on)"
+            case "clear": what = "is clearing mocks\(on)"
+            default: what = "is mocking requests\(on)"
+            }
         case "page_download": what = site.map { "is downloading from \($0)" } ?? "is downloading a file"
         case "download_cancel": what = "is cancelling a download"
         case "page_pdf": what = site.map { "is saving \($0) as a PDF" } ?? "is saving a PDF"

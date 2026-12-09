@@ -66,6 +66,12 @@ enum SidebarSymbols {
             .withSymbolConfiguration(.init(pointSize: size, weight: weight))
     }
 
+    /// A glyph before an address or a search: Arc's short-handled magnifier (ArcGlassImage) in place of SF's
+    /// `magnifyingglass`, whose handle reaches twice as far past the ring (#1400), and SF's symbols for the rest.
+    static func addressImage(_ name: String, size: CGFloat) -> NSImage? {
+        name == "magnifyingglass" ? ArcGlassImage.image(size: size) : image(name, size: size, weight: .medium)
+    }
+
     /// arrow.clockwise with a second chevron behind its head, as Arc's double-headed ↻ (#942). The head's tip sits 75 %
     /// across and 73 % up the SF Symbol; the second chevron is drawn 27 % further back, its arms 16 % long.
     private static func ignoreCacheReloadImage(size: CGFloat, weight: NSFont.Weight) -> NSImage? {
@@ -583,6 +589,26 @@ final class FocusRingLayer: CALayer {
         self.radius = radius
     }
 
+    /// ⌃Space's ring with the address in the sidebar (SidebarKeyRing, #1387): one solid 2 pt line in the space's ink,
+    /// as Arc 1.176 draws it (dark olive on a light space, white on a dark one), no dashes.
+    private(set) var ink = false
+
+    convenience init(ink color: NSColor, radius: CGFloat = CraMetrics.rowCorner) {
+        self.init()
+        ink = true
+        self.radius = radius
+        dashes.isHidden = true
+        setInk(color)
+    }
+
+    func setInk(_ color: NSColor) {
+        guard ink else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        yellow.strokeColor = color.cgColor
+        CATransaction.commit()
+    }
+
     convenience init(developer: Bool) {
         self.init()
         guard developer else { return }
@@ -824,7 +850,29 @@ class SidebarRowView: NSView {
     func setColors(_ c: SidebarColors) {
         guard c != colors else { return }
         colors = c
+        keyRingLayer?.setInk(c.textPrimary)
         refreshBackground()
+    }
+
+    /// ⌃Space's ring round the row while it is the ringed stop (SidebarKeyRing, #1387), round the fill.
+    private var keyRingLayer: FocusRingLayer?
+    var showsKeyRing: Bool { keyRingLayer != nil }
+
+    func setKeyRing(_ on: Bool) {
+        guard on != showsKeyRing else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        guard on else {
+            keyRingLayer?.removeFromSuperlayer()
+            keyRingLayer = nil
+            return
+        }
+        let r = FocusRingLayer(ink: colors.textPrimary)
+        r.frame = fillRect
+        r.zPosition = 11
+        layer?.addSublayer(r)
+        keyRingLayer = r
     }
 
     func refreshBackground() {
@@ -945,6 +993,12 @@ class SidebarRowView: NSView {
         super.layout()
         fillLayer.frame = fillFrame
         if shadowLayer.shadowOpacity > 0 { placeShadow() }
+        if let keyRingLayer {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            keyRingLayer.frame = fillRect
+            CATransaction.commit()
+        }
     }
 
     /// The box grown over Dia's gap, or back: it slides as the rows around it do, as Dia's closed group's box does
@@ -1731,6 +1785,15 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
         }
     }()
     private var closeKind: SidebarClose.Button?
+    /// `cra://debug?rowCloses=`: the button at the row's end with the pointer put on the row for the moment of the
+    /// readout: `minus "Close and Keep Pinned"`, `xmark "Archive this tab"` (SidebarClose, #139, #1445) or `none`.
+    var closeReadout: String {
+        let resting = isHovered
+        isHovered = true
+        defer { isHovered = resting }
+        guard let kind = closeKind, closeButton.superview != nil, !closeButton.isHidden else { return "none" }
+        return "\(closeButton.debugSymbol) \"\(kind.help)\""
+    }
 
     private func rebuildAccessories() {
         guard let m = model, list != nil else { return }

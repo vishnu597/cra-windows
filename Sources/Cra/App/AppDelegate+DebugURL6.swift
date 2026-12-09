@@ -96,6 +96,13 @@ extension AppDelegate {
             if f == "1" || f == "hold" { target.floatingSidebar?.show(why: "a scenario") } else { target.floatingSidebar?.hide(animated: true) }
             return true
         }
+        // Read the actual cover, with a unique label and the current gesture position for the scenario (#1404).
+        if let label = dict["floatingSidebarOpacity"] {
+            let swipe = String(format: "%.2f", main.sidebarUI.spaceSwipe)
+            let cover = main.floatingSidebar?.backdropOpacityReadout ?? "no controller"
+            CraLog.note("floating sidebar opacity \(label): swipe \(swipe), \(cover)")
+            return true
+        }
         // floatingSidebarColour=<label> (#1304): the floating sidebar's colour as composited, and the ground under it.
         if let label = dict["floatingSidebarColour"] {
             CraLog.note("floating sidebar colour \(label): \(main.floatingSidebar?.colourReadout ?? "no controller") active=\(main.shell.windowActive ? 1 : 0)")
@@ -111,7 +118,24 @@ extension AppDelegate {
         }
         if let label = dict["floatingSidebarColourFrames"] {
             let time = min(4, max(0.25, dict["seconds"].flatMap(Double.init) ?? 2))
-            main.floatingSidebar?.recordColour(label, seconds: time, verifyTransition: dict["verifyTransition"] == "1")
+            let verify = dict["verifyTransition"] == "1"
+            // onSwipe=1: the recording starts when the next Space swipe does, not now, so a swipe that a busy Mac
+            // starts late is still recorded from its start to its settle (#1420: at a load of 240 the swipe began
+            // 1.3 s into a 2.3 s recording, which then ended before the panel had settled).
+            guard dict["onSwipe"] == "1", let controller = main else {
+                main.floatingSidebar?.recordColour(label, seconds: time, verifyTransition: verify)
+                return true
+            }
+            // Every 4 ms for up to 10 s.
+            func poll(_ tries: Int) {
+                guard tries > 0 else { CraLog.note("floating sidebar colour frames \(label): no swipe"); return }
+                if controller.sidebarUI.spaceSwipeTracking {
+                    controller.floatingSidebar?.recordColour(label, seconds: time, verifyTransition: verify)
+                    return
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.004) { poll(tries - 1) }
+            }
+            poll(2500)
             return true
         }
         if let label = dict["floatingSidebarTintCoverage"] {
@@ -554,7 +578,7 @@ extension AppDelegate {
         }
         // tabMenu=<n>[&label=][&run=<row>]: the n-th listed tab's menu, see testTabMenu (#600).
         if let n = dict["tabMenu"].flatMap(Int.init) {
-            main.testTabMenu(n, label: dict["label"] ?? "\(n)", run: dict["run"])
+            main.testTabMenu(n, label: dict["label"] ?? "\(n)", run: dict["run"], icons: dict["icons"] == "1")
             return true
         }
         // splitMenu=<n>[&label=][&run=<row>]: the n-th split row's menu, from the top (#600).

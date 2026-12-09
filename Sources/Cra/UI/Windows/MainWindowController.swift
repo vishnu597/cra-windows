@@ -59,6 +59,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
     var listKnob = ListKnobGate()
     /// Whether the window is full screen for a page's own (a video's), and leaves it with the page (#636).
     var pageFullscreenWindow = PageFullscreenWindow()
+    /// Settings ▸ Advanced ▸ "Full-screen videos in their own Space": the tabs whose page is full screen in a window of
+    /// its own (MainWindowController+VideoSpaces).
+    var videoSpaceWindows: [UUID: VideoSpaceWindow] = [:]
     /// Whether the sidebar and the shell lay out for full screen, from AppKit's calls and the window's style mask.
     var fullscreenLayout = WindowFullscreenLayout()
     /// The tab whose page (a video) is in element fullscreen.
@@ -266,6 +269,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         // so the window's own flag is what keeps a row press for the row's drag.
         sidebarUI.onPointerOverDraggableChange = { [weak window] over in window?.isMovableByWindowBackground = !over }
         browsers.paneHost = { [weak self] id in self?.shell.card(for: id)?.webArea }
+        browsers.windowCloses = { [weak self] in self.map { $0.isTornDown || $0.isPutAway } ?? true }
         // A drop on a page from another app leaves Cra behind (#1332).
         browsers.pageViewShown = { container in
             guard !PageDropActivation.patched, let page = EmbeddedPages.webContentsView(in: container) else { return }
@@ -280,6 +284,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
             return PaneToolbarView(paneTabID: id, store: self.store, ui: self.sidebarUI, actions: self.sidebarActions)
         }
         shell.onPaneResizeBegan = { [weak self] in self?.pageWindowsFollowLive = true }
+        // The divider's 50/50 snap (#1417) ticks like a tab reorder does, with the same setting.
+        shell.onDividerSnap = { [weak self] in
+            guard self?.store.settings.hapticFeedbackOnReorder == true else { return }
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        }
         shell.onPaneResizeEnded = { [weak self] factors in
             guard let self else { return }
             self.pageWindowsFollowLive = false
@@ -433,7 +442,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
             }
         }
         shell.activeAppearance.onChange = { [weak self] in self?.refreshMaterialActive() }
-        shell.onWindowActiveChange = { [weak self] in self?.floatingSidebar?.refreshBackdrop() }
+        shell.onWindowActiveChange = { [weak self] in
+            guard let self else { return }
+            self.sidebarUI.windowActive = self.shell.windowActive
+            self.floatingSidebar?.refreshBackdrop()
+        }
         shell.onOpacityChange = { [weak self] in self?.refreshShadow() }
         NotificationCenter.default.addObserver(forName: DownloadHistory.hidRow, object: nil, queue: .main) { [weak self] note in
             guard let row = note.object as? DownloadHistory.Listed else { return }
@@ -550,6 +563,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
     /// The find bar went away because that tab was switched away from, and comes back with it.
     var findParked = false
 
+    /// ⌘F waiting for the page's selection (FindCommand.selectionWait); a newer ⌘F replaces it.
+    var findSelectionWait: ScheduledWork?
+    var findScheduler: Scheduler = LiveScheduler.shared
+
     /// The space whose pages the last refresh put on screen: a refresh for another space is a space switch (#703).
     var pagesShownForSpace: UUID?
 
@@ -638,6 +655,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
 
     /// ⌃Space slid the hidden sidebar out and it hasn't gone back since: Esc or a click outside it sends it back (#1094).
     var floatingOpenedByKey = false
+
+    /// What had the keys when ⌃Space's ring took them (SidebarKeyRing, #1387): Esc gives them back.
+    weak var keyRingResponder: NSResponder?
 
     /// An MCP agent's pill at the bottom of the page (AgentPill): its face, what it does, Take Over (⌘.).
     lazy var windowAgentPill: AgentPill = {
@@ -800,6 +820,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
             self.toastRestoredTab(tab.id)
         }
         sidebarActions.resetPinnedTab = { [weak self] id in self?.resetPinnedTab(id) }
+        sidebarActions.dropPeeks = { [weak self] id in self?.dropPeeks(from: id) }
         sidebarActions.shareTabInstead = { [weak self] id in self?.shareTabInstead(id) }
         sidebarActions.separatePinnedTab = { [weak self] id in self?.separatePinnedTab(id) }
         sidebarActions.separateFavorite = { [weak self] id in self?.separateFavorite(id) }
@@ -843,6 +864,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         sidebarActions.closePane = { [weak self] id in self?.closeSplitPane(id) }
         sidebarActions.separatePane = { [weak self] id in self?.separatePane(id) }
         sidebarActions.applySplitLayout = { [weak self] preset, id in self?.applySplitLayout(preset, main: id) }
+        sidebarActions.swapPanes = { [weak self] a, b in self?.swapSplitPanes(a, b) }
+        sidebarActions.movePane = { [weak self] id, point in self?.movePane(id, toScreen: point) }
         sidebarActions.refreshIgnoresCache = { [weak self] in
             guard let self, let url = self.selectedTabID.flatMap({ self.store.item($0)?.tab?.url }) else { return false }
             return self.store.settings.refreshesIgnoringCache(url: url)
@@ -973,7 +996,6 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         commandBar.onClose = { [weak self] in self?.hideCommandPanel() }
         commandBar.onNoticeSettings = { [weak self] in self?.app.showSettingsWindow(on: .profiles) }
         commandBar.onNoticeLearnMore = { [weak self] in self?.openTab(Self.privacyPage) }
-        commandBar.spaceName = { [weak self] id in self?.store.space(id)?.title ?? "" }
     }
 
     // MARK: Protected videos on mixed sites (docs/protected-media.md)
@@ -1204,6 +1226,22 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         CraLog.note("splitLayout: \(preset.rawValue)")
     }
 
+    /// Two panes trade places (#1417); the focused pane stays focused, now in the other place.
+    func swapSplitPanes(_ a: UUID, _ b: UUID) {
+        guard store.swapSplitPanes(a, b) else { return }
+        CraLog.note("swap panes: \(store.item(a)?.displayTitle ?? "?") <> \(store.item(b)?.displayTitle ?? "?")")
+    }
+
+    /// A pane dragged by its bar to `point` (screen): over another pane, the two trade places (#1417). The dragged pane
+    /// lands under the pointer, so it stays put until the pointer crosses into another pane.
+    func movePane(_ id: UUID, toScreen point: NSPoint) {
+        guard let window, let shell else { return }
+        let local = shell.contentContainer.convert(window.convertPoint(fromScreen: point), from: nil)
+        let frames = shell.paneCards.reduce(into: [UUID: CGRect]()) { $0[$1.tabID] = $1.frame }
+        guard let target = SplitPaneSwap.dropTarget(at: local, dragged: id, frames: frames), target != ShellView.noTabID else { return }
+        swapSplitPanes(id, target)
+    }
+
     /// Arc's View ▸ Expand Current Split: the pane takes the window and the other panes keep the
     /// minimum width, stored as the split's width factors like a divider drag (SplitPaneLayout.expanding).
     /// Arc lays it out in one frame; a double-click on a divider or a drag brings the panes back.
@@ -1327,7 +1365,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
     func browserManager(findAction action: CraFindAction) {
         if debugFindResults { CraLog.note("find nativeAction=\(action.rawValue)") }
         switch action {
-        case .show: showFindBar()
+        case .show: showFindBarForCommand()
         case .next: findNext(forward: true)
         case .previous: findNext(forward: false)
         @unknown default: break
@@ -1542,6 +1580,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
     /// Arc's toast for what the page took: "To exit full screen, press ⎋." or "Your cursor is hidden…", over
     /// the page it is about (docs/web-features.md). In the middle of going full screen it waits for the window.
     func browserManager(exclusiveAccessToast toast: ExclusiveAccessNotice.Toast, tabID: UUID) {
+        // A page full screen in its own Space: the toast is over it there.
+        if let space = videoSpaceWindows[tabID] {
+            CraLog.note("page notice: \(toast.text)")
+            space.toast.show(toast.text, page: space.window.contentView?.bounds ?? .zero, in: space.window, theme: focusedSpace.theme)
+            return
+        }
         guard let window, browsers.visibleTabIDs.contains(tabID) || contentFullscreenTab == tabID else { return }
         if contentFullscreenTab == tabID, !window.styleMask.contains(.fullScreen) {
             pendingNoticeToast = toast
@@ -1671,22 +1715,68 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
     /// Arc's (and Chrome's) Edit ▸ Find ▸ Use Selection to Find: the page's selection becomes the
     /// search, on the find pasteboard too as macOS apps share it, and the bar finds it.
     func useSelectionForFind() {
-        guard let b = currentBrowser, let owner = browsers.findPageContext() else { return }
-        b.sendDevToolsMethod("Runtime.evaluate", params: #"{"expression":"getSelection().toString()","returnByValue":true}"#) { [weak self] result, _ in
+        readPageSelection { [weak self] selection in
+            let text = (selection ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let self, !text.isEmpty else { return }
+            let pb = NSPasteboard(name: .find)
+            pb.clearContents()
+            pb.setString(text, forType: .string)
+            self.showFindBar(searching: text)
+        }
+    }
+
+    /// Find… (⌘F). With text selected on the page (a double-clicked word) the bar opens searching it,
+    /// as Chrome's does; with none, or the page silent for FindCommand.selectionWait, it opens with the
+    /// last search. The find pasteboard keeps what it had: only Use Selection to Find writes it.
+    func showFindBarForCommand() {
+        findSelectionWait?.cancel()
+        findSelectionWait = nil
+        guard FindCommand.show.showsBarWithSelection(barHasKeys: findPanel?.isKeyWindow == true) else { showFindBar(); return }
+        let wait = findScheduler.after(FindCommand.selectionWait) { [weak self] in
+            self?.findSelectionWait = nil
+            self?.showFindBar()
+        }
+        findSelectionWait = wait
+        // The page's selection, collapsed to its start as it is read: its find then starts at the selected word.
+        let asked = readPageSelection(params: FindCommand.selectionParams) { [weak self] selection in
+            // Too late (the bar opened without it) or a newer ⌘F asked again: that one decides.
+            guard let self, self.findSelectionWait === wait else { return }
+            wait.cancel()
+            self.findSelectionWait = nil
+            if let query = selection.flatMap(FindCommand.query(fromSelection:)) { self.showFindBar(searching: query) }
+            else { self.showFindBar() }
+        }
+        if !asked {
+            wait.cancel()
+            findSelectionWait = nil
+            showFindBar()
+        }
+    }
+
+    /// The bar, searching the page's selection.
+    private func showFindBar(searching text: String) {
+        // Typing does not search in a conversation; this explicit Find command still must.
+        let needsSearch = overlay.findVisible && (overlay.findQuery == text || !askOnPage.findsWhileTyping)
+        overlay.findQuery = text
+        showFindBar()
+        if needsSearch { find(text, forward: true) }
+    }
+
+    /// Reads the selected text of the page in front, then calls `done` with it, or with nil when another
+    /// page came to the front meanwhile. False when there is no page to ask; `done` is not called then.
+    @discardableResult
+    private func readPageSelection(params: String = #"{"expression":"getSelection().toString()","returnByValue":true}"#,
+                                   _ done: @escaping (String?) -> Void) -> Bool {
+        guard let b = currentBrowser, let owner = browsers.findPageContext() else { return false }
+        b.sendDevToolsMethod("Runtime.evaluate", params: params) { [weak self] result, _ in
             MainActor.assumeIsolated {
+                guard let self else { return }
+                guard self.currentBrowser === b, self.browsers.findPageContext() == owner else { done(nil); return }
                 let o = result.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
-                let text = ((o?["result"] as? [String: Any])?["value"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                guard let self, self.currentBrowser === b, self.browsers.findPageContext() == owner, !text.isEmpty else { return }
-                let pb = NSPasteboard(name: .find)
-                pb.clearContents()
-                pb.setString(text, forType: .string)
-                // Typing does not search in a conversation; this explicit Find command still must.
-                let needsSearch = self.overlay.findVisible && (self.overlay.findQuery == text || !self.askOnPage.findsWhileTyping)
-                self.overlay.findQuery = text
-                self.showFindBar()
-                if needsSearch { self.find(text, forward: true) }
+                done((o?["result"] as? [String: Any])?["value"] as? String ?? "")
             }
         }
+        return true
     }
 
     /// Arc's (and Chrome's) Edit ▸ Find ▸ Jump to Selection (⌘J): the page scrolls its selection into view.
@@ -1749,7 +1839,19 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         let focused = editor?.delegate is NSTextField
         let selected = editor.map { !$0.string.isEmpty && $0.selectedRange() == NSRange(location: 0, length: ($0.string as NSString).length) } ?? false
         return "findBar \(label): visible=1 top=\(Int(page.maxY - find.frame.maxY)) trailing=\(Int(page.maxX - find.frame.maxX)) "
-            + "size=\(Int(find.frame.width))x\(Int(find.frame.height)) focused=\(focused ? 1 : 0) selected=\(selected ? 1 : 0) query=\(overlay.findQuery)"
+            + "size=\(Int(find.frame.width))x\(Int(find.frame.height)) \((shell.findHost as? FindBarView)?.closeReadout ?? "close=none") "
+            + "focused=\(focused ? 1 : 0) selected=\(selected ? 1 : 0) query=\(overlay.findQuery)"
+    }
+
+    /// For `cra://debug?findBarHit=<label>&dx=&dy=[&press=1]`: what a click that far from the ✕'s centre lands on.
+    func debugFindBarHit(_ label: String, dx: CGFloat, dy: CGFloat, press: Bool) -> String {
+        guard overlay.findVisible, let bar = shell.findHost as? FindBarView else { return "findBarHit \(label): no bar" }
+        return "findBarHit \(label): \(bar.hit(dx: dx, dy: dy, press: press))"
+    }
+
+    /// For `cra://debug?findBarHover=<previous|next|close|none>`: the pointer over that button, as its tracking area says.
+    func debugFindBarHover(_ name: String) {
+        (shell.findHost as? FindBarView)?.debugHover(["previous", "next", "close"].firstIndex(of: name))
     }
 
     /// For `cra://debug?key=…&target=find`: the find bar's panel, which has the keys while the bar is up.

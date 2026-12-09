@@ -224,6 +224,7 @@ extension MainWindowController {
             }
         }
         releaseUnfocusedEmbeddedPage()
+        syncVideoSpaceStandIns()
         syncRingPanel()
         if browsers.visibleDevToolsWindows.values.contains(where: { $0.parent === window }) {
             raisePageWindows()
@@ -702,6 +703,18 @@ extension MainWindowController {
         return "faded rows \(label): \(shown)"
     }
 
+    /// `cra://debug?rowCloses=<label>`: each shown tab row by its tab's address, with the button the pointer brings up at
+    /// its end (TabRowView.closeReadout), sorted by address.
+    func rowClosesReadout(_ label: String) -> String {
+        window?.contentView?.layoutSubtreeIfNeeded()
+        let rows = (window?.contentView.map { Self.views(TabRowView.self, in: $0) } ?? []).filter { !$0.isHiddenOrHasHiddenAncestor }
+        let shown = rows.compactMap { row -> String? in
+            guard let id = row.model?.id, let url = store.item(id)?.tab?.url else { return nil }
+            return "\(url) \(row.closeReadout)"
+        }.sorted().joined(separator: " | ")
+        return "row closes \(label): \(shown)"
+    }
+
     /// Scenarios (cra://debug?rowAgentMark=<label>&row=<text in its address>): what marks that tab's row besides the agent's
     /// face (Settings ▸ Agents ▸ Mark in the sidebar): "ring around=1", "tint" or "none".
     func rowAgentMarkReadout(_ label: String, row part: String) -> String {
@@ -966,8 +979,9 @@ extension MainWindowController {
         // Chrome: Escape leaves a page's element fullscreen, before the page sees the key.
         // Chrome's own handling never got it here: the video stayed fullscreen.
         // Not under the page's keyboard lock: a press is the page's, and holding Esc leaves (Chrome does that).
+        // A page full screen in its own Space has its keys there (MainWindowController+VideoSpaces).
         if event.keyCode == 53, event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty,
-           let id = contentFullscreenTab, let browser = browsers.runtime(for: id)?.browser {
+           let id = contentFullscreenTab ?? videoSpaceTab(of: event.window), let browser = browsers.runtime(for: id)?.browser {
             guard browser.holdsEscapeKey else {
                 browser.exitFullscreen()
                 return true
