@@ -48,20 +48,27 @@ final class SidebarView: NSView {
                                        userInfo: ["sidebarHover": true]))
     }
     override func mouseEntered(with event: NSEvent) {
-        if event.trackingArea?.userInfo?["sidebarHover"] != nil { topBar.sidebarHovered = true } else { super.mouseEntered(with: event) }
+        if event.trackingArea?.userInfo?["sidebarHover"] != nil { setPointerInSidebar(true) } else { super.mouseEntered(with: event) }
     }
     override func mouseExited(with event: NSEvent) {
-        if event.trackingArea?.userInfo?["sidebarHover"] != nil { topBar.sidebarHovered = false } else { super.mouseExited(with: event) }
+        if event.trackingArea?.userInfo?["sidebarHover"] != nil { setPointerInSidebar(false) } else { super.mouseExited(with: event) }
+    }
+    /// The line above Today shows ↓ Clear on the same hover, in every list of this window but a Spaces card's (Arc).
+    private func setPointerInSidebar(_ on: Bool) {
+        topBar.sidebarHovered = on
+        ui.pointerInSidebar = on
+        SpaceListView.sidebarHoverChanged(for: ui)
     }
     /// For scenarios: the pointer over the sidebar, away from the URL field (#942); what the field shows then.
     func debugSidebarHover(_ on: Bool) -> [ToolbarComposition.Item]? {
-        topBar.sidebarHovered = on
+        setPointerInSidebar(on)
         layoutSubtreeIfNeeded()
         return topBar.debugShownItems
     }
     func debugURLFieldPress(_ item: ToolbarComposition.Item) -> Bool { topBar.debugURLFieldPress(item) }
     func debugURLFieldClick() -> String { topBar.debugURLFieldClick() }
     var debugURLFieldState: String { topBar.debugURLFieldState }
+    var debugURLFieldShows: String { topBar.debugURLFieldShows }
     /// The URL field edited in place puts the address back (#344).
     func endAddressEditing() { topBar.endAddressEditing() }
     /// The URL field is being edited in place (#344).
@@ -219,6 +226,9 @@ final class SidebarView: NSView {
     var debugPlayerFill: String { player.debugFillHex }
     /// cra://debug's readout of the player's cards, front first (Discussion #761).
     var debugPlayerCards: [String] { player.debugCards }
+    /// cra://debug?agentCards=<label>: the agent cards in the player's stack, front first (Discussion #1123).
+    var debugAgentCards: [String] { player.debugAgentCards }
+    func debugClickAgentCard() { player.debugClickAgentCard() }
     func debugSetPlayerOpen(_ open: Bool) { player.debugSetOpen(open) }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -679,6 +689,8 @@ final class SidebarTopBarView: NSView {
     func endAddressEditing() { pill.endEditing(commit: false) }
     var isEditingAddress: Bool { !pill.isHidden && pill.isEditing }
     var debugURLFieldState: String { pill.isHidden ? "hidden" : pill.editingText.map { "editing \($0)" } ?? "not editing" }
+    /// Scenarios (#1148): what the field reads.
+    var debugURLFieldShows: String { pill.isHidden ? "hidden" : pill.shownText }
 
     /// Scenarios (#648): the address row as it stands, "url=<the field's address> back=1 forward=0".
     var debugAddressRow: String {
@@ -828,7 +840,7 @@ final class SidebarTopBarView: NSView {
         if !compact { pill.endEditing(commit: false) }
         if compact, let peek {
             // The Peek's page, with Copy Link only: the pins and the Site Control Center are the tab's (PeekAddress).
-            let host = URL(string: peek.url)?.host ?? ""
+            let host = IDNDisplay.host(URL(string: peek.url)?.host ?? "")
             let text = peek.url.isEmpty ? "Search or Enter URL…"
                 : host.isEmpty ? SuggestionEngine.humanURL(peek.url) : host.replacingOccurrences(of: "www.", with: "")
             pill.show(text: text, url: peek.url, hasTab: !peek.url.isEmpty, colors: colors, active: active, pinned: [], tabID: peek.id,
@@ -836,7 +848,8 @@ final class SidebarTopBarView: NSView {
             pill.onTranslate = {}
         } else if compact {
             let url = tab?.tab?.url ?? ""
-            let host = URL(string: url)?.host ?? ""
+            // The host as people read it: Cyrillic, not Punycode (IDNDisplay, #1148).
+            let host = IDNDisplay.host(URL(string: url)?.host ?? "")
             let text = tab == nil ? "Search or Enter URL…" : (host.isEmpty ? SuggestionEngine.humanURL(url) : host.replacingOccurrences(of: "www.", with: ""))
             let ext = ExtensionStore.shared
             let profile = tab.map { store.profileDirectoryName(item: $0.id) }
@@ -1062,6 +1075,8 @@ final class SidebarURLPill: NSView, NSTextFieldDelegate {
     private var url = ""
     /// The address the field stands for (its tip), for scenarios.
     var shownURL: String { url }
+    /// What the field reads, for scenarios (#1148).
+    var shownText: String { label.stringValue }
     private var tabID: UUID?
     /// Settings ▸ Tabs "Edit the address in place" (#344): a click edits in place.
     private var editInPlace = false
@@ -1288,7 +1303,8 @@ final class SidebarURLPill: NSView, NSTextFieldDelegate {
     /// developer bar's address does (ToolbarURLButton.beginEditing). The buttons step aside.
     func beginEditing() {
         guard field == nil, let window else { return }
-        let f = NSTextField(string: url)
+        // Edited as read: a Cyrillic host in Cyrillic (#1148). Chromium encodes it again when it goes.
+        let f = NSTextField(string: IDNDisplay.url(url))
         f.isBordered = false
         f.drawsBackground = false
         f.focusRingType = .none
@@ -1553,7 +1569,17 @@ final class SpaceDockView: NSView {
         syncQueued = false
         var spaces: [Space] = []
         var pending: SpaceCreationDraft?
+        var agentTabs: Set<UUID> = []
+        var agentNames: [UUID: String] = [:]
+        var spaceFaces = false
         withObservationTracking {
+            // Settings ▸ Agents ▸ Mark in the sidebar ▸ Face on the space (Discussion #1123): a face on each space an agent
+            // works in.
+            spaceFaces = MCPServer.shared.sidebarMark == .spaceFace
+            if spaceFaces {
+                agentTabs = ui.agentTabIDs
+                agentNames = ui.agentNames
+            }
             colors = SidebarColors(store.focusedSpace(window: ui.windowID).theme.palette)
             incognito = store.window(ui.windowID).isIncognito
             let f = store.focusedSpaceID(window: ui.windowID)
@@ -1606,6 +1632,14 @@ final class SpaceDockView: NSView {
             }()
             c.show(icon: s.icon, title: s.title)
         }
+        // The spaces an agent works in wear its face, its tip naming the agents and how many of the space's tabs.
+        let withAgents = MCPAgentPresence.spacesWithAgents(agentTabs, spaceOf: { store.spaceID(ofItem: $0) })
+        for s in spaces {
+            let tabs = agentTabs.filter { store.spaceID(ofItem: $0) == s.id }
+            let tip = withAgents.contains(s.id)
+                ? MCPAgentPresence.spaceFaceTip(agents: tabs.compactMap { agentNames[$0] }, tabs: tabs.count, space: s.title) : nil
+            cells[s.id]?.showAgent(tip)
+        }
         order = ids
         refreshCells()
         needsLayout = true
@@ -1614,7 +1648,7 @@ final class SpaceDockView: NSView {
     /// What each cell draws and how wide, and whether the Library and "+" buttons show, for a scenario.
     var debugLine: String {
         let ws = cellWidths
-        let drawn = order.enumerated().map { i, id in "\(cells[id]?.markLabel ?? "?")@\(String(format: "%g", ws[i]))" }
+        let drawn = order.enumerated().map { i, id in "\(cells[id]?.markLabel ?? "?")\(cells[id]?.agentLabel ?? "")@\(String(format: "%g", ws[i]))" }
         return "\(drawn.joined(separator: " ")) buttons=\(library.isHidden ? 0 : 1)\(plus.isHidden ? 0 : 1)"
     }
 
@@ -1624,7 +1658,7 @@ final class SpaceDockView: NSView {
         hovered = cells.first { $0.value === cell }?.key
         // The readout the space-dots-hover scenario checks: what each cell draws, at what width.
         let ws = cellWidths
-        let drawn = order.enumerated().map { i, id in "\(cells[id]?.markLabel ?? "?")@\(String(format: "%g", ws[i]))" }
+        let drawn = order.enumerated().map { i, id in "\(cells[id]?.markLabel ?? "?")\(cells[id]?.agentLabel ?? "")@\(String(format: "%g", ws[i]))" }
         let order = order
         let place = { (id: UUID?) in id.flatMap { order.firstIndex(of: $0) }.map { "\($0 + 1)" } ?? "-" }
         CraLog.note("space dock: hovered \(place(hovered)), wide \(place(wide)): \(drawn.joined(separator: " "))")
@@ -1875,6 +1909,12 @@ final class SpaceCellView: NSView, ArcTooltipTarget {
         }
     }
     private var title = ""
+    /// Mark in the sidebar ▸ Face on the space (Discussion #1123): an agent works in one of the space's tabs; the tip
+    /// says who and in how many.
+    private var agentTip: String?
+    private var agentFace: AgentFaceView?
+    /// Scenarios (cra://debug?spaceDock): " agent" on a cell that wears the face.
+    var agentLabel: String { agentTip == nil ? "" : "+agent" }
     private var selected = false
     private var colors = SidebarColors()
     private var state: (Bool, Bool, Bool)?
@@ -2003,6 +2043,11 @@ final class SpaceCellView: NSView, ArcTooltipTarget {
             dot.cornerRadius = d / 2
             dot.position = CGPoint(x: bounds.midX, y: bounds.midY)
         }
+        // The agent's face on the space's icon, at its top right (Face on the space).
+        if let face = agentFace, !face.isHidden {
+            let side = face.frame.width > 0 ? face.frame.width : 12
+            face.frame = NSRect(x: bounds.maxX - side + 2, y: bounds.maxY - side + 2, width: side, height: side)
+        }
     }
 
     override func accessibilityPerformPress() -> Bool {
@@ -2044,7 +2089,20 @@ final class SpaceCellView: NSView, ArcTooltipTarget {
 
     // Arc's tip: the space's name, its profile in a pill, then Go to Space N's keys for the
     // space's place in the order (⌃1–⌃9, the user's own if rebound; none past the ninth).
-    var text: String { title }
+    var text: String { agentTip ?? title }
+
+    func showAgent(_ tip: String?) {
+        guard tip != agentTip else { return }
+        agentTip = tip
+        if tip != nil, agentFace == nil {
+            let face = AgentFaceView(side: 8, ownsPointer: false)
+            addSubview(face)
+            agentFace = face
+        }
+        agentFace?.isHidden = tip == nil
+        if tip != nil { agentFace?.show(fill: colors.textPrimary) }
+        needsLayout = true
+    }
     var keys: [String] {
         guard let i = store.spaceOrder.firstIndex(of: spaceID), i < 9 else { return [] }
         return KeyBindingRegistry.shared.action("space\(i + 1)")?.primary?.caps ?? []
@@ -2065,7 +2123,8 @@ final class SpaceCellView: NSView, ArcTooltipTarget {
 /// Arc's Library button (LibraryGlyphView: a box with a star, a dot and a triangle that move while the
 /// pointer is on it, #608) and, over it, the latest download's "bin" (DownloadsUI.DownloadToLibrary):
 /// the file's thumbnail, 32 pt with 8 pt corners, up and to the right of the glyph. It drops in from 6 pt above, overshoots 12 pt
-/// below and settles (Arc 1.170 at 60 fps), and is faint while the window is in the background.
+/// below and settles (Arc 1.170 at 60 fps), and is faint while the window is in the background. While its download runs,
+/// Arc's progress badge stands there instead of the file (#1172), and a click anywhere opens Library ▸ Downloads.
 final class LibraryButtonView: NSView {
     private let ui: SidebarUIState
     private let actions: SidebarActions
@@ -2074,11 +2133,11 @@ final class LibraryButtonView: NSView {
     private let bin = NSView()
     private let binImage = CALayer()
     private let binTip: ArcTooltipAnchorView
-    /// The ring on the bin's corner while downloads run (#272).
+    /// Arc's ring in the bin's place while downloads run (#272, #1172).
     private let badge = DownloadProgressBadgeView()
     private var shownDownload: UInt32?
     private var hovering = false { didSet { if hovering != oldValue { glyph.setHovered(hovering); refresh() } } }
-    var colors = SidebarColors() { didSet { if colors != oldValue { glyph.dark = colors.isDark; badge.colors = colors; refresh() } } }
+    var colors = SidebarColors() { didSet { if colors != oldValue { glyph.dark = colors.isDark; refresh() } } }
     static let binOffset = CGSize(width: 9, height: -12)
     /// The download bin's frame, for Tidy Downloads' card to point at.
     var binFrame: NSRect { bin.frame }
@@ -2125,6 +2184,7 @@ final class LibraryButtonView: NSView {
             guard let self else { return }
             let finished = p.bin.map { id in !DownloadHistory.shared.live.contains { $0.id == id } } ?? false
             self.badge.show(progress: p.bin == nil ? nil : p.running, finished: finished)
+            self.showFile(DownloadBin.showsFile(running: p.bin != nil && p.running != nil))
         }
     }
 
@@ -2164,6 +2224,17 @@ final class LibraryButtonView: NSView {
         bin.layer?.add(fade, forKey: "fade")
     }
 
+    /// The file on the bin, hidden behind the badge until its download stops (#1172); it fades in as the ring completes.
+    private func showFile(_ on: Bool) {
+        let opacity: Float = on ? 1 : 0
+        guard binImage.opacity != opacity else { return }
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(on && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.2 : 0)
+        CATransaction.setDisableActions(!on)
+        binImage.opacity = opacity
+        CATransaction.commit()
+    }
+
     private func refresh() {
         glyph.layer?.backgroundColor = (hovering ? colors.hoverFill : .clear).cgColor
     }
@@ -2176,12 +2247,12 @@ final class LibraryButtonView: NSView {
         bin.frame = NSRect(x: c.x - 16, y: c.y - 16, width: 32, height: 32)
         binImage.frame = bin.bounds
         binTip.frame = bin.bounds
-        // Over the bin's bottom right corner, 4 pt out (the bin isn't flipped).
+        // In the bin's place, centred where the file lands.
         let b = DownloadProgressBadgeView.size
-        badge.frame = NSRect(x: bin.bounds.maxX - b + 4, y: -4, width: b, height: b)
+        badge.frame = NSRect(x: bin.bounds.midX - b / 2, y: bin.bounds.midY - b / 2, width: b, height: b)
     }
 
-    /// The bin reveals its file when clicked. Until the download has one, the part hanging over the
+    /// The bin takes clicks once its download has a file. Until then, the part hanging over the
     /// sidebar's next button leaves that button its clicks (#491).
     private var binHasFile: Bool { !bin.isHidden && ui.recentDownload?.path.isEmpty == false }
 
@@ -2209,7 +2280,10 @@ final class LibraryButtonView: NSView {
         let edge = convert(NSPoint(x: bin.frame.maxX - 2, y: bin.frame.midY), to: nil)
         let hit = root.hitTest(root.superview?.convert(edge, from: nil) ?? edge)
         let file = binHasFile ? "file" : "no file"
+        // What it draws (#1172): the file, or Arc's badge in its place while the download runs.
+        let drawn = binImage.opacity > 0 ? "thumbnail" : "badge"
         return "shown (\(file)), its edge hits \(hit === self ? "the bin" : hit.map { String(describing: type(of: $0)) } ?? "nothing")"
+            + ", draws \(drawn) \(Int(badge.frame.width))pt"
     }
 
     override func updateTrackingAreas() {
@@ -2220,13 +2294,23 @@ final class LibraryButtonView: NSView {
     override func mouseEntered(with event: NSEvent) { hovering = true; ui.libraryHovered = true; ui.downloadsHoverChanged() }
     override func mouseExited(with event: NSEvent) { hovering = false; ui.libraryHovered = false; ui.downloadsHoverChanged() }
     override func mouseDown(with event: NSEvent) {}
+    /// Anywhere on it, the bin too: the Library, on Downloads while the bin is up. Cra's bin opened a Finder
+    /// window, which Arc's never does (#1172).
     override func mouseUp(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
-        if binHasFile, bin.frame.contains(p), let path = ui.recentDownload?.path {
-            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
-        } else if bounds.contains(p) {
-            actions.toggleLibrary()
-        }
+        if bounds.contains(p) || (binHasFile && bin.frame.contains(p)) { actions.toggleLibrary() }
+    }
+
+    /// cra://debug?libraryButtonClick=bin|glyph (#1172): a mouse up on the bin's centre or the glyph's, through mouseUp.
+    func debugClick(onBin: Bool) -> Bool {
+        guard let window else { return false }
+        let p = onBin ? NSPoint(x: bin.frame.midX, y: bin.frame.midY) : NSPoint(x: bounds.midX, y: bounds.midY)
+        guard !onBin || !bin.isHidden,
+              let up = NSEvent.mouseEvent(with: .leftMouseUp, location: convert(p, to: nil), modifierFlags: [],
+                                          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                          context: nil, eventNumber: 0, clickCount: 1, pressure: 0) else { return false }
+        mouseUp(with: up)
+        return true
     }
 }
 

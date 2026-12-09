@@ -23,6 +23,10 @@ final class NowPlaying {
         /// Discussion #761), and when on the app's clock. Only read while that player is chosen.
         var media: NowPlayingMedia?
         var mediaReadAt: TimeInterval = 0
+        /// The page plays outside the document (Spotify, SoundCloud): its elements' time isn't the track's (#1188).
+        var playsOutsideDocument = false
+        /// The tab is in a call (#1054): the card shows the call's buttons (microphone, camera, hang up).
+        var call: PlayerCall?
 
         /// Where the media is, moved on since the read while it plays.
         var clock: NowPlayingClock? {
@@ -33,7 +37,8 @@ final class NowPlaying {
 
     /// `skip` moves the media by seconds (negative: back), `seek` puts it at seconds from the start, and
     /// `refreshMedia` reads the page's media session again (the island player).
-    enum Action { case togglePlayback, previous, next, toggleMute, dismiss, show, pictureInPicture, setVolume(Double), skip(Double), seek(Double), refreshMedia }
+    /// `call` runs one of the call's buttons through the page's media session handler (#1054).
+    enum Action { case togglePlayback, previous, next, toggleMute, dismiss, show, pictureInPicture, setVolume(Double), skip(Double), seek(Double), refreshMedia, call(PlayerCall.Button) }
 
     var entries: [Entry] = []
     /// Tabs in the window's panes, and tabs whose video is in Picture in Picture: no card.

@@ -161,6 +161,23 @@ function createPasskey() {
             self.page('<link rel="apple-touch-icon" sizes="180x180" href="/icon-shapes/touch.png">'
                       '<link rel="icon" sizes="32x32" href="/icon-shapes/triangle.png">'
                       '<title>Icon Shapes</title><h1>Icon Shapes</h1>')
+        elif url.path == '/private-traces':
+            # All a site can leave behind, for IncognitoTests.testAnIncognitoTabWritesNothingToDisk: an icon, a cookie
+            # kept a day, and local storage.
+            self.page('<link rel="icon" sizes="32x32" href="/icon-shapes/triangle.png"><title>Private Traces</title>'
+                      '<h1>Private Traces</h1><script>localStorage.setItem("trace", location.host)</script>'
+                      '<a href="/private-traces/file" style="font-size:40px">Get file</a>',
+                      cookie='privateTrace=1; Path=/; Max-Age=86400')
+        elif url.path == '/private-traces/file':
+            # A download from the private page: its bytes and name don't name the site, so only a list of where it
+            # came from would.
+            encoded = b'a private file'
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/plain')
+            self.send_header('Content-Disposition', 'attachment; filename="private-file.txt"')
+            self.send_header('Content-Length', str(len(encoded)))
+            self.end_headers()
+            self.wfile.write(encoded)
         elif url.path == '/icon-shapes/touch.png':
             self.image(square_png(180, (20, 80, 230)))
         elif url.path == '/icon-shapes/triangle.png':
@@ -225,6 +242,19 @@ function createPasskey() {
                       "<script>if (/Version\\/.* Safari\\//.test(navigator.userAgent)) {"
                       " document.getElementById('seen').textContent = 'Seen as Safari'; }"
                       " else { setTimeout(() => { location.href = 'x-safari-https://127.0.0.1/in-app-check'; }, 300); }</script>")
+        elif url.path == '/in-app-browser-check':
+            # alphaxiv.org's sign-in check (#1186), as its page runs it: an iPhone WebKit user agent
+            # without "safari/", or with an app's mark, is an embedded/in-app browser, and the page
+            # turns off Sign in with Google and Apple.
+            self.page('<title>Sign-In Check</title><h1>Sign-In Check</h1><p id="seen">Checking</p>'
+                      "<script>const ua = navigator.userAgent.toLowerCase();"
+                      " const marks = ['; wv', 'bytedancewebview', 'discord', 'electron/', 'fban', 'fbav', 'fb_iab',"
+                      " 'instagram', 'kakaotalk', 'line/', 'linkedinapp', 'micromessenger', 'pinterest', 'reddit',"
+                      " 'slack', 'snapchat', 'telegram', 'tiktok', 'twitter', 'whatsapp'];"
+                      " const inApp = marks.some(m => ua.includes(m)) ||"
+                      " (/\\b(?:iphone|ipad|ipod)\\b/.test(ua) && ua.includes('applewebkit') && !ua.includes('safari/'));"
+                      " document.getElementById('seen').textContent = inApp ? 'Sign-in unavailable in an in-app browser'"
+                      " : 'Sign in with Google available';</script>")
         elif url.path == '/cra-570/list.txt':
             # A block list in Adblock Plus syntax (BlockingTests, #570): a path rule for a script on
             # a host no list has, a hiding rule, and a scriptlet Cra can't run.

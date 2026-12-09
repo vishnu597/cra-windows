@@ -26,4 +26,38 @@ public enum TrafficLightLayout {
     public static func isCurrentLook(pitch: Double, macOSMajor: Int) -> Bool {
         abs(pitch - systemPitch(macOSMajor: macOSMajor)) < 0.5
     }
+
+    /// Whether the window's own buttons are hidden. A hidden sidebar takes them away in a window, as in Arc; full screen
+    /// brings them back for the title bar the pointer reveals at the top (#308). On the way out of full screen they
+    /// go as it starts: hidden only once it had ended, they showed through the whole exit at the system's corner
+    /// over the page, where the sidebar wasn't, and went late (GitHub #1175).
+    /// - Parameters:
+    ///   - sidebarHidden: the window's sidebar is hidden (it may be out over the page, with its own buttons).
+    ///   - fullScreen: the window is full screen (its style mask says so).
+    ///   - leavingFullScreen: AppKit announced the way out and hasn't finished it.
+    public static func windowButtonsHidden(sidebarHidden: Bool, fullScreen: Bool, leavingFullScreen: Bool) -> Bool {
+        sidebarHidden && (!fullScreen || leavingFullScreen)
+    }
+
+    /// Whether the window's buttons get their hidden state set now. A change of it does, and so does the end of a way
+    /// into or out of full screen: AppKit then puts the title bar back where it belongs and can show the buttons in it
+    /// again. Hidden as the exit started (#1175) and not set again once it had ended, they stayed in the window over the
+    /// toolbar's buttons with the sidebar hidden (GitHub #1177).
+    /// - Parameters:
+    ///   - hidden: whether they should be hidden (`windowButtonsHidden`).
+    ///   - applied: what was last set on them.
+    ///   - fullScreenChanged: AppKit has just entered, left or failed to enter or leave full screen.
+    public static func setsWindowButtons(hidden: Bool, applied: Bool, fullScreenChanged: Bool) -> Bool {
+        hidden != applied || fullScreenChanged
+    }
+
+    /// What the floating sidebar's panel is to full screen. In a window it is full-screen capable, which is what gives
+    /// its green button the full-screen arrows (#1107). Over a window in full screen it only rides along with it:
+    /// full-screen capable there, it left the window unable to leave full screen once the sidebar had been out
+    /// (GitHub #1175), and its buttons are hidden there anyway (#315).
+    public enum PanelFullScreenRole: Equatable, Sendable { case primary, auxiliary }
+
+    public static func floatingPanelRole(windowFullScreen: Bool) -> PanelFullScreenRole {
+        windowFullScreen ? .auxiliary : .primary
+    }
 }

@@ -8,6 +8,7 @@ import SwiftUI
 /// picked this design from four on 2 Dec 2026.
 struct AgentsPane: View {
     let actions: SettingsActions
+    @Environment(SidebarStore.self) private var store
     private var server: MCPServer { MCPServer.shared }
 
     var body: some View {
@@ -18,6 +19,7 @@ struct AgentsPane: View {
                     SettingsBlurb("Let the AI agents you already use, like Claude, Codex and Cursor, work in Cra: they open tabs, read pages and act in them, signed in as you. Pick yours and Cra adds itself to it.")
                         .padding(.top, 20)
                     statusCard.padding(.top, 16)
+                    profilesNote
                     SettingsHeader("Connect an agent").padding(.top, 20)
                     SettingsCard { MCPAgentTiles() }
                     SettingsHeader("What agents may do").padding(.top, 20)
@@ -52,6 +54,8 @@ struct AgentsPane: View {
                             : "Pick your agent below and Cra turns this on.")
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                 }
+                AgentProfilesLine(model: AgentProfilesModel(store: store, server: server)).padding(.top, 3)
+                    .settingsSearchTarget("Profiles agents can access")
                 if !allowed.isEmpty {
                     HStack(spacing: 6) {
                         ForEach(allowed.prefix(4)) { agent in
@@ -77,6 +81,17 @@ struct AgentsPane: View {
             .strokeBorder(on ? Color.green.opacity(0.35) : Color.settingsHairline, lineWidth: 1))
     }
 
+    /// What a limited choice of profiles agents can access means (Discussion #1183), under the card whose Profiles line
+    /// (AgentProfilesLine) makes the choice.
+    @ViewBuilder private var profilesNote: some View {
+        let access = server.profileAccess
+        if access.isLimited && !access.allowsAny(of: [nil] + store.profiles.map(\.id)) {
+            SettingsFootnote("Agents can’t use any profile until you choose one.")
+        } else if access.isLimited {
+            SettingsFootnote("Agents can’t see or use the tabs, history and site notes of the other profiles. Claude in Chrome is paused until All Profiles is checked again; agents connected to Cra keep working.")
+        }
+    }
+
     /// JavaScript, history, auto-approval, how long an agent stays on screen and the glow on its page, each with its
     /// picture. They wait for the switch.
     @ViewBuilder private var access: some View {
@@ -89,7 +104,7 @@ struct AgentsPane: View {
             }
             SettingsCardDivider()
             SettingsSwitchRow("Let agents read your history",
-                              detail: "Agents can search the pages you visited, not only the tabs that are open.",
+                              detail: "Agents can search the pages you visited in the profiles they can access, not only the tabs that are open.",
                               isOn: Binding(get: { server.allowsHistory }, set: { server.allowsHistory = $0 }), enabled: on) {
                 AgentsArt.history
             }
@@ -116,6 +131,28 @@ struct AgentsPane: View {
                               isOn: Binding(get: { server.pageGlow }, set: { server.pageGlow = $0 }), enabled: on) {
                 AgentsArt.glow
             }
+            // Discussion #1123's marks (Toni Biočić), each its own setting, off until turned on: with them off, as before.
+            SettingsCardDivider()
+            SettingsSwitchRow("Show the pill only on pages the agent works in",
+                              detail: "Each page an agent works in gets its own pill. Other pages show nothing, not even the agent’s face.",
+                              isOn: Binding(get: { server.pillPerPage }, set: { server.pillPerPage = $0 }), enabled: on) {
+                AgentsArt.pillPerPage
+            }
+            SettingsCardDivider()
+            SettingsSwitchRow("Agent card in the sidebar",
+                              detail: "A card at the bottom of the sidebar says what the agent does while its page isn’t in front. Click it to go there.",
+                              isOn: Binding(get: { server.agentCard }, set: { server.agentCard = $0 }), enabled: on) {
+                AgentsArt.agentCard
+            }
+            SettingsCardDivider()
+            SettingsFeatureRow("Mark in the sidebar",
+                               detail: "How the sidebar marks the tabs an agent works in, besides its face.",
+                               picture: { AgentsArt.sidebarMark }) {
+                Picker("Mark in the sidebar", selection: Binding(get: { server.sidebarMark }, set: { server.sidebarMark = $0 })) {
+                    ForEach(MCPAgentPresence.SidebarMark.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .labelsHidden().fixedSize().disabled(!on)
+            }
         }
     }
 
@@ -125,14 +162,7 @@ struct AgentsPane: View {
             SettingsCard {
                 ForEach(Array(server.agents.enumerated()), id: \.element.id) { index, agent in
                     if index > 0 { SettingsCardDivider() }
-                    SettingsCardRow {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(agent.via.isEmpty ? agent.name : "\(agent.name) in \(agent.via)").font(.system(size: 13))
-                            Text(agent.allowed ? "Allowed" : "Not allowed").font(.system(size: 11)).foregroundStyle(.secondary)
-                        }
-                    } trailing: {
-                        Button("Forget") { server.forget(agent) }
-                    }
+                    AnsweredAgentRow(agent: agent) { server.forget(agent) }
                 }
             }
             SettingsFootnote(server.approvesAgents
@@ -154,3 +184,4 @@ struct AgentsPane: View {
     /// The tools agents get and what each may reach (docs/mcp.md).
     static let guide = "https://github.com/VictorKildahl/cra/blob/main/docs/mcp.md"
 }
+

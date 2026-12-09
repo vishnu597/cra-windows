@@ -31,8 +31,9 @@ public struct SidebarSurface: Equatable, Sendable {
 
     /// The colours of a resolved theme (its appearance is light or dark, or judged by colour).
     /// `glass`: Settings ▸ Tabs ▸ "Translucent sidebar" (Ideas #366), every theme thin over SidebarGlass.
-    public init(resolved theme: SpaceTheme, lightMaterial: Bool, glass: Bool = false) {
-        let dark = theme.isDark
+    /// `dark`: the glass's side when it decides the text (`SidebarGlass.isDark`, #1144), else the colours' own.
+    public init(resolved theme: SpaceTheme, lightMaterial: Bool, glass: Bool = false, dark glassDark: Bool? = nil) {
+        let dark = glassDark ?? theme.isDark
         let base = theme.colors.isEmpty ? ["#DDDDDD"] : theme.colors
         let source = theme.accent ?? base[0]
         // Over Arc's material (one colour, or a gradient made in the editor, #643): the colours at

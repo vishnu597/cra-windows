@@ -45,6 +45,9 @@ public enum KeyBindingDefaults {
             KeyAction(id: "captureFullPage", name: "Capture Full Page", section: .file, shortcuts: [], triggers: ["full page", "screenshot"]),
             KeyAction(id: "capturePortrait", name: "Capture in Portrait Mode", section: .file, shortcuts: [], triggers: ["portrait", "mobile screenshot"]),
             KeyAction(id: "savePageAs", name: "Save Page As", section: .file, shortcuts: [KeyChord("s", cmdShift)], triggers: ["save page", "download page"]),
+            // Discussion #470 (not in Arc): the page in front as an app of its own, with a window and a Dock icon.
+            KeyAction(id: "installApp", name: "Install Page as App…", section: .file, shortcuts: [],
+                      triggers: ["install app", "add to dock", "web app", "create shortcut"]),
             KeyAction(id: "print", name: "Print", section: .file, shortcuts: [KeyChord("p", cmd)]),
             // Edit
             KeyAction(id: "copyURL", name: "Copy URL", section: .edit, shortcuts: [KeyChord("c", cmdShift)], triggers: ["copy link"]),
@@ -509,6 +512,7 @@ public enum ShortcutDescriptions {
         "closeTab": "Close the current tab.",
         "capturePage": "Take a screenshot of the page.",
         "print": "Print the page.",
+        "installApp": "Make the page an app of its own, with its own window and Dock icon.",
         "copyURL": "Copy the page’s URL.",
         "copyURLMarkdown": "Copy the page’s title and URL as a Markdown link.",
         "pasteAndGo": "Open the copied link as a new tab, or search the copied text. In a text field it just pastes.",

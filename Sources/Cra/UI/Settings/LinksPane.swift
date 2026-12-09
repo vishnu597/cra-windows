@@ -9,6 +9,7 @@ struct LinksPane: View {
     @Environment(SidebarStore.self) private var store
     @State private var showsAirTrafficControl = false
     @State private var showsLinkHandlers = false
+    @State private var showsApps = false
 
     var body: some View {
         @Bindable var store = store
@@ -30,6 +31,23 @@ struct LinksPane: View {
                                          detail: "Sites like Gmail that you let open email and other links, instead of an app on your Mac.") {
                             Button("Websites…") { showsLinkHandlers = true }
                         }
+                        SettingsCardDivider()
+                        // Not in Arc (Discussion #470): sites installed with File ▸ Install Page as App….
+                        SettingsPlainRow("Sites installed as apps",
+                                         detail: "Each has its own window and Dock icon. Open or remove them here.") {
+                            Button("Apps…") { showsApps = true }
+                        }
+                        SettingsCardDivider()
+                        SettingsCardRow {
+                            Text("Links to other sites in apps:").font(.system(size: 13))
+                                .help("A link you click in an installed app to another site opens in Cra, through Air Traffic Control, or stays in the app’s window.")
+                        } trailing: {
+                            Picker("Links to other sites in apps", selection: $store.settings.appLinks) {
+                                ForEach(WebAppLinkPolicy.allCases) { Text($0.label).tag($0) }
+                            }
+                            .labelsHidden().fixedSize()
+                        }
+                        .settingsTextColumn()
                     }
                     .padding(.top, 20)
 
@@ -119,7 +137,7 @@ struct LinksPane: View {
                                           isOn: $store.settings.groupCommandClickedLinks) { SettingsArt.groupCommandClickedLinks }
                     }
 
-                    // Not in Arc (GitHub #498): both off by default, a split holds Arc's four panes and a middle
+                    // Not in Arc (GitHub #498, Discussion #1050): all off by default, a split holds Arc's four panes and a middle
                     // click opens a tab behind the page.
                     SettingsHeader("Split View").padding(.top, 20)
                     SettingsFeatureCard {
@@ -130,6 +148,11 @@ struct LinksPane: View {
                         SettingsSwitchRow("More than four panes in a split",
                                           detail: "A split view holds up to \(SplitPaneLimit.more) panes instead of Arc’s four.",
                                           isOn: $store.settings.splitMorePanes) { SettingsArt.splitMorePanes }
+                        SettingsCardDivider()
+                        // Not in Arc (Discussion #1050), off by default: Arc's splits are one row or one column.
+                        SettingsSwitchRow("Show four panes as a grid",
+                                          detail: "A split of four panes shows them two by two instead of in one row. With more panes, they fill rows of three. Flip Split View Orientation fills columns instead.",
+                                          isOn: $store.settings.splitGrid) { SettingsArt.splitGrid }
                     }
                 }
                 .padding(.horizontal, SettingsMetrics.paneInset)
@@ -142,6 +165,9 @@ struct LinksPane: View {
         }
         .sheet(isPresented: $showsLinkHandlers) {
             LinkHandlersView().environment(store)
+        }
+        .sheet(isPresented: $showsApps) {
+            InstalledAppsView().environment(store)
         }
         .onReceive(NotificationCenter.default.publisher(for: LinkHandlersView.show)) { _ in showsLinkHandlers = true }
     }

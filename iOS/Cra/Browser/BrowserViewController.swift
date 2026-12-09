@@ -98,6 +98,10 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
     /// For UI tests (`-CraTraceSheetDrag YES`): of the last drag down on the open sheet, how many frames had the sheet
     /// out of sight under the keyboard (#655).
     let sheetDragTraceView = UIView()
+    let privateDiskTraceView = PrivateDiskTrace()
+    /// Over the window while the app is not active and something private is on screen (#1190).
+    let privacyCover = PrivacyCover()
+    let privacyCoverTraceView = PrivacyCoverTrace()
     var sheetDragTrace = (frames: 0, hidden: 0)
     /// How far above the bar the open sheet's top was when a drag down on it started (#655).
     var sheetDragStartPull: CGFloat?
@@ -410,6 +414,15 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         dismissArea.accessibilityIdentifier = "search-dismiss"
         view.addSubview(dismissArea)
         installTrace(sheetDragTraceView, flag: "CraTraceSheetDrag", id: "sheet-drag-trace")
+        installTrace(privateDiskTraceView, flag: "CraTracePrivateDisk", id: "private-disk-trace")
+        installTrace(privacyCoverTraceView, flag: "CraTracePrivacyCover", id: "privacy-cover-trace")
+        privateDiskTraceView.look = { [weak self] in
+            guard let self else { return ([], false, false) }
+            let open = store.tabs.filter(\.isIncognito)
+            let sites = open.compactMap { URL(string: $0.url)?.host }
+            return (open.map(\.id.uuidString) + sites,
+                    open.contains { self.favicons.icon(for: $0.url) != nil }, open.contains { self.store.snapshot($0.id) != nil })
+        }
         installTrace(pullTraceView, flag: "CraTracePull", id: "pull-trace", label: "Pull", value: "pull 0 band 0 page 0")
         installTrace(viewportTraceView, flag: "CraTraceViewport", id: "viewport-trace", label: "Viewport",
                      value: "changes 0 apart 0 range 0")
@@ -464,6 +477,7 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         }
         center.addObserver(self, selector: #selector(appWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(appDidEnterBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
         Self.saveFakeShareForTest()
         center.addObserver(self, selector: #selector(performLaunchAction), name: LaunchAction.notification, object: nil)
         center.addObserver(self, selector: #selector(faviconsChanged), name: FaviconStore.didChange, object: nil)
@@ -543,10 +557,23 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
     }
 
     override var preferredStatusBarStyle: UIStatusBarStyle {
-        // The new tab drawer over the pushed-back page takes white status bar text while it is up.
-        if isSearching, drawer.growsFromBar { return .lightContent }
-        guard let fill = statusBarFill else { return .default }
-        return MobileStatusBand.lightContent(fill: fill) ? .lightContent : .darkContent
+        // The new tab drawer over the pushed-back page takes white status bar text while it is up;
+        // over the home screen there is no page to push back, so the text stays the app's own (#1189).
+        switch MobileStatusBand.lightText(drawerFromBar: isSearching && drawer.growsFromBar,
+                                          pageBehind: shownPage != nil, fill: statusBarFill) {
+        case true?: return .lightContent
+        case false?: return .darkContent
+        case nil: return .default
+        }
+    }
+
+    /// The status bar's text as it shows, for `-CraTraceNewTabDrawer`: `.default` resolved by the app's appearance.
+    private var statusTextTrace: String {
+        switch preferredStatusBarStyle {
+        case .lightContent: return "light"
+        case .darkContent: return "dark"
+        default: return traitCollection.userInterfaceStyle == .dark ? "light" : "dark"
+        }
     }
 
     /// The band the status bar's text sits on, as hex; nil when there is none showing. While a
@@ -1074,11 +1101,11 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
     /// the field, and whether the drawer's colour is over the bar's material.
     func newTabDrawerTrace() -> String {
         String(format: "rise %.0f field %.2f material %.2f base %.2f list %.2f word %.2f tabs %@ sheet %.2f "
-               + "incognito %@ under black %.2f",
+               + "incognito %@ under black %.2f status %@",
                bar.drawerRise, sheet.fieldOpenness, bar.drawerAppearance, bar.materialAlpha,
                sheet.listOpenness, sheet.incognitoWordOpacity,
                bar.tabsButton.isUserInteractionEnabled ? "live" : "off", sheet.alpha,
-               bar.isIncognito ? "on" : "off", bar.incognitoSwapCover)
+               bar.isIncognito ? "on" : "off", bar.incognitoSwapCover, statusTextTrace)
     }
 
     /// Keeps a drag's last frame for `-CraTraceNewTabDrawer`: the release overwrites the settled
@@ -1122,6 +1149,7 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
     }
 
     @objc func appDidBecomeActive() {
+        liftPrivacyCover()
         takeSharedLinks()
         BlockLists.shared.refreshDue()
     }
@@ -1129,6 +1157,8 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
     @objc func appWillResignActive() {
         captureSnapshot()
         store.saveNow()
+        // Before iOS takes its app switcher picture (#1190).
+        coverPrivateScreen()
     }
 
     // MARK: Search
@@ -1554,6 +1584,10 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
 
     func searchSheet(_ sheet: SearchSheet, didMoveFavoriteFrom source: Int, to destination: Int) {
         favorites.move(from: source, to: destination)
+    }
+
+    func searchSheet(_ sheet: SearchSheet, didUnpinFavorite site: MobileFavorites.Site) {
+        if favorites.value.contains(site.url) { favorites.toggle(url: site.url, title: site.title) }
     }
 
     func searchSheetDidAskForVoice(_ sheet: SearchSheet) {
