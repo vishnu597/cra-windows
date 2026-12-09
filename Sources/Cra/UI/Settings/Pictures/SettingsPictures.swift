@@ -222,6 +222,22 @@ extension SettingsArt {
         }
     }
 
+    /// A light-only page drawn dark, its text turned light, with the moon on it (Discussion #751).
+    static var darkWebsites: some View {
+        let t = ArtTint.mauve
+        return ArtCanvas(tint: t) {
+            ArtWindow(tint: t) {
+                ZStack(alignment: .topLeading) {
+                    Color(white: 0.14)
+                    ArtLines(count: 5, width: 36, color: Color(white: 0.42)).padding(.leading, 4).padding(.top, 5)
+                    ArtSymbol(name: "moon.fill", size: 9, color: Color(white: 0.88), weight: .bold).at(38, 26)
+                }
+                .frame(width: 50, height: 42, alignment: .topLeading)
+            }
+            .at(9, 5)
+        }
+    }
+
     /// The room round the page, drawn at the margin the slider sets (Ideas #366): 6 of the picture's points
     /// at Arc's 10, less than one at 1.
     static func pageMargin(_ margin: Double) -> some View {
@@ -303,6 +319,28 @@ extension SettingsArt {
                 }
             }
             .frame(width: 13, height: 6)
+            .at(11.5, 42)
+        }
+    }
+
+    /// Arc's now-playing card at the bottom of the sidebar, in its white with its play controls, the switch's "on" (#1317).
+    static var sidebarPlayer: some View {
+        let t = ArtTint.slate
+        return ArtCanvas(tint: t) {
+            ArtWindow(tint: t, rows: 3) {
+                ArtLines(count: 5, width: 36).padding(.leading, 4).padding(.top, 4)
+            }
+            .at(9, 5)
+            ZStack {
+                RoundedRectangle(cornerRadius: 1.2, style: .continuous).fill(Color.white)
+                HStack(spacing: 1.6) {
+                    ForEach(0..<3, id: \.self) { i in
+                        Circle().fill(Color.black.opacity(0.6)).frame(width: i == 1 ? 2.2 : 1.5, height: i == 1 ? 2.2 : 1.5)
+                    }
+                }
+            }
+            .frame(width: 13, height: 6)
+            .shadow(color: .black.opacity(0.18), radius: 0.8, y: 0.4)
             .at(11.5, 42)
         }
     }

@@ -74,7 +74,14 @@ extension AppDelegate {
         if let label = dict["sync"] { CraLog.note("sync \(label): \(composition.sync.readout())"); return true }
         // handoff=<label>: the page Handoff offers the user's iPhone now (#745).
         if let label = dict["handoff"] { CraLog.note("handoff \(label): \(handoff.offered?.absoluteString ?? "none")"); return true }
-        if let label = dict["dockTile"] { CraLog.note("dock tile \(label): \(AppIconManager.shared.dockTileReadout())"); return true }
+        if let label = dict["dockTile"] {
+            let readout = AppIconManager.shared.dockTileReadout()
+            CraLog.note("dock tile \(label): \(readout)")
+            // The same readout once more, ending at the badge's count, as web-store-install-dock-badge (#491) reads it:
+            // the icon fields after it (sets, given: app-icon-segments-dock, #739) end the line above.
+            if let icon = readout.range(of: " sets=") { CraLog.note("dock tile \(label): \(readout[..<icon.lowerBound])") }
+            return true
+        }
         // appIcon=<id>: picks an icon without remembering it; bundleIcon=<label>: Finder's icon on the app.
         if let id = dict["appIcon"] { AppIconManager.shared.select(id, remember: false); return true }
         if let label = dict["bundleIcon"] { AppIconManager.shared.logBundleIcon(label); return true }
@@ -152,6 +159,21 @@ extension AppDelegate {
             RunLoop.main.perform(inModes: [.common]) {
                 _ = window?.perform(NSSelectorFromString("_newFirstResponderAfterResigning"))
             }
+            return true
+        }
+        // staleFilePromise=1: a file promise on the drag pasteboard whose delegate is gone, as a drag that wrote one
+        // (NSFilePromiseProvider) leaves it after the drop; quitting must not crash on it (crash-quit-file-promise).
+        if dict["staleFilePromise"] != nil {
+            let gone = DragPasteboardPromises.leaveStalePromise()
+            CraLog.note("stale file promise: on the drag pasteboard, delegate \(gone ? "gone" : "still there")")
+            return true
+        }
+        // prewarmCopy=whole|refused: a clone of this app run as a staged update is (UpdatePrewarmer), whole or with an
+        // empty Cra Framework that can't load. A whole copy must come out warm with its files kept, a refused one with
+        // its files swapped for fresh ones, as a staged update macOS refused is before Sparkle installs it
+        // (crash-update-relaunch-library-denied).
+        if let kind = dict["prewarmCopy"] {
+            debugPrewarmCopy(emptyFramework: kind == "refused", label: kind)
             return true
         }
         // Settings ▸ Privacy sharing now, not in 30 s or tomorrow (only with CRA_SHARING_ENDPOINT
@@ -248,6 +270,23 @@ extension AppDelegate {
             CraLog.note("site engines \(label): \(rows.isEmpty ? "none" : rows.joined(separator: ","))")
             return true
         }
+        // webEngine=<label> logs Settings ▸ General's Web engine, "web engine <label>: setting webkit, menu WebKit,
+        // items Chromium 21x16,WebKit 21x16" (each item's image size, the logo and the gap after it, or "no logo"; menu none while General isn't
+        // showing); with pick=<title> that menu item is chosen first, as a click in the open menu would.
+        if let label = dict["webEngine"] {
+            func views(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(views) }
+            let menu = settingsWindow?.contentView.flatMap { root in
+                views(root).compactMap { $0 as? NSPopUpButton }.first { $0.accessibilityLabel() == "Web engine" }
+            }
+            if let pick = dict["pick"], let menu, let item = menu.item(withTitle: pick) {
+                menu.select(item)
+                if let action = menu.action { NSApp.sendAction(action, to: menu.target, from: menu) }
+            }
+            let items = menu?.itemArray.map { "\($0.title) \($0.image.map { "\(Int($0.size.width))x\(Int($0.size.height))" } ?? "no logo")" }
+            CraLog.note("web engine \(label): setting \(PageEngines.defaultEngine == .webKit ? "webkit" : "chromium"), "
+                + "menu \(menu?.titleOfSelectedItem ?? "none")" + (items.map { ", items " + $0.joined(separator: ",") } ?? ""))
+            return true
+        }
         // The protected video prompt of a mixed site's page: state, Once, Always, close, row.
         if let step = dict["protectedVideo"] { main.debugProtectedVideo(step, label: dict["step"] ?? ""); return true }
         // Script in Cra's isolated world of the focused page: "Cra isolatedJS → <result>" on stdout.
@@ -333,6 +372,11 @@ extension AppDelegate {
             // slider and the dial stand (#1214).
             if parts.count == 2, parts[0] == "controls" {
                 NotificationCenter.default.post(name: SpaceStyleTick.debugSet, object: nil, userInfo: ["controls": parts[1]])
+                return true
+            }
+            // themeEditor=pad:<label>: "theme editor pad <label>: wheel=… key=… knobs=<dx,dy> …", the pad as it stands (#1330).
+            if parts.count == 2, parts[0] == "pad" {
+                NotificationCenter.default.post(name: SpaceStyleTick.debugSet, object: nil, userInfo: ["pad": parts[1]])
                 return true
             }
             // themeEditor=texture:next: a click on the dial's centre, the next texture (#1293).
@@ -596,7 +640,10 @@ extension AppDelegate {
         if let label = dict["siteControlsPress"] { main.debugSiteControlsPress(label, accessory: dict["accessory"] == "1"); return true }
         // The sidebar's URL field (toolbar hidden): hovered, and a press on one of its buttons (#226).
         if let v = dict["urlFieldHover"] { main.debugURLFieldHover(v == "1"); return true }
-        if let v = dict["sidebarHover"] { main.debugSidebarHover(v == "1"); return true }
+        if let v = dict["sidebarHover"] {
+            if v.hasPrefix("state-") { main.debugSidebarHover(nil, label: String(v.dropFirst(6))) } else { main.debugSidebarHover(v == "1") }
+            return true
+        }
         if let name = dict["urlFieldPress"] { main.debugURLFieldPress(name); return true }
         // The URL field edited in place (#344): a click on it, then typing and Return or Escape.
         if let step = dict["urlFieldEdit"] { main.debugURLFieldEdit(step); return true }
@@ -626,6 +673,12 @@ extension AppDelegate {
         if let step = dict["translate"] { main.debugTranslate(step); return true }
         // Notify Me's popover, checks and what they found (Tests/Scenarios/page-watch.scenario; NotifyMeDebug.swift).
         if let step = dict["pageWatch"] { main.debugPageWatch(step, label: dict["label"] ?? "now"); return true }
+        // notifications=<label>: Cra's notification center, which Notify Me and Chromium's page banners share, and the
+        // relay that keeps both on it (GitHub #1310; Tests/Scenarios/page-notification-center.scenario).
+        if let label = dict["notifications"] {
+            CraLog.note("notifications \(label): \(PageWatchNotifier.debugSystemCenter)")
+            return true
+        }
         // The n-th space icon's tip, without a pointer.
         if let n = dict["spaceTip"].flatMap({ Int($0) }), let content = main.window?.contentView {
             ArcTooltipController.shared.debugShowSpaceTip(n, in: content)
@@ -719,7 +772,9 @@ extension AppDelegate {
         if let step = dict["spaceCreation"] { main.debugSpaceCreation(step); return true }
         if let g = dict["swipe"]?.split(separator: ",").compactMap({ Double($0) }), g.count == 2 {
             // &releaseStall=<ms>: the main thread held that long after the release, as a busy space switch holds it (#613).
-            main.debugSpaceSwipe(dx: g[0], steps: Int(g[1]), stall: Int(dict["releaseStall"] ?? "") ?? 0)
+            main.debugSpaceSwipe(dx: g[0], steps: Int(g[1]), stall: Int(dict["releaseStall"] ?? "") ?? 0,
+                                 dockRelease: dict["dockRelease"],
+                                 interruptVeil: Int(dict["interruptVeil"] ?? ""))
             return true
         }
         // libraryReveal=<reveal>: the Library held that far in from a docked sidebar, and where it, the space's
@@ -737,5 +792,29 @@ extension AppDelegate {
         if let label = dict["wheelPages"] { CraLog.note("wheel pages \(label): \(main.debugWheelPages)"); return true }
         if let label = dict["swipeTicks"] { CraLog.note("swipe ticks \(label): \(SidebarSwipeTick.count)"); return true }
         return false
+    }
+
+    /// For the prewarmCopy hook: clones the running app into a temporary folder, empties its Cra Framework or not,
+    /// warms it up as a staged update and logs how that ended.
+    private func debugPrewarmCopy(emptyFramework: Bool, label: String) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cra-prewarm-\(label)-\(getpid())")
+        let copy = dir.appendingPathComponent(Bundle.main.bundleURL.lastPathComponent).path
+        let framework = copy + "/Contents/Frameworks/Cra Framework.framework/Cra Framework"
+        try? FileManager.default.removeItem(at: dir)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        guard clonefile(Bundle.main.bundlePath, copy, UInt32(CLONE_NOFOLLOW)) == 0,
+              !emptyFramework || (try? Data().write(to: URL(fileURLWithPath: framework).resolvingSymlinksInPath())) != nil else {
+            CraLog.note("prewarm \(label) copy: couldn't make the copy")
+            return
+        }
+        let real = URL(fileURLWithPath: framework).resolvingSymlinksInPath().path
+        let before = StagedUpdateFiles.fileNumber(real)
+        let prewarmer = UpdatePrewarmer(clock: LiveScheduler.shared)
+        prewarmer.prewarm(copy) { outcome, renewed in
+            let fresh = StagedUpdateFiles.fileNumber(real).map { $0 != before } ?? false
+            CraLog.note("prewarm \(label) copy: outcome=\(outcome.rawValue) renewed=\(renewed) fresh files=\(fresh)")
+            withExtendedLifetime(prewarmer) {}
+            try? FileManager.default.removeItem(at: dir)
+        }
     }
 }

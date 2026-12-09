@@ -820,6 +820,9 @@ public struct AppSettings: Codable, Equatable {
     public var tabSleepAfter: TabSleepThreshold = .fourHours
     /// Tabs ▸ "Force tabs out of memory when the Mac is short of memory" (GitHub #153), off like Arc.
     public var tabSleepOnMemoryPressure: Bool = false
+    /// GitHub #1311: pages are translated by Chromium's Google Translate instead of on the Mac (OnDeviceTranslation).
+    /// Off by default, so page text stays on the Mac.
+    public var translateWithGoogle: Bool = false
     /// Tabs ▸ "Always keep these sites active" (GitHub #458), Arc's list at arc://settings/performance:
     /// their pages are never closed by the clock or frozen, and go last when the Mac is short of memory.
     /// For every profile: Cra's settings are one file.
@@ -888,6 +891,12 @@ public struct AppSettings: Codable, Equatable {
     /// the same profile never came up as Switch to Tab, only as a history row. Off (#307's switch) finds a
     /// tab in any space. Cra 0.1.38–0.1.54 had it off by default.
     public var commandBarCurrentSpaceOnly: Bool = true
+    /// GitHub #1333, not in Arc: rows the ⌘T bar holds with nothing typed, its recent tabs (Arc's five, all in
+    /// view) and, past five, a scroll away (CommandBarRowWindow.recentRows).
+    public var commandBarRecentRows: Int = CommandBarRowWindow.visibleRows
+    /// GitHub #1333, not in Arc: rows it holds once something is typed, Arc's fifteen (#805) by default
+    /// (CommandBarRowWindow.rows).
+    public var commandBarRows: Int = CommandBarRowWindow.maxSuggestions
     /// settings.json from before #716 had the switch off for everyone, by the old default: without this
     /// mark it is turned on once, to Arc's behaviour.
     public var commandBarScopeMigrated: Bool = true
@@ -950,6 +959,9 @@ public struct AppSettings: Codable, Equatable {
     /// Ideas #366, not in Arc: the room round the page card in a window, 1 to 10 pt (PageMargin). Arc's 10 by
     /// default; edge to edge (`edgeToEdgeContent`) is its zero and wins while on.
     public var pageMargin: Double = PageMargin.arc
+    /// Discussion #751, not in Arc: while websites are dark, a page with no dark look of its own is drawn dark too
+    /// (DarkWebsites). Off by default.
+    public var darkenWebsites: Bool = false
     /// Ideas #366, not in Arc: the sidebar and the window's ground are a thin glass over what is behind
     /// the window, and the floating sidebar over the page it covers (SidebarGlass). Off by default.
     public var translucentSidebar: Bool = false
@@ -960,6 +972,9 @@ public struct AppSettings: Codable, Equatable {
     public var nowPlayingTint: NowPlayingTint = .arc
     /// Discussion #761, not in Arc: the now-playing player's look (NowPlayingStyle). Arc's cards by default.
     public var nowPlayingStyle: NowPlayingStyle = .arc
+    /// GitHub #1317, not in Arc: the now-playing player at the bottom of the sidebar shows at all
+    /// (SidebarPlayerCards). On by default, as Arc's always is.
+    public var sidebarPlayer: Bool = true
     /// Discussions #637, not in Arc: Cra 0.1.60's "Compact tabs" switch (SidebarDensity). Kept in step with
     /// `tabHeight` and still saved, so an older Cra reading this file keeps the rows close; this Cra reads
     /// `tabHeight` and falls back to it only for a file without one.
@@ -1359,6 +1374,7 @@ extension AppSettings {
         tabSleepTimerEnabled = try c.decodeIfPresent(Bool.self, forKey: .tabSleepTimerEnabled) ?? true
         tabSleepAfter = (try? c.decodeIfPresent(TabSleepThreshold.self, forKey: .tabSleepAfter)) ?? .fourHours
         tabSleepOnMemoryPressure = try c.decodeIfPresent(Bool.self, forKey: .tabSleepOnMemoryPressure) ?? false
+        translateWithGoogle = (try? c.decodeIfPresent(Bool.self, forKey: .translateWithGoogle)) ?? false
         keepActiveSites = (try? c.decodeIfPresent([KeepActiveSite].self, forKey: .keepActiveSites)) ?? []
         httpsOnly = try c.decodeIfPresent(Bool.self, forKey: .httpsOnly) ?? false
         fingerprintingProtection = try c.decodeIfPresent(Bool.self, forKey: .fingerprintingProtection) ?? false
@@ -1391,6 +1407,8 @@ extension AppSettings {
             commandBarCurrentSpaceOnly = try c.decodeIfPresent(Bool.self, forKey: .commandBarCurrentSpaceOnly) ?? true
         }
         reopenClosedTabCurrentSpaceOnly = try c.decodeIfPresent(Bool.self, forKey: .reopenClosedTabCurrentSpaceOnly) ?? false
+        commandBarRecentRows = (try? c.decodeIfPresent(Int.self, forKey: .commandBarRecentRows)) ?? CommandBarRowWindow.visibleRows
+        commandBarRows = (try? c.decodeIfPresent(Int.self, forKey: .commandBarRows)) ?? CommandBarRowWindow.maxSuggestions
         reopenClosedTabKeepsSelection = try c.decodeIfPresent(Bool.self, forKey: .reopenClosedTabKeepsSelection) ?? false
         fadeUnloadedPinnedTabs = try c.decodeIfPresent(Bool.self, forKey: .fadeUnloadedPinnedTabs) ?? false
         fadeUnloadedTodayTabs = try c.decodeIfPresent(Bool.self, forKey: .fadeUnloadedTodayTabs) ?? false
@@ -1407,10 +1425,12 @@ extension AppSettings {
         edgeToEdgeContent = try c.decodeIfPresent(Bool.self, forKey: .edgeToEdgeContent) ?? false
         edgeToEdgeRoundedCorners = try c.decodeIfPresent(Bool.self, forKey: .edgeToEdgeRoundedCorners) ?? false
         pageMargin = (try? c.decodeIfPresent(Double.self, forKey: .pageMargin)) ?? PageMargin.arc
+        darkenWebsites = try c.decodeIfPresent(Bool.self, forKey: .darkenWebsites) ?? false
         translucentSidebar = try c.decodeIfPresent(Bool.self, forKey: .translucentSidebar) ?? false
         floatingSidebarOutline = try c.decodeIfPresent(Bool.self, forKey: .floatingSidebarOutline) ?? true
         nowPlayingTint = (try? c.decodeIfPresent(NowPlayingTint.self, forKey: .nowPlayingTint)) ?? .arc
         nowPlayingStyle = (try? c.decodeIfPresent(NowPlayingStyle.self, forKey: .nowPlayingStyle)) ?? .arc
+        sidebarPlayer = (try? c.decodeIfPresent(Bool.self, forKey: .sidebarPlayer)) ?? true
         sidebarDensity = (try? c.decodeIfPresent(SidebarDensity.self, forKey: .sidebarDensity)) ?? .arc
         // Cra 0.1.60 saved only the switch: Compact tabs on loads as a 32 pt Tab height.
         tabHeight = (try? c.decodeIfPresent(Double.self, forKey: .tabHeight)) ?? sidebarDensity.tabHeight

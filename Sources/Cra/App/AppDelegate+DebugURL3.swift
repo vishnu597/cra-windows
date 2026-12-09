@@ -214,6 +214,14 @@ extension AppDelegate {
             CraLog.note("toolbar zoom \(label): zoomed=\(w.isZoomed ? 1 : 0) grew=\(w.frame.width > before.width + 1 || w.frame.height > before.height + 1 ? 1 : 0)")
             return true
         }
+        // toolbarButton=<key> (#1295): where the focused page's toolbar button for <key> (captureWindow, console, …) is,
+        // its centre in top-left screen points, for scenario.sh's `click toolbar-button <key>`: "toolbar button point: <x> <y>".
+        if let key = dict["toolbarButton"] {
+            let bar = main.shell.focusedCard?.toolbarHost as? PaneToolbarView
+            if let p = bar?.debugButtonPoint(key) { CraLog.note("toolbar button point: \(Int(p.x)) \(Int(p.y))") }
+            else { CraLog.note("toolbar button point: none") }
+            return true
+        }
         if let label = dict["toolbarDoubleClick"] {
             guard let bar = main.shell.focusedCard?.toolbarHost as? PaneToolbarView, let w = main.window,
                   let frameView = w.contentView?.superview else {
@@ -532,11 +540,17 @@ extension AppDelegate {
                 CraLog.note("title row \(label): main\(i) glyphs=\(row.joined(separator: ","))")
             }
         }
+        // listHeight=<label>: the shown space's list in the main window, its document's height against the list's and
+        // whether its scroller shows (#1319: a short list kept a taller sidebar's height and showed a legacy knob).
+        if let label = dict["listHeight"] {
+            CraLog.note("list height \(label): \(SpaceListView.heightReadout(in: main.window))")
+            return true
+        }
         // windowButtons=<label>: the pitch AppKit gave each main window's traffic lights (close to minimize, before
         // Cra moves them) and whether that's this macOS's own look. A Cra that records an older SDK than it was
         // built with gets that macOS's buttons: 0.1.59 got macOS 14's on macOS 26 (#876). Then whether the buttons
         // draw in colour, as AppKit's glass buttons ask the window (#1107), and AppKit's own active look for the window,
-        // which the sidebar's material follows (#156).
+        // which the sidebar's material follows (#156). Then the floating sidebar's buttons (#1321).
         if let label = dict["windowButtons"] {
             let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
             for (i, m) in mainWindows.enumerated() {
@@ -545,8 +559,10 @@ extension AppDelegate {
                 let pitch = Double(mini.frame.minX - close.frame.minX)
                 let current = TrafficLightLayout.isCurrentLook(pitch: pitch, macOSMajor: major)
                 CraLog.note("window buttons \(label): main\(i) pitch=\(String(format: "%.1f", pitch)) macOS=\(major) current=\(current ? "yes" : "no")")
-                CraLog.note("window buttons \(label): main\(i) colour=\(CraWindow.buttonsDrawActive(w) ? "yes" : "no") "
+                CraLog.note("window buttons \(label): main\(i) colour=\(WindowLights.drawActive(w) ? "yes" : "no") "
                     + "material=\(m.shell.activeAppearance.isActive.map { $0 ? "active" : "inactive" } ?? "-")")
+                // The floating sidebar's buttons, which follow the browser window's (#1321); `-` while it isn't out.
+                CraLog.note("window buttons \(label): main\(i) floating colour=\(m.floatingSidebar?.lightsColourReadout ?? "-")")
             }
         }
         // fullScreenSpaces=<label>: the full-screen Spaces the displays have beyond those at `&baseline=1` (other apps'
@@ -623,19 +639,27 @@ extension AppDelegate {
             CraLog.note("sidebar colour \(label): \(view.flatMap { WindowColourProbe.colour(at: $0) } ?? "none")")
             return true
         }
-        // mcpScreenshot=<label>: MCP's page_screenshot on the shown tab, the page's view (RenderWidgetHostViewCocoa)
-        // measured every 4 ms while it runs: "view WxH, smallest WxH". A clipped capture resized the view to the image's
-        // size until it came back, and kept it there when it never did (#1180).
+        // mcpScreenshot=<label>[&fullPage=1][&thumbnails=1]: MCP's page_screenshot on the shown tab, the page's view
+        // (RenderWidgetHostViewCocoa) measured every 4 ms while it runs: "view WxH, smallest WxH". A clipped capture
+        // resized the view to the image's size until it came back, and kept it there when it never did (#1180).
+        // thumbnails=1 takes the tab's thumbnail while the view is resized for the capture (up to five), as the one two
+        // seconds after a load landed inside a full-page capture and left the page small for good (#1180, 0.1.65).
         if let label = dict["mcpScreenshot"] {
             guard let rt = main.browsers.visibleRuntime, let view = rt.pageViews.last.flatMap(EmbeddedPages.renderView(in:)) else {
                 CraLog.note("mcp screenshot \(label): no page view"); return true
             }
             let full = view.frame.size
             var smallest = full
-            let sampler = Task { @MainActor in
+            var thumbnails = 0
+            let thumbnailsDuring = dict["thumbnails"] == "1"
+            let sampler = Task { @MainActor [weak self] in
                 while !Task.isCancelled {
                     let s = view.frame.size
                     if s.width * s.height < smallest.width * smallest.height { smallest = s }
+                    if thumbnailsDuring, s != full, thumbnails < 5 {
+                        thumbnails += 1
+                        self?.main.browsers.captureSnapshot(rt.tabID)
+                    }
                     try? await Task.sleep(for: .milliseconds(4))
                 }
             }
@@ -644,14 +668,15 @@ extension AppDelegate {
                 await page.attach(cdp)
                 var outcome: String
                 do {
-                    let reply = try await page.run("page_screenshot", arguments: [:], cdp: cdp)
+                    let arguments: [String: Any] = dict["fullPage"] == "1" ? ["fullPage": true] : [:]
+                    let reply = try await page.run("page_screenshot", arguments: arguments, cdp: cdp)
                     let parts = reply["content"] as? [[String: Any]] ?? []
                     let info = (parts.last?["text"] as? String).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any]
                     let data = (parts.first?["data"] as? String).flatMap { Data(base64Encoded: $0) }
                     let image = data.flatMap { NSBitmapImageRep(data: $0) }
                     outcome = "image \(image?.pixelsWide ?? 0)x\(image?.pixelsHigh ?? 0) says \(info?["width"] ?? 0)x\(info?["height"] ?? 0)"
                 } catch { outcome = "failed: \(error.localizedDescription)" }
-                try? await Task.sleep(for: .milliseconds(300))
+                try? await Task.sleep(for: .milliseconds(dict["thumbnails"] == "1" ? 1500 : 300))
                 sampler.cancel()
                 page.detach()
                 CraLog.note("mcp screenshot \(label): \(outcome); view \(Int(full.width))x\(Int(full.height)), smallest \(Int(smallest.width))x\(Int(smallest.height)), now \(Int(view.frame.width))x\(Int(view.frame.height))")

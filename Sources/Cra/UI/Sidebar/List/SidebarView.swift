@@ -55,13 +55,33 @@ final class SidebarView: NSView {
     }
     /// The line above Today shows ↓ Clear on the same hover, in every list of this window but a Spaces card's (Arc).
     private func setPointerInSidebar(_ on: Bool) {
-        topBar.sidebarHovered = on
-        ui.pointerInSidebar = on
+        pointerOver = on
+        refreshHoverControls()
+    }
+    private var pointerOver = false
+    /// The hover-only controls follow SidebarHover: the pointer over a docked sidebar, the whole time a floating one is
+    /// out, which the pointer brought out from the window's edge (#1331).
+    private func refreshHoverControls() {
+        let shown = SidebarHover.controlsShown(pointerInSidebar: pointerOver, floating: window is FloatingSidebarPanel)
+        topBar.sidebarHovered = shown
+        ui.pointerInSidebar = shown
         SpaceListView.sidebarHoverChanged(for: ui)
     }
-    /// For scenarios: the pointer over the sidebar, away from the URL field (#942); what the field shows then.
-    func debugSidebarHover(_ on: Bool) -> [ToolbarComposition.Item]? {
-        setPointerInSidebar(on)
+    // Into the floating panel or back into the window (⌘S, or the panel going in): no exit comes for the window the
+    // sidebar left, so where the pointer is now decides, and a floating sidebar shows its controls at once (#1331).
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let w = window {
+            pointerOver = bounds.contains(convert(w.mouseLocationOutsideOfEventStream, from: nil))
+        } else {
+            pointerOver = false
+        }
+        refreshHoverControls()
+    }
+    /// For scenarios: the pointer over the sidebar, away from the URL field (#942), or off it; nil leaves the pointer
+    /// where it is (#1331). What the field shows then.
+    func debugSidebarHover(_ on: Bool?) -> [ToolbarComposition.Item]? {
+        if let on { setPointerInSidebar(on) }
         layoutSubtreeIfNeeded()
         return topBar.debugShownItems
     }
@@ -1525,6 +1545,7 @@ final class SpaceDockView: NSView {
         plus.action = { [weak self] in self?.toggleCreationMenu() }
         addSubview(library)
         addSubview(plus)
+        ui.observeSpaceSwipe { [weak self] in self?.spaceSwipeChanged() }
         sync()
     }
 
@@ -1705,6 +1726,39 @@ final class SpaceDockView: NSView {
             c.setState(selected: id == focused, hovered: hovered == id && reorder == nil, pressed: reorder?.id == id,
                        wide: id == wide, squeezed: squeezed, colors: colors, animated: animated)
         }
+        updateSwipeInk()
+    }
+
+    private func spaceSwipeChanged() {
+        // endSpaceSwipe commits the new Space before sending the final offset and flushing the
+        // page's settle to Core Animation. The dock's store observation is queued: light the
+        // committed Space now, rather than letting the old one reappear for that frame.
+        if !ui.spaceSwipeTracking, !creating, ui.libraryPage == nil {
+            let committed = store.focusedSpace(window: ui.windowID)
+            if committed.id != focused, order.contains(committed.id) {
+                focused = committed.id
+                colors = SidebarColors(committed.theme.palette)
+                refreshCells()
+                needsLayout = true
+                return
+            }
+        }
+        updateSwipeInk()
+    }
+
+    /// Only the two participating glyphs change ink; their marks, widths and hit targets stay put.
+    private func updateSwipeInk() {
+        let index = focused.flatMap { order.firstIndex(of: $0) }
+        let swipe = !creating && reorder == nil && ui.spaceSwipeTracking && ui.libraryPage == nil
+            ? index.flatMap { SpaceDock.swipeInk(from: $0, count: order.count, offset: ui.spaceSwipe) } : nil
+        for (i, id) in order.enumerated() {
+            let ink = swipe.flatMap { swipe -> CGFloat? in
+                if i == index { return 1 - swipe.progress }
+                if i == swipe.neighbor { return swipe.progress }
+                return nil
+            }
+            cells[id]?.setSwipeInk(ink)
+        }
     }
 
     /// The room between the Library and + buttons: 217 pt in a 300 pt sidebar.
@@ -1721,6 +1775,12 @@ final class SpaceDockView: NSView {
     /// Scenarios (cra://debug?spaceDock=<label>): what each cell of the window's dock draws, at what width.
     static func debugLine(ui: SidebarUIState) -> String? {
         all.allObjects.first { $0.ui === ui && $0.window != nil }.map(\.debugLine)
+    }
+
+    /// The rendered icon opacity (or dot opacity), in dock order, for a held-swipe scenario.
+    static func debugInk(ui: SidebarUIState) -> String? {
+        guard let dock = all.allObjects.first(where: { $0.ui === ui && $0.window != nil }) else { return nil }
+        return dock.order.compactMap { dock.cells[$0]?.debugInk }.joined(separator: " ")
     }
 
     /// SpaceDock's widths, Arc's: 34 pt each until the share drops under 22, then the open space
@@ -1935,6 +1995,7 @@ final class SpaceCellView: NSView, ArcTooltipTarget {
     private var state: (Bool, Bool, Bool)?
     private var targeted = false { didSet { if targeted != oldValue { refreshFill() } } }
     private var lit = false
+    private var swipeInk: CGFloat?
 
     init(spaceID: UUID, store: SidebarStore, ui: SidebarUIState) {
         self.spaceID = spaceID
@@ -2005,13 +2066,46 @@ final class SpaceCellView: NSView, ArcTooltipTarget {
         }
         emojiHolder.isHidden = { if case .dot = mark { return true } else { return false } }()
         dot.isHidden = !emojiHolder.isHidden
-        dot.backgroundColor = (colors.isDark ? NSColor.white : NSColor.black)
-            .withAlphaComponent(SpaceDock.dotAlpha(dark: colors.isDark, lit: lit)).cgColor
-        emojiHolder.alphaValue = lit ? 1 : 0.45
         symbol.contentTintColor = colors.textPrimary
-        emojiHolder.layer?.filters = lit ? nil : [CIFilter(name: "CIColorControls", parameters: ["inputSaturation": 0.2])!]
+        refreshInk()
         // Arc fills a hovered cell only when the dock has room; a squeezed one shows the icon instead.
         refreshFill(pressed || (hovered && !squeezed))
+    }
+
+    func setSwipeInk(_ ink: CGFloat?) {
+        guard swipeInk != ink else { return }
+        swipeInk = ink
+        refreshInk(immediate: true)
+    }
+
+    private func refreshInk(immediate: Bool = false) {
+        let ink = swipeInk ?? (lit ? 1 : 0)
+        if emojiHolder.isHidden {
+            let dim = SpaceDock.dotAlpha(dark: colors.isDark, lit: false)
+            let full = SpaceDock.dotAlpha(dark: colors.isDark, lit: true)
+            dot.backgroundColor = (colors.isDark ? NSColor.white : NSColor.black)
+                .withAlphaComponent(dim + (full - dim) * ink).cgColor
+        } else {
+            // The samples already describe the animation. Do not have Core Animation lag behind the fingers.
+            if immediate {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+            }
+            emojiHolder.alphaValue = 0.45 + 0.55 * ink
+            emojiHolder.layer?.filters = ink == 1 ? nil : [
+                CIFilter(name: "CIColorControls", parameters: [kCIInputSaturationKey: 0.2 + 0.8 * ink])!
+            ]
+            if immediate { CATransaction.commit() }
+        }
+    }
+
+    var debugInk: String {
+        if emojiHolder.isHidden {
+            return String(format: "dot=%.3f", dot.backgroundColor?.alpha ?? 0)
+        }
+        let saturation = emojiHolder.layer?.filters?.first
+            .flatMap { ($0 as? CIFilter)?.value(forKey: kCIInputSaturationKey) as? NSNumber }?.doubleValue ?? 1
+        return String(format: "icon=%.3f/%.3f", emojiHolder.alphaValue, saturation)
     }
 
     private func showSymbol(_ name: String?) {

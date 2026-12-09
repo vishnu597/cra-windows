@@ -84,6 +84,17 @@ extension AppDelegate {
             CraLog.note("spell check setting: \(SpellCheckSetting.isOn(profilePath: path) ? "on" : "off")")
             return true
         }
+        // darkWebsites=on|off|state: Settings ▸ Pages ▸ Dark websites (Discussion #751), then Chromium's force-dark pref
+        // in the Default profile as it holds it now.
+        if let v = dict["darkWebsites"] {
+            if v == "on" || v == "off" { store.settings.darkenWebsites = v == "on" }
+            DispatchQueue.main.async { [store] in
+                DarkWebsitesSetting.apply(store: store)
+                CraLog.note("dark websites setting: \(store.settings.darkenWebsites ? "on" : "off") pref="
+                            + (CraCEFRuntime.preference(DarkWebsites.pref, forProfile: nil) ?? "none"))
+            }
+            return true
+        }
         if let name = dict["chromePref"] {
             CraLog.note("chrome pref \(name): " + (CraCEFRuntime.preference(name, forProfile: nil) ?? "none"))
             return true
@@ -420,6 +431,8 @@ extension AppDelegate {
         if let v = dict["reduceTransparency"] { ReduceTransparency.shared.force(v == "system" ? nil : v == "on"); return true }
         // nowPlayingTint=arc|theme: Settings ▸ Tabs ▸ "Player in the space's colour" switched (Ideas #366).
         if let v = dict["nowPlayingTint"].flatMap(NowPlayingTint.init(rawValue:)) { store.settings.nowPlayingTint = v; return true }
+        // sidebarPlayer=on|off: Settings ▸ Tabs ▸ "Sidebar player" switched (#1317).
+        if let v = dict["sidebarPlayer"] { store.settings.sidebarPlayer = v == "on"; return true }
         // nowPlayingStyle=arc|island: Settings ▸ Tabs ▸ "Player with artwork" switched (Discussion #761).
         if let v = dict["nowPlayingStyle"].flatMap(NowPlayingStyle.init(rawValue:)) { store.settings.nowPlayingStyle = v; return true }
         // sidebarDensity=arc|compact: Cra 0.1.60's "Compact tabs" switch, now Tab height at 32 or Arc's 40 (Discussions #637).
@@ -493,6 +506,15 @@ extension AppDelegate {
         // favoritesGrid=<label>: "favorites grid <label>: tiles=<n> perRow=<k> tile=<w>x<h>", the shown favorites.
         if let label = dict["favoritesGrid"] {
             CraLog.note("favorites grid \(label): \(FavoritesGridView.debugGrid(ui: main.sidebarUI) ?? "none")")
+            return true
+        }
+        // spaceDockInk=<label>[&dockProgress=<pages>]: inspect the dock while a gesture is held.
+        if let label = dict["spaceDockInk"] {
+            if let progress = dict["dockProgress"].flatMap(Double.init), progress.isFinite {
+                main.sidebarUI.spaceSwipeTracking = progress != 0
+                main.sidebarUI.spaceSwipe = CGFloat(progress)
+            }
+            CraLog.note("space dock ink \(label): \(SpaceDockView.debugInk(ui: main.sidebarUI) ?? "none")")
             return true
         }
         if let label = dict["spaceDock"] {
@@ -717,6 +739,24 @@ extension AppDelegate {
                 }
                 row.list?.debugHover(row)
                 CraLog.note("tab hover card \(label): \(TabHoverCardController.shared.readout) editing=\(row.model?.editing == true ? 1 : 0)")
+            }
+            return true
+        }
+        // tabHoverCardSelect=<url part>&label=<l>: that row's tab opened in the front window, as ⌃Tab opens a tab, while
+        // the pointer rests on the row. As for tabHoverCardRename, the row takes the hover again right after the sync
+        // that shows it open; then the card read, "tab hover card <l>: … open=1|0".
+        if let part = dict["tabHoverCardSelect"] {
+            guard let row = main.debugTabRow(part), let id = row.model?.id else { CraLog.note("tab hover card: no row at \(part)"); return true }
+            let label = dict["label"] ?? part
+            store.selectTab(id, window: main.windowID)
+            Task { @MainActor in
+                var waits = 0
+                while row.model?.selected != true, waits < 100 {
+                    waits += 1
+                    try? await Task.sleep(for: .milliseconds(5))
+                }
+                row.list?.debugHover(row)
+                CraLog.note("tab hover card \(label): \(TabHoverCardController.shared.readout) open=\(row.model?.selected == true ? 1 : 0)")
             }
             return true
         }

@@ -141,7 +141,26 @@ extension ExtensionStore {
         }
         let names = ((try? fm.contentsOfDirectory(atPath: directory.path)) ?? []).sorted()
             .filter { fm.fileExists(atPath: directory.appendingPathComponent($0).appendingPathComponent("manifest.json").path) }
-        return (names.map { directory.appendingPathComponent($0, isDirectory: true).path }, loadProfiles().commandLineValue(forFolders: names))
+        return (names.map { loadFolder(directory.appendingPathComponent($0, isDirectory: true)).path },
+                loadProfiles().commandLineValue(forFolders: names))
+    }
+
+    /// The folder Chromium loads for Extensions/<name>: an extension an app ships is a link to its folder in the app
+    /// (UnpackedCopies.linksInPlace, #1328), and loads from there, so it keeps the ID that folder's path gives it.
+    nonisolated static func loadFolder(_ folder: URL) -> URL {
+        guard (try? FileManager.default.destinationOfSymbolicLink(atPath: folder.path)) != nil else { return folder }
+        return folder.resolvingSymlinksInPath()
+    }
+
+    /// Puts the unpacked extension at `source` in as `dest`: a link to an extension an app ships, a copy of any other.
+    nonisolated private static func place(_ source: URL, at dest: URL) throws {
+        let fm = FileManager.default
+        if UnpackedCopies.linksInPlace(path: source.path) {
+            try? fm.removeItem(at: dest)
+            try fm.createSymbolicLink(at: dest, withDestinationURL: source)
+        } else {
+            try fm.copyItem(at: source, to: dest)
+        }
     }
 
     nonisolated static func isInstalled(id: String) -> Bool {
@@ -172,6 +191,10 @@ extension ExtensionStore {
     }
 
     private nonisolated static func importExtension(_ ext: ImportableExtension) throws {
+        if UnpackedCopies.linksInPlace(path: ext.folder.path) {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            return try place(ext.folder, at: directory.appendingPathComponent(ext.id, isDirectory: true))
+        }
         try ExtensionImport.copy(ext.folder, id: ext.id, into: directory)
     }
 
@@ -832,9 +855,9 @@ extension ExtensionStore {
     }
 
     /// Chromium's ID: the first 128 bits of SHA-256 over the manifest key (or the
-    /// unpacked folder's path), each hex digit mapped 0-f → a-p.
+    /// unpacked folder's path), each hex digit mapped 0-f → a-p. A link in Extensions/ is the folder it loads (#1328).
     nonisolated static func chromiumID(key: String?, folder: URL) -> String {
-        let input = key.flatMap { Data(base64Encoded: $0) } ?? Data(folder.path.utf8)
+        let input = key.flatMap { Data(base64Encoded: $0) } ?? Data(loadFolder(folder).path.utf8)
         let digest = SHA256.hash(data: input).prefix(16)
         let a = UInt8(ascii: "a")
         return String(decoding: digest.flatMap { [a + ($0 >> 4), a + ($0 & 0xF)] }, as: UTF8.self)
@@ -1128,8 +1151,18 @@ extension ExtensionStore {
         return image
     }
 
-    /// Copies an unpacked extension folder (one that holds manifest.json) in.
+    /// Copies an unpacked extension folder (one that holds manifest.json) in; one an app ships is linked, as
+    /// Extensions/<its ID> (UnpackedCopies.linksInPlace, #1328).
     func add(folder: URL) throws {
+        if UnpackedCopies.linksInPlace(path: folder.path),
+           FileManager.default.fileExists(atPath: folder.appendingPathComponent("manifest.json").path) {
+            try FileManager.default.createDirectory(at: ExtensionStore.directory, withIntermediateDirectories: true)
+            let key = Self.manifest(in: folder)?["key"] as? String
+            try Self.place(folder, at: ExtensionStore.directory.appendingPathComponent(Self.chromiumID(key: key, folder: folder), isDirectory: true))
+            needsRestart = true
+            reload()
+            return
+        }
         try ExtensionFolders.add(folder: folder, to: ExtensionStore.directory, checkKind: false)
         needsRestart = true
         reload()

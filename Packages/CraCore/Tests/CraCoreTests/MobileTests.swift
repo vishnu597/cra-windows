@@ -411,6 +411,15 @@ struct MobileNewTabDrawerTests {
 }
 
 struct MobileSuggestionsTests {
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1325")) func anotherPortIsAnotherSuggestion() {
+        let apps = [MobileSuggestions.Site(title: "App A", url: "http://localhost:3000/"),
+                    MobileSuggestions.Site(title: "App B", url: "http://localhost:5173/")]
+        #expect(MobileSuggestions.siteMatches(typed: "localhost", in: apps).byHost.map(\.title) == ["App A", "App B"])
+        let spellings = [MobileSuggestions.Site(title: "X", url: "https://example.com/"),
+                         MobileSuggestions.Site(title: "Y", url: "https://www.example.com:443")]
+        #expect(MobileSuggestions.siteMatches(typed: "example", in: spellings).byHost.map(\.title) == ["X"])
+    }
+
     @Test(.bug("https://github.com/VictorKildahl/cra/issues/650")) func syncedSpaceSitesKeepTheirPlaceAndPhoneWins() {
         var a = SidebarDocument.fresh()
         var b = SidebarDocument.fresh()
@@ -560,6 +569,22 @@ struct MobileSuggestionsTests {
 }
 
 struct MobileTabsTests {
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1325")) func anotherPortDoesNotSwitchToThePinnedSite() {
+        var document = MobileTabsDocument()
+        let dev = MobileTab(url: "http://localhost:3000/", title: "Dev", lastActive: Self.start)
+        document.open(dev)
+        document.open(Self.tab("other", hoursAgo: 1))
+        #expect(document.tabToSwitchTo(forPinned: "http://localhost:5173/", incognito: false) == nil)
+        #expect(document.tabToSwitchTo(forPinned: "http://LOCALHOST:3000", incognito: false)?.id == dev.id)
+
+        var second = MobileTabsDocument()
+        let ex = MobileTab(url: "https://www.example.com:443/", title: "Example", lastActive: Self.start)
+        second.open(ex)
+        second.open(Self.tab("other", hoursAgo: 1))
+        #expect(second.tabToSwitchTo(forPinned: "https://example.com:8443/", incognito: false) == nil)
+        #expect(second.tabToSwitchTo(forPinned: "http://example.com", incognito: false)?.id == ex.id)
+    }
+
     static let start = Date(timeIntervalSince1970: 1_800_000_000)
 
     static func tab(_ name: String, hoursAgo: Double, incognito: Bool = false) -> MobileTab {
@@ -1394,6 +1419,14 @@ struct MobileTabRowTests {
 }
 
 struct MobilePageMenuTests {
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1324"))
+    func theBarPlusStaysHiddenWhileSearchOrTheMenuIsUp() {
+        #expect(MobilePageMenu.barPlusShows(searching: false, menuUp: false))
+        #expect(!MobilePageMenu.barPlusShows(searching: false, menuUp: true))
+        #expect(!MobilePageMenu.barPlusShows(searching: true, menuUp: false))
+        #expect(!MobilePageMenu.barPlusShows(searching: true, menuUp: true))
+    }
+
     /// The capsule grows out of the plus and folds back into it, measured from the menu's top: wholly the plus at 0,
     /// wholly itself at 1, the plus's glyph and the capsule's controls never in together (asked for on 30 Nov 2026).
     @Test func theAddressCapsuleFoldsIntoThePlus() {
@@ -1430,8 +1463,26 @@ struct MobilePageMenuTests {
         #expect(wide.allSatisfy { $0.width == $0.height }, "every sheet width keeps the buttons square")
         let three = MobilePageMenu.tileFrames(count: 3, width: 440)
         #expect(abs(three[1].midX - 220) < 0.01)
-        #expect(MobilePageMenu.tiles(canSummarize: false) == [.findOnPage, .pin, .share])
+        #expect(MobilePageMenu.tiles(canSummarize: true) == [.findOnPage, .summarize, .pin, .share])
         #expect(MobilePageMenu.displayOptions.map(\.label) == ["Translate", "Reader Mode", "Page Zoom", "Request Desktop Site"])
+    }
+
+    /// Without Apple Intelligence the top row kept an empty slot where Summarize goes; Arc Search
+    /// puts Reader Mode there (#1353), and it closes Reader again as "Exit Reader Mode".
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1353"))
+    func readerModeTakesSummarizesSlotWithoutTheModel() {
+        #expect(MobilePageMenu.tiles(canSummarize: false) == [.findOnPage, .readerMode, .pin, .share])
+        #expect(MobilePageMenu.tiles(canSummarize: false).map(\.label) == ["Find on Page", "Reader Mode", "Pin", "Share"])
+        #expect(MobilePageMenu.readerLabel(isReader: false) == "Reader Mode")
+        #expect(MobilePageMenu.readerLabel(isReader: true) == "Exit Reader Mode")
+        #expect(MobilePageMenu.displayOptions.contains(.readerMode))
+    }
+
+    /// The Reader Mode tile closes the menu at once, so it ticks as the finger comes down only (#1353).
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1353"))
+    func theReaderModeTileTicksOnPressOnly() {
+        #expect(MobilePressHaptics.tick(for: "menu-tile-readerMode", edge: .down) == .press)
+        #expect(MobilePressHaptics.tick(for: "menu-tile-readerMode", edge: .up) == nil)
     }
 
     @Test func zoomStepsByTenthsWithinLimits() {
@@ -3147,6 +3198,18 @@ struct MobileAITests {
 /// Under Arc Search's empty search field (#591): the Mac's pinned tabs, then the phone's recently closed ones,
 /// never its open tabs (jefvel's look at Arc Search, PR #910).
 struct MobileRecentTabsTests {
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1325")) func anotherPortIsAnotherPage() {
+        #expect(MobileRecentTabs.rows(open: [Self.tab("http://localhost:3000/", "A", 9)],
+                                      archived: [Self.tab("http://localhost:5173/", "B", 5)], mac: nil, limit: 10).map(\.title) == ["B"])
+        #expect(MobileRecentTabs.rows(open: [Self.tab("https://example.com/", "A", 9)],
+                                      archived: [Self.tab("https://example.com:8443/", "B", 5)], mac: nil, limit: 10).map(\.title) == ["B"])
+        #expect(MobileRecentTabs.rows(open: [], archived: [Self.tab("http://localhost:3000/", "A", 9),
+                                                         Self.tab("http://localhost:5173/", "B", 5)], mac: nil, limit: 10).map(\.title) == ["A", "B"])
+        #expect(MobileRecentTabs.rows(open: [Self.tab("https://www.EXAMPLE.com:443/", "A", 9)],
+                                      archived: [Self.tab("http://example.com:80", "B", 5),
+                                                 Self.tab("https://example.com/#x", "C", 4)], mac: nil, limit: 10).isEmpty)
+    }
+
     static func mac(_ url: String, _ title: String, _ date: Double?) -> SidebarItem {
         var item = SidebarItem.tab(url, title: title, parent: nil)
         if case .tab(var tab) = item.data {

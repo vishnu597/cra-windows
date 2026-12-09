@@ -311,6 +311,8 @@ enum BrowserManagerLifecycleTests {
         pictureInPictureMinimizeCase()
         pictureInPictureMinimizeSilentCase()
         pictureInPictureBackToTabSpaceCase()
+        await agentCallFocusCase()
+        agentFocusAcrossWindowsCase()
         await callPictureInPictureCase()
         await playerMediaSessionCase()
         await playerCallCase()
@@ -1683,6 +1685,29 @@ enum BrowserManagerLifecycleTests {
         let spare = SparePages.shared.take(profilePath: nil)
         expect(spare?.isSpare == true, "another spare is made after it was taken")
         spare?.close()
+        // Pre-navigation network capture defers initial URL loading while still preserving and driving the runtime cleanly.
+        func verifyDeferred(initialURL: String, finalURL: String, expectsSpare: Bool) {
+            let id = store.createTab(url: initialURL).id
+            let rt = manager.ensureRuntime(for: id, loadInitialURL: false)!
+            expect(rt.browser.currentURL == "about:blank" && rt.browser.loads.isEmpty && !rt.browser.isSpare && rt.browser.restoredHistory == nil
+                   && (expectsSpare ? rt.browser.takenURL == "about:blank" : rt.browser.takenURL == nil),
+                   "ensureRuntime(..., loadInitialURL: false) stages about:blank without loading the tab URL or restoring history")
+            manager.show(id, focus: false)
+            expect(manager.runtime(for: id) === rt && rt.browser.currentURL == "about:blank" && rt.browser.loads.isEmpty,
+                   "showing a deferred tab keeps its staged runtime without triggering an early initial URL load")
+            manager.browser(rt.browser, didChangeURL: "about:blank")
+            expect(store.item(id)?.tab?.url == initialURL && rt.browser.currentURL == "about:blank",
+                   "committing about:blank keeps the target tab URL intact until loadURL runs")
+            rt.browser.loadURL(finalURL)
+            expect(rt.browser.loads == [finalURL], "explicit loadURL drives the deferred target load on the staged browser")
+            rt.browser.currentURL = finalURL
+            manager.browser(rt.browser, didChangeURL: finalURL)
+            expect(manager.runtime(for: id) === rt && store.item(id)?.tab?.url == finalURL,
+                   "final load updates SidebarStore on the same staged runtime")
+        }
+        verifyDeferred(initialURL: "https://example.test/deferred-direct", finalURL: "https://example.test/deferred-direct-loaded", expectsSpare: false)
+        clock.advance(by: SparePage.refillDelay)
+        verifyDeferred(initialURL: "https://example.test/deferred-spare", finalURL: "https://example.test/deferred-spare-loaded", expectsSpare: true)
         manager.closeAll()
         SparePages.shared.dropAll()
     }
@@ -3007,6 +3032,91 @@ enum BrowserManagerLifecycleTests {
         expect(rv.browser.replies.contains { $0.method.hasSuffix("Runtime.evaluate") }, "leaving another video tab still asks for Picture in Picture")
         expect(!rv.browser.replies.contains { $0.method == "Cra.discard" }, "and doesn't put it to sleep")
         manager.closeAll()
+    }
+
+    // promise: #1044
+    @MainActor
+    private static func agentCallFocusCase() async {
+        let store = SidebarStore()
+        let manager = BrowserManager(store: store, favicons: FaviconCache(), container: NSView(), clock: ManualScheduler())
+        defer { manager.closeAll() }
+        let call = store.createTab(url: "https://meet.example.test/call").id
+        let other = store.createTab(url: "https://example.test/other").id
+        manager.show(call, focus: false)
+        let page = manager.runtime(for: call)!.browser
+        let focus = "Emulation.setFocusEmulationEnabled", automatic = "Cra.autoPictureInPicture"
+        let off = #"{"enabled":false}"#, on = #"{"enabled":true}"#
+        let focusCommands = { page.replies.filter { $0.method == focus }.map(\.params) }
+        page.agentFocus.attached = true
+        page.isCapturingMedia = true
+        store.settings.autoPictureInPicture = true
+        store.settings.autoPictureInPictureOff = ["meet.example.test"]
+        manager.show(other, focus: false)
+        expect(focusCommands().isEmpty && !page.hasPending(automatic), "a site with automatic PiP off keeps agent focus")
+        store.settings.autoPictureInPictureOff = []
+        manager.show(call, focus: false)
+        manager.show(other, focus: false)
+        manager.show(call, focus: false)
+        manager.show(other, focus: false)
+        expect(focusCommands() == [off, on, off], "each eligible tab switch releases focus before the call opens; returning restores it")
+        let refused = #"{"asked":false,"pictureInPicture":false,"chromeSetting":"block"}"#
+        page.reply(to: automatic, with: refused)
+        await drainMainQueue()
+        expect(focusCommands() == [off, on, off] && !page.hasPending("Runtime.evaluate"),
+               "the first refusal cannot refocus the next hidden call or request its fallback video")
+        page.reply(to: automatic, with: refused)
+        await drainMainQueue()
+        expect(focusCommands() == [off, on, off, on] && page.hasPending("Runtime.evaluate"),
+               "when Chrome declines the current call window, agent focus returns and the normal video fallback runs")
+
+        page.reply(to: "Runtime.evaluate", with: #"{"result":{"type":"string","value":"none"}}"#)
+        await drainMainQueue()
+        manager.show(call, focus: false)
+        let alreadyOpen = #"{"asked":false,"pictureInPicture":true}"#
+        let opened = #"{"asked":true,"pictureInPicture":false}"#
+        let shown = #"{"tab":"shown"}"#
+        for (firstOpened, latestAnswersFirst) in [(false, false), (true, false), (true, true)] {
+            manager.show(other, focus: false)
+            let firstReply = page.replies.remove(at: page.replies.firstIndex { $0.method == automatic }!).completion
+            manager.show(call, focus: false)
+            manager.show(other, focus: false)
+            if !latestAnswersFirst { firstReply(firstOpened ? opened : alreadyOpen, nil) }
+            page.reply(to: automatic, with: alreadyOpen)
+            if latestAnswersFirst { firstReply(opened, nil) }
+            await drainMainQueue()
+            expect(!page.hasPending(automatic), "while the user is away, the call keeps its open window")
+            manager.show(call, focus: false)
+            let commands = page.replies.filter { $0.method == automatic }.map(\.params)
+            expect(commands == (firstOpened ? [shown] : []),
+                   "returning closes the window an earlier leave opened, and leaves a manual window alone")
+            if firstOpened { page.reply(to: automatic, with: "{}") }
+        }
+    }
+
+    // promise: #1044
+    @MainActor
+    private static func agentFocusAcrossWindowsCase() {
+        let store = SidebarStore()
+        let from = BrowserManager(store: store, favicons: FaviconCache(), container: NSView())
+        let to = BrowserManager(store: store, favicons: FaviconCache(), container: NSView())
+        defer { from.closeAll(); to.closeAll() }
+        let call = store.createTab(url: "https://meet.example.test/call").id
+        let other = store.createTab(url: "https://example.test/other").id
+        from.show(call, focus: false)
+        let page = from.runtime(for: call)!.browser
+        let attachment = page.agentFocus
+        attachment.attached = true
+        page.isCapturingMedia = true
+        store.settings.autoPictureInPicture = true
+        _ = from.release(call)
+        to.adopt(page, for: call)
+        to.show(call, focus: false)
+        to.show(other, focus: false)
+        let focusCommands = { page.replies.filter { $0.method == "Emulation.setFocusEmulationEnabled" }.map(\.params) }
+        expect(focusCommands() == [#"{"enabled":false}"#], "the same attached page releases agent focus in its new window")
+        attachment.attached = false
+        to.show(call, focus: false)
+        expect(focusCommands() == [#"{"enabled":false}"#], "a client detached during the transfer cannot re-enable focus")
     }
 
     /// A call (Google Meet with "Automatic picture-in-picture" on) registers its own

@@ -178,12 +178,11 @@ final class ImportFlowModel {
 }
 
 extension ImportFlowModel {
-    /// What the browser step shows: every browser Cra imports from, the available ones first
-    /// and the rest dimmed (ImportSourceList).
+    /// What the browser step shows: every browser Cra imports from in ImportSourceList's order, the
+    /// ones with nothing to bring over dimmed in their place.
     var listedSources: [ImportSource] {
-        let available = Set(sources.map(\.id))
         let byID = Dictionary(uniqueKeysWithValues: ImportSource.allCases.map { ($0.id, $0) })
-        return ImportSourceList.ordered(ImportSource.allCases.map(\.id), available: available).compactMap { byID[$0] }
+        return ImportSourceList.ordered(ImportSource.allCases.map(\.id)).compactMap { byID[$0] }
     }
 
     /// Nothing to offer once Cra already opens links and sits in the Dock.
@@ -561,7 +560,9 @@ extension ImportFlowModel {
         importedSpaceID = result.spaceIDs.first
         importedProfiles = result.profiles
         // What was typed in the browser's profiles comes with their spaces, so ⌘T completes as it did there (#809).
-        if let source, source.kind.keepsChromiumHistory { store.importTypedHistory(userData: source.dataDir, sources: result.historySources) }
+        if let source, source.kind.keepsTypedHistory {
+            store.importTypedHistory(userData: source.dataDir, sources: result.historySources, kind: source.kind)
+        }
         favicons.reset()
         let creds = credentials, profiles = result.profiles
         Task { @MainActor in
