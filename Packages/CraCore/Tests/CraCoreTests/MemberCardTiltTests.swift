@@ -138,7 +138,11 @@ struct MemberCardTiltTests {
         let around = CGRect(origin: .zero, size: Self.card).insetBy(dx: -reach, dy: -reach)
         for (x, y) in [(0.0, 0.0), (240, 0), (0, 360), (240, 360), (240, 180), (120, 0)] {
             let drawn = Self.at(x, y).frame(in: Self.card)
-            #expect(around.contains(drawn), "turned toward \(x),\(y) the card draws at \(drawn), past \(reach) pt")
+            // Edges compared one by one: swift-corelibs-foundation's CGRect.contains(CGRect) misses a rect that meets
+            // `around` at an edge (Linux, Windows), and a tilt toward a corner meets it exactly there.
+            let inside = drawn.minX >= around.minX - 1e-9 && drawn.maxX <= around.maxX + 1e-9
+                && drawn.minY >= around.minY - 1e-9 && drawn.maxY <= around.maxY + 1e-9
+            #expect(inside, "turned toward \(x),\(y) the card draws at \(drawn), past \(reach) pt")
         }
         #expect(reach < 18, "short of the buttons 18 pt under the card")
     }
