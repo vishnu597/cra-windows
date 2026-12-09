@@ -210,7 +210,7 @@ final class PaneToolbarView: NSView {
         m.canGoBack = nav.canGoBack
         m.canGoForward = nav.canGoForward
         m.isLoading = nav.isLoading
-        m.sidebarVisible = store.window(ui.windowID).sidebarVisible
+        m.sidebarVisible = store.window(ui.windowID).sidebarVisible && !ui.libraryOpenedFromHidden
         m.sidebarSide = store.settings.sidebarSide
         if let item, item.isEmptyTab {
             m.kind = .emptyPane
@@ -230,7 +230,8 @@ final class PaneToolbarView: NSView {
         m.protectedMedia = m.tabID.flatMap { ui.navState(for: $0).protectedMedia }
         m.translation = m.tabID.flatMap { ui.navState(for: $0).translation }
         m.blockedPopups = m.tabID.map { ui.navState(for: $0).blockedPopups } ?? 0
-        m.reader = m.tabID.map { ui.navState(for: $0).reader } ?? .none
+        // Only with Settings ▸ General ▸ "Show the Reader button" on (#1253).
+        m.reader = (m.tabID.map { ui.navState(for: $0).reader } ?? .none).shown(store.settings.showReaderButton)
         let extensions = ExtensionStore.shared
         let profile = item.map { store.profileDirectoryName(item: $0.id) }
             ?? store.profileDirectoryName(space: store.focusedSpaceID(window: ui.windowID))
@@ -305,6 +306,21 @@ final class PaneToolbarView: NSView {
     /// Scenarios: replace the edited text, then Return (commit) or Escape.
     func debugAddressType(_ text: String, commit: Bool) -> Bool { urlButton.debugType(text, commit: commit) }
 
+    /// The right-hand buttons as last laid out, in order.
+    private var rightItems: [ToolbarComposition.Item] = []
+
+    /// Scenarios (#1253): the right-hand buttons in order, "pin:ublock siteControls reader addSplit".
+    var debugRightItems: String {
+        rightItems.map { item -> String in
+            switch item {
+            case .pinnedExtension(let id): return "pin:" + id
+            case .extensions: return "siteControls"
+            case .reader(let open): return open ? "reader:open" : "reader"
+            default: return String(describing: item)
+            }
+        }.joined(separator: " ")
+    }
+
     /// Scenarios (#694): "hover=black 5% url=black 5%", the fills under the pointer on this bar.
     var debugHover: String {
         func name(_ c: NSColor) -> String {
@@ -355,6 +371,12 @@ final class PaneToolbarView: NSView {
     func debugPressExtensions() -> Bool {
         guard let b = buttons["extensions"] else { return false }
         b.action()
+        return true
+    }
+
+    func debugPressSidebarToggle() -> Bool {
+        guard let button = buttons["toggle"], !button.isHidden else { return false }
+        button.action()
         return true
     }
 
@@ -538,6 +560,7 @@ final class PaneToolbarView: NSView {
             }
         }
         let l = bar.left.compactMap { view($0) as? ToolbarGlyphButton }
+        rightItems = bar.right
         let r = bar.right.map(view)
         devDivider.layer?.backgroundColor = m.dividerColor.cgColor
         devTrailingDivider.layer?.backgroundColor = m.dividerColor.cgColor

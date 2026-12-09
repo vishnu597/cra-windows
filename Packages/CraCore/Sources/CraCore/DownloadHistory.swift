@@ -103,8 +103,12 @@ public final class DownloadHistory {
         if let i = live.firstIndex(where: { $0.id == id }) { live[i] = l } else { live.append(l) }
     }
 
+    /// Posted with the hidden row (`object`), for the bin over each window's Library button (#1172).
+    public static let hidRow = Notification.Name("CraDownloadRowHidden")
+
     /// Hide from Cra removes the row while leaving the downloaded file in place.
     public func hide(_ row: Listed) {
+        defer { NotificationCenter.default.post(name: Self.hidRow, object: row) }
         switch row {
         case .finished(let entry) where isScreenshot(entry):
             screenshots.removeAll { $0.id == entry.id }

@@ -4,9 +4,9 @@ Every feature of the Mac app, what the Windows app has of it, and where the code
 can share lives. The goal is the Mac app's features on Windows, built on the Mac's own logic:
 what decides something goes in CraCore once and both shells call it (CLAUDE.md, rule 1).
 
-<!-- upstream-reviewed: 7ef52e24 -->
-Upstream reviewed through **7ef52e24** (VictorKildahl/cra main, 6 Dec 2026). Sync #41
-triages the 158 commits after 899b1bca; sync #40 the 169 after 6e170290. Upstream had 959 after 6e170290 by 9 Dec, so the rest follow in the next syncs. Sync #39
+<!-- upstream-reviewed: 0676ab5c -->
+Upstream reviewed through **0676ab5c** (VictorKildahl/cra main, 7 Dec 2026). Sync #42
+triages the 194 commits after 7ef52e24; sync #41 the 158 after 899b1bca; sync #40 the 169 after 6e170290. Upstream had 959 after 6e170290 by 9 Dec, so the rest follow in the next syncs. Sync #39
 triaged all 192 commits after c3641d4a. The preceding sync #38's 197 commits and sync #37's
 235 commits remain recorded below. Windows gaps remain explicit: a shared model arriving
 does not imply its native shell exists.
@@ -25,7 +25,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Area | ✅ | 🟡 | 🔜 | ❌ | ➖ |
 |---|--:|--:|--:|--:|--:|
 | Window, pages and toolbar | 11 | 15 | 0 | 2 | 2 |
-| Sidebar | 10 | 17 | 0 | 2 | 0 |
+| Sidebar | 10 | 17 | 0 | 5 | 0 |
 | Command bar and shortcuts | 4 | 6 | 0 | 0 | 0 |
 | Split view | 3 | 2 | 0 | 1 | 0 |
 | Little Windows, Peek and the Library | 1 | 7 | 0 | 2 | 0 |
@@ -38,7 +38,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Import and onboarding | 0 | 6 | 0 | 0 | 1 |
 | Arc Max (on-device AI) | 0 | 0 | 0 | 1 | 7 |
 | System integration and release | 6 | 7 | 0 | 5 | 9 |
-| **All** | 47 | 84 | 0 | 28 | 20 |
+| **All** | 47 | 84 | 0 | 31 | 20 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -109,6 +109,9 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Sidebar width, drag-to-hide, snap and narrow header | 🟡 [#104] [#113] | `SidebarView.swift`, `SidebarMorePanel.swift` | `SidebarWidth`, `SidebarResize`, `SidebarHeaderLayout` | Upstream 46cfb2a and 06d5380: 164–500 pt, snap to 228, drag shut below 82, compact navigation below 212. Windows: the docked sidebar's edge drags (`SidebarEdge`, an unseen strip from `CraResizeStrip.cpp` 4 DIPs either side, `SidebarResizeHandle`), through the shared `SidebarResize`: 164–500 DIPs, the 228 snap at slow speeds, hidden under 82 and back at 164 while still held. The width is saved in `windows.json` (`WindowPrefs.sidebarWidth`, 328 by default as on the Mac, where Windows used a fixed 280) and every window follows it. Windows [#113]: the header follows `SidebarHeaderLayout`: from 212 DIPs the toggle then ← → ↻ as 32 DIP boxes 2 apart at the sidebar's right; under 212 ← → and ••• (Reload, Toggle Sidebar) as 28 DIP boxes, no toggle; with the toolbar on, only the toggle. Left: Arc's own ••• popover look (`SidebarMoreMenu`, a WinUI menu here), the one-time "You can use Ctrl+S" toast after a drag hides it, and the haptic tick (no Windows counterpart). Final snapshot: The final snapshot adds `SidebarDensity` and Compact tabs (discussion #637/#956). Windows still uses fixed sidebar row/favorite metrics and has no compact setting. Final snapshot: `TabSize` replaces Compact with configurable height/text and narrow geometry; `SpaceHeaderVisibility` separates header and dock visibility. Windows has no new size/narrow/global-header controls and keeps its existing metric callers. |
 | Sidebar + creation menu and More options in the space's palette | 🟡 [#93](https://github.com/vishnu597/cra-windows/pull/93) | `SidebarCreationMenu.swift`, `SidebarMorePanel.swift` | `ArcMenuTones`, `SidebarTones`, `SidebarCreationEntries`, `SidebarMoreMenu` | Upstream 895b0c5 and 86dbb44. Windows [#93](https://github.com/vishnu597/cra-windows/pull/93): the dock's + opens Arc's creation menu (`SidebarCreationEntries`: its rows in order, New Split only with room for a pane, New Boost only on a web page) as a WinUI menu with each row's glyph and keys; New Easel and New Boost are left out until Windows has them. Not yet: the menu in the space's tones (`ArcMenuTones`), the +/× transition, and the More options panel, which hangs off the narrow sidebar header's ••• that Windows doesn't have (window chrome row). |
 | Floating music notes on a playing favorite | ✅ [#168] | `MusicNotesView.swift`, `SidebarRowViews.swift` | `MusicNotes`, `MusicNotesEmitter` | Upstream e1c8765. Windows: a favorite on a music site whose page makes sound now (`AudibleProbe`'s answer, without the speaker's hold; a muted tab keeps them, as in Arc) floats ♪ and ♫ from the top of its icon over the tiles round it, in the tile's ink. `MusicNotesEmitter` runs Arc's emitter values (rates, cone, growth, fade, 2 s life) at 30 frames a second, since WinUI has no CAEmitterLayer; the notes in the air finish rising after the sound stops. A split favorite plays notes when any of its tabs does. Final snapshot: `AudibleHold` keeps the Mac speaker through two seconds of quiet (#962); the CEF bridge already owns an audible hold, and Windows sound-indicator behavior still needs its own check. |
+| Tab card on hover (Settings ▸ Tabs, off by default, after Dia): a tab's card with its name, its site and Pin, Add to Favorites, Split View and Ask on Page (#1262) | ❌ | `TabHoverCardController.swift` | `TabHoverCard` | Upstream c2d42c2d, c043865b (sync #42). Windows could show it as a popup beside the row (as its folder previews, [#134]). |
+| More folder icons (Settings ▸ Tabs, off by default): a folder takes an emoji, its icon can replace the folder, and Apple Intelligence suggests symbols (#1290) | ❌ | `FolderIconSuggestionService.swift` | `FolderIconLook`, `FolderIconSuggestion` | Upstream 2baebdfd, cd3ab12e (sync #42). Windows loads and saves `folderEmoji` and `folderIconReplaces`; the emoji and Replace Folder are portable, the Apple Intelligence row is ➖. |
+| Open folders on cards: groups in Today, groups inside groups, Dia's group menu, colors, icons and emoji (`newGroupWithTab`, `newTabInGroup`) | ❌ | `GroupColorPicker.swift`, `GroupColorSwatches.swift`, `GroupAutoColorService.swift`, `GroupEmojiModel.swift`, `GroupEmojiService.swift` | `TabGroupCards`, `TabGroupEdits`, `GroupNesting`, `GroupIcon`, `GroupColor`, `GroupAutoColor`, `GroupEmoji`, `SidebarDragGap`, `TabGroupHeader` | Upstream #971, #1093, #1260, #1288 (syncs #40-#42), Cra's own after Dia, off by default. The store's rules are shared, but Windows draws no folder cards and can't turn them on, so none of it shows there. `KeyBindingRegistry.offers` keeps the two commands out while cards are off (fork port). Color and emoji from Apple Intelligence are ➖. |
 
 ## Command bar and shortcuts
 
@@ -2088,6 +2091,207 @@ New Mac files: `BrowserManager+Reader.swift`, `MainWindowController+Reader.swift
 | `58f90b10` | Sidebar: a tab that sleeps, plays sound or ends a call in one window updates its row in every window (follow-up to #1208) (#1261) | Mac only; no shared decision for Windows. |
 | `d788b6c3` | Tabs: a page that fails to load keeps the tab's name, as in Arc (#1263) | A page that fails to load keeps the tab's name (`ErrorPageTitle`, #1263). Shared `SidebarStore.updateTab(errorPage:)`; Windows doesn't pass errorPage yet. |
 | `7ef52e24` | Tests: sidebar-resize-folder-cards, the cards of Open folders on cards after a resize of the sidebar | Mac tests, scenarios or docs; no Windows change. |
+
+### Sync #42: 194 commits after 7ef52e24, through 0676ab5c
+
+New Mac files: upstream split `MainWindowController.swift` and `LittleWindowController.swift` into extensions (`MainWindowController+AgentPills.swift`, `MainWindowController+CommandBar.swift`, `MainWindowController+Extensions.swift`, `MainWindowController+Library.swift`, `MainWindowController+Observation.swift`, `MainWindowController+PageWindows.swift`, `MainWindowController+Tabs.swift`, `MainWindowController+WindowDelegate.swift`, `LittleWindowController+Delegates.swift`, `LittleWindowController+DevTools.swift`, `LittleWindowController+PageHealth.swift`, `LittleWindowController+Peek.swift`, `LittleWindowController+Profile.swift`, `LittleWindowController+Toolbar.swift`, `LittleShellView.swift`, `LittleToolbarView.swift`, `CraWindow.swift`) and `AppDelegate`'s debug URLs (`AppDelegate+DebugURL1.swift`, `AppDelegate+DebugURL2.swift`, `AppDelegate+DebugURL3.swift`, `AppDelegate+DebugURL4.swift`, `AppDelegate+DebugURL5.swift`, `AppDelegate+DebugURL6.swift`): no feature change, and the fork's earlier Mac edits (ReloadControl, `SlowResponseNotices`, `SidebarStore.openInSplit`, `CommandBarRowPage`, `LittleWindowLayout`, `peekSplitTabs`, `ProfilePrompts`) were carried into the new files. `TabHoverCardController.swift`, `GroupAutoColorService.swift`, `GroupEmojiModel.swift`, `GroupEmojiService.swift`, `FolderIconSuggestionService.swift` are features (rows above). New CraCore: `CallWindowWatch` and `FullScreenEntry` (Mac only), `FolderIconLook`, `FolderIconSuggestion`, `GroupAutoColor`, `GroupEmoji`, `GroupIcon`, `GroupNesting`, `KagiSessionLink` (Kagi's private session link on the Mac's Kagi engine, #1284), `MCPNetwork`, `MCPStyles` (agents, ➖), `PinnedLaunchLoad` (Load pinned tabs when Cra opens, not on Windows yet), `TabGroupEdits`, `TabHoverCard`, `ThemeOverlay` (the grain's texture). New commands: `newGroupWithTab`, `newTabInGroup` (folder cards only). Fork ports: CraCore `KeyBindingRegistry.offers` and the two commands in `KeyBindingDefaults`; `SuggestionEngine.finishEngine` for Kagi's session; `DownloadHistory.hidRow`; `AppIconManager`'s stored properties read `AppIconChoice`; `SidebarStore` keeps its injected files and public API through upstream's reformat; `lint.py` keeps the fork's wall-clock check beside upstream's new ones; MCP files ask `JSONNumber.isBoolean` instead of CoreFoundation.
+
+| Commit | Upstream change | Windows |
+|---|---|---|
+| `16de908f` | Sidebar: on Open folders on cards a folder moved into Today stays a group, as Dia's groups live there | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `5af35526` | Sidebar: on Open folders on cards New Group in a group's menu makes a group inside it, and a Tidy Tabs group takes no group | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `02831aa3` | Sidebar: on Open folders on cards a ⌘-click group that gets a group inside it is the person's and stays | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `177e1b4a` | Sidebar: a group saves the icon picked for it only when set, and on Open folders on cards a group in Today shows that icon or its first tab's logo | Group icon saved only when set (`GroupIcon`). Windows: no folder cards. |
+| `fc41c873` | Sidebar: on Open folders on cards a group in Today draws its logo or the icon picked in its Change Icon…, which opens a tab's Emoji \| Icon picker | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `76fe3b93` | Command bar: on Open folders on cards a group in Today's Show in Sidebar row shows the group's icon, not a folder | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `f99ce569` | Docs: arc-parity describes a group inside a group and a group's icon on Open folders on cards | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `27778503` | Tests: tab-group-icon gives its tabs their emoji from their rows, so the tabs keep their names and the readout tells them apart | Mac only; no shared decision for Windows. |
+| `81b74158` | Sidebar: on Open folders on cards a folder or group in Pinned shows its logo, emoji or picked icon, as a group in Today does | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `2d330c3f` | Sidebar: on Open folders on cards a folder's Share Folder… is Share Group…, and its question and toast say Group | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `590164dd` | Sidebar: a new group's color can come from its pages, the nearest of Dia's colors to each tab's toolbar or icon color | `GroupAutoColor`: a new group's color from its pages (Max). ➖ on Windows. |
+| `289e49d7` | Settings ▸ Max: "Add color to new tab groups", beside Tidy Group Names, off by default and dimmed without Apple Intelligence | Settings ▸ Max ▸ Add color to new tab groups. ➖ on Windows. |
+| `5da8aad9` | Sidebar: on Open folders on cards a group that first holds tabs from two or more sites takes one of Dia's colors from its pages, picked by Apple Intelligence | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `c2d42c2d` | Sidebar: a tab card on hover, as in Dia, behind a setting that is off by default | Tab card on hover (`TabHoverCard`, `TabHoverCardController.swift`, off by default). Not on Windows yet (new row). |
+| `91a870e5` | Sidebar: the tab card's Pin, Add to Favorites, Split View and Ask on Page buttons | Tab card buttons. See c2d42c2d. |
+| `0776d589` | Sidebar: the tab card keeps a floating sidebar out, and gets its Settings picture and parity note | Mac only; no shared decision for Windows. |
+| `38b437fc` | Sidebar: the tab card shows the page's site under a name of one line, as Dia 1.60 does | Tab card site line. See c2d42c2d. |
+| `45608269` | Merge origin/main into tab-group-nesting-icon | Merge; carries the commits listed with it. |
+| `99685de3` | Command bar: a space the text names goes before a tab whose address it completes, and before a command after a typed space, as in Arc | Command bar: a named space ranks before a completing tab. Shared `SuggestionEngine`; Windows follows. |
+| `6f421118` | Command bar: typed words that start the words of a space's name find it, "lo s" for LONG SPACE NEME, past Arc's start of the whole name | Command bar: word-start space matching. Shared; Windows follows. |
+| `9e3ac2b0` | Scenarios: tab-group-auto-color writes its links' & as JSON's \u0026, since a cra:// line with JSON in it keeps a %26 as it is | Mac tests, scenarios or docs; no Windows change. |
+| `11b325c3` | Merge main into tab-group-auto-color | Merge; carries the commits listed with it. |
+| `29b35adb` | Sidebar: the tab card shows the page's site under a name of two lines too, as Dia 1.60 does | Tab card site line. See c2d42c2d. |
+| `567d2700` | Docs: arc-parity says where Add color to new tab groups differs from Arc and follows Dia | Mac tests, scenarios or docs; no Windows change. |
+| `cc7473cd` | Merge main into tab-hover-card | Merge; carries the commits listed with it. |
+| `9da47e25` | Command bar: a space after only the start of a space's name leaves a command first, "print " keeps Print over Focus on Printing | Command bar ranking. Shared; Windows follows. |
+| `f2b8b278` | Sidebar: on Open folders on cards a folder's Delete Folder (archives tabs) is Delete Group (archives tabs), and a Tidy Tabs header's Create Folder is Create Group | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `a4ba14d4` | Command bar: a text that ends in a space picks the space that holds each typed word whole, "new " finds New York before News | Command bar ranking. Shared; Windows follows. |
+| `0b723772` | Sidebar: on Open folders on cards a tab's Move to Folder ▸ is Move to Group ▸, and its New Folder is New Group | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `dcab86df` | Sidebar: on Open folders on cards New Folder with N Items is New Group with N Items, and a new group is called New Group | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `111478c1` | Tests: command-bar-space-first turns "Only this space's tabs" off, so the bar lists RNDM EU's tab from Work (#911) | Mac tests, scenarios or docs; no Windows change. |
+| `9fda0b01` | Keep the floating sidebar opaque when glass is off | Floating sidebar opaque when glass is off. Windows floating sidebar draws its own fill. |
+| `57eb63a5` | Refine Library and Space transitions in the sidebar | Library and space transitions (Mac animation). Windows Library row: transitions not ported. |
+| `8b4c423f` | Settings: focus the search field as soon as it opens | Mac only; no shared decision for Windows. |
+| `1b6ba50d` | Docs: arc-parity says what command-bar-space-first checks, a word from inside a name never puts that space first | Mac tests, scenarios or docs; no Windows change. |
+| `9011779f` | Merge main into tab-group-auto-color | Merge; carries the commits listed with it. |
+| `77cc038e` | Fix Library swipe controls and smooth Space backdrop transitions | Mac only; no shared decision for Windows. |
+| `586f8a1a` | Build: Package.swift hands -weak_framework Sparkle to the linker with -Xlinker, so build.sh links again on Xcode 26.6 | Mac tests, scenarios or docs; no Windows change. |
+| `adade514` | Merge main into tab-group-nesting-icon | Merge; carries the commits listed with it. |
+| `699d75e8` | Tests: sidebar-resize-folder-cards, the cards of Open folders on cards after a resize of the sidebar | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `7247998e` | Sidebar: on Open folders on cards, the cards follow a resize of the sidebar | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `a17e9d22` | Tests: sidebar-resize-folder-cards is the promise of #1266 | Mac tests, scenarios or docs; no Windows change. |
+| `ef62e91c` | MCP: add read-only page_styles tool for computed styles and CSS cascade inspection | MCP (`MCPNetwork`, `MCPStyles`). Agents are ➖ on Windows. |
+| `fbb60a3d` | MCP: fix page_styles cascade inversion, shorthand map, var() lexing, budget and dialog teardown | MCP (`MCPNetwork`, `MCPStyles`). Agents are ➖ on Windows. |
+| `e6e82535` | MCP: prioritize inline !important over layered !important and complete CSS shorthand mappings | MCP (`MCPNetwork`, `MCPStyles`). Agents are ➖ on Windows. |
+| `21cd32f5` | MCP: each connection has its own eight windowless pages, so one agent's pages no longer refuse another's | MCP (`MCPNetwork`, `MCPStyles`). Agents are ➖ on Windows. |
+| `8cee5ec8` | MCP: add id detail lookup, resourceTypes filter, and opt-in bodies to page_network | MCP (`MCPNetwork`, `MCPStyles`). Agents are ➖ on Windows. |
+| `4f550c3b` | MCP: redact secret XML elements/attributes and HX-Trigger JSON in page_network | MCP (`MCPNetwork`, `MCPStyles`). Agents are ➖ on Windows. |
+| `1f42c451` | MCP: cover text/xml, empty-MIME XML, nested wrapper values, and truncated XML tags | MCP (`MCPNetwork`, `MCPStyles`). Agents are ➖ on Windows. |
+| `72c04eda` | MCP: skip XML request/response bodies cleanly in page_network | MCP (`MCPNetwork`, `MCPStyles`). Agents are ➖ on Windows. |
+| `58b8bdfc` | Tests: bundledFrameworksLinkWeakly reads Sparkle's weak link in its -Xlinker form | Mac tests, scenarios or docs; no Windows change. |
+| `1916aac5` | Sidebar: on Open folders on cards, the cards follow a resize of the sidebar | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `382c9483` | Tests: sidebar-resize-folder-cards is the promise of #1266 | Mac tests, scenarios or docs; no Windows change. |
+| `18d9eae2` | Merge pull request #1267 from tonibiocic/sidebar-resize-cards | Merge; carries the commits listed with it. |
+| `29923ac8` | Live folders: Pull Requests ▸ Single Sign-On ▸ Required, as in Arc; unticked, organisations behind SSO stop holding the folder back (#1279) | Live folders: Pull Requests SSO option (#1279). Shared live-folder model; Windows live folders follow where they run. |
+| `de11831a` | Address review feedback on sidebar and Space transitions | Review fixes for 57eb63a5. |
+| `c3e06c4b` | Merge remote-tracking branch 'origin/main' into fix/sidebar-transitions | Merge; carries the commits listed with it. |
+| `660d5009` | Preserve the upstream fullscreen window controls | Mac only; no shared decision for Windows. |
+| `08670f18` | Settings: document search focus reproduction on macOS 27 | Mac tests, scenarios or docs; no Windows change. |
+| `0342a4bd` | Keep backdrop shade writes in a Core Animation transaction | Mac only; no shared decision for Windows. |
+| `7f2cec6b` | Smoke test: a quit Chromium's shutdown watchdog ends starts the launches over, up to three times | Mac tests, scenarios or docs; no Windows change. |
+| `69df6b26` | Player: in the auto-hiding sidebar, the card's material is kept far larger than the card, so opening or folding never resizes it (#1276) | Mac only; no shared decision for Windows. |
+| `a23bd1b4` | Site Control Center: the action buttons grow 2 % under the pointer in 0.1 s, as Arc's do (#1215) | Mac only; no shared decision for Windows. |
+| `d5bb30b4` | Build: a Cra that already passed the agent-sandbox launch isn't launched again | Mac tests, scenarios or docs; no Windows change. |
+| `fc7ca486` | Reader's toolbar button: off by default behind Settings ▸ General ▸ "Show the Reader button", and between the Extensions button and Split View (#1253) | Reader toolbar button, Settings ▸ General ▸ Show the Reader button (#1253). Reader not on Windows. |
+| `5b0a29af` | Merge main into tab-group-auto-color | Merge; carries the commits listed with it. |
+| `3e0aae88` | Sidebar: the tab card's Split View and Ask on Page act in the card's own window | Mac only; no shared decision for Windows. |
+| `03df3479` | Floating sidebar: let the edge outline be turned off (#1277) | Floating sidebar edge outline can be turned off (#1277). Windows: no outline yet. |
+| `9060ca84` | Merge main into tab-group-nesting-icon | Merge; carries the commits listed with it. |
+| `e442c0a9` | Sidebar: renaming a tab from the keyboard takes its card away | Mac only; no shared decision for Windows. |
+| `dca626b2` | Merge main into tab-hover-card | Merge; carries the commits listed with it. |
+| `2ca32ad3` | Sidebar: on Open folders on cards, a group holds a group, shows a logo or an icon, and says Group (tab groups, part 1 of 3) (#1260) | Open folders on cards tab groups part 1 (`GroupNesting`, `GroupIcon`, #1260). Windows: no folder cards. |
+| `9baed9ef` | Max: Add color to new tab groups, off by default, gives a new group one of Dia's colors from its own pages, picked by Apple Intelligence (#1259) | Max: Add color to new tab groups (`GroupAutoColorService.swift`, #1259). ➖ on Windows. |
+| `da644731` | Command bar: Focus on a Space goes first when the text names it, also before a tab's address, and "lo s" finds LONG SPACE NEME (#911) (#1257) | Command bar: Focus on a Space first (#911, #1257). Shared; Windows follows. |
+| `881d7864` | Build: Package.swift hands -weak_framework Sparkle to the linker with -Xlinker, so build.sh links again on Xcode 26.6 (#1258) | Mac tests, scenarios or docs; no Windows change. |
+| `b35c84cd` | Merge pull request #1260 from tonibiocic/tab-group-nesting-icon | Merge; carries the commits listed with it. |
+| `4a16d17d` | Merge pull request #1259 from tonibiocic/tab-group-auto-color | Merge; carries the commits listed with it. |
+| `e4061eef` | Merge pull request #1257 from tonibiocic/command-bar-space-first | Merge; carries the commits listed with it. |
+| `a363f454` | Merge pull request #1258 from tonibiocic/package-weak-sparkle | Merge; carries the commits listed with it. |
+| `2bfaa97a` | MCP: each connection has its own eight windowless pages, so one agent's pages no longer refuse another's (#1272) | MCP (`MCPNetwork`, `MCPStyles`). Agents are ➖ on Windows. |
+| `17542a96` | MCP: add read-only page_styles tool for computed styles and CSS cascade inspection (#1271) | MCP (`MCPNetwork`, `MCPStyles`). Agents are ➖ on Windows. |
+| `bea30a1b` | MCP: add id detail lookup, resourceTypes filter, and opt-in bodies to page_network (#1274) | MCP (`MCPNetwork`, `MCPStyles`). Agents are ➖ on Windows. |
+| `a6b6fcc3` | Merge pull request #1272 from stockvalue/mcp-windowless-per-connection | Merge; carries the commits listed with it. |
+| `092ee851` | Merge pull request #1271 from gwsbhqt/feat/mcp-page-styles | Merge; carries the commits listed with it. |
+| `c0c07d95` | Merge pull request #1274 from gwsbhqt/feat/mcp-network-details | Merge; carries the commits listed with it. |
+| `23d025a8` | Hidden sidebar: it comes out when the edge's 0.1 s wait ends, not at the 30 Hz timer's next look (#1229) | Hidden sidebar comes out when the edge's 0.1 s wait ends (#1229). Windows polls at 30 ms; check. |
+| `4e75f122` | Picture in Picture: ⌘Tab back to Cra in full screen brings its Space back, and the video home (#1280) | PiP and full-screen Space (#1280). Mac only. |
+| `6cc9432a` | Sidebar: on Open folders on cards a group in Today that first holds tabs from two or more sites asks once for one emoji, from its tab titles | `GroupEmoji` (Max). ➖ on Windows. |
+| `d79a6395` | Sidebar: on Open folders on cards New Group with Tab in a tab's menu puts a group in the tab's place, its name ready to type, and the group stays with one tab | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `a0cbccc7` | Settings ▸ Max: "Add emoji to new tab groups", beside Tidy Group Names, off by default, gives a group in Today on Open folders on cards one emoji from Apple Intelligence | Settings ▸ Max ▸ Add emoji to new tab groups (`GroupEmojiModel.swift`, `GroupEmojiService.swift`). ➖ on Windows. |
+| `bdc2efbf` | Docs: arc-parity describes Max ▸ Add emoji to new tab groups | Mac tests, scenarios or docs; no Windows change. |
+| `02f9c54c` | Sidebar: Add emoji to new tab groups asks only for a group in Today, now that a folder in Pinned shows a logo on cards | Group emoji scope. ➖ on Windows. |
+| `fa15dcf7` | Sidebar: on Open folders on cards Move to Group ▸ in a tab's menu puts the tab at the end of the group picked, in place of Move to Folder ▸ | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `1aff3756` | Sidebar: on Open folders on cards a group below the line shows ✕ under the pointer and its menu ends in Close; a pinned group's ends in Delete | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `1c4b81a7` | Sidebar: on Open folders on cards a group goes when Today's archive takes its last tab, and that tab comes back at the top of Today | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `7fb917bd` | Sidebar: on Open folders on cards ⌘W on a group's last tab removes the group too, as in Dia | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `92c52dcc` | Sidebar: on Open folders on cards picked tabs become a group in Today named Group N, in the first pick's place | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `1ff99296` | Sidebar: on Open folders on cards New Folder in the + menu, the Tabs menu, a space's menu and the command bar is New Group, an empty Group N at the top of Today | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `490658f8` | Sidebar: on Open folders on cards ⌘Z right after New Group with N Tabs or New Group with Tab removes the group and puts its tabs back where they were | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `04be6fb0` | Docs: arc-parity describes the groups a person makes on Open folders on cards | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `b5466db2` | Sidebar: on Open folders on cards a group's menu has Dia's rows in Dia's order: Pin, New Tab in Group, Separate Tabs, Duplicate, Copy All Links and Share Group… | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `8f31c71e` | Sidebar: on Open folders on cards ⌥⌘T opens a new tab at the end of the open tab's group | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `ee36d5f3` | Scenarios: tab-group-command-w types ⌘W in the open page, which has the keyboard, not in the window | Mac tests, scenarios or docs; no Windows change. |
+| `745b3139` | Sidebar: on Open folders on cards ✕, Close and ⌘W on a group a person made write #1207's record, so one ⇧⌘T brings the whole group back | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `4552de2a` | Tests: a ⌘-click group named by Tidy Group Names still goes at one tab on Open folders on cards; a name typed keeps it | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `eda1ab62` | Scenarios: tab-group-custom-color reads a group's menu as cards build it now: Rename… above Change Icon…, and Dia's rows in a Tidy Tabs group's | Mac tests, scenarios or docs; no Windows change. |
+| `c5db5b3f` | Scenarios: tab-group-new-group opens fixture pages that load, so the tab ⇧⌘T brings back keeps its name, and its tab menus have main's Unload Tab | Mac tests, scenarios or docs; no Windows change. |
+| `6c75bd3e` | Sidebar: on Open folders on cards a group's menu has New Group after New Tab in Group again, and its Change Icon… opens a tab's Emoji \| Icon picker | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `4233b19d` | Scenarios: tab-group-icon reads Group under a group's Show in Sidebar and Pin to rows in the command bar on cards, and Folder off | Scenario for Open folders on cards group rows. Windows: no folder cards. |
+| `8b2b2beb` | Scenarios: tab-group-icon reads the ✕ that Trip and the closed Empty show on cards, as groups below the line | Mac tests, scenarios or docs; no Windows change. |
+| `46872e24` | Sidebar: on Open folders on cards Clear, the automatic archive and Archive Tabs Below and Above take the tabs and the groups they empty in one change (#614) | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `1dd6d539` | Merge pull request #1255 from barad1tos/fix/settings-search-focus | Merge; carries the commits listed with it. |
+| `00afbc88` | Docs: arc-parity says a group's menu on cards is Dia's, and ⌥⌘T opens a new tab at the end of the open tab's group | Mac tests, scenarios or docs; no Windows change. |
+| `c8c61d72` | Max: Add color to new tab groups takes no color from the site a loading or background tab left (Greptile on #1259) | Group color (Max). ➖. |
+| `2baebdfd` | Sidebar: More folder icons, off by default: a folder takes an emoji, its icon can replace the folder, and Apple Intelligence suggests symbols | More folder icons (`FolderIconLook`, `FolderIconSuggestion`, `FolderIconSuggestionService.swift`, off by default). Windows: emoji on folders not yet; Apple Intelligence row ➖. |
+| `d487255c` | Picture in Picture: the log says whether a call's window opened and when it closed, in the second after Cra asks (#1044) | PiP call window log (`CallWindowWatch`, #1044). Mac only. |
+| `069643b5` | Complete known sites from the first character in the command bar | Command bar completes known sites from the first character. Shared; Windows follows. |
+| `fa7ff75b` | Command bar: one letter completes only to a site two letters would, so typing on keeps it (#1244) | Command bar one-letter completion (#1244). Shared; Windows follows. |
+| `c5c0df06` | Sidebar: Add emoji to new tab groups counts sites and walks tabs with GroupAutoColor's helpers, not copies of them | Group emoji helpers. ➖ on Windows. |
+| `ab8f2451` | Docs: arc-parity says only Archive Tab in a tab's menu shows ⌘W's key, not Archive Tabs in the menu of picked tabs | Mac tests, scenarios or docs; no Windows change. |
+| `0ffbbf61` | Settings: More folder icons has a picture, as every row around it in the Sidebar card does | Mac only; no shared decision for Windows. |
+| `d490247d` | Sidebar: the Icon tab's row of Apple Intelligence's picks is titled Apple Intelligence, not Suggested | Icon tab Apple Intelligence row. ➖ on Windows. |
+| `3f721021` | Docs: a Tidy Tabs group moves to no other Space on Open folders on cards, and its Pin makes a plain group of it in Pinned | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `f821817a` | Theme editor: with no colour on the pad, a drag no longer moves the slider or the dial (#1214) | Mac only; no shared decision for Windows. |
+| `6e6b2bd3` | Build: every build type-checks 4 s less of Cra's module | Mac only; no shared decision for Windows. |
+| `e341faf3` | Build: SwiftPM's bin folder is asked once, and the checks on a build run at once | Mac tests, scenarios or docs; no Windows change. |
+| `b6cef528` | Tests: test.sh runs in about a minute, not six | Mac tests, scenarios or docs; no Windows change. |
+| `4b5c671b` | Sync: a look claims the bundle's four files in one call to the file coordinator | Mac only; no shared decision for Windows. |
+| `2adf9a14` | Build: a failed agent-sandbox check answers at once | Mac tests, scenarios or docs; no Windows change. |
+| `d623dd70` | Tests: test_suites checks that short suites pass a long one by the order they end, not the time a busy Mac takes | Mac tests, scenarios or docs; no Windows change. |
+| `e7ab9be1` | Tabs: "Load pinned tabs when Cra opens" (not in Arc, off by default): once the windows are up, every Favorite and pinned tab loads behind the open tab (#1283) | Load pinned tabs when Cra opens (`PinnedLaunchLoad`, off by default). Not on Windows yet (Unload Tab row). |
+| `8c9d7e02` | Max: Add color to new tab groups counts a tab's toolbar color only once a reading of its page came back (Greptile on #1286) | Group color (Max). ➖. |
+| `3d251932` | Downloads: Hide from Arc on the bin's download takes the bin off the Library button at once (#1172) | Downloads bin: Hide from Arc takes the bin off (#1172, `DownloadHistory.hidRow`). Fork port: `hidRow` in CraCore's `DownloadHistory`. |
+| `f2ea49cc` | Merge main into folder-icon-emoji-ai | Merge; carries the commits listed with it. |
+| `612f8ca6` | Floating sidebar: let the edge outline be turned off (#1277) | Floating sidebar edge outline switch (#1277). |
+| `1f827434` | Merge pull request #1278 from ikoshura: floating sidebar outline switch (landed as 612f8ca64) | Merge; carries the commits listed with it. |
+| `7015cc4a` | Refresh paged Space colors when appearance changes | Mac only; no shared decision for Windows. |
+| `55794d37` | Sidebar: "Show the hidden sidebar without waiting" (not in Arc, off by default): the hidden sidebar comes out as the pointer reaches the edge (#1229) | Show the hidden sidebar without waiting (#1229, off by default). Not on Windows yet. |
+| `378ed693` | Sidebar: on Open folders on cards a group's Duplicate keeps the icon picked with Change Icon… (Greptile on #1288) | Group duplicate keeps icon. Windows: no folder cards. |
+| `8a10099e` | Sidebar: on Open folders on cards a group's Duplicate keeps a grid split's column and row sizes, as Duplicate on the split does (Greptile on #1288) | Group duplicate keeps grid sizes. Windows: no folder cards. |
+| `8d151b41` | Merge main into folder-icon-emoji-ai | Merge; carries the commits listed with it. |
+| `3a02099c` | Merge main into folder-icon-emoji-ai | Merge; carries the commits listed with it. |
+| `bdfcede8` | Sidebar: on Open folders on cards a group's ✕ and Close ask a page with unsaved work first, as ⌘W does (#944), and the group goes once every page lets go (Greptile on #1288) | Open folders on cards (`TabGroupEdits`, `GroupNesting`, `GroupIcon`): Windows has no folder cards yet. |
+| `50a28430` | Extensions: Proton Pass's extension finds the desktop app, so biometric unlock can appear (#1285) | Proton Pass native messaging (#1285). Windows native-messaging hosts are separate. |
+| `cfdb3f5b` | Windows: ⌘N from a full-screen window asks it into full screen once, so it can't toggle back mid-move (#1289) | ⌘N from full screen (`FullScreenEntry`, #1289). Mac only. |
+| `bc0ae71d` | Agents: Mark in the sidebar ▸ Glow around the row replaces Ring around the icon (Discussion #1227) | Agents glow. ➖ on Windows. |
+| `4f3cf070` | Max: "Add color to new tab groups" takes no color from the site that a loading or background tab left (follow-up to #1259) | Group color (Max). ➖. |
+| `ae49426b` | Merge pull request #1286 from tonibiocic: group colors ignore a site a tab left (landed as 4f3cf070c) | Merge; carries the commits listed with it. |
+| `e5763b91` | Sidebar: a folder that More folder icons forgets past 20 stops its Apple Intelligence request (Greptile on #1290) | Mac only; no shared decision for Windows. |
+| `315095d0` | Sidebar: with the Apple Intelligence row, a folder's Icon tab opens at its top, where the row is (Greptile on #1290) | Folder Icon tab AI row. ➖. |
+| `da6a5e6a` | Max: "Add emoji to new tab groups", from Apple Intelligence (#1287) | Max: Add emoji to new tab groups (#1287). ➖. |
+| `8eb4ffec` | Merge pull request #1287 from tonibiocic: Add emoji to new tab groups (landed as da6a5e6a9) | Merge; carries the commits listed with it. |
+| `2bef522d` | Sidebar: a recorded sidebar.json with More folder icons' folderEmoji and folderIconReplaces (Greptile on #1290) | Fixture: sidebar.json with folderEmoji/folderIconReplaces. Windows loads and saves them. |
+| `83c8698a` | Tests: themePreview (#170) waits for the save instead of sleeping 2.5 s per look (7.5 s off the store suite) | Mac tests, scenarios or docs; no Windows change. |
+| `993c542f` | Search: Kagi's private session link on the profile's Kagi engine, so its incognito windows search signed in (not in Arc, #1284) | Kagi private session link (`KagiSessionLink`, #1284). Fork port: CraCore `SuggestionEngine.finishEngine`, which the Mac sets to `SearchEngines.withKagiSession`. Windows has no Kagi session yet. |
+| `22385e6c` | Engine: an extension's normal window with a real page becomes a page host of its own, so the window stays while its page is a Cra tab (#1269) | Mac engine only. |
+| `916b3692` | Merge main into tab-hover-card | Merge; carries the commits listed with it. |
+| `92a5cb03` | Sidebar: on Open folders on cards, make your own groups in Today, with Dia's group menu (#1288) | Open folders on cards: own groups in Today, Dia's group menu (`TabGroupEdits`, `newGroupWithTab`, `newTabInGroup`, #1288). Windows: no folder cards; the commands are offered only with cards on (`KeyBindingRegistry.offers`, fork port). |
+| `9e925cc5` | Merge pull request #1288 from tonibiocic: make your own groups in Today (landed as 92a5cb03b) | Merge; carries the commits listed with it. |
+| `deba89f9` | Sidebar: tests and docs for #1288's Greptile fixes, from the PR's last three commits | Tests for #1288. |
+| `ab1541e2` | Merge pull request #1288 from tonibiocic: its last three commits (landed as 92a5cb03b + 18d6b4187) | Merge; carries the commits listed with it. |
+| `28c72f8d` | Tests: a shared Favorite is one page in every space of its profile (#1292) | Mac tests, scenarios or docs; no Windows change. |
+| `21524502` | Build: debug builds write a slim Cra module, about half the time for a one-file change | Mac tests, scenarios or docs; no Windows change. |
+| `addd216e` | Tests: test_suites' free-slot test waits for the short suites to end, not 3 s (8 suites at once took longer than that to start them) | Mac tests, scenarios or docs; no Windows change. |
+| `c043865b` | Sidebar: "Tab card on hover" (not in Arc, after Dia, off by default): a tab's card with its name, its site and Pin, Favorites and Split View (#1262) | Tab card on hover (#1262). Not on Windows yet. |
+| `abff7383` | Merge pull request #1262 from tonibiocic: tab card on hover (landed as c043865b9) | Merge; carries the commits listed with it. |
+| `cd3ab12e` | Sidebar: "More folder icons" (not in Arc, after Dia, off by default): emoji, Replace Folder, Apple Intelligence (#1290) | More folder icons (#1290). Not on Windows yet. |
+| `42060dc3` | Merge pull request #1290 from tonibiocic: More folder icons (landed as cd3ab12e2) | Merge; carries the commits listed with it. |
+| `1c11aaac` | iPhone Summarize: a summary the model refuses is asked for again as plain text, and only a short page is called too short (#1294) | iPhone only; no Windows change. |
+| `1f5ed15a` | Lint: debug-url-part-not-called, for cra://debug's case split into AppDelegate+DebugURL<n>.swift parts | Mac tests, scenarios or docs; no Windows change. |
+| `37763722` | AppDelegate: cra://debug's 4,200-line case moves to AppDelegate+DebugURL1…6.swift, run in order | Mac only; no shared decision for Windows. |
+| `6583c44d` | Theme editor: the grain dial's centre picks Arc's texture, fine grain → sand → denim, and an Arc import keeps its own (tweed too) (#1293) | Theme editor grain texture: fine grain, sand, denim (`ThemeOverlay`, #1293). Windows grain dial ([#161]) draws no texture yet. |
+| `c78ee473` | Tests: theWaitEndsOnTime (#1229) checks the look it measures, and times the median of 16 runs | Mac only; no shared decision for Windows. |
+| `755ff1db` | Privacy: "Send anonymous data to Cra", one switch that stops everything Cra sends (Discussion #1282) | Privacy: Send anonymous data to Cra (Discussion #1282). Windows sends no telemetry; the setting loads and saves. |
+| `a9d1fb48` | MainWindowController: its sections move to MainWindowController+PageWindows, +Tabs, +Library, +Extensions, +CommandBar, +AgentPills, +Observation, +WindowDelegate and CraWindow.swift | Mac only; no shared decision for Windows. |
+| `df3f1d20` | Tests: the MCP bridge check's quick answer is measured against sleeps that take 30 s, not against 8 s of a loaded Mac | Mac tests, scenarios or docs; no Windows change. |
+| `d9fab545` | Tests: the Store suite runs its three slowest tests in processes of their own, beside the rest | Mac tests, scenarios or docs; no Windows change. |
+| `13fae6e3` | LittleWindowController: its sections move to LittleWindowController+Toolbar, +Peek, +Profile, +Delegates, +DevTools, +PageHealth, its views to LittleShellView.swift and LittleToolbarView.swift | Mac only; no shared decision for Windows. |
+| `1178a6f1` | Merge upstream main and preserve Cra sidebar test probes | Merge; carries the commits listed with it. |
+| `f5a74db1` | Merge latest main and preserve the sidebar fixes | Merge; carries the commits listed with it. |
+| `bd300575` | Windows: a link dropped on a window with no page opens in a new tab there, as in Arc (#1296) | A link dropped on an empty window opens a new tab (#1296). Windows drop path to check. |
+| `967195d4` | Launch: after starting on a new tab, the first tab a window shows in the next minute says in the log what showed it (#1298) | Mac only; no shared decision for Windows. |
+| `71d2c2ee` | @Observable classes keep only stored properties and inits in their bodies; methods and computed properties move to an extension in the same file | Mac only; no shared decision for Windows. |
+| `ce619fca` | Tests: settingsSync's second Mac starts with no sidebar of its own, whenever the first Mac's save lands | Mac tests, scenarios or docs; no Windows change. |
+| `b40e3539` | Merge main and keep the hidden-sidebar Library state | Merge; carries the commits listed with it. |
+| `87f674e6` | Build: AgentGlow.state's fit check typed step by step (4 s of type checking, 38 G → 5 G for its file); the icon scripts draw with a compiled program and in parallel | Mac only; no shared decision for Windows. |
+| `7a196d9b` | Search: Kagi's private session link stays when another Kagi provider, as the Kagi Search extension's own, takes the default's place (#1297) | Kagi session link with another Kagi provider (#1297). See 993c542f. |
+| `dffd3467` | Engine: an extension's window page draws in its Cra tab; the window lets go of the page it was showing before Cra takes it (#1269) | Mac engine only. |
+| `11719702` | Tests: two Store checks that failed on CI's busy runner: the 20000 px PNG is measured by memory, and the Dia import's open tabs are looked up in the space it made | Mac tests, scenarios or docs; no Windows change. |
+| `ba162f0f` | Sidebar: a space's tint stays continuous through space swipes, and a Library opened from a hidden sidebar docks the tab sidebar in place (#1254) | Space tint through swipes; Library from a hidden sidebar (#1254). Windows space slide ([#146]) to check. |
+| `94c34453` | #1254 fixups: Toggle Sidebar sees a Library opened from a hidden sidebar as a hidden sidebar again, and arc-parity says so | Mac only; no shared decision for Windows. |
+| `5c765c1e` | Merge pull request #1254 from golfettina: space tint and Library sidebar docking (landed as ba162f0f5) | Merge; carries the commits listed with it. |
+| `6e49360c` | Sidebar: the open row is white again on a light theme; its shadow falls only outside the row (#831) | Open row white again on light themes, shadow outside the row (#831, `SidebarRowShadow`). Windows to adopt. |
+| `0676ab5c` | Theme editor: stands at the height of the click that opened it, its card's middle at the click and inside the window, as Arc's (#1196) | Theme editor opens at the click's height (#1196). Windows theme editor to follow. |
 
 ## Keeping this current
 

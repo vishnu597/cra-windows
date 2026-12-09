@@ -44,11 +44,13 @@ extension KeyBindingRegistry {
         self.init(defaults: KeyBindingDefaults.mac, file: JSONStore("keybindings.json"))
     }
 
-    /// The action a key press runs: the first one whose shortcut it types, else the first one
-    /// whose key sits where the press's does (KeyChord.first).
+    /// The action a key press runs: the first one offered whose shortcut it types, else the first one
+    /// whose key sits where the press's does (KeyChord.first). A command not offered leaves its keys
+    /// to the page and to the other commands.
     func action(for event: NSEvent) -> KeyAction? {
         guard let press = Shortcut.press(event) else { return nil }
-        return KeyChord.first(in: actions, chords: \.shortcuts, press: press, typable: KeyboardLayoutCharacters.types)
+        return KeyChord.first(in: actions, chords: { self.offers($0.id) ? $0.shortcuts : [] }, press: press,
+                              typable: KeyboardLayoutCharacters.types)
     }
 }
 

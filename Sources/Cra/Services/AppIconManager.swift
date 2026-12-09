@@ -12,28 +12,10 @@ import UniformTypeIdentifiers
 @MainActor
 @Observable
 final class AppIconManager {
-    static let shared = AppIconManager()
-
-    typealias Option = AppIconChoice.Option
-
-    static let defaultID = AppIconChoice.defaultID
-    static let customID = AppIconChoice.customID
-    static let presets = AppIconChoice.presets
-
-    // Shared with Sources/CraDockTile.
-    private enum Keys {
-        static let selected = AppIconChoice.storageKey
-        static let customPath = "appIconCustomPath"
-    }
-    private static var changedNotification: Notification.Name {
-        Notification.Name((Bundle.main.bundleIdentifier ?? "dk.kildahl.cra") + ".appIconChanged")
-    }
-
     private(set) var selectedID: String
+
     /// The user's own icon, kept even while a preset is selected.
     private(set) var customImage: NSImage?
-
-    private static var customURL: URL { AppPaths.file("AppIcon.png") }
 
     private init() {
         let custom = NSImage(contentsOf: Self.customURL)
@@ -48,10 +30,34 @@ final class AppIconManager {
     /// This launch found a Finder icon an earlier Cra put on Cra.app (#724), so the Dock's cache of the bundle's
     /// icon may still be that pick: Segments is given to the Dock until Cra quits (AppIconBundle.dockImage).
     @ObservationIgnored private var bundleIconStale = false
+
     /// The app has given the Dock a picture (applicationIconImage) that it hasn't taken back.
     @ObservationIgnored private var gaveDockImage = false
+
     /// How often applicationIconImage was set this launch, for cra://debug?dockTile (sets=, #739).
     @ObservationIgnored private var applicationIconSets = 0
+}
+
+extension AppIconManager {
+    static let shared = AppIconManager()
+
+    typealias Option = AppIconChoice.Option
+
+    static let defaultID = AppIconChoice.defaultID
+    static let customID = AppIconChoice.customID
+    static let presets = AppIconChoice.presets
+
+    // Shared with Sources/CraDockTile.
+    private enum Keys {
+        static let selected = AppIconChoice.storageKey
+        static let customPath = "appIconCustomPath"
+    }
+
+    private static var changedNotification: Notification.Name {
+        Notification.Name((Bundle.main.bundleIdentifier ?? "dk.kildahl.cra") + ".appIconChanged")
+    }
+
+    private static var customURL: URL { AppPaths.file("AppIcon.png") }
 
     /// At start-up, before the Dock first draws the running app's tile. A Finder icon 0.1.54 or 0.1.55 put on
     /// Cra.app comes off (#724).
