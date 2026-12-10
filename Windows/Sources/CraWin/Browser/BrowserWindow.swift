@@ -1200,6 +1200,10 @@ final class BrowserWindow {
         hideSiteControlCenter()
     }
 
+    /// New Tab in Group's group, until the bar opens for it, and while that bar is up.
+    private var pendingBarGroup: UUID?
+    private var commandBarGroup: UUID?
+
     private func presentCommandBar(_ mode: CommandBarMode) {
         guard !closing, let commandWindow else { return }
         // An empty pane gets Arc's "Search or Enter URL…" bar; the result fills the pane.
@@ -1207,6 +1211,8 @@ final class BrowserWindow {
         let prefill = mode == .editURL && !fillingEmptyPane ? store.selectedTab(window: windowID)?.tab?.url : nil
         let effective: CommandBarMode = mode == .editURL && (store.selectedTab(window: windowID) == nil || fillingEmptyPane) ? .newTab : mode
         commandBarDeactivated = false
+        commandBarGroup = effective == .newTab && !fillingEmptyPane ? pendingBarGroup : nil
+        pendingBarGroup = nil
         commandBar.open(mode: effective, prefill: prefill, theme: store.focusedSpace(window: windowID).theme)
         placeCommandBar()
         commandWindow.show { [weak self] in self?.commandBar.focusField() }
@@ -1232,6 +1238,11 @@ final class BrowserWindow {
         func open(_ url: String) {
             store.recordQuerySelection(query: query, url: url)
             let fillsEmptyPane = store.selectedTab(window: windowID)?.isEmptyTab == true
+            // A group's New Tab in Group asked for a tab at the group's end, while the group is still there.
+            if mode == .newTab, !fillsEmptyPane, let group = commandBarGroup, let it = store.item(group), it.isFolder {
+                store.createTab(url: url, in: store.spaceID(ofItem: group), parent: group, index: it.children.count, window: windowID)
+                return
+            }
             if mode == .editURL || fillsEmptyPane, store.selectedTabID(window: windowID) != nil {
                 loadInSelectedTab(url)
             } else if !isStandalone, let space = store.settings.space(forTypedURL: url), space != store.focusedSpaceID(window: windowID),
@@ -3912,6 +3923,12 @@ extension BrowserWindow: SidebarActions {
 
     /// "+ New Tab", Ctrl+T: the command bar, making a new tab.
     func beginNewTab() {
+        openCommandBar(.newTab)
+    }
+
+    /// New Tab in Group (Open folders on cards): the bar for a new tab, which opens at the group's end.
+    func newTabInGroup(_ id: UUID) {
+        pendingBarGroup = id
         openCommandBar(.newTab)
     }
 
