@@ -98,6 +98,37 @@ public extension LoadingIndicator {
             }
         }
 
+        /// The bar at `now` in a window that doesn't move it (`LoadingIndicator.animates` false,
+        /// Power saving mode, #1068), as the Mac's LoadingIndicatorView.holdStill draws it: the
+        /// waiting pill, or the track lit end to end, at full opacity. The widening and the
+        /// finishing flash still play, as they end.
+        public func frame(at now: Double, moving: Bool) -> Frame? {
+            guard !moving else { return frame(at: now) }
+            let elapsed = max(0, now - since) + 1e-9
+            switch step {
+            case .pulse:
+                return Frame(width: LoadingIndicator.pillWidth, opacity: 1, lit: true)
+            case .sweep:
+                return Frame(width: LoadingIndicator.trackWidth, opacity: 1, lit: true)
+            case .expand where elapsed >= LoadingIndicator.expandDuration:
+                return Frame(width: LoadingIndicator.trackWidth, opacity: 1, lit: true)
+            default:
+                return frame(at: now)
+            }
+        }
+
+        /// Whether the bar at `now` changes from one frame to the next, so the caller keeps its
+        /// timer: while it moves, or, held still, only through a widening or a finish.
+        public func needsFrames(at now: Double, moving: Bool) -> Bool {
+            guard !moving else { return isRunning(at: now) }
+            let elapsed = max(0, now - since) + 1e-9
+            switch step {
+            case .idle, .pulse, .sweep: return false
+            case .expand: return elapsed < LoadingIndicator.expandDuration
+            case .finish: return frame(at: now) != nil
+            }
+        }
+
         private static func sweepFrame(elapsed: Double, offset: Double, fadeIn: Bool) -> Frame {
             let ends = LoadingIndicator.sweep(at: elapsed + offset * LoadingIndicator.sweepPeriod)
             let opacity = fadeIn ? min(1, elapsed / fadeInDuration) : 1

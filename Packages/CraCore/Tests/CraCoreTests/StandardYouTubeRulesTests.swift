@@ -54,4 +54,36 @@ import Testing
         #expect(table.calls(for: "www.example.com").isEmpty)
         #expect(table.calls(for: "viz.com").isEmpty)
     }
+
+    /// Windows runs the same rules as scripts: the scriptlets before a page's own, the hiding as it commits, only on
+    /// YouTube's hosts.
+    @Test func windowsRunsThemAsPageScripts() {
+        let text = """
+        www.youtube.com##+js(rpnt, script, /^if \\(window\\.ytcsi/, (()=>{})();$1, sedCount, 1)
+        youtube.com##+js(json-prune, playerResponse.adPlacements playerResponse.playerAds adPlacements playerAds adSlots)
+        www.youtube.com##ytd-rich-item-renderer:has(> #content > ytd-ad-slot-renderer)
+        youtube.com###masthead-ad
+        youtube.com##ytd-search-pyv-renderer:has-text(Sponsored)
+        example.com##.ad
+        """
+        let list = DesktopHidingRules.read(text, address: DesktopFilterList.ublockQuickFixesAddress, fetched: .distantPast)
+        let scripts = StandardYouTubePageScripts(lists: [list])
+        #expect(scripts.scriptletTable.hasPrefix("{") && scripts.scriptletTable.contains("json-prune"))
+        #expect(scripts.documentStartScript(scriptlets: "RUN") == ";(RUN)(" + scripts.scriptletTable + ", globalThis);")
+        #expect(scripts.documentStartScript(scriptlets: "").isEmpty)
+        // Each host gets its own and its parents' hiding: the www rule stays off m.youtube.com.
+        #expect(scripts.css["m.youtube.com"]?.contains("#masthead-ad{display:none!important}") == true)
+        let wwwOnly = { (host: String) in
+            (scripts.css[host]?.contains("ytd-ad-slot-renderer") ?? false)
+                || (scripts.procedural[host]?.contains { $0.contains("ytd-ad-slot-renderer") } ?? false)
+        }
+        #expect(wwwOnly("www.youtube.com") && !wwwOnly("m.youtube.com"))
+        #expect(scripts.procedural["www.youtube.com"]?.contains { $0.contains(":has-text(Sponsored)") } == true)
+        #expect(!scripts.css.values.contains { $0.contains(".ad{") })
+        let commit = scripts.commitScript(procedural: "RUNNER")
+        #expect(commit.hasPrefix("(()=>{const h=") && commit.contains("(RUNNER)(p,globalThis)") && commit.contains("www.youtube.com"))
+        // No lists yet: nothing runs.
+        let none = StandardYouTubePageScripts(lists: [])
+        #expect(none.isEmpty && none.documentStartScript(scriptlets: "RUN").isEmpty && none.commitScript(procedural: "RUNNER").isEmpty)
+    }
 }

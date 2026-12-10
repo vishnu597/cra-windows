@@ -97,4 +97,32 @@ struct LoadingIndicatorClockTests {
         #expect(near(LoadingIndicator.Ease.easeInOut(0.5), 0.5))
         #expect(LoadingIndicator.Ease.easeIn(0.25) < 0.25 && LoadingIndicator.Ease.easeOut(0.25) > 0.25)
     }
+
+    /// Power saving mode (#1068): a window behind holds the pill or the lit track still, and the
+    /// caller's timer stops; the widening and the finish still play out.
+    @Test func heldStillInAWindowBehind() throws {
+        var clock = LoadingIndicator.Clock()
+        clock.set(.waiting, animated: true, at: 0)
+        #expect(clock.frame(at: 0.3, moving: false) == LoadingIndicator.Frame(width: LoadingIndicator.pillWidth, opacity: 1, lit: true))
+        #expect(!clock.needsFrames(at: 0.3, moving: false))
+        #expect(clock.needsFrames(at: 0.3, moving: true))
+        #expect(clock.frame(at: 0.3, moving: true) == clock.frame(at: 0.3))
+
+        clock.set(.loading, animated: true, at: 1)
+        #expect(clock.needsFrames(at: 1.1, moving: false))
+        #expect(clock.frame(at: 1.1, moving: false) == clock.frame(at: 1.1))
+        let still = LoadingIndicator.Frame(width: LoadingIndicator.trackWidth, opacity: 1, lit: true)
+        #expect(clock.frame(at: 2, moving: false) == still)
+        #expect(!clock.needsFrames(at: 2, moving: false))
+
+        clock.set(.hidden, animated: true, at: 3)
+        #expect(clock.needsFrames(at: 3.1, moving: false))
+        #expect(clock.frame(at: 3 + LoadingIndicator.finishDuration + 0.01, moving: false) == nil)
+        #expect(!clock.needsFrames(at: 3 + LoadingIndicator.finishDuration + 0.01, moving: false))
+
+        var sweep = LoadingIndicator.Clock()
+        sweep.set(.loading, animated: false, at: 0)
+        #expect(sweep.frame(at: 5, moving: false) == still)
+        #expect(!sweep.needsFrames(at: 5, moving: false))
+    }
 }
