@@ -3017,9 +3017,7 @@ final class BrowserWindow {
         do {
             let plan = try source.plan(in: folders, sqlite: SQLiteSnapshot.reader())
             let result = applyImportPlan(plan, includeArchive: true, includeSettings: source.kind == .arc)
-            if let userData = source.userData(in: folders) {
-                store.importTypedHistory(userData: userData, sources: result.historySources, dispatcher: dispatcher)
-            }
+            store.importTypedHistory(from: source, in: folders, sources: result.historySources, dispatcher: dispatcher)
             summary = result.summary(from: source.name)
             profiles = result.profiles
         } catch {

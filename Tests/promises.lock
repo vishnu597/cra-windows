@@ -3023,6 +3023,7 @@
 #1339  Tests/TidyGroupNamesServiceTests.swift::aPanesLateTitleNamesTheGroup  5e12a15c80db
 #1339  Tests/TidyGroupNamesServiceTests.swift::aSplitsPanesCountForTheName  bfd14fc5c89f
 #1340  iOS/CraUITests/ClearDataTests.swift::testTheClearDataSheetIsReadableInDarkMode  f665ebfe5e14
+#1341  Packages/CraCore/Tests/CraCoreTests/FirefoxImportTests.swift::windowsFirefoxBringsTypedAddresses  1680bd3cefb6
 #1341  Packages/CraCore/Tests/CraCoreTests/ImportedTypedHistoryTests.swift::zenAndFirefoxBringWhatWasTypedInTheirAddressBar  1b202c4b9434
 #1341  Tests/StoreTests.swift::zenAndFirefoxBringTypedAddresses  fe2e39dedde0
 #1343  Packages/CraCore/Tests/CraCoreTests/PageHostMoveTests.swift::aHostLeftOnScreenByAnotherWindowGoesOutBeforeJoining  2f234d6cff79
