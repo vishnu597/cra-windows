@@ -182,6 +182,10 @@ final class BrowserWindow {
     private var essentialShortcutsCard: EssentialShortcutsCard?
     /// Use Both's check that the page kept a press (watchUseBoth).
     private var useBothWatch: ScheduledWork?
+    /// Esc in the window's own full screen (F11): Arc's toast and two presses (WindowFullscreenEscape, #1398).
+    private var windowFullscreenEscape = WindowFullscreenEscape()
+    /// Pages holding their own (HTML) full screen, a video's: Esc there is the page's.
+    private var fullscreenPages: Set<ObjectIdentifier> = []
     /// Permission requests for the user: one card at a time, and only for a page on screen; a
     /// tab behind waits until it's shown, as Chrome does (CraCore's `PermissionLine`, #286).
     private var permissions = PermissionLine<PagePermission>()
@@ -858,7 +862,9 @@ final class BrowserWindow {
             guard let self, let args, !args.handled else { return }
             let key = KeyPress(keyCode: Int32(truncatingIfNeeded: args.key.rawValue), control: Self.isDown(0x11),
                                shift: Self.isDown(0x10), alt: Self.isDown(0x12))
-            if self.tabSwitcher?.isOpen == true ? self.switcherKey(key) : self.handleShortcut(key) { args.handled = true }
+            // A field being typed in (a rename, the Library's search) keeps its Esc in full screen.
+            let editing = args.originalSource is TextBox
+            if self.tabSwitcher?.isOpen == true ? self.switcherKey(key) : self.handleShortcut(key, editingText: editing) { args.handled = true }
         }
         return sidebarPanel
     }
@@ -2167,8 +2173,11 @@ final class BrowserWindow {
     /// Shortcuts, keybindings.json).
     /// A Ctrl+Alt chord that types a character on the keyboard layout (AltGr+N is ń on Polish
     /// keyboards) is left to type.
-    private func handleShortcut(_ key: KeyPress) -> Bool {
+    /// F11 and Esc in the window's full screen come first (WindowFullscreenKey): a key Cra's own XAML had reached the
+    /// window (`.window`), unless `editingText`.
+    private func handleShortcut(_ key: KeyPress, editingText: Bool = false) -> Bool {
         if case .move = commandBar.routeSelectionKey(key, visible: commandBarHasFront) { return true }
+        if fullscreenKey(key) || fullscreenEscape(key, origin: .window, editingText: editingText) { return true }
         guard !WinKeyboard.typesCharacter(key),
               let chord = KeyChord(windowsVirtualKey: key.keyCode, control: key.control, shift: key.shift, alt: key.alt),
               let action = WinKeyBindings.shared.action(matching: chord) else { return false }
@@ -3264,6 +3273,64 @@ final class BrowserWindow {
         }
     }
 
+    /// F11, as in Chrome and Edge for Windows (WindowFullscreenKey): the window into or out of its full screen; with a
+    /// page's own full screen up, out of that one, as Chrome's does. `true`: it was F11.
+    private func fullscreenKey(_ key: KeyPress, page: WebPage? = nil) -> Bool {
+        guard WindowFullscreenKey.toggles(key: key.keyCode, control: key.control, shift: key.shift, alt: key.alt,
+                                          isRepeat: key.isRepeat) else { return false }
+        if let page = page ?? shownPage, fullscreenPages.contains(ObjectIdentifier(page)) {
+            page.exitFullscreen()
+        } else {
+            _ = try? dispatcher.tryEnqueue { [weak self] in self?.toggleWindowFullscreen() }
+        }
+        return true
+    }
+
+    /// The window's own full screen, in or out. On the way in Arc says how to leave it, "To exit full screen, press ⎋."
+    /// (`WindowFullscreenEscape.entryToast`, #1398); on the way out its hints go with it.
+    func toggleWindowFullscreen() {
+        guard !closing, let window else { return }
+        let entering = !window.isFullscreen
+        window.setFullscreen(entering)
+        guard window.isFullscreen == entering else { return }
+        windowFullscreenEscape.reset()
+        if entering {
+            if let notice = WindowFullscreenEscape.entryToast(enteredForPage: false, restored: false) { showToast(notice.text) }
+        } else if let text = toast.shownText,
+                  text == WindowFullscreenKey.againLine || text == ExclusiveAccessNotice.Toast.exitFullscreen.text {
+            toast.hide()
+        }
+    }
+
+    /// Esc in the window's own full screen, as in Arc (WindowFullscreenEscape, #1398): a press the page left alone, or
+    /// that reached the window, shows "⎋ again to exit fullscreen", and one more while that shows leaves; the Library
+    /// over a page closes first, and with no page open its Esc leaves at once. A press on its way to the page
+    /// (`.reachingPage`) only notes that the page has it. `true`: the press is used up.
+    private func fullscreenEscape(_ key: KeyPress, origin: WindowFullscreenEscape.Origin, editingText: Bool = false) -> Bool {
+        guard !closing, let window, WindowFullscreenKey.isEscape(key: key.keyCode, control: key.control, shift: key.shift, alt: key.alt)
+        else { return false }
+        let pageFullscreen = shownPage.map { fullscreenPages.contains(ObjectIdentifier($0)) } ?? false
+        let shown = WindowFullscreenEscape.Window(fullscreen: window.isFullscreen, pageFullscreen: pageFullscreen,
+                                                  libraryShown: libraryPage != nil, pageShown: shownPage != nil,
+                                                  editingText: editingText, hintShown: toast.shownText == WindowFullscreenKey.againLine)
+        switch windowFullscreenEscape.press(at: clock.now.timeIntervalSinceReferenceDate, offerTime: ToastStyle.visibleFor,
+                                            isRepeat: key.isRepeat, origin: origin, window: shown) {
+        case .notMine:
+            return false
+        case .ignore:
+            return true
+        case .offerAgain:
+            _ = try? dispatcher.tryEnqueue { [weak self] in self?.showToast(WindowFullscreenKey.againLine) }
+            return true
+        case .exitFullscreen:
+            _ = try? dispatcher.tryEnqueue { [weak self] in
+                guard let self, self.window?.isFullscreen == true else { return }
+                self.toggleWindowFullscreen()
+            }
+            return true
+        }
+    }
+
     func showToast(_ text: String, action: ToastView.Action? = nil) {
         guard !closing else { return }
         // It takes the slow-response notice's place, which comes back with the next navigation.
@@ -3440,6 +3507,7 @@ extension BrowserWindow: LibraryActions {
     /// Escape a page didn't use leaves the Library, if the page has the keyboard while it is open.
     /// A shortcut the page left alone runs now (Prefer Websites, Use Both's first press).
     func page(_ page: WebPage, handleUnhandledKey key: KeyPress) -> Bool {
+        if fullscreenEscape(key, origin: .pageLeftIt) { return true }
         guard libraryPage != nil, key.keyCode == 0x1B, !key.control, !key.shift, !key.alt, !key.isRepeat else {
             guard !key.isRepeat || key.keyCode == 0x09, let action = WinShortcutRouting.pageLeft(key) else { return false }
             return perform(action.id)
@@ -3575,6 +3643,11 @@ extension BrowserWindow: SidebarActions {
 // MARK: - Chromium → window
 
 extension BrowserWindow: WebPageDelegate {
+    /// A page went into or out of its own full screen (a video): Esc and F11 are its meanwhile.
+    func page(_ page: WebPage, didChangeFullscreen fullscreen: Bool) {
+        if fullscreen { fullscreenPages.insert(ObjectIdentifier(page)) } else { fullscreenPages.remove(ObjectIdentifier(page)) }
+    }
+
     func page(_ page: WebPage, didChangeTitle title: String) {
         if let id = tabID(of: page) { store.updateTab(id, title: title) }
     }
@@ -3804,6 +3877,9 @@ extension BrowserWindow: WebPageDelegate {
     /// handleUnhandledKey if it leaves them alone (the Mac's handleReservedKey).
     func page(_ page: WebPage, handleKey key: KeyPress) -> Bool {
         if tabSwitcher?.isOpen == true { return switcherKey(key) }
+        if fullscreenKey(key, page: page) { return true }
+        // Only noted: the page has it first, and hands it back (handleUnhandledKey) if it doesn't use it.
+        _ = fullscreenEscape(key, origin: .reachingPage)
         switch commandBar.routeSelectionKey(key, visible: commandBarHasFront) {
         case .move: return true
         case .pass: return false

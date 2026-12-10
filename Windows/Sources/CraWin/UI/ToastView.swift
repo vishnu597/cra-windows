@@ -57,6 +57,8 @@ final class ToastView {
     }
 
     var isShown: Bool { window?.isVisible == true }
+    /// What the toast says while it shows (the full-screen hint asks whether it is still the one up).
+    var shownText: String? { isShown ? shown?.text : nil }
     /// Up until its ✕ (or `hide`).
     var isPersistent: Bool { isShown && onClose != nil }
 

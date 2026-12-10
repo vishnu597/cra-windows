@@ -166,6 +166,40 @@ final class HostWindow {
     /// An owned card (init's `owner`).
     let isCard: Bool
 
+    /// The presenter the window had before its full screen (F11, WindowFullscreenKey), and whether it was maximized:
+    /// both come back on the way out. Non-nil while the window is full screen.
+    private var windowed: (presenter: AppWindowPresenter?, maximized: Bool)?
+    /// The window fills its screen without its frame or the taskbar (AppWindow's full-screen presenter), as the Mac's
+    /// window does in its own full screen.
+    var isFullscreen: Bool { windowed != nil }
+
+    /// Puts the window into its full screen or takes it out. A card has none.
+    func setFullscreen(_ on: Bool) {
+        guard on != isFullscreen, !isCard else { return }
+        if on {
+            let maximized = HWND(bitPattern: hwnd).map { IsZoomed($0) } ?? false
+            windowed = (appWindow.presenter, maximized)
+            do {
+                try appWindow.setPresenter(.fullScreen)
+            } catch {
+                windowed = nil
+                print("Cra: full screen failed: \(error)")
+            }
+        } else {
+            let before = windowed
+            windowed = nil
+            do {
+                if let presenter = before?.presenter { try appWindow.setPresenter(presenter) } else { throw FloatingWindowError.noPresenter }
+            } catch {
+                try? appWindow.setPresenter(.overlapped)
+            }
+            if before?.maximized == true, let window = HWND(bitPattern: hwnd), !IsZoomed(window) {
+                _ = ShowWindow(window, SW_MAXIMIZE)
+            }
+        }
+        layout()
+    }
+
     /// Puts the client area at `x, y` on screen, `width` × `height` physical pixels, and shows the
     /// window (FloatingWindow.place: the frame's borders sit outside that area).
     func placeClient(x: Int32, y: Int32, width: Int32, height: Int32) {
