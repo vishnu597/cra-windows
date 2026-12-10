@@ -86,6 +86,7 @@ enum WinGlyph {
         case "apple.terminal.fill": return "\u{E756}"  // CommandPrompt
         case "wrench.and.screwdriver.fill": return "\u{E90F}"  // Repair
         case "moon.fill": return "\u{E708}"  // QuietHours
+        case "doc.plaintext": return "\u{E736}"  // ReadingMode
         case "sun.max.fill": return "\u{E706}"  // Brightness
         case "globe.americas.fill": return "\u{E774}"  // Globe
         case "cloud.fill", "cloud": return "\u{E753}"  // Cloud

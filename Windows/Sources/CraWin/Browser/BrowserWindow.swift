@@ -88,6 +88,8 @@ final class BrowserWindow {
     private var pages: [UUID: WebPage] = [:]
     /// The kept-light stylesheet each tab's document has now (KeptLightPage); none when absent.
     private var keptLightShown: [UUID: String] = [:]
+    /// Each tab's Reader (#1202), over its page while that page shows.
+    private var readers: [UUID: ReaderOverlay] = [:]
     /// Every page this window made that Chromium hasn't finished closing: the window waits for
     /// them before it goes (CEF's DoClose order). Other windows' pages don't count.
     private var livePages: Set<ObjectIdentifier> = []
@@ -340,6 +342,7 @@ final class BrowserWindow {
             self?.placeSidebarEdge()
             self?.repositionPeeks()
             self?.placeFindBar()
+            self?.syncReaders()
             self?.placePermissionPrompt()
             self?.hideSiteControlCenter()
             self?.toast?.ownerMoved()
@@ -507,6 +510,7 @@ final class BrowserWindow {
             placeSidebarEdge()
             syncPages()
             syncKeptLight()
+            syncReaders()
             syncNowPlaying()
             syncSlowResponse()
             syncTopBar()
@@ -684,6 +688,8 @@ final class BrowserWindow {
         commandBar.close()
         hideFindBar()
         hideSiteControlCenter()
+        for reader in readers.values { reader.close() }
+        readers.removeAll()
         loadingBar?.close()
         loadingBar = nil
         sidebarEdge?.close()
@@ -1335,6 +1341,7 @@ final class BrowserWindow {
         case "findPrevious": findNext(forward: false)
         case "useSelectionForFind": useSelectionForFind()
         case "jumpToSelection": shownPage?.jumpToSelection()
+        case "readerMode": toggleReader()
         case "savePageAs":
             if let page = shownPage {
                 page.savePageAs(owner: hwnd, title: store.selectedTab(window: windowID)?.displayTitle ?? "") { [weak self] in self?.showToast($0) }
@@ -2505,6 +2512,7 @@ final class BrowserWindow {
         placePaneBars()
         window.pill = paneDrag.flatMap { paneGaps.indices.contains($0.divider) ? pill(in: paneGaps[$0.divider]) : nil }
         placeFindBar()
+        syncReaders()
         if slowResponseToastTab != nil { toast?.ownerMoved() }
     }
 
@@ -3352,9 +3360,13 @@ final class BrowserWindow {
         extensionPopup?.close()
         guard !closing, let window, let host = HWND(bitPattern: hwnd) else { return }
         do {
+            // Settings ▸ Extensions ▸ Popups ▸ Attach popups to their icon (#1379): a popover with an
+            // arrow at the extension's button; from the Site Control Center's sliders, Arc's window.
             let popup = try ExtensionPopup(url: url, profilePath: profilePath, owner: window,
                                            corner: anchor.map { corner(under: $0.button, onToolbar: $0.onToolbar, host: host, scale: window.scale) }
-                                               ?? slidersCorner(host: host, scale: window.scale))
+                                               ?? slidersCorner(host: host, scale: window.scale),
+                                           attached: anchor != nil
+                                               && ExtensionPopupStyle(attachedToIcon: store.settings.extensionPopupsAttachedToIcon) == .popover)
             popup.onClose = { [weak self, weak popup] in
                 if self?.extensionPopup === popup { self?.extensionPopup = nil }
             }
@@ -4001,6 +4013,79 @@ extension BrowserWindow: WebPageDelegate {
         shownPage?.sendDevToolsMethod("Page.navigateToHistoryEntry", params: #"{"entryId":\#(entryID)}"#) { _, _ in }
     }
 
+    // MARK: Reader
+
+    /// View ▸ Show Reader (Ctrl+Alt+R; MainWindowController.toggleReader): the shown tab's article
+    /// over its page, or the page again if Reader shows.
+    private func toggleReader() {
+        guard let id = shownTabID, let page = pages[id], let window else { return }
+        if readers[id] != nil { return closeReader(id) }
+        let url = page.currentURL
+        guard ReaderArticle.readable(url: url) else { return showToast("No article to read on this page") }
+        page.sendDevToolsMethod("Runtime.evaluate", params: ReaderArticle.evaluateParams(ReaderArticle.jsonScript)) { [weak self, weak page] reply, _ in
+            guard let self, !self.closing, let page, self.pages[id] === page, self.readers[id] == nil else { return }
+            guard let article = ReaderArticle(devToolsReply: reply) else {
+                if id == self.shownTabID { self.showToast("No article to read on this page") }
+                return
+            }
+            let reader = ReaderOverlay(tabID: id, article: article, settings: self.store.settings.reader, owner: window, parent: self.hwnd,
+                                       frame: self.paneFrames[id] ?? self.contentFrame(), profilePath: page.profilePath, sourceURL: url)
+            reader.onClose = { [weak self] in self?.closeReader(id) }
+            reader.onLink = { [weak self] link, newTab in self?.followReaderLink(link, newTab: newTab, from: id) }
+            reader.onSettings = { [weak self] settings in
+                guard let self, self.store.settings.reader != settings else { return }
+                self.store.settings.reader = settings  // every window's readers take it in their refresh
+            }
+            reader.onKey = { [weak self, weak page] key in
+                guard let self, let page else { return false }
+                return self.page(page, handleKey: key)
+            }
+            reader.onUnhandledKey = { [weak self, weak page] key in
+                guard let self, let page else { return false }
+                return self.page(page, handleUnhandledKey: key)
+            }
+            self.readers[id] = reader
+            print("Cra: reader open: \(article.text.count) characters")
+            self.syncReaders()
+            if id == self.shownTabID { reader.focus() }
+        }
+    }
+
+    private func closeReader(_ id: UUID) {
+        guard let reader = readers.removeValue(forKey: id) else { return }
+        reader.close()
+        // The keys go back to the page it covered.
+        if id == shownTabID, let page = pages[id] { page.setFocused(true) }
+    }
+
+    /// A link in the article: it opens in the tab, which leaves Reader, or with Ctrl in a new tab behind.
+    private func followReaderLink(_ url: String, newTab: Bool, from id: UUID) {
+        if newTab {
+            store.openLinkTab(url, from: id, inBackground: true, window: windowID)
+            return
+        }
+        closeReader(id)
+        pages[id]?.loadURL(url)
+    }
+
+    /// Readers over the pages on screen, at their panes; hidden with their tab; gone with their
+    /// page. Each takes the app's reading settings (the Aa menu in any window). Run from refresh(),
+    /// so the settings are observed, and as the window moves or lays out.
+    private func syncReaders() {
+        guard !readers.isEmpty, !closing else { return }
+        let settings = store.settings.reader
+        guard let window else { return }
+        for (id, reader) in readers {
+            guard let page = pages[id], !page.isClosed else {
+                closeReader(id)
+                continue
+            }
+            reader.apply(settings)
+            let onScreen = page.isVisible && (id == shownTabID || paneIDs.contains(id)) && libraryPage == nil
+            reader.place(onScreen ? (paneFrames[id] ?? contentFrame()) : nil, host: hwnd, scale: window.scale)
+        }
+    }
+
     // MARK: Dark websites' sites kept light
 
     /// Dark websites' sites kept light (#1452, BrowserManager.applyKeptLight on the Mac): a page on a
@@ -4031,6 +4116,8 @@ extension BrowserWindow: WebPageDelegate {
         store.updateTab(id, url: url)
         if page === shownPage { showAddress(url) }
         applyKeptLight(page, tab: id, newDocument: true)
+        // The page went elsewhere: its Reader goes (BrowserManager.leaveReader on the Mac).
+        if let reader = readers[id], reader.sourceURL != url { closeReader(id) }
         // The translate button waits for the new page to say its language.
         if translations[id]?.url != url, translations[id] != nil {
             translations[id] = nil
