@@ -162,7 +162,8 @@ struct SplitArrangementPreviewTests {
     }
 
     @Test func aFourthPaneMakesTheGridWhenItIsOn() {
-        let row = SplitArrangement.row([a: 1 / 3, b: 1 / 3, c: 1 / 3])
+        let third: CGFloat = 1.0 / 3
+        let row = SplitArrangement.row([a: third, b: third, c: third])
         let insert = SplitDropProposal.Target.insert(.init(index: 3, orientation: .horizontal))
         let (grid, g) = row.previewing(insert, region: region, in: geometry([a, b, c]), gridFactors: SplitGridFactors())
         #expect(grid.isGrid && g.ids == [a, b, c, region])
