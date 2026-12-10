@@ -4141,6 +4141,9 @@ extension BrowserWindow {
             }
         case .replace(let index):
             rect = paneIDs.indices.contains(index) ? paneFrames[paneIDs[index]] : nil
+        case .stack:
+            // Links ▸ "Stack panes in a split" isn't on Windows yet, so no proposal stacks.
+            rect = nil
         }
         guard let rect else { return removeSplitDropOverlay() }
         var origin = POINT(x: rect.x, y: rect.y)
