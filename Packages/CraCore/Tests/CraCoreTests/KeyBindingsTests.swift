@@ -325,4 +325,21 @@ struct KeyBindingsTests {
         #expect(KeyChord.recorded(windowsVirtualKey: 0x1B, control: true, shift: false, alt: false) == nil)
         #expect(KeyChord(KeyChord.right, []).isSpecialKey && !KeyChord(KeyChord.delete, []).isSpecialKey)
     }
+
+    /// Backspace and Delete while recording, as on the Mac (#1360): alone or with Shift they remove the shortcut, with
+    /// Ctrl, Alt or Win they become it. Esc stops recording whatever is held (Ctrl+Esc is the Start menu).
+    @Test func recordingBackspaceAndDeleteOnWindows() {
+        for vk: Int32 in [0x08, 0x2E] {
+            #expect(KeyChord.recordingStep(windowsVirtualKey: vk, control: false, shift: false, alt: false) == .clear)
+            #expect(KeyChord.recordingStep(windowsVirtualKey: vk, control: false, shift: true, alt: false) == .clear)
+            #expect(KeyChord.recordingStep(windowsVirtualKey: vk, control: true, shift: false, alt: false) == .record)
+            #expect(KeyChord.recordingStep(windowsVirtualKey: vk, control: false, shift: true, alt: true) == .record)
+            #expect(KeyChord.recordingStep(windowsVirtualKey: vk, control: false, shift: false, alt: false, windows: true) == .record)
+        }
+        #expect(KeyChord.recorded(windowsVirtualKey: 0x08, control: true, shift: false, alt: false)?.windowsDisplay == "Ctrl+Backspace")
+        #expect(KeyChord.recorded(windowsVirtualKey: 0x2E, control: false, shift: true, alt: true)?.windowsDisplay == "Alt+Shift+Delete")
+        #expect(KeyChord.recordingStep(windowsVirtualKey: 0x1B, control: false, shift: false, alt: false) == .cancel)
+        #expect(KeyChord.recordingStep(windowsVirtualKey: 0x1B, control: false, shift: true, alt: false) == .cancel)
+        #expect(KeyChord.recordingStep(windowsVirtualKey: 0x54, control: true, shift: false, alt: false) == .record)
+    }
 }

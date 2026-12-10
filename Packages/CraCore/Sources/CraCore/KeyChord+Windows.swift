@@ -109,6 +109,21 @@ public extension KeyChord {
         }
     }
 
+    /// What a key press does while Settings ▸ Shortcuts records on Windows. Backspace and Delete take the Mac's rule
+    /// (`recordingStep(keyCode:modifiers:)`, #1360): alone or with Shift they remove the shortcut, with Ctrl, Alt or Win
+    /// they are recorded. Esc always stops recording: Ctrl+Esc is Windows' Start menu, and no Windows chord uses Escape.
+    static func recordingStep(windowsVirtualKey vk: Int32, control: Bool, shift: Bool, alt: Bool, windows: Bool = false) -> RecordingStep {
+        if vk == 0x1B { return .cancel }
+        // The Mac's key codes for Delete (51) and forward Delete (117); any other key records.
+        let keyCode: UInt16 = vk == 0x08 ? 51 : vk == 0x2E ? 117 : 0
+        var mods: Modifiers = []
+        if control { mods.insert(.control) }
+        if shift { mods.insert(.shift) }
+        if alt { mods.insert(.option) }
+        if windows { mods.insert(.command) }
+        return recordingStep(keyCode: keyCode, modifiers: mods.rawValue)
+    }
+
     /// The chord as Settings ▸ Shortcuts records it on Windows: a letter or digit needs Ctrl,
     /// Alt or the Windows key (Shift alone types), as ⌘, ⌃ or ⌥ on the Mac.
     static func recorded(windowsVirtualKey vk: Int32, control: Bool, shift: Bool, alt: Bool, windows: Bool = false) -> KeyChord? {
