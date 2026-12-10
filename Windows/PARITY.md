@@ -24,7 +24,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 <!-- summary: parity.py summary --write -->
 | Area | ✅ | 🟡 | 🔜 | ❌ | ➖ |
 |---|--:|--:|--:|--:|--:|
-| Window, pages and toolbar | 11 | 15 | 0 | 5 | 2 |
+| Window, pages and toolbar | 12 | 15 | 0 | 4 | 2 |
 | Sidebar | 10 | 18 | 0 | 9 | 0 |
 | Command bar and shortcuts | 4 | 7 | 0 | 0 | 0 |
 | Split view | 3 | 2 | 0 | 3 | 0 |
@@ -38,7 +38,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Import and onboarding | 0 | 6 | 0 | 0 | 1 |
 | Arc Max (on-device AI) | 0 | 0 | 0 | 1 | 7 |
 | System integration and release | 6 | 7 | 0 | 6 | 9 |
-| **All** | 47 | 86 | 0 | 45 | 21 |
+| **All** | 48 | 86 | 0 | 44 | 21 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -77,7 +77,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Safari's engine for any site (#1203) | ➖ | `SiteEnginesView.swift` | `SiteEngines` | Upstream 6f255e23 (sync #41). WebKit is the Mac's second engine; Windows has only CEF. |
 | Dark websites: a light-only page drawn dark while websites are dark (Discussion #751) | ❌ | `DarkWebsitesSetting.swift`, `ProfileLoads.swift` | `DarkWebsites` | Upstream 94b3241a (sync #43). Windows has Switch to Dark Mode for pages that follow `prefers-color-scheme`; forcing a light-only page dark needs Chrome's auto dark mode per profile. |
 | Toolbar address on the middle of the bar, moving aside only as far as the button groups make it (#1357) | ❌ | `PaneToolbarView.swift` | `ToolbarAddressPlacement` | Upstream 2560b223 (sync #43). Windows `ToolbarView` places the address after the buttons; it can read `ToolbarAddressPlacement`. |
-| Window full screen: Arc's To exit full screen, press ⎋ on the way in, and Esc leaves in two presses (#1398) | ❌ | `MainWindowController.swift` | `WindowFullscreenEscape` | Upstream 5f1f9540, f716c27c (sync #44). Windows full screen (F11) shows no hint yet. |
+| Window full screen: Arc's To exit full screen, press ⎋ on the way in, and Esc leaves in two presses (#1398) | ✅ [#201](https://github.com/vishnu597/cra-windows/pull/201) | `MainWindowController.swift` | `WindowFullscreenEscape`, `WindowFullscreenKey` | Upstream 5f1f9540, f716c27c (sync #44). Windows [#201]: F11 (as in Chrome and Edge for Windows; the Mac's ⌃⌘F and green button are AppKit's) puts the window in its own full screen, AppWindow's full-screen presenter (`HostWindow.setFullscreen`), and back to its frame, maximized again if it was (`WindowFullscreenKey`; a held F11 toggles once, and with a video's own full screen up F11 leaves that one, as Chrome's). On the way in the toast says "To exit full screen, press ⎋." (`WindowFullscreenEscape.entryToast`); an Esc the page hands back unused, or one the sidebar or toolbar had, shows "⎋ again to exit fullscreen", and another while that shows leaves (`WindowFullscreenEscape.press`, origins from `handleKey`, `handleUnhandledKey` and the XAML key paths; a text field being typed in keeps its Esc, the Library over a page closes first). Windows' toast draws the ⎋ as text, not the Mac's key cap. Left: reopening full-screen windows at launch (`WindowFrame.fullScreen`, #426, quit row). |
 
 ## Sidebar
 
