@@ -830,6 +830,12 @@ enum SettingsPanes {
         // Not in Arc's tab: what the page menu's "Open Link in New Tab" does (#276).
         form.group("New tabs:", [
             checkbox("Switch to links opened in new tabs", \.openLinksInForeground),
+            // Not in Arc's settings (GitHub #532): Arc puts a link's tab below its source (LinkTabPlacement).
+            checkbox("Open background tabs below the current tab", \.backgroundTabsBelowCurrent),
+            note("A link you Ctrl-click or middle-click opens right below the tab you’re reading, in the order you open them, instead of with your other new tabs. Links from pinned tabs and favorites still open with your new tabs.", palette: palette),
+            // Not in Arc, after Dia's "Ctrl-clicking links creates tab groups" (LinkGroupFolder, #999).
+            checkbox("Group links you Ctrl-click", \.groupCommandClickedLinks),
+            note("Ctrl-clicking or middle-clicking a link in a Today tab puts that tab and the new one in a folder, and more links from it join the folder. From a pinned tab or a favorite, which stays where it is, the second link puts the first and itself in a folder in Today. Once only one tab is left, the folder goes away. Rename the folder to keep it.", palette: palette),
             note("“Open Link in New Tab” brings the new tab to the front. Off, the page you’re reading stays in front, as in Arc. Ctrl-click opens a link behind the page and Ctrl+Shift-click switches to it either way.", palette: palette),
         ])
 
