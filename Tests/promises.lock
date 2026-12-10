@@ -2912,6 +2912,10 @@
 #1289  Packages/CraCore/Tests/CraCoreTests/FullScreenEntryTests.swift::anEntryAppKitNeverAnswersStopsHoldingLaterAsks  bed2c5446f93
 #1289  Tests/Scenarios/new-window-fullscreen-entry-fails.scenario  534cf74eb2e4
 #1292  Tests/Scenarios/favorites-shared-one-page.scenario  82ade8e543e4
+#1293  Packages/CraCore/Tests/CraCoreTests/ThemeGrainTests.swift::eachTextureHasItsStrengthAndNoGrainDrawsNothing  1c99d6e10b71
+#1293  Packages/CraCore/Tests/CraCoreTests/ThemeGrainTests.swift::theLayerMatchesTheMacsBlend  bdff39ad7c7e
+#1293  Packages/CraCore/Tests/CraCoreTests/ThemeGrainTests.swift::theLayerRepeatsEvery96DIPsAndIsPremultiplied  8f42a68fad35
+#1293  Packages/CraCore/Tests/CraCoreTests/ThemeGrainTests.swift::theTilesAreSeededDistinctAndFull  aa91d5e64853
 #1293  Packages/CraCore/Tests/CraCoreTests/ThemeOverlayTests.swift::anArcImportKeepsItsTexture  d4daef01f582
 #1293  Packages/CraCore/Tests/CraCoreTests/ThemeOverlayTests.swift::grainIsWhatAThemeWithoutOneHasAndIsntWritten  dfc488efa6a3
 #1293  Packages/CraCore/Tests/CraCoreTests/ThemeOverlayTests.swift::theDialsCentreGoesThroughArcsThreeTextures  713b1c842d55
