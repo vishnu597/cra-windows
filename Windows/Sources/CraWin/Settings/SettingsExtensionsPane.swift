@@ -9,6 +9,7 @@ extension SettingsPanes {
     /// lists every profile's installs once each. `owner` is the Settings window (the folder
     /// picker's owner); `openURL` opens a page in the browser window in use.
     static func extensions(store: SidebarStore, palette: SettingsPalette, owner: @escaping @MainActor () -> UInt,
+                           presentDialog: @escaping @MainActor (AppDialog, @escaping (Int?) -> Void) -> Void,
                            openURL: @escaping @MainActor (String) -> Void) -> SettingsPaneContent {
         let stack = StackPanel()
         stack.orientation = .vertical
@@ -61,6 +62,9 @@ extension SettingsPanes {
         attachNote.textWrapping = .wrap
         attachNote.margin = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 4, right: 0, bottom: 0)
         stack.children.append(attachNote)
+        // Live folder plugins sit in Extensions, as on the Mac (Settings ▸ "plugins" opens here).
+        let plugins = Self.plugins(palette: palette, owner: owner, presentDialog: presentDialog)
+        stack.children.append(plugins.element)
 
         func show(error text: String?) {
             error.text = text ?? ""
@@ -125,6 +129,7 @@ extension SettingsPanes {
         return SettingsPaneContent(element: stack) { [attach] in
             attach.isChecked = store.settings.extensionPopupsAttachedToIcon
             rebuild()
+            plugins.sync()
         }
     }
 
