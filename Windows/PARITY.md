@@ -4,9 +4,9 @@ Every feature of the Mac app, what the Windows app has of it, and where the code
 can share lives. The goal is the Mac app's features on Windows, built on the Mac's own logic:
 what decides something goes in CraCore once and both shells call it (CLAUDE.md, rule 1).
 
-<!-- upstream-reviewed: 6e4e7bce -->
-Upstream reviewed through **6e4e7bce** (VictorKildahl/cra main, 9 Dec 2026). Sync #44
-triages the 176 commits after 40324e90; sync #43 the 166 after 0676ab5c; sync #42 the 194 after 7ef52e24; sync #41 the 158 after 899b1bca; sync #40 the 169 after 6e170290. Upstream had 959 after 6e170290 by 9 Dec, so the rest follow in the next syncs. Sync #39
+<!-- upstream-reviewed: e89dbc88 -->
+Upstream reviewed through **e89dbc88** (VictorKildahl/cra main, 9 Dec 2026). Sync #45
+triages the 106 commits after 6e4e7bce; sync #44 the 176 after 40324e90; sync #43 the 166 after 0676ab5c; sync #42 the 194 after 7ef52e24; sync #41 the 158 after 899b1bca; sync #40 the 169 after 6e170290. Syncs #40 to #45 caught the fork up with upstream main as of 9 Dec 2026. Sync #39
 triaged all 192 commits after c3641d4a. The preceding sync #38's 197 commits and sync #37's
 235 commits remain recorded below. Windows gaps remain explicit: a shared model arriving
 does not imply its native shell exists.
@@ -25,12 +25,12 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Area | ✅ | 🟡 | 🔜 | ❌ | ➖ |
 |---|--:|--:|--:|--:|--:|
 | Window, pages and toolbar | 11 | 15 | 0 | 5 | 2 |
-| Sidebar | 10 | 18 | 0 | 7 | 0 |
+| Sidebar | 10 | 18 | 0 | 9 | 0 |
 | Command bar and shortcuts | 4 | 7 | 0 | 0 | 0 |
-| Split view | 3 | 2 | 0 | 2 | 0 |
+| Split view | 3 | 2 | 0 | 3 | 0 |
 | Little Windows, Peek and the Library | 1 | 7 | 0 | 2 | 0 |
 | Tabs and memory | 2 | 5 | 0 | 3 | 0 |
-| Media and capture | 0 | 4 | 0 | 2 | 1 |
+| Media and capture | 0 | 4 | 0 | 2 | 2 |
 | Profiles, privacy and site data | 7 | 3 | 0 | 5 | 0 |
 | DevTools and Developer Mode | 2 | 0 | 0 | 1 | 0 |
 | Extensions | 0 | 4 | 0 | 2 | 0 |
@@ -38,7 +38,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Import and onboarding | 0 | 6 | 0 | 0 | 1 |
 | Arc Max (on-device AI) | 0 | 0 | 0 | 1 | 7 |
 | System integration and release | 6 | 7 | 0 | 6 | 9 |
-| **All** | 47 | 86 | 0 | 42 | 20 |
+| **All** | 47 | 86 | 0 | 45 | 21 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -118,6 +118,8 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Settings ▸ Tabs ▸ Favorites per row: 4 (Arc's) to 8 side by side | 🟡 | `TabsPane.swift` | `FavoritesLayout`, `TabSize` | Upstream 3c6999b2 (sync #44). The grid's rule is CraCore's `FavoritesLayout`, which Windows' grid reads; Windows Settings has no control for it yet. |
 | Favorites: Rename… opens Arc's Rename Tab… dialog (#1372) | ❌ | `SidebarRowViews.swift` | `TabRenameDialog` | Upstream cc85c772 (sync #44). Windows renames in place; the dialog's text and rules are CraCore's `TabRenameDialog`. |
 | Sidebar address field with no tab: a magnifier and Search..., as in Arc (#1400) | ❌ | `SidebarView.swift` | `SidebarAddressField` | Upstream 7b09ff47 (sync #44). Windows' sidebar URL field can read `SidebarAddressField`. |
+| Favorites: an unread dot on Gmail, X, WhatsApp and Messenger favorites, fading as Arc's | ❌ | `SidebarRowViews.swift` | `FavoriteBadge` | Upstream b6416267, dc05936a, 8e60e749 (sync #45). The title-count reading is CraCore's `FavoriteBadge`. |
+| ⌃Space with the address in the sidebar rings the open tab; ↑/↓ walk the sidebar, Return opens, Esc leaves | ❌ | `MainWindowController+KeyRing.swift` | `SidebarKeyRing` | Upstream ad09688a (sync #45). |
 
 ## Command bar and shortcuts
 
@@ -146,6 +148,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Drag a sidebar tab or a page's link onto the page to split it, on the side it's let go (#419) | 🟡 [#73](https://github.com/vishnu597/cra-windows/pull/73) | `PageDropRouter.swift`, `PageSplitDrop.swift`, `SplitDropRegionView.swift` | `SplitDropProposal`, `SplitDrop` | Upstream 60cf686, 2908a25. Windows: a sidebar tab dragged off the sidebar over the panes asks `SplitDropProposal` (in DIPs, y up) and tints the region a new pane would take, or the pane a drop would replace, with an owned see-through window (`CraOverlay`); letting go makes the split (`SplitDrop.drop`, the Mac's `PageSplitDrop.drop`). The press opens the dragged tab, so over a lone page Arc's swap shows the tab from before the press again (`SplitDrop.showing`). Left: a page's link dropped on a pane's edge (Chromium's own drop target takes drags over the page), the panes making room for the region as it opens, Arc's dark card as the drag image. |
 | Four panes as a grid (Settings ▸ Links ▸ "Show four panes as a grid", off by default, Discussion #1050) | ❌ | `SplitPaneLayout.swift`, `PaneCardView.swift` | `SplitGridLayout`, `SplitPaneLayout` (`dividers`), `SidebarStore` (`setSplitGridFactors`) | Upstream ace98ff7 (sync #40). A grid split keeps its column and row shares (`SplitData.grid`), which Windows loads and saves but lays out as one row; its divider hit test (`SplitPaneLayout.Result.divider(at:)`) still counts gaps, not `Divider` axes. Next: draw the grid from `SplitGridLayout` and drag both kinds of divider. |
 | Stack panes in a split (Links ▸ Stack panes in a split, on by default): layouts with pictures in a pane's split menu and labels on the drop region | ❌ | `SplitLayoutMenu.swift` | `SplitStackLayout`, `SplitLayoutPreset`, `SidebarStore.setSplitStacks` | Upstream 92025db5, 2aa6f9c3, b6f695ce, c1046ed4 (sync #44). The layout math and the store change are CraCore's; Windows' split host lays out rows or columns only. |
+| Swap Panes in a pane's menu, a pane dragged by its bar swaps, the divider ticks at 50/50 (#1417) | ❌ | `SplitView` | `SplitPaneSwap`, `SidebarStore.swapSplitPanes` | Upstream 4843be07 (sync #45). The swap is CraCore's; Windows' split host needs the menu item and the drag. |
 
 ## Little Windows, Peek and the Library
 
@@ -188,6 +191,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Screen sharing with tab audio, web notifications shown and clicked | 🟡 [#17] | `CraCEF.mm` | `PermissionPrompt` | The prompts work on Windows; Chrome's screen picker and notifications opening their page haven't been checked on the PC. |
 | Speech recognition on device | ❌ | `CraCEF.mm` | `ChromiumLocale` | The `speech-on-device` CEF patch is Mac only. |
 | Capture in Portrait Mode: Arc's popover with a preview, the site's colour, a colour slider or the wallpaper, and a framed copy (#1295) | ❌ | `PortraitCapturePopover.swift`, `MainWindowController+Capture.swift` | `PortraitCapture` | Upstream fdfe9a89, 941ca915 (sync #43). Windows has plain Capture; the frame and colours are CraCore's `PortraitCapture`. |
+| Full-screen videos in their own Space (opt-in) | ➖ | `MainWindowController+VideoSpaces.swift`, `VideoSpaceWindow.swift` | `FullscreenVideoSpaces` | Upstream 4b4f1b78 (sync #45). macOS Spaces; Windows has no counterpart. |
 
 ## Profiles, privacy and site data
 
@@ -2661,6 +2665,119 @@ New Mac files: `SplitLayoutMenu.swift` (stack panes in a split); `PasskeyAccessS
 | `2ec2bcbd` | Settings: Power saving mode says it also holds a window behind's loading bar still (#1068) | Shared decision reaches Windows through CraCore; no Windows UI change needed. |
 | `8d42403a` | Merge main into #1410 (robertjndw, compose the app icon from a mark and a background) | Merge; carries the commits listed with it. |
 | `6e4e7bce` | Settings ▸ Icon: the tiles wrap onto a new line instead of scrolling sideways out of sight (#1410) | Mac only; no shared decision for Windows. |
+
+### Sync #45: 106 commits after 6e4e7bce, through e89dbc88
+
+New Mac files: `MainWindowController+KeyRing.swift` (the sidebar key ring); `MainWindowController+VideoSpaces.swift`, `VideoSpaceWindow.swift` (full-screen videos in their own Space, ➖); `MenuItemImage.swift` (Space glyphs in menus, Mac only); `ArcGlassImage.swift` (the Mac's glass picture); `CraSafeBrowsingUpdate.h` (the Mac engine's Safe Browsing update). New CraCore: `BackdropCutout` (translucent themes blur around page cards, #1402), `FavoriteBadge`, `FindBarButtons` (the find bar's ✕ and a selected word), `FullscreenVideoSpaces`, `KeptLightPage` (Dark websites keeps listed sites light), `ListRefresh` (downloads list refresh, #1172), `MCPMock` (agents, ➖), `OpaqueThemeInactive` (an opaque theme in an inactive window, #1401), `ProfileSyncNote` (Create a new Profile's sync note), `SidebarKeyRing`, `SpaceThemeHex` (the theme editor's hex field), `SplitPaneSwap`; `MobileSpacesLook` is the iPhone's. Fork ports: `swapSplitPanes`, `closeSuccessor(ofPinned:window:)` and the Suggestion fields public; archived rows keep the fork's `relative(_:now:)`; `SplitPaneLayout` keeps `maximumPanes` beside upstream's `snapDistance`; the Mac's `Theme.inkColor` stays on `SidebarSurface.ink`; Air Traffic Control's space menus keep the fork's `AirTrafficControl` choices (upstream's Space icons in them are not carried yet); new CraCore files guard `import CoreGraphics`; `MCPMock` asks `JSONNumber.isBoolean`.
+
+| Commit | Upstream change | Windows |
+|---|---|---|
+| `244c72d9` | Keep the floating sidebar opaque when glass is off | Floating sidebar opaque when glass is off. Windows floating sidebar draws its own fill. |
+| `89d50f72` | Control Reduce Transparency before the floating sidebar test | Mac tests, scenarios or docs; no Windows change. |
+| `c20dc5d0` | Update floating sidebar cover and test held Space swipes | See 244c72d9. |
+| `0f7b3ef5` | Sync floating sidebar fix with main and keep both regression locks | Mac only; no shared decision for Windows. |
+| `10fe47ad` | Carry the floating sidebar opacity fix over the Space swipe merge | Mac only; no shared decision for Windows. |
+| `7a68b355` | Sync the opacity fix with main without changing either test set | Mac tests, scenarios or docs; no Windows change. |
+| `22387d7e` | Sync the opacity fix after the sidebar search merge | Mac tests, scenarios or docs; no Windows change. |
+| `e58d45d7` | Preserve floating sidebar colours at rest | Mac only; no shared decision for Windows. |
+| `fafb40c7` | Keep native floating sidebar material when a Space rests | Mac only; no shared decision for Windows. |
+| `7dbff875` | MCP: add loopback-only, tab-scoped page_mock tool | MCP (`MCPMock`). Agents are ➖ on Windows. |
+| `98668594` | MCP: fix page_mock ownership, cancelled enable cleanup, list bounds, and blocked headers | MCP (`MCPMock`). Agents are ➖ on Windows. |
+| `7183a845` | MCP: extract MCPMockLifecycle and add interrupted-setup regression tests | MCP (`MCPMock`). Agents are ➖ on Windows. |
+| `7ec67cc6` | MCP: fail interrupted Fetch.enable setup instead of reporting false success | MCP (`MCPMock`). Agents are ➖ on Windows. |
+| `fe37fac7` | Reconcile floating sidebar material after Space swipes | Mac only; no shared decision for Windows. |
+| `d0675e75` | App icon: Segments keeps the clear overlaps it had, on every background (#935, #1410) | App icon Segments overlaps (#935). Mac/iPhone icons. |
+| `a082ae69` | Scenarios: page-notification-delivered skips GitHub's virtual Mac (#1310) | Mac tests, scenarios or docs; no Windows change. |
+| `56f821e2` | Merge current Cra main for floating sidebar visual checks | Merge; carries the commits listed with it. |
+| `4843be07` | Split View: Swap Panes in a pane's menu, a pane dragged by its bar swaps, and the divider keeps its cursor and ticks at 50/50 (#1417) | Split View: Swap Panes (`SplitPaneSwap`, `SidebarStore.swapSplitPanes`, #1417). Not on Windows (new row). |
+| `c8dbda59` | Select the floating backdrop at the content handoff | Mac only; no shared decision for Windows. |
+| `f2d71087` | Keep opaque-theme swipes on the full-strength captured ground | Mac only; no shared decision for Windows. |
+| `ebf46527` | Merge #1439 (gwsbhqt): MCP page_mock, loopback-only and tab-scoped request mocking | Merge; carries the commits listed with it. |
+| `0f9e4908` | Settings: Let agents run JavaScript in pages says it also lets agents answer a local site's requests with test data (#1439) | Agents setting text (#1439). Agents ➖. |
+| `93c72017` | Theme editor: with no grain the dial's centre is an empty ring with every dot unlit, as in Arc (#1304) | Theme editor empty grain dial (#1304). Windows grain dial to follow. |
+| `dc714635` | iPhone: a thrown tab card leaves at Arc Search's 5,400 pt/s however slowly it was swiped, then slows evenly to a stop (#1218) | iPhone only; no Windows change. |
+| `ad09688a` | Sidebar: ⌃Space with the address in the sidebar rings the open tab, ↑/↓ walk the sidebar and go round, Return opens, Esc ends, typing searches, as Arc's Reveal Current Tab (#1387) | Sidebar key ring: ⌃Space walks the sidebar (`SidebarKeyRing`, `MainWindowController+KeyRing.swift`). Not on Windows (new row). |
+| `75e17c91` | Translucent themes: the window's blur runs around the page cards, not under them (#1402) | Translucent themes blur around page cards (`BackdropCutout`, #1402). Windows to check. |
+| `62d295ca` | Translucent themes: the blur's cutout comes back once a card's own animation has settled (#1402) | Mac only; no shared decision for Windows. |
+| `6c276bc6` | Sync the floating sidebar fix with the latest theme changes | Mac tests, scenarios or docs; no Windows change. |
+| `84af2e3e` | Command bar: a command that opens the bar for its new tab keeps it open, so Add Split View with the bar open makes a third pane (#1417) | Command bar stays open for a command's new tab. Windows to check. |
+| `7b6b835d` | Command bar: draw Arc's short-handled magnifier | Mac only; no shared decision for Windows. |
+| `12fc19d1` | Merge remote-tracking branch 'origin/main' into HEAD | Merge; carries the commits listed with it. |
+| `3b1b4622` | Nightly: 18 of the 19 scenarios still failing on GitHub's virtual Mac pass, and cra.log keeps what Cra logged before it opened | Mac only; no shared decision for Windows. |
+| `205f1e13` | Tests: add addressImage to the Ask on Page SidebarSymbols stub | Mac tests, scenarios or docs; no Windows change. |
+| `cc2875a2` | Safe Browsing: a launch updates the lists only when they are a day old, on engine .74-26 (#1444) | Mac engine only. |
+| `a452a45b` | Nightly: tidy-tabs hovers again while it waits for the Tidy button; two more scenarios run on real Macs only | Mac tests, scenarios or docs; no Windows change. |
+| `01a086b0` | Engine -27: a server's redirect to a Safari's engine site moves the tab there, so a typed spotify.com plays in WebKit instead of skipping every track in Chromium (#1437) | Mac engine only. |
+| `f73fc21e` | Dark websites: a test pins that on Automatic a light-only page goes dark with the Mac and white again when the Mac goes Light (Discussion #751) | Mac tests, scenarios or docs; no Windows change. |
+| `2f698e19` | Settings: Haptic feedback when switching spaces, a switch for the sidebar swipe's ticks (#1392) | Haptics on space switch (#1392). Mac trackpad only, ➖. |
+| `5dbd3888` | Space swipes tick as they set off, so a quick flick ticks every time (#1392) | Swipe ticks (#1392). Mac only. |
+| `514912aa` | CI: the composed icons compile once per change of their inputs, not in every job of every run | Mac tests, scenarios or docs; no Windows change. |
+| `6c31b556` | Tests: the CLI's --timeout check allows 8 s, not 2.5 s: under the thread sanitizer starting the binary took it past 2.5 s on the Nightly | Mac tests, scenarios or docs; no Windows change. |
+| `9e46583d` | Command bar: draw Arc's short-handled magnifier | Mac only; no shared decision for Windows. |
+| `b9832c9c` | Tests: add addressImage to the Ask on Page SidebarSymbols stub | Mac tests, scenarios or docs; no Windows change. |
+| `922ea0d4` | Arc's magnifier is drawn once a size, from one path the sidebar field shares, with a pixel test (PR #1441) | Mac only; no shared decision for Windows. |
+| `6f80f854` | Merge PR #1441: Command bar: Arc's short-handled magnifier (ikoshura) | Merge; carries the commits listed with it. |
+| `bc8103cb` | Command bar: the sidebar's address panel and the centred bar appear finished on their first frame, with no jitter on the first open or after switching between them (#1442) | Mac only; no shared decision for Windows. |
+| `fc42b0c2` | Sidebar: a pinned tab loaded in the background on its own page keeps Arc's ✕ (Archive this tab) on hover, only the open one or one away from its page gets the minus; pinned by a CraCore test and a scenario that reads every row's button (#1445) | Pinned tab loaded in background keeps ✕ on hover. Windows tab rows to check. |
+| `b6416267` | Favorites: a Gmail, X or WhatsApp favorite wears a dot in its bottom right corner while the site counts something unread in its title, as Arc's Top App badging | Favorites unread dot for Gmail, X, WhatsApp (`FavoriteBadge`). Not on Windows (new row). |
+| `dc05936a` | Favorites: a Messenger favorite wears the unread dot too, from messenger.com and Facebook's /messages pages, its count in front of the title | See b6416267 (Messenger). |
+| `8e60e749` | Favorites: the unread dot fades in and out as Arc's, opacity from where it is over 0.3 s with ease-out | See b6416267 (fade). |
+| `e2a3b62c` | Find: ⌘F with a word selected on the page opens the bar searching it, the word clicked as the active match, as Chrome's find bar does | Find with a selected word (`FindBarButtons`). Windows find bar to check. |
+| `3d32e2fb` | iPhone: the Spaces sheet mirrors the Mac's sidebar: each folder wears its icon from the Mac (Arc's glyph, an SF Symbol or an emoji, inside the folder or in its place, White or Black), and in light mode the sheet is the colour the Mac's sidebar shows, with its text and Arc's folder tones, not the first colour washed pale (#1446) | iPhone Spaces sheet (`MobileSpacesLook`). iPhone only. |
+| `9cdda254` | Tests: closing tab after tab goes back one step only, as in Arc, re-measured in Arc 1.176.1 (#1443) | Tests for #1443. |
+| `155d1c94` | Pages in Safari's engine show light or dark as Chromium's do, not the space's colour, so they go light again when the Mac does (#1449) | Safari-engine pages light/dark. Mac only. |
+| `090d3938` | Tabs: ⌘W tab after tab walks back through the tabs shown before, past the ones already closed, as Favorites do (#1443) | ⌘W walks back through tabs shown before (#1443, `CloseSuccessor`, shared `SidebarStore`). Windows follows. |
+| `717055ef` | Revert "Tabs: ⌘W tab after tab walks back through the tabs shown before" (#1443) | Revert, re-landed in 090d3938. |
+| `bd131518` | Tabs: ⌘W tab after tab walks back through the tabs shown before, past the ones already closed, as Favorites do (#1443) | See 090d3938. |
+| `b434d7ec` | Translate: a page that says it's English but isn't offers nothing, as in Chrome and Arc, and the page menu's translation still shows Translated and Use Original (#310) | Mac tests, scenarios or docs; no Windows change. |
+| `79899996` | Sidebar player: a page's track playing outside the document is what the island reads, not a muted clip in it (#1448) | Sidebar player reads the track heard (#1448). Windows now-playing to check. |
+| `172c7fb3` | Find bar: the ✕ takes clicks and hover in Arc's 26 pt square, with its faint rounded fill while the pointer is on it | Find bar ✕ hit area (`FindBarButtons`). Windows find bar to follow. |
+| `43b985ac` | Find bar: the production bar's buttons in the Ask on Page harness: squares, AppKit hit-testing, presses, hover fill by appearance | Mac tests, scenarios or docs; no Windows change. |
+| `cedeb1ce` | Sidebar: the search field's "Search..." is Arc's medium weight, where the address stays regular Arc's empty URL field draws its placeholder heavier than Cra's regular 13 pt (its own capture, 9 Dec 2026); with a page open the address keeps Arc's regular weight. The field's debug line for scenarios now names the weight, and the #1400 scenarios pin medium for the placeholder and regular for an address. | Mac only; no shared decision for Windows. |
+| `0c264eda` | Floating sidebar: stays opaque through a Space swipe with Translucent sidebar off (#1404) | See 244c72d9. |
+| `89190585` | floating-sidebar-swipe-glare: no fixed colour for the settled panel | Mac tests, scenarios or docs; no Windows change. |
+| `180a3ebb` | Floating sidebar: the backdrop line keeps its edge last, as before #1281 | Mac only; no shared decision for Windows. |
+| `612724e8` | Merge #1281 (golfettina, floating sidebar opaque through a Space swipe with Translucent sidebar off, #1404): its change landed as 0c264edaa, with fixups 891905857 and 180a3ebb4 | Merge; carries the commits listed with it. |
+| `5319d3ee` | Protected media: a site whose player gives up on its licence request moves to Safari's engine, so SoundCloud's protected tracks play (#1447) | Protected media moves to Safari's engine. Mac only. |
+| `64f6b73d` | Toolbar: the empty bar's "Search or Enter URL…" is medium too, as Arc draws it Arc's empty toolbar field matches its empty sidebar field: the placeholder is medium, not regular. Cra's toolbar drew it in regular 13 pt (PaneToolbarView's placeholder label, shown only for a tab with no page or an empty split pane). | Mac only; no shared decision for Windows. |
+| `05700f8a` | Sidebar player: paused from the card, the track you heard stays the one read, not the muted clip that played (#1448) | See 79899996. |
+| `7457085a` | Floating sidebar scenarios: the outline checks read the edge before the docked ground (#1219, #1277) | Mac tests, scenarios or docs; no Windows change. |
+| `8a50ecdb` | Sidebar: the field's medium "Search..." is decided in CraCore, with a test (#1400) | Sidebar Search... in CraCore (`SidebarAddressField`, #1400). |
+| `8678dd6a` | Merge remote-tracking branch 'origin/main' into HEAD | Merge; carries the commits listed with it. |
+| `baba6b4b` | Toolbar: the empty bar's medium "Search or Enter URL…" is decided in CraCore, with a test (#1400) | Toolbar empty bar text in CraCore (#1400). Windows toolbar can read it. |
+| `cf4e8fcf` | Sidebar player: an element that ended is no track heard, and the paused-track scenario reads the card it shows (#1448) | See 79899996. |
+| `0d424deb` | Show Space symbols and emoji consistently in Space choices | Mac only; no shared decision for Windows. |
+| `5d513d0a` | Windows: a new window from one in full screen goes into full screen before it shows, so it opens straight there as in Safari and Chrome (#1318) | New window from full screen opens in full screen. Mac only. |
+| `57140ae3` | Cache Space glyphs and cover inline command bar destinations | Space glyph cache in command bar destinations (`MenuItemImage.swift`). Mac only. |
+| `cf64c55c` | Use the adjacent text color for inline template symbols | Mac only; no shared decision for Windows. |
+| `785fdd3e` | Document Arc's toolbar and Tabs menu Space icon behavior | Mac tests, scenarios or docs; no Windows change. |
+| `526b86f2` | Merge PR #1451: Sidebar and toolbar: the empty field's placeholder is Arc's medium weight (ikoshura) | Merge; carries the commits listed with it. |
+| `32bb040e` | Favorites: a short last row can fill the width (Discussions #1456) | Favorites short last row fills the width (#1456). Windows grid reads `FavoritesLayout`. |
+| `6aa968dc` | Show the destination Space icon in the Tabs Open in command | Mac only; no shared decision for Windows. |
+| `88b076da` | Merge PR #1450: Sidebar player: a page's track playing outside the document is what the island reads, not a muted clip in it (allienna, #1448) | Merge; carries the commits listed with it. |
+| `77dce438` | Favorites: off, every short last row keeps its tiles (Discussions #1456) | See 32bb040e. |
+| `60c93cea` | Favorites: the split tile's menu labels its leading: closure | Mac only; no shared decision for Windows. |
+| `b08f2ea4` | Merge PR #1455: Space icons in every Space choice (dombavetta) | Merge; carries the commits listed with it. |
+| `74745e43` | Merge PR #1458: Favorites: the split tile's menu labels its leading: closure, no compiler warning (barad1tos) | Merge; carries the commits listed with it. |
+| `659ca2bf` | Nightly: GitHub's virtual Mac runs Cra with Reduce transparency and Reduce motion off, as the scenarios were written | Mac only; no shared decision for Windows. |
+| `c4d2b7f1` | CI: the iPhone job builds the device app only; the simulator build beside it took half the runner for no extra check | Mac tests, scenarios or docs; no Windows change. |
+| `82a0acc9` | Scenarios: protected-video-prompt asks again until WebKit's page has its place, command-bar-row-details waits for its second tab's own title | Mac tests, scenarios or docs; no Windows change. |
+| `d8d7e60e` | Scenarios: sidebar-slide-live slides there and back once before the measured slide; space-swipe-backdrop-handoff needs the layer backdrop | Mac tests, scenarios or docs; no Windows change. |
+| `a2760ba7` | Scenarios: translate-zh-page reads #1397's dim address on a dark space; four more run as on a Mac on GitHub's virtual Mac | Mac tests, scenarios or docs; no Windows change. |
+| `12a4e3dd` | Scenarios: sidebar-slide-live docks twice from over the page, fifty-tabs gives the virtual Mac's helpers 40 s | Mac tests, scenarios or docs; no Windows change. |
+| `1a885bf2` | CI: the Tests job prints the compiler version its caches are keyed on | Mac tests, scenarios or docs; no Windows change. |
+| `4b4f1b78` | Videos: full-screen videos in their own Space, an opt-in setting (Discord #ideas) | Full-screen videos in their own Space (`FullscreenVideoSpaces`, `MainWindowController+VideoSpaces.swift`, `VideoSpaceWindow.swift`). macOS Spaces, ➖ on Windows. |
+| `b813f32f` | Merge PR #1457: Settings ▸ Tabs ▸ Stretch the last row of favorites, off by default, as in Zen (barad1tos, Discussions #1456) | Merge; carries the commits listed with it. |
+| `ba5aa97e` | Downloads: a running download's speed shows on hover, the list no longer rebuilt by every progress report (#1172) | Download speed on hover; list not rebuilt per report (`ListRefresh`, #1172). Windows downloads to adopt. |
+| `f3c51c6d` | Dark websites keeps listed sites light, the theme editor takes a hex code, and Create a new Profile says profiles sync while Sync is on (#1452, #1453, #1454) | Dark websites keeps listed sites light (`KeptLightPage`), theme editor hex field (`SpaceThemeHex`), profile sync note (`ProfileSyncNote`). Windows: dark websites row; hex field to adopt. |
+| `d0c352ce` | Floating sidebar crossfade scenarios: the colour recording starts with the swipe (#1420) | Mac only; no shared decision for Windows. |
+| `d66de657` | Folders on cards: Site icons on folders, on by default; off keeps Arc's folder on every folder, a picked icon aside | Folders on cards: site icons on folders. Windows: no folder cards. |
+| `d7708350` | Favorites: the double-click that takes a favorite back to its pinned page also closes its sign-in Peek, as Arc does (#1460) | Favorite double-click also closes its sign-in Peek (#1460). Windows favorites to check. |
+| `fcd99abe` | Themes: an opaque theme shifts when its window goes inactive, as Arc's does (#1401) | Opaque theme shifts in an inactive window (`OpaqueThemeInactive`, #1401). Windows sidebar look ([#110]) to adopt. |
+| `89f04640` | Crash: opening the command bar while an open or save panel is up no longer quits Cra (crash-child-window-attach-exception) | Mac only; no shared decision for Windows. |
+| `2c56b4d4` | Engine -28, crash: a Cra helper app started with no arguments exits quietly instead of crashing (crash-helper-bare-launch) | Mac engine only. |
+| `b0d2f2c0` | Scenarios: child-window-attach-throws doesn't ask whether the shadow is off after its caught attach; the bar may lay it out again at once | Mac tests, scenarios or docs; no Windows change. |
+| `e89dbc88` | Floating sidebar: its ground keeps the blur while the window server resolves it, instead of AppKit's flat grey (#1461) | Mac only; no shared decision for Windows. |
 
 ## Keeping this current
 

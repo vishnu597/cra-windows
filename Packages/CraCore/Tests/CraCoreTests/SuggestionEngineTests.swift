@@ -136,7 +136,7 @@ struct SuggestionEngineTests {
         let folder = f.store.createFolder(named: "Reading", in: f.space.pinnedContainerID)
         let r = e.suggestions(for: "work", mode: .newTab, currentTabID: tab.id)
         let go = r.items.first { $0.id == "space:\(work.id)" }
-        #expect(go?.kind == .switchSpace(work.id) && go?.title == "Focus on Work" && go?.trailing == "💼")
+        #expect(go?.kind == .switchSpace(work.id) && go?.title == "Focus on Work" && go?.trailing == nil, "the space's icon is drawn in its pill, not after the row (0d424deb)")
         #expect(go?.pillName == "Work", "the space name is drawn in Arc's pill")
         #expect(r.items.first { $0.id == "move:\(work.id)" }?.kind == .moveToSpace(work.id))
         #expect(!ids(e.suggestions(for: "work", mode: .newTab, currentTabID: nil)).contains("move:\(work.id)"), "moving needs a tab")

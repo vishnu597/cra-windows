@@ -188,6 +188,9 @@ final class CraWindow: NSWindow {
         // Esc or a click outside a sidebar ⌃Space slid out sends it back (#1094); a click goes on to what it hit.
         if [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type),
            (windowController as? MainWindowController)?.endKeyRevealIfAsked(by: event) == true { return }
+        // ⌃Space's ring with the address in the sidebar has the keys; a press ends it and goes on (#1387).
+        if [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type),
+           (windowController as? MainWindowController)?.keyRingTakes(event) == true { return }
         if stripTakesPress {
             if event.clickCount == 2 { performTitleDoubleClickAction() } else { performDrag(with: event) }
             return
@@ -355,8 +358,11 @@ final class CraWindow: NSWindow {
     }
 }
 
-/// A sidebar swipe's detent tick (performSwipeHaptic). It counts for scenarios, as `SidebarReorderTick` does (#942).
+/// A sidebar swipe's ticks (performSwipeHaptic: page detents and the new-space ring, none with Settings' "Haptic feedback
+/// when switching spaces" off, #1392). It counts for scenarios, as `SidebarReorderTick` does (#942).
 @MainActor
 enum SidebarSwipeTick {
     static var count = 0
+    /// Those asked for after the fingers lifted, which a Force Touch trackpad can't play (#1392).
+    static var lifted = 0
 }

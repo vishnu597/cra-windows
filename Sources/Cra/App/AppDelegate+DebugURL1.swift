@@ -120,6 +120,13 @@ extension AppDelegate {
             }
             return true
         }
+        // keptLight=state: Dark websites' sites kept light (#1452) and the open pages that have their stylesheet, by host.
+        if dict["keptLight"] != nil {
+            let sites = store.settings.lightWebsiteList.map(\.host).joined(separator: ",")
+            let pages = mainWindows.flatMap(\.browsers.keptLightHosts).joined(separator: ",")
+            CraLog.note("kept light: sites=\(sites.isEmpty ? "none" : sites) pages=\(pages.isEmpty ? "none" : pages)")
+            return true
+        }
         if let name = dict["chromePref"] {
             CraLog.note("chrome pref \(name): " + (CraCEFRuntime.preference(name, forProfile: nil) ?? "none"))
             return true
@@ -143,6 +150,14 @@ extension AppDelegate {
         if let label = dict["toolbarItems"] { CraLog.note(main.shell.toolbarItemsReadout(label)); return true }
         // findBar=<label>[&window=<n>]: that browser window's find bar (debugWindow), else the one in use's.
         if let label = dict["findBar"] { CraLog.note(debugWindow(dict).debugFindBar(label)); return true }
+        // findBarHit=<label>&dx=<pt>&dy=<pt>[&press=1]: what a click that far from the ✕'s centre (y down) hits in the bar,
+        // pressed if press=1. findBarHover=<previous|next|close|none>: that button as the pointer over it shows it.
+        if let label = dict["findBarHit"] {
+            let dx = CGFloat(Double(dict["dx"] ?? "") ?? 0), dy = CGFloat(Double(dict["dy"] ?? "") ?? 0)
+            CraLog.note(debugWindow(dict).debugFindBarHit(label, dx: dx, dy: dy, press: dict["press"] == "1"))
+            return true
+        }
+        if let name = dict["findBarHover"] { debugWindow(dict).debugFindBarHover(name); return true }
         // chromiumDialogs=1: the Chromium dialogs showing and where (#349); chromiumDialogs=<button>: that
         // read, then the button with that title pressed (#484).
         // chromiumDialogMove=x,y: the dialog showing moved there, as Chromium moved one off every screen on
@@ -187,6 +202,9 @@ extension AppDelegate {
             return true
         }
         if let label = dict["fadedRows"] { CraLog.note(main.fadedRowsReadout(label)); return true }
+        // rowCloses=<label>: "row closes <label>: <address> minus "Close and Keep Pinned" | …", the button under the pointer
+        // at each shown tab row's end (SidebarClose: minus keeps a pinned tab, xmark archives).
+        if let label = dict["rowCloses"] { CraLog.note(main.rowClosesReadout(label)); return true }
         // rowAgentMark=<label>&row=<text in its address>: the ring or tint on an agent tab's row (Mark in the sidebar).
         if let label = dict["rowAgentMark"], let part = dict["row"] { CraLog.note(main.rowAgentMarkReadout(label, row: part)); return true }
         if let label = dict["rowControls"], let part = dict["row"] {
@@ -339,7 +357,8 @@ extension AppDelegate {
             if dict["page"] == "1" {
                 let little = dict["target"] == "little" ? littleWindows.last : nil
                 guard let page = little != nil ? little?.browser : main.currentBrowser else { NSLog("Cra TestGesture: no page"); return true }
-                let w = little?.window ?? w
+                // target=videoSpace: the page is full screen in its own Space (MainWindowController+VideoSpaces).
+                let w = little?.window ?? (dict["target"] == "videoSpace" ? main.videoSpaceWindows.values.first?.window : nil) ?? w
                 // devtools=1: the page's DevTools frontend has the keyboard (docked in the card, or its window).
                 let devTools = page.devToolsWindow
                 let roots: [NSView] = dict["devtools"] == "1"
@@ -527,6 +546,12 @@ extension AppDelegate {
             CraLog.note("library click beside \(label): \(main.libraryClickBesideReadout())")
             return true
         }
+        // keyRing=<label>: ⌃Space's ring with the address in the sidebar (#1387), "sidebar key ring <label>: ring=<ringed row>
+        // drawn=<rows drawing it> field=<what the sidebar's field reads> keys=page|other".
+        if let label = dict["keyRing"] {
+            CraLog.note("sidebar key ring \(label): \(main.keyRingReadout)")
+            return true
+        }
         // developerRow=<label>: the shown list's first developer-mode tab, "row=<h> subtitle=shown|hidden inside=1|0
         // ring=1|0", whether its lines sit inside the row's fill at this Tab height and Text size (#1174).
         if let label = dict["developerRow"] {
@@ -541,6 +566,13 @@ extension AppDelegate {
         // favoritesGrid=<label>: "favorites grid <label>: tiles=<n> perRow=<k> tile=<w>x<h>", the shown favorites.
         if let label = dict["favoritesGrid"] {
             CraLog.note("favorites grid \(label): \(FavoritesGridView.debugGrid(ui: main.sidebarUI) ?? "none")")
+            return true
+        }
+        // stretchLastFavoritesRowOn=1|0: Settings ▸ Tabs ▸ "Stretch the last row of favorites" switched (Discussions #1456).
+        if let v = dict["stretchLastFavoritesRowOn"] { store.settings.stretchLastFavoritesRow = v == "1"; return true }
+        // favoritesLastRow=<label>: "favorites last row <label>: tiles=<n> tile=<w>x<h>", the shown favorites' last row.
+        if let label = dict["favoritesLastRow"] {
+            CraLog.note("favorites last row \(label): \(FavoritesGridView.debugLastRow(ui: main.sidebarUI) ?? "none")")
             return true
         }
         // spaceDockInk=<label>[&dockProgress=<pages>]: inspect the dock while a gesture is held.

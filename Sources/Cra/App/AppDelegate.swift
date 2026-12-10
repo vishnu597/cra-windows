@@ -431,9 +431,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             SystemAppearance.shared.setForced(appearance.forcesDark)
             self?.mainWindows.forEach { $0.refresh() }
         }
+        // Pages in Safari's engine see the websites' Light or Dark, as Chromium's do, not the space's colour (#1449).
+        observeChanges(of: { [store] in
+            store.settings.websiteAppearance.pagesDark(macDark: SystemAppearance.shared.macOSDark)
+        }) { WebKitBrowser.pagesDark = $0 }
         // Settings ▸ Pages ▸ Dark websites (Discussion #751): Chromium's force dark, only while websites are dark.
         observeChanges(of: { [store] in DarkWebsitesSetting.darkens(store.settings) }) { [store] _ in
             DarkWebsitesSetting.apply(store: store)
+        }
+        // …and its sites kept light (#1452): the open pages on them take the stylesheet or lose it.
+        observeChanges(of: { [store] in [store.settings.darkenWebsites ? "on" : "off"] + (store.settings.lightWebsites ?? []).map(\.host) }) { [weak self] _ in
+            for window in self?.mainWindows ?? [] { window.browsers.refreshKeptLight() }
         }
         // Chromium's Mode in chrome://settings/appearance is the same setting, saved as Cra's so the
         // next launch keeps it (#630).
@@ -1359,25 +1367,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             : blank ? store.addBlankWindow(frame: frame, profileID: store.profileID(space: fromSpace))
             : store.addWindow(spaceID: store.focusedSpaceID(window: store.lastNormalWindowID), frame: frame)
         if placement.opensFullScreen { store.updateWindow(session.id) { $0.fullScreen = true } }
-        let c = showNewWindow(session)
+        // It goes into full screen before it shows, so it never shows windowed (#1318), and the bar comes up once the
+        // window is on its own Space, not on the one it left.
+        let c = showNewWindow(session, inFullScreen: placement.opensFullScreen,
+                              then: url == nil ? { $0.openCommandBar(.newTab) } : nil)
         if let url { store.createTab(url: url, select: true, window: c.windowID) }
-        if placement.opensFullScreen {
-            // The bar comes up once the window is on its own Space, not on the one it left.
-            c.enterSavedFullScreen(then: url == nil ? { [weak c] in c?.openCommandBar(.newTab) } : nil)
-        } else if url == nil {
-            c.openCommandBar(.newTab)
-        }
         return c
     }
 
+    /// `then` runs once the window is in full screen with `inFullScreen`, else once it is shown.
     @discardableResult
-    private func showNewWindow(_ session: WindowSession) -> MainWindowController {
+    private func showNewWindow(_ session: WindowSession, inFullScreen: Bool = false,
+                               then: ((MainWindowController) -> Void)? = nil) -> MainWindowController {
         let c = MainWindowController(app: self, session: session)
         mainWindows.append(c)
         store.activeWindowID = c.windowID
-        c.showWindow(nil)
+        if inFullScreen {
+            c.showInFullScreen(then: then.map { then in { [weak c] in if let c { then(c) } } })
+        } else {
+            c.showWindow(nil)
+        }
         // A background test instance (CRA_TEST_BACKGROUND) never comes to the front.
         if !HitchMonitor.background { NSApp.activate(ignoringOtherApps: true) }
+        if !inFullScreen { then?(c) }
         return c
     }
 
@@ -1803,8 +1815,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             item.isHidden = !TabsMenu.showsOpenIn(littleWindowWithPage: little != nil)
             if let space = little?.openInSpace {
                 let title = SpaceMenuTitle.named(space.title, prefix: "Open in ")
+                item.setVisibleImage(SpaceMenuIcon.image(for: space))
                 SpaceMenuTitle.apply(title, to: item)
-                item.image = SpaceMenuIcon.image(for: space)
             }
             return little != nil
         case "littleWindowOpenInMenu": return keyLittleWindow?.hasPage ?? false
@@ -2312,11 +2324,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // the bar follows (#721; CommandBarShortcut).
         let barWindow = main
         let barOpen = barWindow?.commandBar.isOpen == true, tabBefore = barWindow?.selectedTab?.id
-        let spaceBefore = barWindow?.focusedSpaceID
+        let spaceBefore = barWindow?.focusedSpaceID, openingsBefore = barWindow?.commandBar.openings
         defer {
             if let barWindow, CommandBarShortcut.closesBar(openBefore: barOpen, openAfter: barWindow.commandBar.isOpen,
                                                            tabBefore: tabBefore, tabAfter: barWindow.selectedTab?.id,
-                                                           spaceChanged: barWindow.focusedSpaceID != spaceBefore) {
+                                                           spaceChanged: barWindow.focusedSpaceID != spaceBefore,
+                                                           openedBar: barWindow.commandBar.openings != openingsBefore) {
                 CraLog.note("command bar: \(id) moved to another tab, the bar closes")
                 barWindow.commandBar.close()
             }
@@ -2423,7 +2436,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case "captureFullPage": main.captureFullPage()
         case "capturePortrait": main.capturePortrait()
         case "collapsePinned": if !main.isStandalone { store.togglePinnedCollapsed(main.focusedSpaceID) }
-        case "revealTab": main.revealSelectedTab()
+        case "revealTab": main.revealCurrentTab()
         case "resetSpaceTabs": main.resetAllPinnedTabs()
         case "collapseAllFolders": store.setAllFoldersExpanded(false, inSpace: main.focusedSpaceID)
         case "expandAllFolders": store.setAllFoldersExpanded(true, inSpace: main.focusedSpaceID)
@@ -2458,7 +2471,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case "print": main.currentBrowser?.print()
         case "capturePage": main.capturePage()
         case ChatGPTCommandBar.actionID: main.newChatGPTMessage()
-        case "find": main.showFindBar()
+        case "find": main.showFindBarForCommand()
         case "findNext": main.findNext(forward: true)
         case "findPrevious": main.findNext(forward: false)
         case "useSelectionForFind": main.useSelectionForFind()

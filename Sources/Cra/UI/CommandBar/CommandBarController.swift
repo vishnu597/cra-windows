@@ -8,6 +8,8 @@ import SwiftUI
 @Observable
 final class CommandBarController {
     var isOpen = false
+    /// How many times the bar has opened, so a command can tell it opened the bar itself (CommandBarShortcut, #1428).
+    @ObservationIgnored var openings = 0
 
     var mode: CommandBarMode = .newTab
 
@@ -57,8 +59,6 @@ final class CommandBarController {
     /// The window the bar belongs to. A Little Window's lists open tabs and archived pages as pages
     /// to load in it, not tabs to switch to in the browser window (CraCore LittleBarRows, #599).
     var window: CommandBarOpening.Window = .browser
-
-    var spaceName: (UUID) -> String = { _ in "" }
 
     /// Arc's scoped search: Tab on "youtube" scopes the bar to YouTube, on "%" to the space's open
     /// tabs, on the empty field to the browser's actions (a pill before the field) until Backspace
@@ -135,6 +135,7 @@ extension CommandBarController {
     }
 
     func open(mode: CommandBarMode, prefill: String?, group: UUID? = nil) {
+        openings += 1
         engine.resetIndex()
         // Its keys are built off the main thread while the bar comes up (#617).
         engine.prepareIndex()

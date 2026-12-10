@@ -24,6 +24,9 @@ struct AdvancedPane: View {
                 SettingsCardDivider()
                 SettingsTileRow("Haptic feedback when reordering tabs", symbol: "hand.tap.fill", tile: .blue, isOn: $store.settings.hapticFeedbackOnReorder)
                 SettingsCardDivider()
+                // GitHub #1392, not in Arc: the ticks of a sideways swipe between spaces, and of the new-space ring.
+                SettingsTileRow("Haptic feedback when switching spaces", symbol: "hand.tap.fill", tile: .blue, isOn: $store.settings.hapticFeedbackOnSpaceSwipe)
+                SettingsCardDivider()
                 // GitHub #1003, not in Arc: off, a sideways swipe or wheel over the sidebar (a Magic Mouse's drift) switches nothing.
                 SettingsTileRow("Swipe between spaces in the sidebar", symbol: "hand.draw.fill", tile: .blue, isOn: $store.settings.swipeBetweenSpaces)
             }
@@ -110,6 +113,14 @@ struct AdvancedPane: View {
                                      }
                                      .labelsHidden().fixedSize()
                                  })
+            }
+
+            SettingsHeader("Videos").padding(.top, 20)
+            SettingsFeatureCard {
+                // Discord #ideas (9 Dec 2026), not in Arc: Arc takes the whole window full screen with the video.
+                SettingsSwitchRow("Full-screen videos in their own Space",
+                                  detail: "A video you make full screen gets a Space of its own, and the browser window stays where it was. Swipe with three fingers or press ⌃← or ⌃→ to go between them. Its tab says where it is. Esc, the player’s exit button or closing the tab brings the video back.",
+                                  isOn: $store.settings.fullscreenVideosOwnSpace) { SettingsArt.fullscreenVideosOwnSpace }
             }
 
             // The search engine and its suggestions are in Profiles, where Arc has them.
