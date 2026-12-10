@@ -39,6 +39,8 @@ protocol SidebarActions: AnyObject {
     func renameFavorite(_ id: UUID)
     /// A preview card's link: `url` loads in that tab, which opens.
     func open(_ url: String, inTab id: UUID)
+    /// A Calendar card's Join: the call opens in a new tab.
+    func openInNewTab(_ url: String)
     /// Ctrl-click on a pinned tab's favicon away from its page: the page moves to a new Today
     /// tab and the pinned tab goes home (Separate From Pinned Tab).
     func separatePinnedTab(_ id: UUID)
@@ -187,8 +189,8 @@ final class SidebarView {
     private(set) lazy var folderPreview = FolderPreview(sidebar: self)
     /// Dia's card beside a resting tab row (Settings ▸ Tabs ▸ Tab card on hover).
     private(set) lazy var tabCard = TabHoverCardView(sidebar: self)
-    /// Arc's Previews card on a Gmail favorite (Show Previews ▸ Google Mail).
-    private(set) lazy var gmailPreview = GmailPreviewCard(sidebar: self)
+    /// Arc's Previews card on a Gmail or Google Calendar favorite (Show Previews).
+    private(set) lazy var favoritePreview = FavoritePreviewWin(sidebar: self)
     /// The favorites' columns as drawn, nil with none.
     private var favoritesColumns: Int?
 
@@ -488,14 +490,18 @@ final class SidebarView {
             tile.verticalAlignment = .stretch
             tile.contextFlyout = tabMenu(item)
             let tileID = item.id
-            if let url = item.tab?.url, gmailPreview.previews(url) {
+            // A Calendar favorite keeps its Live Calendar fresh for the card and Join Meeting (Arc).
+            if store.settings.liveCalendar, let url = item.tab?.url, CalendarPreview.isCalendar(url) {
+                LiveCalendarWin.shared.watch(favorite: url, profilePath: store.profilePath(item: item.id))
+            }
+            if let url = item.tab?.url, favoritePreview.previews(url) {
                 // The card takes the name tip's place (Arc).
                 tile.pointerEntered.addHandler { [weak self] _, _ in
                     guard let self, let tile = self.favoriteTiles.first(where: { $0.id == tileID })?.element else { return }
-                    self.gmailPreview.entered(tileID, tile: tile)
+                    self.favoritePreview.entered(tileID, tile: tile)
                 }
-                tile.pointerExited.addHandler { [weak self] _, _ in self?.gmailPreview.exited(tileID) }
-                tile.pointerPressed.addHandler { [weak self] _, _ in self?.gmailPreview.dismiss() }
+                tile.pointerExited.addHandler { [weak self] _, _ in self?.favoritePreview.exited(tileID) }
+                tile.pointerPressed.addHandler { [weak self] _, _ in self?.favoritePreview.dismiss() }
             } else {
                 ArcTip.set(tile, item.displayTitle, placement: .cursor)
             }
@@ -1423,6 +1429,10 @@ final class SidebarView {
             menu.items.append(entry)
             menu.items.append(MenuFlyoutSeparator())
         }
+        if favorite, let url = item.tab?.url, CalendarPreview.isCalendar(url) {
+            menu.items.append(liveCalendarMenu(url: url, profilePath: store.profilePath(item: id)))
+            menu.items.append(MenuFlyoutSeparator())
+        }
         if favorite {
             menu.items.append(UI.menuItem("Remove from Favorites", action: "favoriteTab") { [weak self] in self?.store.removeFromFavorites(id) })
         } else if BlankWindowChrome.sidebar(blank: store.isBlank(space: store.spaceID(ofItem: id))).pinned {
@@ -1496,6 +1506,34 @@ final class SidebarView {
 
     /// A favorite's Tile Color ▸ (the Mac's favorite menu): Default, the presets and its own
     /// colour ticked (FavoriteTileColors), then Use This Color for All Favorites in its space.
+    /// Arc's Live Calendar ▸ on a Calendar favorite (the Mac's liveCalendarMenu): the last fetch,
+    /// Refresh and ✓Show Hover Preview; with Live Calendar off it offers to turn it back on. The
+    /// tile's countdown and meeting link items wait for the tile's own Live Calendar line.
+    private func liveCalendarMenu(url: String, profilePath: String?) -> MenuFlyoutSubItem {
+        let sub = MenuFlyoutSubItem()
+        sub.text = "Live Calendar"
+        let glyph = FontIcon()
+        glyph.glyph = "\u{E787}"  // Segoe Fluent Icons' calendar
+        sub.icon = glyph
+        guard store.settings.liveCalendar else {
+            sub.items.append(UI.menuItem("Enable Live Calendar") { [weak self] in self?.store.settings.liveCalendar = true })
+            return sub
+        }
+        let state = LiveCalendarWin.shared.state(for: url, profilePath: profilePath)
+        let status = UI.menuItem(state?.failed == true ? "Failed to update" : state?.signedOut == true ? "Not signed in"
+                                 : CalendarPreview.lastFetch(state?.fetched, now: Date())) {}
+        status.isEnabled = false
+        sub.items.append(status)
+        sub.items.append(UI.menuItem("Refresh") { LiveCalendarWin.shared.refresh(favorite: url, profilePath: profilePath) })
+        sub.items.append(MenuFlyoutSeparator())
+        let hover = ToggleMenuFlyoutItem()
+        hover.text = "Show Hover Preview"
+        hover.isChecked = store.settings.calendarHoverPreview
+        hover.click.addHandler { [weak self] _, _ in self?.store.settings.calendarHoverPreview.toggle() }
+        sub.items.append(hover)
+        return sub
+    }
+
     private func tileColorMenu(_ item: SidebarItem) -> MenuFlyoutSubItem {
         let id = item.id, current = item.tab?.tileColor
         let sub = MenuFlyoutSubItem()

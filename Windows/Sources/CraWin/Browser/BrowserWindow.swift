@@ -303,7 +303,10 @@ final class BrowserWindow {
         sidebar.pointer = pointer
         sidebar.folderPreview.host = { [weak self] in self?.window }
         sidebar.tabCard.host = { [weak self] in self?.window }
-        sidebar.gmailPreview.host = { [weak self] in self?.window }
+        sidebar.favoritePreview.host = { [weak self] in self?.window }
+        if LiveCalendarWin.shared.parent() == nil {
+            LiveCalendarWin.shared.parent = { [weak self] in self.flatMap { $0.hwnd == 0 ? nil : $0.hwnd } }
+        }
         // A sidebar drag holds the mouse in the window itself, so no page sees it go by.
         sidebar.captureMouse = { [weak self] in
             guard let self, let host = HWND(bitPattern: self.hwnd) else { return }
@@ -1444,6 +1447,7 @@ final class BrowserWindow {
         case "collapseAllFolders": store.setAllFoldersExpanded(false, inSpace: store.focusedSpaceID(window: windowID))
         case "expandAllFolders": store.setAllFoldersExpanded(true, inSpace: store.focusedSpaceID(window: windowID))
         case "revealTab": revealCurrentTab()
+        case "joinNextMeeting": joinNextMeeting()
         default:
             if id.hasPrefix("space"), let n = Int(id.dropFirst(5)), (1...9).contains(n) {
                 store.focusSpace(number: n, window: windowID)
@@ -3815,6 +3819,17 @@ extension BrowserWindow: SidebarActions {
                 self.store.rename(id, to: name)
             }
         }
+    }
+
+    func openInNewTab(_ url: String) {
+        store.createTab(url: url, window: windowID)
+    }
+
+    /// Arc's Join next video conference (Ctrl+Shift+J on the Mac? none on Windows by default):
+    /// the call on now, or the next one today, from a watched Calendar favorite, in a new tab.
+    private func joinNextMeeting() {
+        guard let url = LiveCalendarWin.shared.nextCall()?.meetingURL else { return }
+        openInNewTab(url)
     }
 
     func open(_ url: String, inTab id: UUID) {

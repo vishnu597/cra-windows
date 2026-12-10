@@ -358,6 +358,9 @@ public enum KeyBindingDefaults {
             // Arc's sidebar commands, from the command bar. Reveal Tab in Sidebar has no key: the
             // Mac's ⌃Space would be Ctrl+Space, which switches input methods on Windows.
             "collapsePinned": [], "revealTab": [], "collapseAllFolders": [], "expandAllFolders": [],
+            // Join Meeting, from the command bar: the Mac's ⌃⌘J has no Windows counterpart (Ctrl+J
+            // is Downloads), so it waits for a key as Arc for Windows gives none.
+            "joinNextMeeting": [],
             "nextSpace": [KeyChord(KeyChord.right, ctrlAlt)],
             "previousSpace": [KeyChord(KeyChord.left, ctrlAlt)],
             "stayOnTop": [],
