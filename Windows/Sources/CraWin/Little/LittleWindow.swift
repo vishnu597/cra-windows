@@ -466,7 +466,7 @@ final class LittleWindow {
         // A Little Window has no sidebar, tabs, split or find bar: these stay off the browser
         // window behind it, as on the Mac.
         case "find", "findNext", "findPrevious", "useSelectionForFind", "capturePage", "toggleSidebar", "pinTab", "favoriteTab", "renameTab",
-             "duplicateTab", "resetTab", "muteTab", "clearToday", "nextTab", "previousTab", "recentTab", "recentTabBackward",
+             "duplicateTab", "resetTab", "muteTab", "unloadTab", "clearToday", "nextTab", "previousTab", "recentTab", "recentTabBackward",
              "toggleDeveloperMode", "addSplitView", "closeSplitPane", "separateFromSplit", "flipSplitOrientation",
              "nextSplitPane", "previousSplitPane", "changeProfile":
             break

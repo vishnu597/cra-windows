@@ -7,6 +7,8 @@ import WinSDK
 /// What a BrowserWindow asks of the app: another window, and its own going.
 @MainActor
 protocol BrowserWindowHost: AnyObject {
+    /// Every browser window, for what acts on a tab's pages wherever they are (Unload Tab).
+    var browserWindows: [BrowserWindow] { get }
     /// Arc's New Window (Ctrl+N) or New Incognito Window (Ctrl+Shift+N).
     func openNewWindow(incognito: Bool)
     /// Arc's Blank Window (the command bar's Blank Window): a window with a sidebar of its own.
@@ -53,6 +55,7 @@ final class WindowList: BrowserWindowHost {
     private let store: SidebarStore
     private let dispatcher: WinAppSDK.DispatcherQueue
     private(set) var windows: [BrowserWindow] = []
+    var browserWindows: [BrowserWindow] { windows }
     private(set) var littleWindows: [LittleWindow] = []
     private lazy var clock = WinScheduler(queue: dispatcher)
     /// One quit question at a time (#426): another Alt+F4 while it's open asks nothing.

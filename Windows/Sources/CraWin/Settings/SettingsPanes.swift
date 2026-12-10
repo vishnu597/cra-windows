@@ -613,6 +613,12 @@ enum SettingsPanes {
             // tab closed last.
             checkbox("Reopen tabs from this Space only", \.reopenClosedTabCurrentSpaceOnly),
             note("Restore Last Closed Tab (Ctrl+Shift+T) brings back the tab you closed last in the Space you’re in, instead of switching to another Space.", palette: palette),
+            // Not in Arc (UnloadedTabFade, PinnedLaunchReset): the Mac's Settings ▸ Tabs switches.
+            checkbox("Fade pinned tabs that aren’t loaded", \.fadeUnloadedPinnedTabs),
+            checkbox("Fade Today tabs that aren’t loaded", \.fadeUnloadedTodayTabs),
+            note("A tab whose page isn’t open, because it hasn’t loaded since you opened Cra or was put to sleep to free memory, shows its icon and name faded. It loads when you open it.", palette: palette),
+            checkbox("Reset pinned tabs when Cra opens", \.resetPinnedTabsOnLaunch),
+            note("Every pinned tab and Favorite starts on its pinned page each time you open Cra, wherever you had browsed to in it. Off, as in Arc, each opens on the page you left it on.", palette: palette),
         ])
         // Arc's single-space mode ("Hide Space Header" on the space's menu), for people who
         // don't use spaces.

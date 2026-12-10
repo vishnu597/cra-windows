@@ -33,6 +33,8 @@ protocol SidebarActions: AnyObject {
     func toggleMute(_ id: UUID)
     /// Back to Pinned Page: the pinned tab returns to its pinned page.
     func resetPinnedTab(_ id: UUID)
+    /// Unload Tab: the tab's page closes and the tab stays (TabUnload).
+    func unloadTab(_ id: UUID)
     /// Edit Pinned Page ▸ Edit…: the Edit Pinned URL card for a pinned tab or favorite.
     func editPinnedURL(_ id: UUID)
     /// Ctrl-click on a pinned tab's favicon away from its page: the page moves to a new Today
@@ -664,8 +666,15 @@ final class SidebarView {
             // Resting on that favicon shows the pinned page's icon (PinnedIconHover).
             let homeKey = item.tab.flatMap { PinnedIconHover.iconKey(overIcon: true, separating: false, own: $0.iconKey,
                                                                      customIconKey: $0.customIconKey, savedURL: $0.savedURL) }
+            // "Fade pinned tabs / Today tabs that aren't loaded" (UnloadedTabFade): read only with a switch on, so the
+            // sidebar doesn't redraw for every page made or closed otherwise.
+            let settings = store.settings
+            let fade = settings.fadeUnloadedPinnedTabs || settings.fadeUnloadedTodayTabs
+                ? UnloadedTabFade.opacity(fadePinned: settings.fadeUnloadedPinnedTabs, fadeToday: settings.fadeUnloadedTodayTabs,
+                                          pinned: store.isPinned(item.id), awake: LoadedPages.shared.isAwake(item.id), selected: selected)
+                : 1
             appendRow(icon: .favicon(item.tab?.iconKey), title: item.displayTitle, subtitle: item.tab?.sidebarSubtitle(developerMode: developer),
-                      depth: depth, selected: selected, ring: developer && selected, unread: item.isUnread, closable: closable,
+                      depth: depth, selected: selected, ring: developer && selected, unread: item.isUnread, closable: closable, fade: fade,
                       sound: TabSound.button(muted: item.tab?.muted ?? false, audible: audibleTabIDs.contains(item.id), editing: renaming.itemID == item.id).map { (item.id, $0) },
                       peek: peekBadge?.tabID == item.id ? .favicon(peekBadge?.iconKey) : nil, menu: tabMenu(item), renames: item.id,
                       homeIcon: away ? (item.id, homeKey) : nil) { [weak self] in
@@ -887,7 +896,7 @@ final class SidebarView {
 
     @discardableResult
     private func appendRow(icon: RowIcon, title: String, subtitle: String? = nil, depth: Int, selected: Bool, ring: Bool = false,
-                           unread: Bool, closable: UUID?, sound: (UUID, TabSound)? = nil, peek: RowIcon? = nil, menu: MenuFlyout?, renames: UUID? = nil,
+                           unread: Bool, closable: UUID?, fade: Double = 1, sound: (UUID, TabSound)? = nil, peek: RowIcon? = nil, menu: MenuFlyout?, renames: UUID? = nil,
                            homeIcon: (id: UUID, key: String?)? = nil, _ action: @escaping @MainActor () -> Void) -> Grid {
         let row = Grid()
         row.columnDefinitions.append(UI.column(UI.star))
@@ -994,6 +1003,8 @@ final class SidebarView {
             label.children.append(name)
         }
 
+        // A tab without a live page, faded (UnloadedTabFade): its icon and its name.
+        if fade < 1 { label.opacity = fade }
         // The Peek's badge sits at the end of the row's own pill (Arc's modalIcon).
         var content: FrameworkElement = label
         if let peek {
@@ -1252,6 +1263,10 @@ final class SidebarView {
             menu.items.append(UI.menuItem(TabSound.menuTitle(muted: item.tab?.muted ?? false), action: "muteTab") { [weak self] in
                 self?.actions?.toggleMute(id)
             })
+            // Not in Arc (Zen's Unload Tab): dimmed while the tab has no live page (TabUnload).
+            let unload = UI.menuItem("Unload Tab", action: "unloadTab") { [weak self] in self?.actions?.unloadTab(id) }
+            unload.isEnabled = TabUnload.isEnabled(awake: LoadedPages.shared.isAwakeNow(id))
+            menu.items.append(unload)
             // A pinned tab away from its pinned page (the Mac's tab menu).
             if pinned, let tab = item.tab, tab.url != tab.savedURL {
                 menu.items.append(MenuFlyoutSeparator())

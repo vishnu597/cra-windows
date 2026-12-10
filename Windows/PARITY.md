@@ -29,7 +29,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Command bar and shortcuts | 4 | 7 | 0 | 0 | 0 |
 | Split view | 5 | 3 | 0 | 0 | 0 |
 | Little Windows, Peek and the Library | 1 | 7 | 0 | 2 | 0 |
-| Tabs and memory | 2 | 5 | 0 | 3 | 0 |
+| Tabs and memory | 3 | 5 | 0 | 2 | 0 |
 | Media and capture | 0 | 4 | 0 | 2 | 2 |
 | Profiles, privacy and site data | 7 | 3 | 0 | 5 | 0 |
 | DevTools and Developer Mode | 2 | 0 | 0 | 1 | 0 |
@@ -38,7 +38,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Import and onboarding | 0 | 6 | 0 | 0 | 1 |
 | Arc Max (on-device AI) | 0 | 0 | 0 | 1 | 7 |
 | System integration and release | 6 | 7 | 0 | 6 | 9 |
-| **All** | 49 | 87 | 0 | 42 | 21 |
+| **All** | 50 | 87 | 0 | 41 | 21 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -178,7 +178,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Group background links opened with Ctrl-click | ❌ | `LinksPane.swift`, `BrowserManager.swift` | `LinkGroupFolder`, `SidebarStore`, `PeekTabs` | Sync #38 (#999): optional groups keep a source and its background links together, dissolving with one tab left. Shared store/placement are imported; Windows has no Group links switch or native modifier/middle-click verification. |
 | Background tabs laid out at the pane's size, first seconds of a tab, hidden tabs give their GPU tiles back (#195) | ❌ | `BrowserManager.swift`, `PageProbe.swift`, `PageScript.swift` | `HiddenFrameRelease` | `PageScript.swift` is Foundation only: move it to CraCore. |
 | Tabs keep back/forward history across relaunch; Back closes a link-opened tab and returns to its source | 🟡 [#137] [#151] | `PageHistoryStore.swift`, `BrowserManager.swift` | `PageHistory`, `BackToReferrer`, `PageList` | Upstream 5fe9cd2 and fe7810f. Windows [#137]: Back (Alt+Left, the header's ←, the toolbar's, which is on while it can) goes through `SidebarStore.backStep`: on a tab a link or a popup opened (popups now keep their source tab too), with no page behind, the tab closes to the archive and the tab it came from shows again; in a Little Window it closes the window (`LittleWindowBack`, #495). Windows [#151]: each tab's back and forward list is saved as it loads (DevTools `Page.getNavigationHistory`, six pages each side, PageList/<tab id>.json, pruned at launch with `PageHistory.kept`; never in a private window), and after a relaunch or ⇧ reopen Back and Forward step through it while the page has nothing of its own that way, putting the saved page in its place (`location.replace`, CraCore's `PageList`), before Back closes to a source tab. Unlike the Mac, page state (scroll position, form contents) doesn't come back, as stock CEF can't restore Chromium's serialized navigations, and the right-click history menus list only the page's own pages. |
-| Unload Tab (`unloadTab`), Fade pinned or Today tabs that aren't loaded, Reset pinned tabs when Cra opens | ❌ | `SidebarRowViews.swift`, `GeneralPane.swift` | `TabUnload`, `UnloadedTabFade`, `PinnedLaunchReset` | Upstream 4367958d (sync #40), aa9c8ccf and eb9d286c (sync #41), all Cra's own and off by default. Windows can unload a page (Tab Sleep) but has none of these entries yet. |
+| Unload Tab (`unloadTab`), Fade pinned or Today tabs that aren't loaded, Reset pinned tabs when Cra opens | ✅ [#PR2] | `SidebarRowViews.swift`, `GeneralPane.swift` | `TabUnload`, `UnloadedTabFade`, `PinnedLaunchReset` | Upstream 4367958d (sync #40), aa9c8ccf and eb9d286c (sync #41), all Cra's own and off by default. Windows [#PR2]: Unload Tab on a tab's menu (dimmed without a live page, `TabUnload.isEnabled`) and in the command bar closes the tab's page in every window holding it (a split's panes together), the open tab first handing over to `SidebarStore.unloadSuccessor`; opened again it loads its page with its saved list. Settings ▸ Tabs ▸ General has the two fade switches (rows of tabs with no live page in any window draw their icon and name at `UnloadedTabFade.opacity`, from `LoadedPages`, which each window keeps current) and Reset pinned tabs when Cra opens (the shared `SidebarStore` load runs `PinnedLaunchReset`). Split rows don't fade. |
 
 ## Media and capture
 
