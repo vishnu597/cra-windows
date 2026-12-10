@@ -35,6 +35,8 @@ protocol SidebarActions: AnyObject {
     func resetPinnedTab(_ id: UUID)
     /// Edit Pinned Page ▸ Edit…: the Edit Pinned URL card for a pinned tab or favorite.
     func editPinnedURL(_ id: UUID)
+    /// Rename… on a favorite (or Rename Tab while one is open): Arc's Rename Tab… dialog.
+    func renameFavorite(_ id: UUID)
     /// Ctrl-click on a pinned tab's favicon away from its page: the page moves to a new Today
     /// tab and the pinned tab goes home (Separate From Pinned Tab).
     func separatePinnedTab(_ id: UUID)
@@ -145,6 +147,11 @@ final class SidebarView {
     var divider: FrameworkElement?
     /// The favorite tiles and the space icons as drawn.
     var favoriteTiles: [(element: FrameworkElement, id: UUID)] = []
+    /// Which favorites showed Arc's unread badge last time the grid was drawn (FavoriteBadge), so
+    /// a dot that comes or goes fades rather than popping.
+    private var favoriteBadges: [UUID: Bool] = [:]
+    /// The app each favorite's dot was last for, so one fading out keeps its colour.
+    private var lastBadgeApp: [UUID: FavoriteBadge.App] = [:]
     var spaceCells: [(element: FrameworkElement, id: UUID)] = []
     /// The pointer in the XAML's coordinates (DIPs from the island's top left), and the mouse
     /// held for a drag so no page sees it: set by the window.
@@ -380,6 +387,8 @@ final class SidebarView {
         favorites.columnDefinitions.clear()
         favorites.rowDefinitions.clear()
         favoriteTiles = []
+        var badges: [UUID: Bool] = [:]
+        defer { favoriteBadges = badges }
         let items = store.children(of: space.favoritesContainerID).filter { $0.isTab || $0.isSplit }
         favorites.visibility = items.isEmpty ? .collapsed : .visible
         showFavoritesCard()
@@ -433,7 +442,51 @@ final class SidebarView {
             favorites.children.append(tile)
             try? Grid.setRow(tile, Int32(i / perRow))
             try? Grid.setColumn(tile, Int32(i % perRow))
+            addBadge(item, dark: dark, row: i / perRow, column: i % perRow, seen: &badges)
             addMusicNotes(item, dark: dark, row: i / perRow, column: i % perRow)
+        }
+    }
+
+    /// Arc's Top App badge (FavoriteBadge): a 5 DIP dot in the tile's bottom right corner while a
+    /// Gmail, X, WhatsApp or Messenger page counts something unread in its title, unless the
+    /// favorite's ✓Show Unread Badge is off for its host. A split's tile wears it when any pane's
+    /// page does. It fades in and out over 0.3 s from where it was; a tile drawn for the first
+    /// time with the dot on just shows it.
+    private func addBadge(_ item: SidebarItem, dark: Bool, row: Int, column: Int, seen: inout [UUID: Bool]) {
+        let panes = item.isSplit ? store.children(of: item.id).filter(\.isTab) : [item]
+        let app = FavoriteBadge.badge(pages: panes.compactMap { p in p.tab.map { (url: $0.url, title: $0.savedTitle) } },
+                                      offHosts: store.settings.favoriteBadgeOffHosts ?? [])
+        let was = favoriteBadges[item.id]
+        let shown = app != nil
+        seen[item.id] = shown
+        // Nothing to draw: no dot now, and none to fade out.
+        guard shown || was == true else { return }
+        let dot = WinUI.Ellipse()  // not GDI's Ellipse
+        let side = Double(FavoriteBadge.side)
+        dot.width = side
+        dot.height = side
+        // A dot fading out keeps its colour.
+        let hex = (app ?? lastBadgeApp[item.id]).map { FavoriteBadge.color($0, dark: dark) } ?? "#EA4335"
+        if let app { lastBadgeApp[item.id] = app }
+        dot.fill = UI.brush(hex)
+        dot.isHitTestVisible = false
+        dot.horizontalAlignment = .right
+        dot.verticalAlignment = .bottom
+        let inset = Double(FavoriteBadge.centreInset) - side / 2
+        dot.margin = Thickness(left: 0, top: 0, right: inset, bottom: inset)
+        favorites.children.append(dot)
+        try? Grid.setRow(dot, Int32(row))
+        try? Grid.setColumn(dot, Int32(column))
+        try? Canvas.setZIndex(dot, 5)
+        guard let was, was != shown else { return }
+        // From where it was to where it goes (Arc: opacity, 0.3 s), once the dot is on screen.
+        dot.opacity = was ? 1 : 0
+        let fade = ScalarTransition()
+        fade.duration = TimeSpan(duration: Int64(FavoriteBadge.fadeDuration * 10_000_000))
+        dot.opacityTransition = fade
+        kept.append(dot)
+        _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue { [dot] in
+            dot.opacity = shown ? 1 : 0
         }
     }
 
@@ -1221,6 +1274,15 @@ final class SidebarView {
         let id = item.id
         let menu = MenuFlyout()
         let favorite = store.isFavorite(id), pinned = store.isPinned(id)
+        // Arc's ✓Show Unread Badge on a Gmail, X, WhatsApp or Messenger favorite, kept per host (FavoriteBadge).
+        if favorite, let url = item.tab?.url, FavoriteBadge.app(for: url) != nil, let host = FavoriteBadge.host(of: url) {
+            let entry = ToggleMenuFlyoutItem()
+            entry.text = "Show Unread Badge"
+            entry.isChecked = store.settings.showsFavoriteBadge(host: host)
+            entry.click.addHandler { [weak self] _, _ in self?.store.settings.toggleFavoriteBadge(host: host) }
+            menu.items.append(entry)
+            menu.items.append(MenuFlyoutSeparator())
+        }
         if favorite {
             menu.items.append(UI.menuItem("Remove from Favorites", action: "favoriteTab") { [weak self] in self?.store.removeFromFavorites(id) })
         } else if BlankWindowChrome.sidebar(blank: store.isBlank(space: store.spaceID(ofItem: id))).pinned {
@@ -1229,8 +1291,12 @@ final class SidebarView {
             menu.items.append(UI.menuItem(pinned ? "Unpin" : "Pin", action: "pinTab") { [weak self] in self?.store.togglePinned(id) })
         }
         if item.isTab {
-            // Favorites draw as tiles, which have no name to edit.
-            if !favorite { menu.items.append(UI.menuItem("Rename…", action: "renameTab") { [weak self] in self?.beginRename(item: id) }) }
+            // A favorite's tile has no name to edit in place: Arc's Rename Tab… dialog (TabRenameDialog, #1372).
+            if TabRenameDialog.asks(isFavorite: favorite) {
+                menu.items.append(UI.menuItem("Rename…", action: "renameTab") { [weak self] in self?.actions?.renameFavorite(id) })
+            } else {
+                menu.items.append(UI.menuItem("Rename…", action: "renameTab") { [weak self] in self?.beginRename(item: id) })
+            }
             // Change Icon… (Arc's Emoji | Icon picker, #640), and Use Site Icon while it has one.
             menu.items.append(UI.menuItem("Change Icon…") { [weak self] in self?.showTabIconPicker(id) })
             if let custom = item.tab?.customIconKey {

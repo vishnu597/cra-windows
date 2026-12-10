@@ -25,7 +25,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Area | ✅ | 🟡 | 🔜 | ❌ | ➖ |
 |---|--:|--:|--:|--:|--:|
 | Window, pages and toolbar | 11 | 15 | 0 | 5 | 2 |
-| Sidebar | 10 | 18 | 0 | 9 | 0 |
+| Sidebar | 13 | 18 | 0 | 6 | 0 |
 | Command bar and shortcuts | 4 | 7 | 0 | 0 | 0 |
 | Split view | 3 | 2 | 0 | 3 | 0 |
 | Little Windows, Peek and the Library | 1 | 7 | 0 | 2 | 0 |
@@ -38,7 +38,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Import and onboarding | 0 | 6 | 0 | 0 | 1 |
 | Arc Max (on-device AI) | 0 | 0 | 0 | 1 | 7 |
 | System integration and release | 6 | 7 | 0 | 6 | 9 |
-| **All** | 47 | 86 | 0 | 45 | 21 |
+| **All** | 50 | 86 | 0 | 42 | 21 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -116,9 +116,9 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | More folder icons (Settings ▸ Tabs, off by default): a folder takes an emoji, its icon can replace the folder, and Apple Intelligence suggests symbols (#1290) | ❌ | `FolderIconSuggestionService.swift` | `FolderIconLook`, `FolderIconSuggestion` | Upstream 2baebdfd, cd3ab12e (sync #42). Windows loads and saves `folderEmoji` and `folderIconReplaces`; the emoji and Replace Folder are portable, the Apple Intelligence row is ➖. |
 | Open folders on cards: groups in Today, groups inside groups, Dia's group menu, colors, icons and emoji (`newGroupWithTab`, `newTabInGroup`) | ❌ | `GroupColorPicker.swift`, `GroupColorSwatches.swift`, `GroupAutoColorService.swift`, `GroupEmojiModel.swift`, `GroupEmojiService.swift` | `TabGroupCards`, `TabGroupEdits`, `GroupNesting`, `GroupIcon`, `GroupColor`, `GroupAutoColor`, `GroupEmoji`, `SidebarDragGap`, `TabGroupHeader` | Upstream #971, #1093, #1260, #1288 (syncs #40-#42), Cra's own after Dia, off by default. The store's rules are shared, but Windows draws no folder cards and can't turn them on, so none of it shows there. `KeyBindingRegistry.offers` keeps the two commands out while cards are off (fork port). Color and emoji from Apple Intelligence are ➖. |
 | Settings ▸ Tabs ▸ Favorites per row: 4 (Arc's) to 8 side by side | 🟡 | `TabsPane.swift` | `FavoritesLayout`, `TabSize` | Upstream 3c6999b2 (sync #44). The grid's rule is CraCore's `FavoritesLayout`, which Windows' grid reads; Windows Settings has no control for it yet. |
-| Favorites: Rename… opens Arc's Rename Tab… dialog (#1372) | ❌ | `SidebarRowViews.swift` | `TabRenameDialog` | Upstream cc85c772 (sync #44). Windows renames in place; the dialog's text and rules are CraCore's `TabRenameDialog`. |
-| Sidebar address field with no tab: a magnifier and Search..., as in Arc (#1400) | ❌ | `SidebarView.swift` | `SidebarAddressField` | Upstream 7b09ff47 (sync #44). Windows' sidebar URL field can read `SidebarAddressField`. |
-| Favorites: an unread dot on Gmail, X, WhatsApp and Messenger favorites, fading as Arc's | ❌ | `SidebarRowViews.swift` | `FavoriteBadge` | Upstream b6416267, dc05936a, 8e60e749 (sync #45). The title-count reading is CraCore's `FavoriteBadge`. |
+| Favorites: Rename… opens Arc's Rename Tab… dialog (#1372) | ✅ [#PRNUM] | `SidebarRowViews.swift` | `TabRenameDialog` | Upstream cc85c772 (sync #44). Windows renames in place; the dialog's text and rules are CraCore's `TabRenameDialog`. Windows [#PRNUM]: Rename… on a favorite's menu, and Rename Tab while a favorite is open, ask on Arc's dialog sheet (`AppDialog`) titled Rename Tab… with the name selected, Rename (Return) and Cancel (Escape); `TabRenameDialog.outcome` decides (the same name keeps the page's title, an emptied field gives it back). Rows still rename in place. |
+| Sidebar address field with no tab: a magnifier and Search..., as in Arc (#1400) | ✅ [#PRNUM] | `SidebarView.swift` | `SidebarAddressField` | Upstream 7b09ff47 (sync #44). Windows' sidebar URL field can read `SidebarAddressField`. Windows [#PRNUM]: with no tab open the sidebar's URL pill reads `SidebarAddressField`: a magnifier with its middle 17.5 DIPs in and "Search..." in medium from 34 DIPs, dimmed by `SidebarTones.addressPlaceholder`; a page's address starts 12 DIPs in, dim on a dark space (`SidebarTones.address`). Segoe's Search glyph stands in for Arc's drawn magnifier. |
+| Favorites: an unread dot on Gmail, X, WhatsApp and Messenger favorites, fading as Arc's | ✅ [#PRNUM] | `SidebarRowViews.swift` | `FavoriteBadge` | Upstream b6416267, dc05936a, 8e60e749 (sync #45). The title-count reading is CraCore's `FavoriteBadge`. Windows [#PRNUM]: a favorite tile wears the 5 DIP dot 10.5 DIPs in from its bottom right corner while `FavoriteBadge.badge` finds an unread count in its page's title (a split's when any pane has one), in Arc's colour for the app and tile; it fades in and out over 0.3 s (an opacity transition) from where it was, and a tile drawn with it on just shows it. The favorite's menu has ✓Show Unread Badge, kept per host (`AppSettings.favoriteBadgeOffHosts`). |
 | ⌃Space with the address in the sidebar rings the open tab; ↑/↓ walk the sidebar, Return opens, Esc leaves | ❌ | `MainWindowController+KeyRing.swift` | `SidebarKeyRing` | Upstream ad09688a (sync #45). |
 
 ## Command bar and shortcuts
