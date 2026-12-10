@@ -2678,6 +2678,7 @@
 #1172  Packages/CraCore/Tests/CraCoreTests/DownloadBinTests.swift::aRunningDownloadShowsItsSpeed  304ca6e84dab
 #1172  Packages/CraCore/Tests/CraCoreTests/DownloadBinTests.swift::hidingTheBinsDownloadTakesTheBinAway  a43897672fd4
 #1172  Packages/CraCore/Tests/CraCoreTests/DownloadBinTests.swift::theBadgeStandsInForTheFileWhileItRuns  aacfcb596cad
+#1172  Packages/CraCore/Tests/CraCoreTests/LibraryDownloadRefreshTests.swift::progressKeepsTheRowsAndTheSpeedShows  ec33894dd533
 #1172  Packages/CraCore/Tests/CraCoreTests/ListRefreshTests.swift::aNewOrGoneRowRebuildsTheList  6bc6829e4bab
 #1172  Packages/CraCore/Tests/CraCoreTests/ListRefreshTests.swift::aRowWithoutAKeyOrAnEmptyListRebuilds  5499bc7e4406
 #1172  Packages/CraCore/Tests/CraCoreTests/ListRefreshTests.swift::aRunningDownloadsProgressKeepsItsRowsOnScreen  28021ee45d58
