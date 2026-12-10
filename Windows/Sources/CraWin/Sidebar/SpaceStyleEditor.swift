@@ -29,6 +29,12 @@ final class SpaceStyleEditorView {
     private var appearanceButtons: [(value: String, button: Button)] = []
     private let minus = Button()
     private let plus = Button()
+    /// The pad's first colour as a hex code (SpaceThemeHex, #1454), on its tile.
+    private let hexTile = Border()
+    private let hexField = TextBox()
+    private var hexFocused = false
+    /// The card is light: the field's ink is black.
+    private var hexLight = false
     private let swatchRow = StackPanel()
     private let previous = Button()
     private let next = Button()
@@ -172,6 +178,7 @@ final class SpaceStyleEditorView {
             self.changed()
         }
         pad.children.append(padButtons)
+        buildHexField()
         column.children.append(pad)
 
         // Nine swatches between the paging arrows.
@@ -221,6 +228,88 @@ final class SpaceStyleEditorView {
     }
 
     /// Opens beside `anchor` (the sidebar), the editor's card against its edge.
+    /// The pad's first colour as a hex code in its bottom-left corner, across from − and + (the Mac's HexField, #1454,
+    /// Discussion #1308; not in Arc). A code typed there and Return is the space's colour, exactly; two or three codes
+    /// are the gradient's colours (SpaceThemeHex). Anything else, or leaving the field without Return, puts the pad's
+    /// colour back. The card's ink at the opacities of its other controls, on a tile like the appearance toggles'.
+    private func buildHexField() {
+        hexField.fontFamily = FontFamily("Cascadia Mono, Consolas")
+        hexField.fontSize = 12
+        hexField.fontWeight = UWP.FontWeight(weight: 500)
+        hexField.placeholderText = "#Hex"
+        hexField.minHeight = 0
+        hexField.minWidth = 0
+        hexField.width = 80
+        hexField.height = 24
+        hexField.padding = Thickness(left: 7, top: 3, right: 7, bottom: 0)
+        hexField.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        hexField.background = UI.clear
+        hexField.isSpellCheckEnabled = false
+        hexField.isTextPredictionEnabled = false
+        for key in ["TextControlBackgroundFocused", "TextControlBackgroundPointerOver", "TextControlBorderBrushFocused",
+                    "TextControlBorderBrushPointerOver", "TextControlBackground", "TextControlBorderBrush"] {
+            _ = hexField.resources.insert(key, UI.clear)
+        }
+        ArcTip.set(hexField, "Type a hex code and press Return. Two or three codes make a gradient.")
+        try? AutomationProperties.setName(hexField, "Hex color")
+        hexField.previewKeyDown.addHandler { [weak self] _, args in
+            guard let self, let args else { return }
+            switch Int32(truncatingIfNeeded: args.key.rawValue) {
+            case 0x0D:  // Return
+                self.enterHex()
+                args.handled = true
+            case 0x1B:  // Escape: the pad's colour back, and the editor closes as from anywhere in it.
+                self.hexField.text = SpaceThemeHex.shown(self.key)
+            default:
+                return
+            }
+        }
+        hexField.gotFocus.addHandler { [weak self] _, _ in
+            self?.hexFocused = true
+            self?.paintHex()
+        }
+        hexField.lostFocus.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            self.hexFocused = false
+            self.hexField.text = SpaceThemeHex.shown(self.key)
+            self.paintHex()
+        }
+        hexTile.child = hexField
+        hexTile.cornerRadius = CornerRadius(topLeft: 8, topRight: 8, bottomRight: 8, bottomLeft: 8)
+        hexTile.horizontalAlignment = .left
+        hexTile.verticalAlignment = .bottom
+        hexTile.margin = Thickness(left: 16, top: 0, right: 0, bottom: 20)
+        pad.children.append(hexTile)
+    }
+
+    /// Return in the hex field: the colours it names, or the pad's own back.
+    private func enterHex() {
+        if let entered = SpaceThemeHex.entered(hexField.text, key: key, wheel: wheel) {
+            if entered != key {
+                key = entered
+                changed()
+            }
+        }
+        hexField.text = SpaceThemeHex.shown(key)
+        try? hexField.selectAll()
+    }
+
+    /// The field in the card's ink: 0.55 at rest and 0.85 while typed in, on a 0.06 tile (0.12 while typed in).
+    private func paintHex() {
+        let v: UInt8 = hexLight ? 0 : 255
+        func ink(_ alpha: Double) -> Brush { UI.brush(v, v, v, alpha: UInt8((alpha * 255).rounded())) }
+        let text = ink(hexFocused ? 0.85 : 0.55)
+        hexField.foreground = text
+        for key in ["TextControlForeground", "TextControlForegroundFocused", "TextControlForegroundPointerOver"] {
+            _ = hexField.resources.insert(key, text)
+        }
+        for key in ["TextControlPlaceholderForeground", "TextControlPlaceholderForegroundFocused",
+                    "TextControlPlaceholderForegroundPointerOver"] {
+            _ = hexField.resources.insert(key, ink(0.3))
+        }
+        hexTile.background = ink(hexFocused ? 0.12 : 0.06)
+    }
+
     func show(beside anchor: FrameworkElement) {
         try? flyout.showAt(anchor)
     }
@@ -311,6 +400,9 @@ final class SpaceStyleEditorView {
         plus.isEnabled = SpaceColorWheel.canAdd(key)
         minus.opacity = minus.isEnabled ? 1 : 0.3
         plus.opacity = plus.isEnabled ? 1 : 0.3
+        hexLight = light
+        if !hexFocused { hexField.text = SpaceThemeHex.shown(key) }
+        paintHex()
         drawKnobs()
     }
 
