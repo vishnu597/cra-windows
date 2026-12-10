@@ -158,6 +158,13 @@ public enum KeyBindingDefaults {
                       triggers: ["join", "meeting", "video call", "join next video conference"]),
             KeyAction(id: "renameTab", name: "Rename Tab…", section: .tabs, shortcuts: [], triggers: ["rename"]),
             KeyAction(id: "duplicateTab", name: "Duplicate Tab", section: .tabs, shortcuts: [], triggers: ["duplicate"]),
+            // Dia's New Group with Tab (Open folders on cards, TabGroupEdits), listed only while cards are on. No key: Dia's
+            // ⌃⌘N is Arc's Blank Window here, so a person gives it one in Settings ▸ Shortcuts.
+            KeyAction(id: "newGroupWithTab", name: "New Group with Tab", section: .none, shortcuts: [], triggers: ["new group", "group tab"]),
+            // Dia's New Tab in Group ⌥⌘T (Open folders on cards): ⌘T's bar for the open tab's group. Only while cards are on,
+            // its key included (offers).
+            KeyAction(id: "newTabInGroup", name: "New Tab in Group", section: .none, shortcuts: [KeyChord("t", cmdOpt)],
+                      triggers: ["tab in group"]),
             KeyAction(id: "resetTab", name: "Reset Pinned Tab", section: .tabs, shortcuts: [], triggers: ["reset", "home"]),
             KeyAction(id: "muteTab", name: "Mute / Unmute Tab", section: .tabs, shortcuts: [], triggers: ["mute"]),
             // Not in Arc (Zen's Unload Tab; asked on X, Victor 5 Dec 2026): the open tab's page closes now (TabUnload).
@@ -528,6 +535,8 @@ public enum ShortcutDescriptions {
         "notifyMe": "Have Cra check the page now and then, and tell you when what you described shows up.",
         "readerMode": "Show the page’s article alone as clean text, or go back to the page.",
         "unloadTab": "Close the open tab’s page to free memory. The tab stays, and loads again when you open it.",
+        "newGroupWithTab": "Put the current tab in a new group in its place, with the group’s name ready to type.",
+        "newTabInGroup": "Open a new tab at the end of the current tab’s group.",
         "copyURL": "Copy the page’s URL.",
         "copyURLMarkdown": "Copy the page’s title and URL as a Markdown link.",
         "pasteAndGo": "Open the copied link as a new tab, or search the copied text. In a text field it just pastes.",

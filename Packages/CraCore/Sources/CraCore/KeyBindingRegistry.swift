@@ -55,6 +55,9 @@ public final class KeyBindingRegistry {
     /// Windows, an action a later version drops): saving keeps them. The shortcuts and who gets
     /// each one's keys (#374). Observed, so the Shortcuts pane's pop-up follows a pick.
     private var overrides: KeyBindingOverrides
+    /// Whether a command is offered now: the commands of Open folders on cards only while cards are on
+    /// (TabGroupEdits.offers). The Mac's AppDelegate asks the settings; until it does, every command is.
+    @ObservationIgnored public var offers: (String) -> Bool = { _ in true }
 
     /// `defaults` is the platform's table (KeyBindingDefaults.mac or .windows).
     public init(defaults: [KeyAction], file: JSONStore<KeyBindingOverrides>) {
