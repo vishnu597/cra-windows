@@ -11,7 +11,7 @@ import WinAppSDK
 /// origins as the Mac does. The call ends after 30 s whatever the plugin is doing.
 enum LiveFolderPluginRunner {
     static var executable: String? {
-        WinRegistry.executablePath.map { path in
+        LaunchAtLogin.executablePath.map { path in
             let folder = path[..<(path.lastIndex(where: { $0 == "\\" || $0 == "/" }) ?? path.endIndex)]
             return String(folder) + "\\CraPluginHost.exe"
         }
