@@ -20,16 +20,7 @@ final class PortraitCapturePopover {
         var page: PortraitCaptureRaster.Image
         /// The tab's colour (its theme-color), for Use Website Color.
         var siteColor: PortraitCapture.RGB?
-        /// The image as a compressed PNG (WIC's, cra_png_encode), else CraCore's stored one. Any thread.
-    nonisolated static func png(_ image: PortraitCaptureRaster.Image) -> Data? {
-        var length = 0
-        let encoded = image.rgba.withUnsafeBufferPointer { cra_png_encode($0.baseAddress, Int32(image.width), Int32(image.height), &length) }
-        guard let encoded, length > 0 else { return PNGFile.encode(rgba: image.rgba, width: image.width, height: image.height) }
-        defer { cra_data_free(encoded) }
-        return Data(bytes: encoded, count: length)
-    }
-
-    /// Windows' desktop picture, when it has one Cra can read.
+        /// Windows' desktop picture, when it has one Cra can read.
         var wallpaper: PortraitCaptureRaster.Image?
     }
 
@@ -351,6 +342,15 @@ final class PortraitCapturePopover {
         let mark = markPNG().flatMap { Pixels.decode($0, side: 64) }
         return PortraitCaptureRaster.watermark(mark: mark.map(PortraitCaptureRaster.Image.init(pixels:)),
                                                text: PortraitCaptureRaster.Image(pixels: text), height: 64)
+    }
+
+    /// The image as a compressed PNG (WIC's, cra_png_encode), else CraCore's stored one. Any thread.
+    nonisolated static func png(_ image: PortraitCaptureRaster.Image) -> Data? {
+        var length = 0
+        let encoded = image.rgba.withUnsafeBufferPointer { cra_png_encode($0.baseAddress, Int32(image.width), Int32(image.height), &length) }
+        guard let encoded, length > 0 else { return PNGFile.encode(rgba: image.rgba, width: image.width, height: image.height) }
+        defer { cra_data_free(encoded) }
+        return Data(bytes: encoded, count: length)
     }
 
     /// Windows' desktop picture (Control Panel ▸ Desktop's WallPaper), at most `maxSide` a side; nil for a slideshow
