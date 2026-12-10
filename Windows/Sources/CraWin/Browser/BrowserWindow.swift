@@ -85,6 +85,8 @@ final class BrowserWindow {
 
     /// Pages by tab id.
     private var pages: [UUID: WebPage] = [:]
+    /// The kept-light stylesheet each tab's document has now (KeptLightPage); none when absent.
+    private var keptLightShown: [UUID: String] = [:]
     /// Every page this window made that Chromium hasn't finished closing: the window waits for
     /// them before it goes (CEF's DoClose order). Other windows' pages don't count.
     private var livePages: Set<ObjectIdentifier> = []
@@ -3810,9 +3812,6 @@ extension BrowserWindow: WebPageDelegate {
     }
 
     // MARK: Dark websites' sites kept light
-
-    /// The kept-light stylesheet each tab's document has now (KeptLightPage); none when absent.
-    private var keptLightShown: [UUID: String] = [:]
 
     /// Dark websites' sites kept light (#1452, BrowserManager.applyKeptLight on the Mac): a page on a
     /// listed site opts out of Chromium's force dark with KeptLightPage's stylesheet, and loses it
