@@ -78,6 +78,9 @@ public final class CraApp: SwiftApplication {
             self.clock = clock
             self.store = store
             startContentBlocking(store: store, clock: clock)
+            // Live folders: the plugins load, older GitHub/GitLab folders move onto theirs, and the
+            // folders refresh on their schedule (LiveFolderManager).
+            LiveFolderManager.shared.start(store: store)
             let windows = WindowList(store: store, dispatcher: dispatcher)
             self.windows = windows
             let archiveNotices = WinAutoArchiveNotices(windows: windows, clock: clock, directory: WinPaths.supportDir) { [weak store] in
