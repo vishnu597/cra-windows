@@ -354,6 +354,8 @@ final class BrowserWindow {
         window.onActivate = { [weak self] in
             guard let self, !self.closing else { return }
             self.store.activeWindowID = self.windowID
+            // Dia's windowFocus trigger: live folders past their interval refresh.
+            LiveFolderManager.shared.refreshStale()
         }
         window.onActiveLookChanged = { [weak self] active in
             guard let self, !self.closing else { return }
@@ -1477,6 +1479,11 @@ final class BrowserWindow {
         case "revealTab": revealCurrentTab()
         case "joinNextMeeting": joinNextMeeting()
         default:
+            // A live folder plugin's command (New RSS Live Folder…): the folder in the space in front.
+            if let entry = LiveFolderPluginStore.shared.entry(forCommand: id) {
+                if !isIncognito { addLiveFolder(plugin: entry.package.manifest.id, space: store.focusedSpaceID(window: windowID)) }
+                return true
+            }
             if id.hasPrefix("space"), let n = Int(id.dropFirst(5)), (1...9).contains(n) {
                 store.focusSpace(number: n, window: windowID)
                 return true
@@ -3936,6 +3943,68 @@ extension BrowserWindow: SidebarActions {
         store.createTab(url: url, window: windowID)
     }
 
+    /// A plugin's live folder in `space` (the Mac's SidebarMenus.addPluginFolder): a plugin that
+    /// needs an address asks for it on Arc's card first, then the folder is made with the plugin's
+    /// default filters and its sign-in text, opened, and fetched at once.
+    func addLiveFolder(plugin pluginID: String, space: UUID) {
+        guard !closing, !store.isStandalone(space: space), let entry = LiveFolderPluginStore.shared.entries[pluginID] else { return }
+        let store = store
+        let create: @MainActor ([String: String]) -> Void = { [weak self] settings in
+            Task { @MainActor in
+                do {
+                    var configuration = try LiveFolderManager.configuration(entry: entry, settings: settings,
+                        filters: entry.presentation.filters.filter(\.enabledByDefault).map(\.id))
+                    try await LiveFolderManager.shared.updateSignIn(&configuration, entry: entry)
+                    guard let folder = store.createPluginFolder(configuration, title: entry.presentation.folderTitle, inSpace: space,
+                                                                legacySource: entry.package.manifest.legacySource) else { return }
+                    if let interval = entry.presentation.defaultRefreshInterval {
+                        store.updateLiveFolder(folder.id) { $0.refreshInterval = interval }
+                    }
+                    store.setExpanded(folder.id, true)
+                    LiveFolderManager.shared.refresh(folder.id, force: true)
+                } catch {
+                    self?.showMessage("Could not add live folder", error.localizedDescription)
+                }
+            }
+        }
+        guard let setup = entry.presentation.setup else { return create([:]) }
+        let dialog = AppDialog(title: setup.title, message: setup.message, actions: [DialogAction("Add Folder"), .cancel],
+                               input: "", placeholder: setup.placeholder, width: 496, buttonSpacing: 30, buttonOutset: 0)
+        _ = try? dispatcher.tryEnqueue { [weak self] in
+            guard let self, !self.closing else { return }
+            dialog.present(over: self.window) { [weak self, dialog] picked in
+                guard let self, picked == 0 else { return }
+                let input = (dialog.input ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard let address = LiveFolderPluginConfiguration.normalizedAddress(input.isEmpty ? setup.defaultValue : input,
+                                                                                       allowQuery: setup.allowQuery == true) else {
+                    _ = try? self.dispatcher.tryEnqueue { [weak self] in self?.showMessage(setup.invalidTitle, setup.invalidMessage) }
+                    return
+                }
+                create([setup.key: address])
+            }
+        }
+    }
+
+    /// Arc asks first ("Delete your %@ Live Folder?") and says how to get it back.
+    func confirmDeleteLiveFolder(_ id: UUID) {
+        guard !closing, let item = store.item(id) else { return }
+        let dialog = AppDialog(title: "Delete your \(item.title ?? "Pull Requests") Live Folder?",
+                               message: "You can restore this folder at any time by right-clicking the sidebar.",
+                               actions: [DialogAction("Delete Folder", role: .destructive), .cancel])
+        _ = try? dispatcher.tryEnqueue { [weak self] in
+            guard let self, !self.closing else { return }
+            dialog.present(over: self.window) { [weak self] picked in
+                if picked == 0 { self?.store.deleteFolder(id) }
+            }
+        }
+    }
+
+    /// An OK-only card with `title` and `message` over this window.
+    private func showMessage(_ title: String, _ message: String) {
+        guard !closing else { return }
+        AppDialog(title: title, message: message).present(over: window) { _ in }
+    }
+
     /// Arc's Join next video conference (Ctrl+Shift+J on the Mac? none on Windows by default):
     /// the call on now, or the next one today, from a watched Calendar favorite, in a new tab.
     private func joinNextMeeting() {
@@ -4224,6 +4293,7 @@ extension BrowserWindow: WebPageDelegate {
     func page(_ page: WebPage, didChangeURL url: String) {
         guard let id = tabID(of: page) else { return }
         store.updateTab(id, url: url)
+        if !store.isIncognito(item: id) { LiveFolderManager.shared.pageChanged(tab: id, to: url) }
         if page === shownPage { showAddress(url) }
         applyKeptLight(page, tab: id, newDocument: true)
         // The page went elsewhere: its Reader goes (BrowserManager.leaveReader on the Mac).
