@@ -28,6 +28,7 @@ final class FindBarView {
     private let field = TextBox()
     private let count = TextBlock()
     private var icons: [FontIcon] = []
+    private var buttons: [Button] = []
 
     init() {
         build()
@@ -69,6 +70,15 @@ final class FindBarView {
         glyph.foreground = secondary
         count.foreground = secondary
         for icon in icons { icon.foreground = ink }
+        // Arc's faint rounded square behind the glyph while the pointer is on it (FindBarButtons).
+        let fill = FindBarButtons.hoverFill(dark: dark)
+        let shade = UInt8((Double(fill.white) * 255).rounded()), alpha = UInt8((Double(fill.alpha) * 255).rounded())
+        for button in buttons {
+            for key in ["ButtonBackgroundPointerOver", "ButtonBackgroundPressed"] {
+                _ = button.resources.insert(key, UI.brush(shade, shade, shade, alpha: alpha))
+            }
+            for key in ["ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed"] { _ = button.resources.insert(key, UI.clear) }
+        }
     }
 
     private func showCount() {
@@ -78,9 +88,10 @@ final class FindBarView {
     }
 
     private func build() {
-        // padding 10, glyph, 6, field (flexible), 6, count, 6, ▲, 6, ▼, 6, ✕, padding 10.
+        // glyph, field (flexible), count, then ▲, ▼ and ✕ in Arc's 26 DIP squares that take the click
+        // and the hover, the ✕'s 3 DIPs in from the trailing edge (FindBarButtons).
         for width in [UI.pixels(30), UI.star, UI.auto, UI.auto, UI.auto, UI.auto] { root.columnDefinitions.append(UI.column(width)) }
-        root.padding = Thickness(left: 0, top: 0, right: 6, bottom: 0)
+        root.padding = Thickness(left: 0, top: 0, right: Double(FindBarButtons.trailingInset), bottom: 0)
 
         glyph.glyph = "\u{E721}"
         glyph.fontSize = 13
@@ -141,8 +152,17 @@ final class FindBarView {
             icon.glyph = code
             icon.fontSize = 11
             icons.append(icon)
-            let button = UI.button(icon, padding: Thickness(left: 6, top: 6, right: 6, bottom: 6), run)
+            let button = UI.button(icon, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0), run)
+            let side = Double(FindBarButtons.side), corner = Double(FindBarButtons.cornerRadius)
+            button.width = side
+            button.height = side
+            button.minWidth = 0
+            button.minHeight = 0
+            button.horizontalContentAlignment = .center
+            button.verticalContentAlignment = .center
+            button.cornerRadius = CornerRadius(topLeft: corner, topRight: corner, bottomRight: corner, bottomLeft: corner)
             button.verticalAlignment = .center
+            buttons.append(button)
             ArcTip.set(button, tip)
             root.children.append(button)
             try? Grid.setColumn(button, Int32(3 + i))

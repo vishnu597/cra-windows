@@ -66,6 +66,15 @@ public enum FindCommand: Equatable, Sendable {
     public static let selectionScript = "(()=>{const s=getSelection();if(!s)return '';const t=s.toString(),q=t.trim();"
         + "if(q&&q.length<=\(maximumSelectionLength)&&s.rangeCount)s.collapseToStart();return t})()"
 
+    /// The search from DevTools' answer to `selectionParams` (`query(fromSelection:)`'s rule), for a
+    /// window that reads the reply as JSON text, as Windows' CEF bridge hands it over. Nil when the
+    /// page sent nothing usable, so the bar opens with the last search.
+    public static func query(fromSelectionReply json: String?) -> String? {
+        guard let json, let reply = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
+              let value = (reply["result"] as? [String: Any])?["value"] as? String else { return nil }
+        return query(fromSelection: value)
+    }
+
     /// Runtime.evaluate's params for `selectionScript`.
     public static var selectionParams: String {
         let params: [String: Any] = ["expression": selectionScript, "returnByValue": true]

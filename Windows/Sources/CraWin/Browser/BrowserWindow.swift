@@ -1237,7 +1237,7 @@ final class BrowserWindow {
         // A Blank Window has no space list, pinned section or favorites to act on (Arc).
         guard BlankWindowChrome.runs(id, blank: isBlank) else { return true }
         switch id {
-        case "find": showFindBar()
+        case "find": showFindBarForCommand()
         case "findNext": findNext(forward: true)
         case "findPrevious": findNext(forward: false)
         case "useSelectionForFind": useSelectionForFind()
@@ -1862,6 +1862,40 @@ final class BrowserWindow {
         _ = try? dispatcher.tryEnqueue { [weak self] in
             guard let self, self.findVisible else { return }
             findWindow.show { [weak self] in self?.findBar.focusField() }
+        }
+    }
+
+    /// Ctrl+F waiting for the page's selection (FindCommand.selectionWait); a newer Ctrl+F replaces it.
+    private var findSelectionWait: ScheduledWork?
+
+    /// Find (MainWindowController.showFindBarForCommand): with text selected on the page (a
+    /// double-clicked word) the bar opens searching it, the word clicked the active match, as
+    /// Chrome's does; with none, or the page silent for FindCommand.selectionWait, it opens with
+    /// the last search. Ctrl+F while the bar has the keys selects what's typed there instead.
+    private func showFindBarForCommand() {
+        findSelectionWait?.cancel()
+        findSelectionWait = nil
+        let barHasKeys = findVisible && UInt(bitPattern: GetForegroundWindow()) == findWindow?.hwnd
+        guard FindCommand.show.showsBarWithSelection(barHasKeys: barHasKeys), let page = shownPage else { return showFindBar() }
+        let wait = clock.after(FindCommand.selectionWait) { [weak self] in
+            self?.findSelectionWait = nil
+            self?.showFindBar()
+        }
+        findSelectionWait = wait
+        // The page's selection, collapsed to its start as it is read: its find then starts at the selected word.
+        page.sendDevToolsMethod("Runtime.evaluate", params: FindCommand.selectionParams) { [weak self, weak page] reply, _ in
+            // Too late (the bar opened without it) or a newer Ctrl+F asked again: that one decides.
+            guard let self, self.findSelectionWait === wait else { return }
+            wait.cancel()
+            self.findSelectionWait = nil
+            guard !self.closing else { return }
+            guard let page, page === self.shownPage, let query = FindCommand.query(fromSelectionReply: reply) else {
+                return self.showFindBar()
+            }
+            let needsSearch = FindSelection.needsSearch(selection: query, barQuery: self.findBar.query)
+            self.findBar.setQuery(query)  // a changed field searches as typing does
+            self.showFindBar()
+            if needsSearch { self.find(query, forward: true) }
         }
     }
 
