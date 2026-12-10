@@ -113,4 +113,39 @@ if ((Get-PEMachine $bootstrap) -ne 0x8664) {
     if ((Get-PEMachine $bootstrap) -ne 0x8664) { throw 'Bootstrap DLL is still not x64' }
 }
 
+# QuickJS (quickjs-ng, MIT) for the live folder plugin host (Sources/CraPluginHostWin), the
+# Windows counterpart of the Mac's JavaScriptCore helper. Pinned by commit like the projections;
+# vendor/quickjs-cra holds one wrapper .c per QuickJS source and include/quickjs.h, the C
+# target Package.swift builds as CQuickJS.
+$quickjsTag = 'v0.10.1'
+$quickjsCommit = '3c9afc9943323ee9c7dbd123c0cd991448f4b6c2'  # the tag's commit
+$quickjs = Join-Path $vendor 'quickjs'
+if (-not (Test-Path (Join-Path $quickjs '.git'))) {
+    git init -q $quickjs
+    git -C $quickjs remote add origin 'https://github.com/quickjs-ng/quickjs'
+}
+$quickjsHead = git -C $quickjs rev-parse HEAD 2>$null
+if (-not $quickjsCommit -or $quickjsHead -ne $quickjsCommit) {
+    Write-Host "$(Get-Date -Format T) Fetching QuickJS $quickjsTag"
+    if ($quickjsCommit) {
+        git -C $quickjs fetch -q --depth 1 origin $quickjsCommit
+    } else {
+        git -C $quickjs fetch -q --depth 1 origin "refs/tags/${quickjsTag}:refs/tags/${quickjsTag}"
+    }
+    if ($LASTEXITCODE) { throw "Could not fetch QuickJS $quickjsTag" }
+    git -C $quickjs checkout -q --force $(if ($quickjsCommit) { 'FETCH_HEAD' } else { $quickjsTag })
+    if ($LASTEXITCODE) { throw 'Could not check out QuickJS' }
+}
+Write-Host "QuickJS $quickjsTag at $(git -C $quickjs rev-parse HEAD)"
+$quickjsTarget = Join-Path $vendor 'quickjs-cra'
+Remove-Item -Recurse -Force $quickjsTarget -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force (Join-Path $quickjsTarget 'include') | Out-Null
+Copy-Item (Join-Path $quickjs 'quickjs.h') (Join-Path $quickjsTarget 'include\quickjs.h')
+$quickjsSources = @('quickjs', 'libregexp', 'libunicode', 'cutils', 'dtoa', 'xsum', 'libbf') |
+    Where-Object { Test-Path (Join-Path $quickjs "$_.c") }
+if ($quickjsSources -notcontains 'quickjs') { throw 'QuickJS checkout has no quickjs.c' }
+foreach ($source in $quickjsSources) {
+    Set-Content -Encoding ascii (Join-Path $quickjsTarget "qjs-$source.c") "#include `"../quickjs/$source.c`""
+}
+
 Write-Host 'Windows dependencies ready: Windows/vendor'
