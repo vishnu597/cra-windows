@@ -28,6 +28,13 @@ final class ToolbarView {
     var reloadMenu: MenuFlyout?
     /// The pointer came over the bar (true) or left it: a split pane's bar shows its other controls then.
     var onHover: (Bool) -> Void = { _ in }
+    /// A split pane's bar pressed on its own ground (not a button) and dragged past
+    /// SplitPaneSwap.dragThreshold (#1417): the pane moves, trading places with the pane it crosses.
+    /// Nil on the window's own bar.
+    var onPaneDrag: ((PaneDrag) -> Void)?
+    enum PaneDrag { case began, moved, ended }
+    private var panePress: (x: Double, y: Double)?
+    private var paneDragging = false
 
     struct State: Equatable {
         var kind: ToolbarComposition.Kind = .noTab
@@ -178,6 +185,24 @@ final class ToolbarView {
         for part in [left, address!, right, hairline] as [FrameworkElement] { root.children.append(part) }
         root.pointerEntered.addHandler { [weak self] _, _ in self?.onHover(true) }
         root.pointerExited.addHandler { [weak self] _, _ in self?.onHover(false) }
+        // Buttons take their own presses, so a press here is on the bar's ground.
+        root.pointerPressed.addHandler { [weak self] _, args in
+            guard let self, self.onPaneDrag != nil, let args, let point = try? args.getCurrentPoint(self.root),
+                  (try? self.root.capturePointer(args.pointer)) == true else { return }
+            self.panePress = (Double(point.position.x), Double(point.position.y))
+        }
+        root.pointerMoved.addHandler { [weak self] _, args in
+            guard let self, let start = self.panePress, let args, let point = try? args.getCurrentPoint(self.root) else { return }
+            if !self.paneDragging {
+                let dx = Double(point.position.x) - start.x, dy = Double(point.position.y) - start.y
+                guard dx * dx + dy * dy > Double(SplitPaneSwap.dragThreshold * SplitPaneSwap.dragThreshold) else { return }
+                self.paneDragging = true
+                self.onPaneDrag?(.began)
+            }
+            self.onPaneDrag?(.moved)
+        }
+        root.pointerReleased.addHandler { [weak self] _, _ in self?.endPaneDrag() }
+        root.pointerCaptureLost.addHandler { [weak self] _, _ in self?.endPaneDrag() }
 
         // Cra's shortcuts while the bar has the keyboard (the page reports its own).
         root.keyDown.addHandler { [weak self] _, args in
@@ -186,6 +211,13 @@ final class ToolbarView {
                                shift: GetKeyState(0x10) < 0, alt: GetKeyState(0x12) < 0)
             if self.onKey(key) { args.handled = true }
         }
+    }
+
+    private func endPaneDrag() {
+        panePress = nil
+        guard paneDragging else { return }
+        paneDragging = false
+        onPaneDrag?(.ended)
     }
 
     /// One of ToolbarComposition's items as a 37 × 26 glyph button; nil for what the Windows bar
