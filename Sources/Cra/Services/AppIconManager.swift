@@ -19,6 +19,7 @@ final class AppIconManager {
     private(set) var customImage: NSImage?
 
     private init() {
+        let stored = UserDefaults.standard.string(forKey: Keys.selected) ?? Self.defaultID
         let custom = NSImage(contentsOf: Self.customURL)
         let known = Self.isPreset(stored) || (stored == Self.customID && custom != nil)
         selectedID = known ? stored : Self.defaultID
