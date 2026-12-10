@@ -38,7 +38,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Import and onboarding | 0 | 6 | 0 | 0 | 1 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 7 |
 | System integration and release | 6 | 8 | 0 | 5 | 9 |
-| **All** | 60 | 94 | 0 | 24 | 21 |
+| **All** | 60 | 95 | 0 | 23 | 21 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
