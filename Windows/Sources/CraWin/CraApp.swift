@@ -78,7 +78,9 @@ public final class CraApp: SwiftApplication {
             startContentBlocking(store: store, clock: clock)
             let windows = WindowList(store: store, dispatcher: dispatcher)
             self.windows = windows
-            let archiveNotices = WinAutoArchiveNotices(windows: windows, clock: clock, directory: WinPaths.supportDir)
+            let archiveNotices = WinAutoArchiveNotices(windows: windows, clock: clock, directory: WinPaths.supportDir) { [weak store] in
+                store?.settings.autoArchiveToast ?? true
+            }
             autoArchiveNotices = archiveNotices
             periodic = [clock.every(30 * 60) { archiveNotices.archived(store.runAutoArchive()) }]
             // A copy in Extensions/ removed in chrome://extensions goes (ExtensionCopyRemovals): each

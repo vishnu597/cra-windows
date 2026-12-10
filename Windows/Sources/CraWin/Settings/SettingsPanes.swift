@@ -464,7 +464,7 @@ enum SettingsPanes {
 
     /// The Mac's AdvancedPane, as far as Windows has its features: how Cra opens, and dragging the
     /// window from a page's top.
-    static func advanced(store: SidebarStore, palette: SettingsPalette) -> SettingsPaneContent {
+    static func advanced(store: SidebarStore, palette: SettingsPalette, owner: @escaping @MainActor () -> UInt = { 0 }) -> SettingsPaneContent {
         let stack = StackPanel()
         stack.orientation = .vertical
         stack.margin = Thickness(left: Double(DiaSettingsMetrics.paneInset), top: Double(DiaSettingsMetrics.paneTop),
@@ -507,6 +507,7 @@ enum SettingsPanes {
             settingSwitch("Enable Picture in Picture when you leave a video tab", detail: nil, \.autoPictureInPicture,
                           store: store, palette: palette, syncs: &syncs),
         ], palette: palette))
+        for part in craCard(store: store, palette: palette, owner: owner, syncs: &syncs) { stack.children.append(part) }
         // The Mac's About card: the version (a click copies it with the engine, for a bug report,
         // #461), the engine and where Cra keeps its data.
         let about = header("About", palette: palette)
@@ -668,7 +669,13 @@ enum SettingsPanes {
             duration.isEnabled = store.settings.autoArchiveEnabled
         }
         cleanup.children.append(duration)
-        form.group("Tab Cleanup:", [cleanup])
+        // #1422, not in Arc: off, tabs are still archived, without the toast.
+        form.group("Tab Cleanup:", [
+            cleanup,
+            checkbox("Show a toast when tabs are archived", \.autoArchiveToast),
+            note("After tabs you haven’t used are archived, a toast says how many, and clicking it opens the Archive. Off, tabs are still archived, without the toast. On, as in Arc.",
+                 palette: palette),
+        ])
         // Tab sleeping (GitHub #153): Arc's 4 hours and nothing more unless you ask.
         let memory = StackPanel()
         memory.orientation = .horizontal

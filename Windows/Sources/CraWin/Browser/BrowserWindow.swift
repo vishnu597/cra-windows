@@ -493,6 +493,7 @@ final class BrowserWindow {
             syncNowPlaying()
             syncSlowResponse()
             syncTopBar()
+            syncLoadingBarMotion()
             showAddress(store.selectedTab(window: windowID)?.tab?.url ?? "")
         } onChange: { [weak self] in
             // Called inside the change, on the main thread: draw once it is done.
@@ -3596,6 +3597,15 @@ extension BrowserWindow: WebPageDelegate {
         let phase = shownPage.map { LoadingIndicator.Phase(isLoading: $0.isLoading, committed: $0.hasCommittedLoad) } ?? .hidden
         placeLoadingBar()
         loadingBar.set(phase, animated: animated)
+    }
+
+    /// Settings ▸ Advanced ▸ Power saving mode (#1068): while it saves power, only the window in
+    /// use moves its loading bar, and one behind holds it still (LoadingIndicator.animates). An
+    /// activation change refreshes the window, and so does the setting; the battery is read then.
+    private func syncLoadingBarMotion() {
+        guard let loadingBar, let window else { return }
+        let saving = store.settings.powerSaving.isActive(onBattery: WinPower.onBattery)
+        loadingBar.moving = LoadingIndicator.animates(isKey: window.activeLook, isMain: false, powerSaving: saving)
     }
 
     /// Centred over the page area in the window's top 10 DIPs (LoadingIndicator.topBand), over
