@@ -2775,6 +2775,9 @@
 #1202  Packages/CraCore/Tests/CraCoreTests/ToolbarCompositionTests.swift::anArticlesButtonFollowsTheSliders  e82169342be1
 #1202  Packages/CraCore/Tests/CraCoreTests/ToolbarCompositionTests.swift::notWhereThereIsNoPage  4218e96925f7
 #1202  Packages/CraCore/Tests/CraCoreTests/ToolbarCompositionTests.swift::theSidebarsURLFieldHasItToo  7432cb32c764
+#1202  Packages/CraCore/Tests/CraCoreTests/WindowsReaderTests.swift::ctrlAltRShowsReader  33a4e5089de1
+#1202  Packages/CraCore/Tests/CraCoreTests/WindowsReaderTests.swift::onlyWebPagesAreRead  c1f8a4e5d1e1
+#1202  Packages/CraCore/Tests/CraCoreTests/WindowsReaderTests.swift::theArticleComesBackFromDevTools  47fdd9bc1ae1
 #1202  Tests/Scenarios/reader-mode.scenario  f0a49fbea3fc
 #1203  Packages/CraCore/Tests/CraCoreTests/SiteEnginesTests.swift::anySiteMovesToSafarisEngineAndBack  c778b7d4a1b4
 #1203  Packages/CraCore/Tests/CraCoreTests/SiteEnginesTests.swift::everyWebPageHasTheSwitch  b6543a343d40
@@ -3299,6 +3302,8 @@
 #1452  Packages/CraCore/Tests/CraCoreTests/AbidRequestsTests.swift::keptInSettingsAndNeverReported  c1fec9fd9dda
 #1452  Packages/CraCore/Tests/CraCoreTests/AbidRequestsTests.swift::pagesGetTheStylesheetOnlyWhileDarkWebsitesIsOn  09ab9116da0e
 #1452  Packages/CraCore/Tests/CraCoreTests/AbidRequestsTests.swift::theRowTogglesTheSiteWithItsSubdomains  c5f1d866262b
+#1452  Packages/CraCore/Tests/CraCoreTests/SiteControlCenterTests.swift::darkWebsiteRowKeepsTheSiteLight  5f5b49268ed2
+#1452  Packages/CraCore/Tests/CraCoreTests/WindowsKeepActiveSitesTests.swift::aTypedSiteIsKeptLight  b7c558189291
 #1452  Tests/BrowserManagerLifecycleTests.swift::keptLightCase  adfeb69da87e
 #1452  Tests/Scenarios/dark-websites-kept-light.scenario  34f7472fd726
 #1453  Packages/CraCore/Tests/CraCoreTests/AbidRequestsTests.swift::saysWhatSyncCarries  f5b593933a47
