@@ -58,23 +58,31 @@ final class SpaceStyleEditorView {
     private var page: Int
     /// The knob a press holds (0 is the main colour).
     private var held: Int?
+    /// A press that began on a knob, where: it only takes the knob until the pointer moves 3 DIPs (#1330).
+    private var pressedOnKnob: (x: Double, y: Double)?
 
     /// The editor on a space: it wears each change (SidebarStore.previewTheme), which is written
     /// when the editor closes.
     convenience init(store: SidebarStore, space: Space) {
         let id = space.id
-        self.init(theme: space.theme) { theme in
+        // A space imported from Arc opens on the dots Arc's editor shows, not its baked stops (#1330).
+        let arcPad = WindowsImportSource.Folders(environment: ProcessInfo.processInfo.environment)
+            .flatMap { WindowsImportSource.arcThemePad(for: space.theme, in: $0) }
+        self.init(theme: space.theme, pad: arcPad) { theme in
             store.previewTheme(theme, forSpace: id)
         } onClose: {
             store.endThemePreview(forSpace: id, keep: true)
         }
     }
 
-    init(theme: SpaceTheme, onChange: @escaping @MainActor (SpaceTheme) -> Void, onClose: @escaping @MainActor () -> Void) {
+    /// `opened`: the pad to open on instead of the theme's own (Arc's dots for a space imported from it, #1330).
+    init(theme: SpaceTheme, pad opened: ThemePad? = nil, onChange: @escaping @MainActor (SpaceTheme) -> Void,
+         onClose: @escaping @MainActor () -> Void) {
         self.onChange = onChange
         self.onClose = onClose
-        key = SpaceThemeVariants.padKey(of: theme)
-        wheel = theme.wheel ?? SpaceColorPresets.wheel(of: key)
+        let opened = opened ?? theme.pad
+        key = opened.key
+        wheel = opened.wheel
         appearance = theme.appearance
         page = SpaceColorPresets.page(of: key) ?? (SpaceColorPresets.pages.indices.contains(Self.lastPage) ? Self.lastPage : 0)
 
@@ -111,7 +119,8 @@ final class SpaceStyleEditorView {
             args.handled = true
             let at = (x: Double(point.position.x), y: Double(point.position.y))
             self.held = self.knob(at: at)
-            self.place(at: at)
+            // A press on a knob takes it; one on the empty pad brings the main knob there (#754, #1330).
+            if self.knobUnder(at) != nil { self.pressedOnKnob = at } else { self.place(at: at) }
             self.scaleKnobs()
         }
         knobs.pointerMoved.addHandler { [weak self] _, args in
@@ -122,6 +131,11 @@ final class SpaceStyleEditorView {
                 return
             }
             args.handled = true
+            if let start = self.pressedOnKnob {
+                guard SpaceColorWheel.pressMoves(onKnob: true, from: CGPoint(x: start.x, y: start.y), to: CGPoint(x: at.x, y: at.y))
+                else { return }
+                self.pressedOnKnob = nil
+            }
             self.place(at: at)
         }
         knobs.pointerExited.addHandler { [weak self] _, _ in self?.hover(nil) }
@@ -355,6 +369,7 @@ final class SpaceStyleEditorView {
 
     private func release() {
         held = nil
+        pressedOnKnob = nil
         scaleKnobs()
     }
 

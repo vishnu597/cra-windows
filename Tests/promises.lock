@@ -2988,6 +2988,8 @@
 #1330  Packages/CraCore/Tests/CraCoreTests/ArcThemePadTests.swift::editorFindsTheDotsInArcsFile  658e66500e95
 #1330  Packages/CraCore/Tests/CraCoreTests/ArcThemePadTests.swift::setOnTheWheelRebuildsFromAnyDot  a58a9c5831a3
 #1330  Packages/CraCore/Tests/CraCoreTests/ArcThemePadTests.swift::solidAndWheellessThemes  3f5c2f2d958d
+#1330  Packages/CraCore/Tests/CraCoreTests/WindowsArcThemePadTests.swift::anImportedSpaceOpensOnArcsDots  40ebbe0df231
+#1330  Packages/CraCore/Tests/CraCoreTests/WindowsArcThemePadTests.swift::otherThemesAndAMissingArcKeepTheirOwnPad  0dc24a6e774e
 #1330  Tests/Scenarios/theme-editor-arc-import-pad.scenario  c6a70ae32e44
 #1331  Packages/CraCore/Tests/CraCoreTests/SidebarHoverTests.swift::aFloatingSidebarShowsItsControlsWithoutASecondHover  4327069b7661
 #1331  Tests/Scenarios/floating-sidebar-hover-controls.scenario  e8125ed5b698
