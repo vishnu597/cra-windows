@@ -161,7 +161,7 @@ extension SidebarView {
 
     /// Notes the row `item` just drew (at `index` in the list's children) for drops.
     func noteRow(_ item: SidebarItem, depth: Int, at index: Int) {
-        guard index >= 0, index < list.children.count, let element = list.children[index] as? FrameworkElement,
+        guard index >= 0, index < rowsHost.children.count, let element = rowsHost.children[index] as? FrameworkElement,
               let parent = item.parentID else { return }
         let position = store.item(parent)?.children.firstIndex(of: item.id) ?? 0
         rowMeta.append(SidebarRowMeta(element: element, itemID: item.id, parent: parent, index: position, depth: depth))
