@@ -148,6 +148,16 @@ extension AppSettings {
 }
 
 extension KeepActiveSite {
+    /// `list` with typed `text` added, as `addKeepActiveSite` adds to the keep-active list: for another list the
+    /// same sheet edits (Dark websites' sites kept light on Windows). Nil when `text` names no host or the list
+    /// has that site already.
+    public static func adding(_ text: String, to list: [KeepActiveSite], includesSubdomains: Bool = true) -> [KeepActiveSite]? {
+        guard let parsed = KeepActiveSite.parse(text) else { return nil }
+        let site = KeepActiveSite(host: parsed.host, includesSubdomains: parsed.includesSubdomains ?? includesSubdomains)
+        guard !list.contains(where: { $0.normalizedHost == site.host && $0.scopeLabel == site.scopeLabel }) else { return nil }
+        return list + [site]
+    }
+
     /// A list as it closes: each entry as its host alone (`*.` and `.` become the switch), and the ones that name no
     /// host, or repeat one above them, gone.
     public static func tidied(_ sites: [KeepActiveSite]) -> [KeepActiveSite] {

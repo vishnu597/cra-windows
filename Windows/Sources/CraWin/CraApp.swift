@@ -18,6 +18,8 @@ public final class CraApp: SwiftApplication {
     @MainActor private var clock: WinScheduler?
     /// Auto-archive, as the Mac runs it (AppComposition): kept until the app quits.
     @MainActor private var periodic: [ScheduledWork] = []
+    /// Dark websites on Automatic looks at Windows' app mode every few seconds (DarkWebsites).
+    @MainActor private var darkWebsitesCheck: ScheduledWork?
     /// Counts wait across idle passes and relaunches until a visible browser can show them.
     @MainActor private var autoArchiveNotices: WinAutoArchiveNotices?
     /// New Little Window's key from any app (Settings ▸ Tabs).
@@ -285,6 +287,22 @@ public final class CraApp: SwiftApplication {
             cra_cef_set_website_appearance(Int32(appearance.chromiumMode))
         }
         followWebsiteAppearance()
+        // Settings ▸ Tabs ▸ Dark websites (Discussion #751): Chromium's force dark in every profile
+        // while the switch is on and websites are dark (DarkWebsitesSetting on the Mac). On
+        // Automatic, Windows' app mode decides, so a change there is picked up within seconds.
+        func followDarkWebsites() {
+            let (enabled, appearance) = withObservationTracking { (store.settings.darkenWebsites, store.settings.websiteAppearance) } onChange: {
+                onMain { _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue { followDarkWebsites() } }
+            }
+            let on = DarkWebsites.darkens(enabled: enabled, appearance: appearance, macDark: WinAppearance.systemDark)
+            cra_cef_set_force_dark(on ? 1 : 0)
+        }
+        followDarkWebsites()
+        darkWebsitesCheck = clock.every(5) {
+            let on = DarkWebsites.darkens(enabled: store.settings.darkenWebsites, appearance: store.settings.websiteAppearance,
+                                          macDark: WinAppearance.systemDark)
+            cra_cef_set_force_dark(on ? 1 : 0)
+        }
         // Settings ▸ Advanced ▸ Allow window dragging from the top of webpages (PageTopDrag).
         // Windows' pages have no toolbar over them, so the band is the whole reach.
         func followPageTopDrag() {
