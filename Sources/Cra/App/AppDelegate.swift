@@ -428,6 +428,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             SystemAppearance.shared.setForced(appearance.forcesDark)
             self?.mainWindows.forEach { $0.refresh() }
         }
+        // Settings ▸ Pages ▸ Dark websites (Discussion #751): Chromium's force dark, only while websites are dark.
+        observeChanges(of: { [store] in DarkWebsitesSetting.darkens(store.settings) }) { [store] _ in
+            DarkWebsitesSetting.apply(store: store)
+        }
         // Chromium's Mode in chrome://settings/appearance is the same setting, saved as Cra's so the
         // next launch keeps it (#630).
         CraCEFRuntime.setWebsiteAppearanceChangeHandler { [store] mode in
@@ -563,6 +567,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         ChromeKeepActiveSites.apply(store: store)
         // …and its name, as Cra shows it (#666).
         ChromiumProfileNames.apply(store: store)
+        // …and Dark websites (Discussion #751).
+        DarkWebsitesSetting.apply(store: store)
         for w in mainWindows {
             w.browsers.freezeIdleTabs(hiddenLongerThan: freezeAfter)
             w.releaseHiddenFrames(now: composition.clock.now)
@@ -819,6 +825,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case .asking: return .terminateCancel
         case .quitting:
             CraLog.note("quit: already quitting, not asked again")
+            DragPasteboardPromises.dropBeforeQuit()
             return .terminateNow
         }
         if MenuBarMode.outcome(enabled: store.settings.keepInMenuBar, source: quitSource()) == .stayInMenuBar {
@@ -836,6 +843,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         quitRequests.answered(quit: quits)
         guard quits else { return .terminateCancel }
+        // Before Chromium's NSApplicationWillTerminateNotification, whose AppKit observer would ask a finished drag's
+        // file promise for a file name it no longer has (crash-quit-file-promise).
+        DragPasteboardPromises.dropBeforeQuit()
         // A Web Store install the quit cuts short isn't the store's answer (#491).
         ExtensionStore.shared.isQuitting = true
         // Little Windows are not in the sidebar; keep their pages in the Library.
@@ -1098,8 +1108,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// ⌘Q put Cra in the menu bar, and no browser window has been opened since.
     private(set) var inMenuBar = false
 
+    /// A Cra an agent's bridge opened, quitting once no agent is connected (MCPAutoQuit): it is hidden, so it doesn't ask.
+    func quitForAgents() {
+        quittingForAgents = true
+        defer { quittingForAgents = false }
+        NSApp.terminate(nil)
+    }
+    private var quittingForAgents = false
+
     private func quitSource() -> MenuBarMode.QuitSource {
         if isRelaunching { return .relaunch }
+        if quittingForAgents { return .agentsDone }
         if quittingFromMenuBar { return .menuBarItem }
         if let e = NSAppleEventManager.shared().currentAppleEvent,
            e.eventClass == AEEventClass(kCoreEventClass), e.eventID == AEEventID(kAEQuitApplication) { return .appleEvent }
@@ -1645,8 +1664,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 NSLog("Cra: imported %d spaces, %d tabs, %d folders, %d archived, %d of %d tabs copied", r.spaces, r.tabs, r.folders, r.archived,
                       r.report[.tabs].copied, r.report[.tabs].total)
                 // What was typed in the browser comes with its spaces, as in the import window (#809).
-                if let source, source.kind.keepsChromiumHistory {
-                    store.importTypedHistory(userData: source.dataDir, sources: r.historySources) { NSLog("Cra: imported %d typed addresses", $0) }
+                if let source, source.kind.keepsTypedHistory {
+                    store.importTypedHistory(userData: source.dataDir, sources: r.historySources, kind: source.kind) {
+                        NSLog("Cra: imported %d typed addresses", $0)
+                    }
                 }
             }
         case "debug":
@@ -2514,6 +2535,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case "nextSplitPane": main.cycleSplitPane(1)
         case "previousSplitPane": main.cycleSplitPane(-1)
         case "settings": showSettingsWindow()
+        // Arc's Share Arc opens "Share Arc with a friend" on the browser window; Cra's opens Share Cra with a Friend on a
+        // normal one (a Little Window or an incognito window has no Library or Settings to share from).
+        case "shareCra":
+            let normal = useNormalWindow()
+            normal.showWindow(nil)
+            normal.showShareCra()
         case "importData": main.showImport()
         case "connectAgent": showSettingsWindow(on: .agents)
         case "rebuildArcProfiles": ArcProfileRebuilder.run(store: store) { [weak self] in self?.relaunch() }
@@ -2702,16 +2729,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let appMenu = NSMenu(title: "Cra")
         appMenu.addItem(withTitle: "About Cra", action: #selector(showAbout), keyEquivalent: "").target = self
         appMenu.addItem(.separator())
-        appMenu.addItem(item("settings"))
-        let setDefault = item("setDefaultBrowser")
-        if setDefault.keyEquivalent.isEmpty { setDefault.keyEquivalent = "♡"; setDefault.keyEquivalentModifierMask = .command }
-        appMenu.addItem(setDefault)
-        appMenu.addItem(item("clearBrowsingData"))
-        appMenu.addItem(.separator())
-        appMenu.addItem(item("importData"))
-        appMenu.addItem(item("connectAgent"))
-        appMenu.addItem(item("checkForUpdates"))
-        appMenu.addItem(.separator())
+        // Arc's rows and sections (AppMenu): Settings…, Share Arc, Set as Default Browser, then the import and updates.
+        for section in AppMenu.sections {
+            for id in section {
+                let row = item(id)
+                if id == "setDefaultBrowser", row.keyEquivalent.isEmpty { row.keyEquivalent = "♡"; row.keyEquivalentModifierMask = .command }
+                appMenu.addItem(row)
+            }
+            appMenu.addItem(.separator())
+        }
         appMenu.addItem(std("Hide Cra", #selector(NSApplication.hide(_:)), "h", beforePage: true))
         appMenu.addItem(std("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option], beforePage: true))
         appMenu.addItem(std("Show All", #selector(NSApplication.unhideAllApplications(_:))))

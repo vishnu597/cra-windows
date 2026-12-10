@@ -452,7 +452,13 @@ extension MainWindowController {
         guard listKnob.hidden else { return }
         swipeKnobReveal?.cancel()
         swipeKnobReveal = nil
-        SidebarScroller.hiddenForSwipe = true
+        showKnobsAsTheGateSays()
+    }
+
+    /// Each knob as ListKnobGate says: the overlay one hidden from a touch, the legacy one for a swipe (#1319).
+    private func showKnobsAsTheGateSays() {
+        SidebarScroller.hiddenForSwipe = !listKnob.shows(legacy: false)
+        SidebarScroller.legacyHiddenForSwipe = !listKnob.shows(legacy: true)
     }
 
     /// A list scrolled, under the fingers, by its momentum or by a wheel: its knob shows.
@@ -460,7 +466,7 @@ extension MainWindowController {
         swipeKnobReveal?.cancel()
         swipeKnobReveal = nil
         listKnob.listScrolled(at: event.timestamp)
-        SidebarScroller.hiddenForSwipe = false
+        showKnobsAsTheGateSays()
     }
 
     /// After `delay` seconds: by then the knob AppKit flashed at the touch has faded out.
@@ -468,13 +474,17 @@ extension MainWindowController {
         swipeKnobReveal?.cancel()
         let work = DispatchWorkItem { [weak self] in
             self?.listKnob.reveal()
-            SidebarScroller.hiddenForSwipe = false
+            self?.showKnobsAsTheGateSays()
         }
         swipeKnobReveal = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     private func beginSpaceSwipe() {
+        swipeKnobReveal?.cancel()
+        swipeKnobReveal = nil
+        listKnob.beganSpaceSwipe()
+        showKnobsAsTheGateSays()
         swipeTracking = true
         swipeTravel = 0
         swipeSamples = []
@@ -707,6 +717,7 @@ extension MainWindowController {
             h.view.frame = shell.sidebarSide.place(NSRect(x: x, y: 0, width: h.width, height: shell.bounds.height), in: shell.bounds)
             shell.libraryRevealFromHidden = (r, h.width)
             floatingSidebar?.retreat(LibrarySwipe.floatingRetreat(reveal: r, library: h.width))
+            positionLibraryWindowControls(reveal: r, base: 0, width: h.width, detached: true)
             return
         }
         // Embedded pages keep their size under their cards until the swipe lands.
@@ -715,6 +726,23 @@ extension MainWindowController {
         let base = sidebarUI.libraryRevealBase, library = sidebarUI.libraryRevealWidth
         let correction = libraryPinStart.map { $0.widthCorrection * $0.remaining(at: r) } ?? 0
         shell.sidebarWidth = LibrarySwipe.sidebarWidth(reveal: r, base: base, library: library) + correction
+        if libraryPinStart == nil, !shell.floatingSidebar {
+            positionLibraryWindowControls(reveal: r, base: base, width: library)
+        } else {
+            (window as? CraWindow)?.dockedLibraryControls = nil
+        }
+    }
+
+    private func positionLibraryWindowControls(reveal: CGFloat, base: CGFloat, width: CGFloat, detached: Bool = false) {
+        guard let chrome = window as? CraWindow else { return }
+        if !shell.contentFullscreen {
+            let controls = LibrarySwipe.dockedWindowControls(reveal: reveal, base: base, library: width,
+                                                           side: shell.sidebarSide, windowWidth: shell.bounds.width,
+                                                           detached: detached)
+            chrome.dockedLibraryControls = .init(offset: controls.offset, opacity: controls.opacity)
+        } else {
+            chrome.dockedLibraryControls = nil
+        }
     }
 
     /// Past the first space the fingers pull the Library in like the page before it; in the
@@ -742,6 +770,7 @@ extension MainWindowController {
             } else if sidebarUI.libraryReveal != nil {
                 setLibraryReveal(0)
                 sidebarUI.libraryReveal = nil
+                (window as? CraWindow)?.dockedLibraryControls = nil
                 shell.thawPages()
             }
             return false
@@ -835,12 +864,14 @@ extension MainWindowController {
             hiddenLibrary = nil
             shell.libraryRevealFromHidden = nil
             if target >= 1 {
+                positionLibraryWindowControls(reveal: 1, base: 0, width: h.width)
                 landLibraryFromHidden(h.view, page: h.page, width: h.width)
             } else {
                 h.view.removeFromSuperview()
                 floatingSidebar?.retreat(0)
                 CraLog.note("library swipe from the hidden sidebar: back to the space")
             }
+            (window as? CraWindow)?.dockedLibraryControls = nil
             shell.thawPages()
             return
         }
@@ -872,10 +903,18 @@ extension MainWindowController {
         if target < 1, sidebarUI.libraryOpenedFromHidden {
             // It came out of a hidden sidebar, and that is where leaving it goes back to (Arc).
             sidebarUI.libraryOpenedFromHidden = false
+            let chrome = window as? CraWindow
+            // Keep the native buttons parked across the handoff to the hidden sidebar.
+            if chrome?.dockedLibraryControls != nil {
+                chrome?.dockedLibraryControls = .init(offset: 0, opacity: 0)
+            }
             setSidebarVisibleInPlace(false)
             // Two fingers move no pointer: one resting in the edge strip brought the sidebar straight
             // back out over the page (#635).
             floatingSidebar?.waitForPointerToMove()
+            if sidebarPresentation.mode == .heldOpen {
+                floatingSidebar?.show(why: "returning from the Library to an empty space")
+            }
             // The column has just narrowed from the Library's width; the next space's column lies past its edge (#679).
             let trails = (shell.sidebarHost as? SidebarView)?.pagesMaskTrails == true
             CraLog.note("library left by a swipe: the sidebar hides again, the space pages' mask \(trails ? "trails" : "follows") the column")
@@ -887,6 +926,7 @@ extension MainWindowController {
             CraLog.note("library left in place: the space pages' mask \(trails ? "trails" : "follows") the column"
                         + (libraryMaskTrailFrames > 0 ? " on \(libraryMaskTrailFrames) frames" : ""))
         }
+        (window as? CraWindow)?.dockedLibraryControls = nil
         shell.thawPages()
     }
 
@@ -977,7 +1017,7 @@ extension MainWindowController {
 
     /// A space swipe of `steps` trackpad samples `dx` apart, 8 ms apart (cra://debug?swipe=).
     /// `stall` holds the main thread that many milliseconds right after the release, as a busy space switch does (#613).
-    func debugSpaceSwipe(dx: CGFloat, steps: Int, stall: Int = 0) {
+    func debugSpaceSwipe(dx: CGFloat, steps: Int, stall: Int = 0, dockRelease: String? = nil, interruptVeil: Int? = nil) {
         beginSpaceSwipe()
         for i in 1...max(1, steps) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.008 * Double(i)) { [weak self] in
@@ -986,6 +1026,19 @@ extension MainWindowController {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.008 * Double(steps + 1)) { [weak self] in
             self?.endSpaceSwipe()
+            if let dockRelease, let self {
+                // Before the store observer's queued dock sync: the frame the render server can see during a stall.
+                CraLog.note("space dock ink release \(dockRelease): \(SpaceDockView.debugInk(ui: self.sidebarUI) ?? "none")")
+                if let veil = self.shell.debugEmptyCardVeilSettle {
+                    CraLog.note("empty card veil settle \(dockRelease): \(veil)")
+                }
+            }
+            if let self, let interruptVeil {
+                // Pick another Space before a frame of the release spring has a chance to finish.
+                self.store.focusSpace(offset: interruptVeil, window: self.windowID)
+                self.refresh()
+                CraLog.note("empty card veil interrupted: \(self.shell.debugEmptyCardVeilSettle ?? "none")")
+            }
             if let settle = self?.shell.debugMaterialSettle { CraLog.note("space material settle: \(settle)") }
             if stall > 0 {
                 self?.shell.layoutSubtreeIfNeeded()
@@ -1000,10 +1053,15 @@ extension MainWindowController {
         let swipe = sidebarUI.spaceSwipe
         let other = min(spaces.count - 1, max(0, index + (swipe < 0 ? -1 : 1)))
         let progress = other == index ? 0 : min(1, abs(Double(swipe)))
-        let palette = spaces[index].theme.palette
-        shell.followSpaceBackdrop(from: palette, to: progress == 0 ? palette : spaces[other].theme.palette,
-                                  progress: progress, settling: swipe == 0 && !sidebarUI.spaceSwipeTracking,
-                                  velocity: sidebarUI.spaceSettleVelocity)
+        let theme = spaces[index].theme
+        let target = progress == 0 ? theme : spaces[other].theme
+        let tracking = sidebarUI.spaceSwipeTracking
+        let settling = swipe == 0 && !tracking
+        let velocity = sidebarUI.spaceSettleVelocity
+        shell.followSpaceBackdrop(from: theme.palette, to: target.palette,
+                                  progress: progress, settling: settling, velocity: velocity)
+        shell.followEmptyCard(from: theme, to: target, progress: progress,
+                              tracking: tracking, settling: settling, velocity: velocity)
     }
 
     private func trackSpaceSwipe(by dx: CGFloat, at time: TimeInterval) {
@@ -1248,6 +1306,8 @@ extension MainWindowController {
         liftNewSpacePull()
         HitchMonitor.mark("swipe-lift")
         swipeTracking = false
+        // The legacy knob the swipe hid comes back once the pages settle, whoever ended the swipe (#1319).
+        showListKnobs(after: ListKnobGate.shownAfterScroll)
         if let r = liveLibraryReveal, librarySwipeFrom != nil { return endLibrarySwipe(r) }
         if swipeSpent {
             swipeSpent = false

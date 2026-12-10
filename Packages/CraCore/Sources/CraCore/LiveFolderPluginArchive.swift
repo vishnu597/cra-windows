@@ -114,13 +114,14 @@ public final class LiveFolderPluginArchive {
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
+        let ended = ProcessExit(process)
         try process.run()
         let watchdog = DispatchWorkItem { if process.isRunning { kill(process.processIdentifier, SIGKILL) } }
         DispatchQueue.global().asyncAfter(deadline: .now() + 5, execute: watchdog)
         defer {
             watchdog.cancel()
             if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-            process.waitUntilExit()
+            ended.wait()
             try? pipe.fileHandleForReading.close()
         }
         var output = Data()
@@ -130,7 +131,7 @@ public final class LiveFolderPluginArchive {
             output.append(chunk)
             guard output.count <= size else { throw failure("ZIP entry exceeds its declared size") }
         }
-        process.waitUntilExit()
+        ended.wait()
         guard process.terminationStatus == 0, output.count == size else { throw failure("Could not unpack ZIP entry: \(name)") }
         return output
         #endif

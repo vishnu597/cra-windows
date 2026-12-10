@@ -259,6 +259,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         // so the window's own flag is what keeps a row press for the row's drag.
         sidebarUI.onPointerOverDraggableChange = { [weak window] over in window?.isMovableByWindowBackground = !over }
         browsers.paneHost = { [weak self] id in self?.shell.card(for: id)?.webArea }
+        // A drop on a page from another app leaves Cra behind (#1332).
+        browsers.pageViewShown = { container in
+            guard !PageDropActivation.patched, let page = EmbeddedPages.webContentsView(in: container) else { return }
+            PageDropActivation.install(on: page)
+        }
         browsers.siteControlsAnchor = { [weak self] id in self?.siteControlsAnchor(for: id) }
         browsers.holdSiteControls = { [weak self] on in (self?.shell.sidebarHost as? SidebarView)?.holdURLFieldAccessories(on) }
         shell.dropTarget = splitDrop
@@ -414,6 +419,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
             }
         }
         shell.activeAppearance.onChange = { [weak self] in self?.refreshMaterialActive() }
+        shell.onWindowActiveChange = { [weak self] in self?.floatingSidebar?.refreshBackdrop() }
         NotificationCenter.default.addObserver(forName: DownloadHistory.hidRow, object: nil, queue: .main) { [weak self] note in
             guard let row = note.object as? DownloadHistory.Listed else { return }
             MainActor.assumeIsolated { self?.takeBinIfHidden(row) }
@@ -464,6 +470,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
     var coverageRecheckWork: DispatchWorkItem?
 
     var debugCover: NSWindow?
+
+    /// Where `cra://debug?coverWindow=park` took the window from.
+    var debugParkedFrame: NSRect?
+
+    /// How the window last went out of sight, for what brings its video home (WindowCoverage.Leaving).
+    var leaving: WindowCoverage.Leaving?
 
     var frameSaveWork: DispatchWorkItem?
 

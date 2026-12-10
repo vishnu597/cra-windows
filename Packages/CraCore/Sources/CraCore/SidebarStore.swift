@@ -1513,17 +1513,19 @@ extension SidebarStore {
             linkGroupChanged(folder)
             return LinkTabPlacement.Slot(parent: folder, index: index)
         case .group(let parentID, let index, let name):
-            // Named after the site the links come from (#999), "Group N" for a page that isn't one.
+            // Named after the site the links come from (#999), "Group N" for a page that isn't one. A pane's whole split
+            // goes in, as one row (#1339).
             let name = LinkGroupNames.newGroupName(sourceURL: items[source]?.tab?.url, otherwise: name)
+            let row = LinkGroupFolder.row(of: source, item: { self.items[$0] })
             var group = SidebarItem.folder(name, parent: parentID)
             group.linkGroup = true
-            group.children = [source]
+            group.children = [row]
             items[group.id] = group
             guard var parent = items[parentID] else { return nil }
-            parent.children.removeAll { $0 == source }
+            parent.children.removeAll { $0 == row }
             parent.children.insert(group.id, at: min(index, parent.children.count))
             items[parentID] = parent
-            items[source]?.parentID = group.id
+            items[row]?.parentID = group.id
             prefs.expandedFolders.insert(group.id)
             // Should the link's tab never come, the next change takes the group away again.
             linkGroupsToCheck.insert(group.id)
@@ -2465,13 +2467,13 @@ extension SidebarStore {
         return TabGroupEdits.newGroup(with: tab, item: { self.items[$0] }, folderTitles: titles)
     }
 
-    /// Dia's New Group with Tab: a group named Group N in the tab's place, open, holding the tab. It is a plain folder,
-    /// not a ⌘-click group, so it stays with one tab. A closed group around it opens, so its row is there for the name to
-    /// be typed. Returns the new group.
+    /// Dia's New Group with Tab: a group named Group N in the tab's place, open, holding the tab, or for a pane its whole
+    /// split, as one row (#1338). It is a plain folder, not a ⌘-click group, so it stays with one tab. A closed group around
+    /// it opens, so its row is there for the name to be typed. Returns the new group.
     @discardableResult
     public func newGroup(with tab: UUID) -> UUID? {
         guard let place = newGroupPlace(with: tab) else { return nil }
-        return makeGroup(at: place, holding: [tab])
+        return makeGroup(at: place, holding: [LinkGroupFolder.row(of: tab, item: { self.items[$0] })])
     }
 
     /// New Group with Tab's and New Group with N Tabs' group at `place`, open, holding `tabs` in their order; a closed group
@@ -2607,12 +2609,14 @@ extension SidebarStore {
     }
 
     /// Dia's Duplicate in a group's menu: a copy of the group and of what it holds right below it (TabGroupEdits.duplicate),
-    /// each group in it open or closed as its original, in one save. Returns the copy.
+    /// each group in it open or closed as its original, in one save. `copyIcon` copies the picture of a group's icon to
+    /// its copy's key (FaviconCache.copyCustomIcon) before the copy shows. Returns the copy.
     @discardableResult
-    public func duplicateGroup(_ id: UUID, window: UUID? = nil) -> UUID? {
+    public func duplicateGroup(_ id: UUID, window: UUID? = nil, copyIcon: (_ key: String, _ copy: String) -> Void = { _, _ in }) -> UUID? {
         guard let parent = items[id]?.parentID, let at = items[parent]?.children.firstIndex(of: id),
               let copy = TabGroupEdits.duplicate(id, item: { self.items[$0] }, opener: selectedTabID(window: window), now: clock.now)
         else { return nil }
+        for (own, original) in copy.icons { copyIcon(original, own) }
         for c in copy.items { items[c.id] = c }
         items[parent]?.children.insert(copy.group, at: at + 1)
         var after = prefs

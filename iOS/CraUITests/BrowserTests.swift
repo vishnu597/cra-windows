@@ -21,8 +21,10 @@ class BrowserTestCase: XCTestCase {
     /// A slow drag on the page, `dy` points (negative is up, scrolling the page down and closing
     /// the bar), held a moment before it lifts so it ends without a flick.
     /// The fixture server `scripts/ios.sh test` starts (`iOS/Tests/popup_server.py`); run by hand,
-    /// start it yourself on port 18765.
+    /// start it yourself on port 18765 with `--second-port 18767` for the other plain-HTTP port.
     var fixtureBase: String { ProcessInfo.processInfo.environment["CRA_POPUP_TEST_BASE_URL"] ?? "http://127.0.0.1:18765" }
+
+    var secondFixtureBase: String { ProcessInfo.processInfo.environment["CRA_SECOND_TEST_BASE_URL"] ?? "http://127.0.0.1:18767" }
 
     /// A page far longer than the screen, so a drag has plenty to scroll and the bar can go.
     static let longPage = page("Tall") + "<div/style=height:5000px></div>"
@@ -649,6 +651,23 @@ final class PageMenuTests: BrowserTestCase {
         closeShareSheet(openedFrom: menu)
         menu.tap()
         XCTAssertTrue(app.buttons["menu-tile-share"].waitForExistence(timeout: 5))
+    }
+
+    /// The page's share sheet offers iOS's Add to Home Screen, as Arc Search's does: a web page's web view goes in
+    /// beside its address (MobilePageShare). Before, only the address went, and iOS left the action out. The page is
+    /// the fixture server's, since iOS offers it only for http(s) pages.
+    // promise: #1307
+    func testThePageShareSheetOffersAddToHomeScreen() {
+        launch(["-CraOpenURL", fixtureBase + "/plain", "-CraSearch", "NO"])
+        waitForPage("Plain HTTP Fixture")
+        let menu = app.buttons["bar-menu"]
+        menu.tap()
+        app.buttons["menu-tile-share"].tap()
+        let action = app.cells.matching(NSPredicate(format: "label == %@", "Add to Home Screen")).firstMatch
+        // The sheet lists every action in its tree, ones past the end of its row too, so no scrolling is needed.
+        let found = action.waitForExistence(timeout: 8)
+        XCTAssertTrue(found, "Add to Home Screen is in the page's share sheet")
+        closeShareSheet(openedFrom: menu)
     }
 
     // promise: #670
@@ -1589,6 +1608,31 @@ final class ReadingTests: BrowserTestCase {
         XCTAssertTrue(failed.waitForExistence(timeout: 10))
         XCTAssertEqual(failed.label, "Apple Intelligence couldn't summarize this page.")
         keep("summary-declined")
+    }
+
+    // promise: #1353
+    /// On a phone without Apple Intelligence the page menu's top row had an empty slot where Summarize
+    /// goes. Arc Search puts Reader Mode there: the tile opens Reader, and reads "Exit Reader Mode" to close it.
+    func testReaderModeTileTakesSummarizesSlot() {
+        // A phone that can't run Apple Intelligence, as the reporter's iPhone 14 Pro (the simulator can).
+        launch(["-CraOpenURL", Self.article, "-CraSearch", "NO", "-CraAIState", "unsupported"])
+        waitForPage("About Pizza")
+        app.buttons["bar-menu"].tap()
+        let tile = app.buttons["menu-tile-readerMode"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["menu-tile-summarize"].exists)
+        let find = app.buttons["menu-tile-findOnPage"], pin = app.buttons["menu-tile-pin"]
+        XCTAssertLessThan(find.frame.midX, tile.frame.midX, "Reader Mode follows Find on Page")
+        XCTAssertLessThan(tile.frame.midX, pin.frame.midX, "and comes before Pin")
+        XCTAssertEqual(tile.label, "Reader Mode")
+        keep("reader-tile")
+        tile.tap()
+        XCTAssertTrue(app.webViews["reader"].waitForExistence(timeout: 10))
+        app.buttons["bar-menu"].tap()
+        XCTAssertTrue(tile.waitForExistence(timeout: 5))
+        XCTAssertEqual(tile.label, "Exit Reader Mode")
+        tile.tap()
+        XCTAssertFalse(app.webViews["reader"].waitForExistence(timeout: 2))
     }
 
     /// Reader shows the article without the page's navigation and footer, and the tile closes it again.
@@ -3752,6 +3796,28 @@ final class AppleIntelligenceTests: BrowserTestCase {
 }
 
 final class RecentTabsTests: BrowserTestCase {
+    // promise: #1325
+    func testAClosedTabOnAnotherPortShowsUnderTheEmptyField() throws {
+        let firstPort = try XCTUnwrap(URL(string: fixtureBase)?.port)
+        let secondPort = try XCTUnwrap(URL(string: secondFixtureBase)?.port)
+        launch(["-CraOpenURL", fixtureBase + "/port", "-CraSearch", "NO"])
+        waitForPage("Port \(firstPort)")
+        app.buttons["bar-search"].tap()
+        app.textFields["search-field"].typeText(secondFixtureBase + "/port\n")
+        waitForPage("Port \(secondPort)")
+        app.buttons["bar-tabs"].tap()
+        XCTAssertTrue(app.buttons["tab-card-1"].waitForExistence(timeout: 5))
+        waitForStillFrame(app.buttons["tab-card-1"])
+        app.buttons["tab-card-1"].swipeUp(velocity: .fast)
+        XCTAssertFalse(app.buttons["tab-card-1"].waitForExistence(timeout: 2))
+        app.buttons["tab-card-0"].tap()
+        waitForPage("Port \(firstPort)")
+        app.buttons["bar-search"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["suggestion-0"].staticTexts["Port \(secondPort)"].waitForExistence(timeout: 10),
+                      "a closed tab on another port is another page")
+        keep("recent-tabs-other-port")
+    }
+
     /// Under the empty search field: the Mac's pinned tabs, then the phone's recently closed tabs, never its open
     /// ones, which the tab switcher has (Arc Search as jefvel found it, PR #910). A Mac row opens a new tab; a
     /// closed one comes back from the archive instead of opening a copy.

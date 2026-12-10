@@ -100,6 +100,8 @@ final class PaneToolbarView: NSView {
     private let placeholderLabel = NSTextField.sidebarLabel(size: 13)
     private let hairline = NSView()
     private let devDivider = NSView()
+    /// Arc's rule between Capture and Console (#1295).
+    private let devSecondDivider = NSView()
     /// Arc's rule between the developer buttons and the extensions.
     private let devTrailingDivider = NSView()
     private let stripes = DeveloperStripesView()
@@ -121,6 +123,7 @@ final class PaneToolbarView: NSView {
         wantsLayer = true
         hairline.wantsLayer = true
         devDivider.wantsLayer = true
+        devSecondDivider.wantsLayer = true
         devTrailingDivider.wantsLayer = true
         stripes.isHidden = true
         addSubview(stripes)
@@ -144,7 +147,7 @@ final class PaneToolbarView: NSView {
         }
         editVeil.wantsLayer = true
         editVeil.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.09).cgColor
-        for v in [hairline, editVeil, devDivider, devTrailingDivider, urlButton, placeholderLabel] as [NSView] {
+        for v in [hairline, editVeil, devDivider, devSecondDivider, devTrailingDivider, urlButton, placeholderLabel] as [NSView] {
             v.isHidden = true
             addSubview(v)
         }
@@ -301,6 +304,13 @@ final class PaneToolbarView: NSView {
         guard let text = urlButton.editingText else { return "not editing" }
         return "editing \(text), " + (urlButton.frame.width >= bounds.width / 2 ? "wide" : "narrow")
     }
+    /// Scenarios (#1357): the address's centre against the bar's, "centre <offset> of <bar width>",
+    /// offset in points (0 when the address sits on the bar's middle).
+    var debugAddressCentre: String {
+        guard !urlButton.isHidden else { return "hidden" }
+        layoutSubtreeIfNeeded()
+        return "centre \(Int((urlButton.frame.midX - bounds.midX).rounded())) of \(Int(bounds.width.rounded()))"
+    }
     /// Scenarios (#1148): what the address reads.
     var debugAddressShows: String { urlButton.isHidden ? "hidden" : urlButton.shownText }
     /// Scenarios: replace the edited text, then Return (commit) or Escape.
@@ -410,6 +420,15 @@ final class PaneToolbarView: NSView {
 
     // MARK: Views
 
+    /// Where the bar's button for `key` is on screen (its centre, top-left points), for scenario.sh's `click toolbar-button`;
+    /// nil when the bar doesn't show it.
+    func debugButtonPoint(_ key: String) -> NSPoint? {
+        guard let b = buttons[key], !b.isHidden, b.superview === self, let w = window,
+              let top = NSScreen.screens.first?.frame.maxY else { return nil }
+        let p = w.convertPoint(toScreen: b.convert(NSPoint(x: b.bounds.midX, y: b.bounds.midY), to: nil))
+        return NSPoint(x: p.x, y: top - p.y)
+    }
+
     private func button(_ key: String, _ make: () -> ToolbarGlyphButton) -> ToolbarGlyphButton {
         if let b = buttons[key] { return b }
         let b = make()
@@ -489,6 +508,16 @@ final class PaneToolbarView: NSView {
                 return glyph("copy", "link", help: "Copy URL (⇧⌘C)", width: 28) { $0.actions.performAction("copyURL") }
             case .divider:
                 return devDivider
+            case .secondDivider:
+                return devSecondDivider
+            case .captureWindow:
+                // Arc's Capture Window: Capture in Portrait Mode's popover, hung under the button (#1295).
+                return glyph("captureWindow", "photo", help: "Capture in Portrait Mode", width: 28) { bar in
+                    if let b = bar.buttons["captureWindow"] { PageCommands.nextPortraitAnchor = (b, b.bounds, .minY) }
+                    bar.actions.performAction("capturePortrait")
+                }
+            case .capture:
+                return glyph("capture", "camera", help: "Capture (⇧⌘2)", width: 28) { $0.actions.performAction("capturePage") }
             case .console:
                 return glyph("console", "terminal", help: "Toggle Console (⌥⌘J)", width: 28) { $0.actions.performAction("jsConsole") }
             case .network:
@@ -563,6 +592,7 @@ final class PaneToolbarView: NSView {
         rightItems = bar.right
         let r = bar.right.map(view)
         devDivider.layer?.backgroundColor = m.dividerColor.cgColor
+        devSecondDivider.layer?.backgroundColor = m.dividerColor.cgColor
         devTrailingDivider.layer?.backgroundColor = m.dividerColor.cgColor
         let used = Set((l as [NSView] + r).map(ObjectIdentifier.init))
         for (k, b) in buttons where !used.contains(ObjectIdentifier(b)) {
@@ -570,6 +600,7 @@ final class PaneToolbarView: NSView {
             buttons[k] = nil
         }
         devDivider.isHidden = !r.contains { $0 === devDivider }
+        devSecondDivider.isHidden = !r.contains { $0 === devSecondDivider }
         devTrailingDivider.isHidden = devDivider.isHidden || r.last === buttons["inspect"]
         left = l
         right = r
@@ -611,7 +642,8 @@ final class PaneToolbarView: NSView {
         // pinned extensions … Split View as 32 pt boxes 4 pt apart (a 36 pt pitch), the last centred
         // 21 pt from the card edge like the left group's first icon. A split pane ends in options and
         // close, edge to edge, 4 pt after the sliders. The developer bar: Extensions, pins, Split View
-        // as 28 pt boxes edge to edge, after copy | Console, Network, Inspect | spaced as in #88.
+        // as 28 pt boxes edge to edge, after copy | Capture Window, Capture | Console, Network, Inspect |
+        // spaced as in #88.
         var rx = w - (right.isEmpty ? 0 : 5)
         var trailing = right
         var devGroup: [NSView] = []
@@ -679,8 +711,8 @@ final class PaneToolbarView: NSView {
             v.frame = NSRect(x: rx, y: (h - bh) / 2, width: bw, height: bh)
         }
         if !devGroup.isEmpty {
-            // Arc: Inspect, 7 pt, a rule, 8 pt, Extensions; copy, 14 pt, a rule, 13 pt, then the
-            // next group (Arc's Capture buttons, which Cra doesn't have).
+            // Arc: Inspect, 7 pt, a rule, 8 pt, Extensions; copy, 14 pt, a rule, 13 pt, Capture Window,
+            // Capture, 8 pt, a rule, 8 pt, Console (#88, #1295).
             if !trailing.isEmpty {
                 rx -= 8 + 1
                 devTrailingDivider.frame = NSRect(x: rx, y: (h - 14) / 2, width: 1, height: 14)
@@ -691,6 +723,10 @@ final class PaneToolbarView: NSView {
                     rx -= 13 + 1
                     v.frame = NSRect(x: rx, y: (h - 14) / 2, width: 1, height: 14)
                     rx -= 14
+                } else if v === devSecondDivider {
+                    rx -= 8 + 1
+                    v.frame = NSRect(x: rx, y: (h - 14) / 2, width: 1, height: 14)
+                    rx -= 8
                 } else {
                     let bw = (v as? ToolbarGlyphButton)?.width ?? 26
                     rx -= bw
@@ -707,10 +743,11 @@ final class PaneToolbarView: NSView {
             // Edited in place: the field takes the room between the groups, as the developer bar's does.
             urlButton.frame = NSRect(x: a + 8, y: (h - 28) / 2, width: max(0, b - a - 16), height: 28)
         case .normal:
-            // Spacer(min 8) either side, the URL centred between them.
+            // Arc centres the address on the bar, not between the button groups, and moves it only as
+            // far as it must to keep Spacer(min 8) plus the HStack's 6 pt clear of either group (#1357).
             let room = max(0, b - a - 2 * (8 + 6))
             let uw = min(urlButton.idealWidth, room)
-            let ux = a + (b - a - uw) / 2
+            let ux = ToolbarAddressPlacement.x(width: uw, barWidth: bounds.width, leftEnd: a, rightStart: b, gap: 8 + 6)
             urlButton.frame = NSRect(x: ux, y: (h - 28) / 2, width: uw, height: 28)
         case .developer:
             // Arc's address field (contentPanelTextField) runs from its 8 pt lead to 7 pt before

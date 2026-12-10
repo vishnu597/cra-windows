@@ -7,11 +7,16 @@ if CommandLine.arguments.dropFirst().first == ChromiumFilterLists.origin { Chrom
 let pipeDescriptorsAtLaunch = DevToolsPipeDescriptors.reserve()
 
 // A staged update run once before it is installed, so macOS has checked the new bundle by the
-// time the user starts it (UpdatePrewarm). Nothing else of Cra runs.
-if ProcessInfo.processInfo.environment[UpdatePrewarm.environmentKey] == "1" { exit(0) }
+// time the user starts it (UpdatePrewarm). Nothing else of Cra runs; the exit status says whether
+// macOS let this copy load Cra Framework (crash-update-relaunch-library-denied).
+if ProcessInfo.processInfo.environment[UpdatePrewarm.environmentKey] == "1" { exit(StagedUpdateFiles.prewarmStatus()) }
 
 if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--mcp" {
     MCPConnection.bridge(path: CommandLine.arguments[2])
+}
+// The agent tools from a shell, one command per connection (MCPCommandLine), on the browser's own socket.
+if CommandLine.arguments.count >= 2, CommandLine.arguments[1] == "--cli" {
+    MCPConnection.command(Array(CommandLine.arguments.dropFirst(2)), path: AppPaths.file("mcp.sock").path)
 }
 
 MainActor.assumeIsolated {
@@ -58,6 +63,8 @@ MainActor.assumeIsolated {
         // WebKit's data for a deleted profile goes with its Chromium folder (PageEngines).
         ProfileCleanup.removed = { name in MainActor.assumeIsolated { WebKitStores.removeProfile(folderName: name) } }
         ProfileCleanup.run()
+        // Agents' empty profiles (tab_open clean=true) from an earlier run: Chromium held them open until it quit.
+        ProfileCleanup.remove(MCPCleanProfile.leftovers(in: ProfileCleanup.chromiumFolders))
     }
 
     // Claude in Chrome pauses while only some profiles are open to agents (Discussion #1183).

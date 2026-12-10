@@ -37,192 +37,216 @@ enum StoreTests {
             return print("Store, \(part.name): \(checks) checks passed")
         }
 
-        try arcImport()
-        try arcKeepsAnyAddress()
-        try importedTabsKeepTheirOwnIcons()
-        try arcIconsBeyondTheSidebarCache()
-        try diaImport()
-        try diaIconsFromItsDatabase()
-        try importBringsTypedAddresses()
-        try typedHistoryReadsSyntheticDatabases()
-        try ardiaImport()
-        try phiImport()
-        try crestImport()
-        try arcImportReport()
-        try arcSpacesOnOneProfileCountTheirFavoritesOnce()
-        try arcArchiveBeyondItsLimitIsListed()
-        try arcTabThatIsNoLiveItemIsListed()
-        try diaImportReport()
-        try ardiaImportReport()
-        try yabImportReport()
-        try yabFavoritesCountAsYabHoldsThem()
-        try arcCraAddressesAreListed()
-        diaSidebarCraAddressesAreListed()
-        try diaLegacyLeftOutAreListed()
-        chromiumImportReport()
-        firefoxImportReport()
-        zenImportReport()
-        try safariImportReport()
-        try yabImport()
-        try yabOwnIcons()
-        pinPickerReadsTheImportsIconStores()
-        iconFilesAreDecodedSmall()
-        faviconDatabaseLookup()
-        try chromiumAndFirefoxPlansBringIcons()
-        try windowsFirefoxPlanBringsIcons()
-        plansReadOffTheMainThread()
-        planLoaderReadsOffMainAndKeepsTheLastPick()
-        try yabKeepsAnyAddress()
-        chromiumProfile()
-        try firefoxImport()
-        try zenImport()
-        try safariImport()
-        try bookmarksFileImport()
-        bookmarksFileIsAlwaysOfferedAndTakesAFile()
-        deletedBrowserStillImports()
-        protectedBrowserAsksForFullDiskAccess()
-        importListReadsNothingInsideABrowsersFolder()
-        signedInChromeProfileImports()
-        chromiumManifestV2Import()
-        zenFaviconSize()
-        autoArchive()
-        restoredWithoutSelectingOutlivesTheNextArchivePass()
-        autoArchiveCounts()
-        longAutoArchive()
-        profileAutoArchive()
-        tabSleepCadence()
-        tabRestTimes()
-        integrity()
-        liveFolderExpiry()
-        pluginFolderResults()
-        liveRepositoryFiltering()
-        liveRepositoryMenus()
-        liveFolderExpiryKeepsNavigatedPages()
-        mergedPullRequestsLeaveAnUpdatedFolder()
-        closedPullRequestsLeaveFromTheirOwnPages()
-        closedPullRequestsStayOutAcrossRefreshes()
-        gitLabHiddenItems()
-        gitLabFolderExpiryAndDeletion()
-        gitLabMultipleServers()
-        liveFoldersRejectStandaloneSpaces()
-        gitLabProfileChangeClearsResults()
-        gitLabFolderMovesRejectDuplicateServers()
-        gitLabProfileChangeKeepsNavigatedPages()
-        stampsUseTheClock()
-        visitsRememberTheirProfile()
-        littleWindowArchiveKeepsItsProfile()
-        aLateTitleRetitlesTheVisit()
-        historyFromBeforeProfilesTakesThemFromChromium()
-        persistenceFaults()
-        try incognitoStaysOffDisk()
-        chromePagesLeaveIncognito()
-        incognitoKeepsItsSpacesProfile()
-        blankWindowKeepsItsSpacesProfile()
-        mcpExcludesPrivateTabs()
-        pinnedURL()
-        tabFavicons()
-        folderSymbols()
-        folderSystemSymbols()
-        moveTabToSpace()
-        moveTabToFolder()
-        moveFolderToSpace()
-        folderPeek()
-        folderPeekAfterClosing()
-        collapsedPinnedPeek()
-        closeSuccessor()
-        closedFolderLoadedTabsOnClose()
-        favoritesEmptyState()
-        sharedFavorites()
-        selectSharedFavoriteInSpace()
-        removedFavoriteComesBackOnUndo()
-        profileTabsSpaceBySpace()
-        newDocumentApps()
-        themePreview()
-        try arcSpacesWithoutAThemeShareOneDefault()
-        try arcItemListedTwice()
-        try arcLiveFolderImportsLive()
-        linkGroupsFormAndGo()
-        pinnedLinkGroupsGather()
-        try arcSplitViewsImportAsSplits()
-        try arcSpaceWithoutAnIconImportsAsADot()
-        try arcSpaceIconTabGlyphImports()
-        try arcStubContainerBeforeTheSpaces()
-        littleWindowProfile()
-        tidyTabs()
-        tidyExistingGroupIdentity()
-        tidyConsideredSnapshots()
-        tidySingletonGroups()
-        tidyTabsGroupOpensAndClosesOnCards()
-        tidyTabsIntoAClosedGroupKeepsTheOpenTabInSight()
-        aTabPickedWhileCardsAreOffIsInSightWhenTheyAreBack()
-        aGroupKeepsTheColorPicked()
-        aCustomGroupColorIsKeptAndJoinsTheRecentColors()
-        groupsStayInTodayOnCards()
-        aGroupSitsInsideAGroupInToday()
-        aCommandClickGroupThatGetsAGroupStays()
-        aGroupKeepsTheIconPicked()
-        newGroupWithTabStaysWithOneTab()
-        moveToGroupGoesToTheEnd()
-        closeAndDeleteArchiveAGroupsTabs()
-        todaysArchiveTakesTheGroupsItEmpties()
-        clearAndArchiveTabsBelowOrAboveTakeTheGroupsTheyEmpty()
-        commandWOnAGroupsLastTabTakesTheGroup()
-        closeAndCommandWOnCardsReopenTheGroupWhole()
-        aNameFromTidyGroupNamesIsNoRename()
-        pickedTabsBecomeAGroupOnCards()
-        newFolderMakesAnEmptyGroupInTodayOnCards()
-        pinAndUnpinMoveAGroupAcrossTheLine()
-        duplicateCopiesAGroupBelowIt()
-        separateTabsLeaveTheTabsInTheGroupsPlace()
-        commandZTakesBackANewGroup()
-        pinHook()
-        dropOnPinnedTabSplits()
-        reopenClosedTabs()
-        reopenClosedPinnedTabs()
-        reopenClosedTabInThisSpaceOnly()
-        reopenClosedTabKeepingTheSelection()
-        reopenedUnselectedTabOutlastsTheNextArchivePass()
-        reopenClosedTabWhereItWas()
-        reopenClosedTabAfterTheListChanged()
-        reopenAndUndoBringBackAClosedGroup()
-        reopenAndUndoBringBackACommandClickGroupThatWentWithItsTab()
-        duplicateFavoritesAndSplits()
-        optionDragCopiesTab()
-        windowsShareTheSidebar()
-        clearTodayArchivesInOnePass()
-        settingsSync()
-        twoUsersOfOneMacSync()
-        syncKeepsChangesHereWhenTheOtherMacWroteFromAnOlderBundle(exchanged: true)
-        syncKeepsChangesHereWhenTheOtherMacWroteFromAnOlderBundle(exchanged: false)
-        syncKeepsASplitMadeWhileTheOtherMacLooked()
-        thinSplitsGoOnLoad()
-        syncLeavesBlankWindowsOnTheirMac()
-        blankWindows()
-        blankWindowWithoutItsWindow()
-        tornOffTabMovesToABlankWindow()
-        tornOffTabKeepsItsProfile()
-        archiveTabsBelow()
-        archiveTabsAboveAndOthers()
-        splitIconAndReset()
-        numberedSidebarItems()
-        collapsedShortcutTabs()
-        clearTodayKeepsSelectedAndPlaying()
-        tabsMenuCountsStopEarly()
-        allFoldersExpanded()
-        dropIntoFolderGoesOnTop()
-        dropOnCollapsedSpaceNamePins()
-        revealInSidebar()
-        oneWindowAtLaunch()
-        openLinkInSplit()
-        openLinkInSplitAddsAtTheEnd()
-        fullSplitTakesNoMorePanes()
-        backToReferrer()
-        recentTabsTakeBackgroundTabs()
-        recentTabsInAllSpacesGoBack()
-        recentCardsKeepSplitsWhole()
-        incognitoSpaceKeepsItsContext()
-        newWindowsTakeTheLastSidebarChoice()
-        rerouteTabKeepsOriginSelection()
+        // Every n-th test from the k-th with --rest k/n: scripts/test-store.sh runs the rest as n processes at once,
+        // beside the parts in `apart` (each test sets up its own store and clock; one process ran them all in ~10 s).
+        let rest: [@MainActor () throws -> Void] = [
+            { try arcImport() },
+            { try arcKeepsAnyAddress() },
+            { try importedTabsKeepTheirOwnIcons() },
+            { try arcIconsBeyondTheSidebarCache() },
+            { try diaImport() },
+            { try diaIconsFromItsDatabase() },
+            { try importBringsTypedAddresses() },
+            { try zenAndFirefoxBringTypedAddresses() },
+            { try typedHistoryReadsSyntheticDatabases() },
+            { try ardiaImport() },
+            { try phiImport() },
+            { try crestImport() },
+            { try arcImportReport() },
+            { try arcSpacesOnOneProfileCountTheirFavoritesOnce() },
+            { try arcArchiveBeyondItsLimitIsListed() },
+            { try arcTabThatIsNoLiveItemIsListed() },
+            { try diaImportReport() },
+            { try ardiaImportReport() },
+            { try yabImportReport() },
+            { try yabFavoritesCountAsYabHoldsThem() },
+            { try arcCraAddressesAreListed() },
+            { diaSidebarCraAddressesAreListed() },
+            { try diaLegacyLeftOutAreListed() },
+            { chromiumImportReport() },
+            { firefoxImportReport() },
+            { zenImportReport() },
+            { try safariImportReport() },
+            { try yabImport() },
+            { try yabOwnIcons() },
+            { pinPickerReadsTheImportsIconStores() },
+            { iconFilesAreDecodedSmall() },
+            { faviconDatabaseLookup() },
+            { try chromiumAndFirefoxPlansBringIcons() },
+            { try windowsFirefoxPlanBringsIcons() },
+            { plansReadOffTheMainThread() },
+            { planLoaderReadsOffMainAndKeepsTheLastPick() },
+            { try yabKeepsAnyAddress() },
+            { chromiumProfile() },
+            { try firefoxImport() },
+            { try zenImport() },
+            { try safariImport() },
+            { try bookmarksFileImport() },
+            { bookmarksFileIsAlwaysOfferedAndTakesAFile() },
+            { deletedBrowserStillImports() },
+            { protectedBrowserAsksForFullDiskAccess() },
+            { importListReadsNothingInsideABrowsersFolder() },
+            { signedInChromeProfileImports() },
+            { chromiumManifestV2Import() },
+            { zenFaviconSize() },
+            { autoArchive() },
+            { restoredWithoutSelectingOutlivesTheNextArchivePass() },
+            { autoArchiveCounts() },
+            { longAutoArchive() },
+            { profileAutoArchive() },
+            { tabSleepCadence() },
+            { tabRestTimes() },
+            { integrity() },
+            { liveFolderExpiry() },
+            { pluginFolderResults() },
+            { liveRepositoryFiltering() },
+            { liveRepositoryMenus() },
+            { liveFolderExpiryKeepsNavigatedPages() },
+            { mergedPullRequestsLeaveAnUpdatedFolder() },
+            { closedPullRequestsLeaveFromTheirOwnPages() },
+            { closedPullRequestsStayOutAcrossRefreshes() },
+            { gitLabHiddenItems() },
+            { gitLabFolderExpiryAndDeletion() },
+            { gitLabMultipleServers() },
+            { liveFoldersRejectStandaloneSpaces() },
+            { gitLabProfileChangeClearsResults() },
+            { gitLabFolderMovesRejectDuplicateServers() },
+            { gitLabProfileChangeKeepsNavigatedPages() },
+            { stampsUseTheClock() },
+            { visitsRememberTheirProfile() },
+            { littleWindowArchiveKeepsItsProfile() },
+            { aLateTitleRetitlesTheVisit() },
+            { historyFromBeforeProfilesTakesThemFromChromium() },
+            { persistenceFaults() },
+            { try incognitoStaysOffDisk() },
+            { chromePagesLeaveIncognito() },
+            { incognitoKeepsItsSpacesProfile() },
+            { blankWindowKeepsItsSpacesProfile() },
+            { mcpExcludesPrivateTabs() },
+            { pinnedURL() },
+            { tabFavicons() },
+            { folderSymbols() },
+            { folderSystemSymbols() },
+            { moveTabToSpace() },
+            { moveTabToFolder() },
+            { moveFolderToSpace() },
+            { folderPeek() },
+            { folderPeekAfterClosing() },
+            { collapsedPinnedPeek() },
+            { closeSuccessor() },
+            { closedFolderLoadedTabsOnClose() },
+            { favoritesEmptyState() },
+            { sharedFavorites() },
+            { selectSharedFavoriteInSpace() },
+            { removedFavoriteComesBackOnUndo() },
+            { profileTabsSpaceBySpace() },
+            { newDocumentApps() },
+            { themePreview() },
+            { try arcSpacesWithoutAThemeShareOneDefault() },
+            { try arcItemListedTwice() },
+            { try arcLiveFolderImportsLive() },
+            { linkGroupsFormAndGo() },
+            { pinnedLinkGroupsGather() },
+            { try arcSplitViewsImportAsSplits() },
+            { try arcSpaceWithoutAnIconImportsAsADot() },
+            { try arcSpaceIconTabGlyphImports() },
+            { try arcStubContainerBeforeTheSpaces() },
+            { littleWindowProfile() },
+            { tidyTabs() },
+            { tidyExistingGroupIdentity() },
+            { tidyConsideredSnapshots() },
+            { tidySingletonGroups() },
+            { tidyTabsGroupOpensAndClosesOnCards() },
+            { tidyTabsIntoAClosedGroupKeepsTheOpenTabInSight() },
+            { aTabPickedWhileCardsAreOffIsInSightWhenTheyAreBack() },
+            { aGroupKeepsTheColorPicked() },
+            { aCustomGroupColorIsKeptAndJoinsTheRecentColors() },
+            { groupsStayInTodayOnCards() },
+            { aGroupSitsInsideAGroupInToday() },
+            { aCommandClickGroupThatGetsAGroupStays() },
+            { aGroupKeepsTheIconPicked() },
+            { newGroupWithTabStaysWithOneTab() },
+            { moveToGroupGoesToTheEnd() },
+            { closeAndDeleteArchiveAGroupsTabs() },
+            { todaysArchiveTakesTheGroupsItEmpties() },
+            { clearAndArchiveTabsBelowOrAboveTakeTheGroupsTheyEmpty() },
+            { commandWOnAGroupsLastTabTakesTheGroup() },
+            { closeAndCommandWOnCardsReopenTheGroupWhole() },
+            { aNameFromTidyGroupNamesIsNoRename() },
+            { pickedTabsBecomeAGroupOnCards() },
+            { newFolderMakesAnEmptyGroupInTodayOnCards() },
+            { pinAndUnpinMoveAGroupAcrossTheLine() },
+            { duplicateCopiesAGroupBelowIt() },
+            { separateTabsLeaveTheTabsInTheGroupsPlace() },
+            { commandZTakesBackANewGroup() },
+            { pinHook() },
+            { dropOnPinnedTabSplits() },
+            { reopenClosedTabs() },
+            { reopenClosedPinnedTabs() },
+            { reopenClosedTabInThisSpaceOnly() },
+            { reopenClosedTabKeepingTheSelection() },
+            { reopenedUnselectedTabOutlastsTheNextArchivePass() },
+            { reopenClosedTabWhereItWas() },
+            { reopenClosedTabAfterTheListChanged() },
+            { reopenAndUndoBringBackAClosedGroup() },
+            { reopenAndUndoBringBackACommandClickGroupThatWentWithItsTab() },
+            { duplicateFavoritesAndSplits() },
+            { optionDragCopiesTab() },
+            { windowsShareTheSidebar() },
+            { clearTodayArchivesInOnePass() },
+            { settingsSync() },
+            { twoUsersOfOneMacSync() },
+            { syncKeepsChangesHereWhenTheOtherMacWroteFromAnOlderBundle(exchanged: true) },
+            { syncKeepsChangesHereWhenTheOtherMacWroteFromAnOlderBundle(exchanged: false) },
+            { syncKeepsASplitMadeWhileTheOtherMacLooked() },
+            { thinSplitsGoOnLoad() },
+            { syncLeavesBlankWindowsOnTheirMac() },
+            { blankWindows() },
+            { blankWindowWithoutItsWindow() },
+            { tornOffTabMovesToABlankWindow() },
+            { tornOffTabKeepsItsProfile() },
+            { archiveTabsBelow() },
+            { archiveTabsAboveAndOthers() },
+            { splitIconAndReset() },
+            { numberedSidebarItems() },
+            { collapsedShortcutTabs() },
+            { clearTodayKeepsSelectedAndPlaying() },
+            { tabsMenuCountsStopEarly() },
+            { allFoldersExpanded() },
+            { dropIntoFolderGoesOnTop() },
+            { dropOnCollapsedSpaceNamePins() },
+            { revealInSidebar() },
+            { oneWindowAtLaunch() },
+            { openLinkInSplit() },
+            { openLinkInSplitAddsAtTheEnd() },
+            { fullSplitTakesNoMorePanes() },
+            { backToReferrer() },
+            { recentTabsTakeBackgroundTabs() },
+            { recentTabsInAllSpacesGoBack() },
+            { recentCardsKeepSplitsWhole() },
+            { incognitoSpaceKeepsItsContext() },
+            { newWindowsTakeTheLastSidebarChoice() },
+            { rerouteTabKeepsOriginSelection() },
+        ]
+        var k = 1, n = 1
+        if let i = arguments.firstIndex(of: "--rest") {
+            let kn = i + 1 < arguments.count ? arguments[i + 1].split(separator: "/").compactMap { Int($0) } : []
+            guard kn.count == 2, kn[1] >= 1, (1...kn[1]).contains(kn[0]) else {
+                FileHandle.standardError.write(Data("FAIL: --rest takes k/n\n".utf8)); exit(2)
+            }
+            k = kn[0]; n = kn[1]
+        }
+        for (j, test) in rest.enumerated() where j % n == k - 1 {
+            try test()
+            // Each test starts from an empty data folder. A store's save lands 0.4 s after its change if the store is
+            // still alive then, so on a slow runner a test that took longer left archive.json behind for the next one in
+            // this process (littleWindowArchiveKeepsItsProfile then saw Arc's archived example.com/old/1, CI 7 Dec 2026).
+            waitForPersistenceWrites()
+            let files = (try? FileManager.default.contentsOfDirectory(at: AppPaths.supportDir, includingPropertiesForKeys: [.isRegularFileKey])) ?? []
+            for file in files where (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
         print("Store: \(checks) checks passed")
     }
 
@@ -603,6 +627,56 @@ enum StoreTests {
             return snapshots[file]??.rows(query) ?? []
         }
         expect(batches.count == 1 && batches.first?.rows == rows, "flat Opera's discovered root supplies its History")
+    }
+
+    // promise: #1341
+    /// A Zen or Firefox import brings what was typed in its address bar, as a Chromium browser's import does (#809):
+    /// before, Zen's history stayed behind and ⌘T completed nothing it knew there.
+    @MainActor
+    private static func zenAndFirefoxBringTypedAddresses() throws {
+        let root = try firefoxRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        // 1 November 2026 in Firefox's microseconds since 1970.
+        let visited: Int64 = 1_793_491_200 * 1_000_000
+        var db: OpaquePointer?
+        sqlite3_open(root.appendingPathComponent("abc.default-release/places.sqlite").path, &db)
+        sqlite3_exec(db, """
+            ALTER TABLE moz_places ADD COLUMN visit_count INTEGER DEFAULT 0;
+            ALTER TABLE moz_places ADD COLUMN hidden INTEGER DEFAULT 0 NOT NULL;
+            ALTER TABLE moz_places ADD COLUMN typed INTEGER DEFAULT 0 NOT NULL;
+            ALTER TABLE moz_places ADD COLUMN last_visit_date INTEGER;
+            CREATE TABLE moz_historyvisits (id INTEGER PRIMARY KEY, from_visit INTEGER, place_id INTEGER, visit_date INTEGER, visit_type INTEGER);
+            INSERT INTO moz_places(id, url, title, visit_count, typed, last_visit_date) VALUES (20, 'https://www.youtube.com/', 'YouTube', 40, 1, \(visited));
+            UPDATE moz_places SET visit_count = 3, last_visit_date = \(visited) WHERE id = 1;
+            INSERT INTO moz_historyvisits(place_id, visit_date, visit_type) VALUES (20, \(visited), 2), (20, \(visited), 2), (20, \(visited), 1),
+              (1, \(visited), 1);
+            """, nil, nil, nil)
+        sqlite3_close(db)
+        for kind in [ImportSource.Kind.zen, .firefox] {
+            JSONStore<[HistoryEntry]>("history.json").saveNow([])
+            expect(kind.keepsTypedHistory, "\(kind) brings typed addresses")
+            let plan = kind == .zen ? try ZenImporter.plan(root: root) : try FirefoxImporter.plan(browser: "Firefox", root: root)
+            let store = AppComposition(clock: ManualScheduler()).store
+            let result = store.apply(plan, includeArchive: false, includeSettings: false)
+            func importTyped() -> Int {
+                var changed: Int?
+                store.importTypedHistory(userData: root, sources: result.historySources, kind: kind) { changed = $0 }
+                let deadline = Date().addingTimeInterval(10)
+                while changed == nil && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+                expect(changed != nil, "\(kind): the typed addresses are read")
+                return changed ?? -1
+            }
+            expect(importTyped() == 1, "\(kind): the homepage typed twice comes over")
+            let home = store.history["https://www.youtube.com/"]
+            expect(home?.typedCount == 2 && home?.visitCount == 40 && home?.title == "YouTube"
+                   && home?.lastVisit == Date(timeIntervalSince1970: 1_793_491_200), "\(kind): with its typed visits, visits, title and last visit")
+            expect(store.history["https://example.com/news"] == nil, "\(kind): a page only clicked to stays behind")
+            let pages = store.history.values.compactMap { e in e.typedCount.flatMap { TypedCompletion.Page(url: e.url, typedCount: $0) } }
+            expect(TypedCompletion.lead(for: "youtube", pages: pages)?.completion == "youtube.com", "\(kind): ⌘T completes the site's name")
+            expect(importTyped() == 0, "\(kind): importing the same browser again changes nothing")
+        }
+        // The tests after this one share history.json.
+        JSONStore<[HistoryEntry]>("history.json").saveNow([])
     }
 
     /// Dia's plan brings each tab's icon from its profiles' Favicons databases, here a copy of the
@@ -5586,9 +5660,11 @@ enum StoreTests {
         expect(store.integrityProblems().isEmpty, "and the sidebar stays sound")
     }
 
+    // promise: #1288
     /// Open folders on cards: Duplicate in a group's menu puts a copy of the group right below it, holding a copy of each
-    /// tab and group in it, in order, each group open or closed as its original, and leaves the group as it was. A
-    /// ⌘-click group's copy stays with one tab, and a Tidy Tabs group's copy is a plain group.
+    /// tab and group in it, in order, each group open or closed as its original, and leaves the group as it was. The icon
+    /// picked for the group goes with the copy as a picture of its own. A ⌘-click group's copy stays with one tab, and a
+    /// Tidy Tabs group's copy is a plain group.
     @MainActor
     private static func duplicateCopiesAGroupBelowIt() {
         let store = AppComposition(clock: ManualScheduler()).store
@@ -5606,11 +5682,15 @@ enum StoreTests {
         guard let inner = store.newGroup(with: c.id) else { return expect(false, "set up: a group inside the group") }
         store.rename(b.id, to: "Bee")
         store.setExpanded(inner, false)
+        store.setGroupIcon("custom-emoji-trip", for: group)
         let original = store.item(group)?.children
 
-        guard let copy = store.duplicateGroup(group), let copied = store.item(copy)?.children else {
+        var pictures: [String: String] = [:]
+        guard let copy = store.duplicateGroup(group, copyIcon: { pictures[$1] = $0 }), let copied = store.item(copy)?.children else {
             return expect(false, "Duplicate makes a copy of the group")
         }
+        expect(store.item(copy)?.groupIconKey.map { $0 != "custom-emoji-trip" && pictures == [$0: "custom-emoji-trip"] } == true,
+               "the copy's picked icon is a picture of its own, copied from the group's, so a later pick on one keeps the other's")
         let rows = store.children(of: today).map(\.id)
         expect(rows.firstIndex(of: copy).map { $0 > 0 && rows[$0 - 1] == group } == true, "right below the group")
         expect(store.item(copy)?.title == store.item(group)?.title && store.item(group)?.children == original,
@@ -7011,6 +7091,9 @@ enum StoreTests {
         expect(syncC.pendingChoice?.device == "Studio", "once it is current the question comes")
         syncC.disable()
 
+        // The three share one data folder: the first Mac's save still waiting out its delay (0.4 s, real time) would land
+        // after the second's Stop Syncing and bring its location back (once on a loaded CI runner).
+        syncA.flushSaves()
         syncB.disable()
         let fresh = SettingsSyncService(store: b, clock: clockB, device: "MacBook", deviceID: "macbook")
         expect(fresh.location == nil, "Stop Syncing is remembered across a relaunch")

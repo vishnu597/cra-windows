@@ -71,6 +71,9 @@ extension AppDelegate {
             CraLog.note("floating sidebar \(f): \(main.floatingSidebar?.cornersReadout ?? "no controller")")
             return true
         }
+        // floatingSidebar=retitle: AppKit lays the sidebar panel's title bar out again while it is out, as a screen
+        // recording starting makes it (#1306).
+        if dict["floatingSidebar"] == "retitle" { main.floatingSidebar?.debugRetitle(); return true }
         // floatingSidebar=pressZoom: its green button pressed, as a click does (#1175).
         if dict["floatingSidebar"] == "pressZoom" { main.floatingSidebar?.trafficLights?.debugPressZoom(); return true }
         if dict["floatingSidebar"] == "release" { main.floatingSidebar?.heldOut = false; return true }
@@ -85,6 +88,11 @@ extension AppDelegate {
             CraLog.note("floating sidebar hook \(f): main\(mainWindows.firstIndex { $0 === target } ?? -1) sidebarShown=\(target.sidebarVisible ? 1 : 0) controller=\(target.floatingSidebar == nil ? 0 : 1)")
             target.floatingSidebar?.heldOut = f == "hold"
             if f == "1" || f == "hold" { target.floatingSidebar?.show(why: "a scenario") } else { target.floatingSidebar?.hide(animated: true) }
+            return true
+        }
+        // floatingSidebarColour=<label> (#1304): the floating sidebar's colour as composited, and the ground under it.
+        if let label = dict["floatingSidebarColour"] {
+            CraLog.note("floating sidebar colour \(label): \(main.floatingSidebar?.colourReadout ?? "no controller") active=\(main.shell.windowActive ? 1 : 0)")
             return true
         }
         // frontWindow=<label> (#1081): which browser window (oldest first) is in front of the others.
@@ -117,7 +125,7 @@ extension AppDelegate {
         // DevTools capture, logged as sRGB r/g/b (boost-tint, #602).
         if let label = dict["pagePixel"], let x = dict["x"].flatMap(Double.init), let y = dict["y"].flatMap(Double.init) {
             let params = "{\"format\":\"png\",\"clip\":{\"x\":\(x),\"y\":\(y),\"width\":1,\"height\":1,\"scale\":1}}"
-            main.currentBrowser?.sendDevToolsMethod("Page.captureScreenshot", params: params) { result, error in
+            main.currentBrowser?.captureScreenshot(params: params) { result, error in
                 guard let json = result?.data(using: .utf8),
                       let object = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
                       let base64 = object["data"] as? String, let png = Data(base64Encoded: base64),
