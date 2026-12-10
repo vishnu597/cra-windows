@@ -97,6 +97,18 @@ struct FindSelectionTests {
     }
 
 #endif
+    /// Windows reads the page's answer as DevTools' JSON: the same rule as the Mac's, and an answer
+    /// that holds no text (an error, a page gone) opens the bar with the last search.
+    @Test func theDevToolsReplyGivesTheSameSearch() {
+        #expect(FindCommand.query(fromSelectionReply: #"{"result":{"type":"string","value":"  Arc\nnext"}}"#) == "Arc")
+        let longest = String(repeating: "a", count: FindCommand.maximumSelectionLength + 1)
+        #expect(FindCommand.query(fromSelectionReply: #"{"result":{"type":"string","value":"\#(longest)"}}"#) == nil)
+        for reply: String? in [nil, "", "not json", #"{"result":{"type":"undefined"}}"#, #"{"result":{"value":" "}}"#,
+                               #"{"exceptionDetails":{}}"#] {
+            #expect(FindCommand.query(fromSelectionReply: reply) == nil)
+        }
+    }
+
     /// A busy page can't keep ⌘F from opening the bar for long.
     @Test func theWaitForTheSelectionIsShort() {
         #expect(FindCommand.selectionWait > 0 && FindCommand.selectionWait <= 0.3)
