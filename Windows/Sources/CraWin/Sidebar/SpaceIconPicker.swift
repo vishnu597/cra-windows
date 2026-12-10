@@ -34,13 +34,19 @@ final class SpaceIconPickerView {
     private let ink: Brush
     private let faint: Brush
     private let tile: Brush
+    /// A folder's picker (More folder icons): the Icon tab leads with Arc's 24 folder glyphs, picked
+    /// as `.symbol` of their FolderIconPick picker ID ("folder:<name>").
+    private let folderGlyphs: Bool
 
     /// The Icon tab: the picker's symbols that Segoe Fluent Icons can draw, in its order.
     static var symbols: [String] { SpaceIcon.pickerSymbols.filter { WinGlyph.known($0) != nil } }
 
-    init(current: SpaceIcon, dark: Bool, onPick: @escaping @MainActor (SpaceIcon) -> Void) {
+    /// `footer` goes under the tabs' pages (a folder's Inside Folder | Replace Folder).
+    init(current: SpaceIcon, dark: Bool, folderGlyphs: Bool = false, footer: FrameworkElement? = nil,
+         onPick: @escaping @MainActor (SpaceIcon) -> Void) {
         self.current = current
         self.onPick = onPick
+        self.folderGlyphs = folderGlyphs
         ink = dark ? UI.brush(255, 255, 255) : UI.brush(20, 20, 24)
         faint = dark ? UI.brush(255, 255, 255, alpha: 150) : UI.brush(20, 20, 24, alpha: 150)
         tile = dark ? UI.brush(255, 255, 255, alpha: 40) : UI.brush(0, 0, 0, alpha: 30)
@@ -102,6 +108,12 @@ final class SpaceIconPickerView {
         fillIcons()
         root.children.append(iconScroll)
         try? Grid.setRow(iconScroll, 1)
+        if let footer {
+            root.rowDefinitions.append(UI.row(UI.auto))
+            root.height = Self.size + 56
+            root.children.append(footer)
+            try? Grid.setRow(footer, 2)
+        }
 
         flyout.content = root
         // A windowed popup: over the page's own window, which XAML inside the island would sit under.
@@ -180,16 +192,23 @@ final class SpaceIconPickerView {
     }
 
     private func fillIcons() {
-        let symbols = Self.symbols
+        let arc = folderGlyphs ? FolderSymbol.allCases.map { FolderIconPick.arc($0).pickerID } : []
+        let symbols = arc + Self.symbols
         let currentSymbol = current.symbol
         for start in stride(from: 0, to: symbols.count, by: Self.columns) {
             let row = StackPanel()
             row.orientation = .horizontal
             for name in symbols[start..<min(start + Self.columns, symbols.count)] {
-                let icon = FontIcon()
-                icon.glyph = WinGlyph.known(name) ?? ""
-                icon.fontSize = 14
-                icon.foreground = ink
+                let icon: FrameworkElement
+                if case .arc(let symbol)? = FolderIconPick(pickerID: name), folderGlyphs {
+                    icon = SidebarView.folderSymbolText(symbol, size: 14, color: ink)
+                } else {
+                    let glyph = FontIcon()
+                    glyph.glyph = WinGlyph.known(name) ?? ""
+                    glyph.fontSize = 14
+                    glyph.foreground = ink
+                    icon = glyph
+                }
                 let b = UI.button(icon, fill: name == currentSymbol ? tile : nil, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) { [weak self] in
                     self?.pick(.symbol(name))
                 }
