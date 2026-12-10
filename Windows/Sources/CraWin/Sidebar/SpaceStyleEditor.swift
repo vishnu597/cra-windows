@@ -216,7 +216,7 @@ final class SpaceStyleEditorView {
 
         // The intensity's wave and the grain's dial, side by side as in Arc (no labels).
         intensity = ThemeWaveSlider(value: theme.intensity) { [weak self] in self?.changed() }
-        grain = ThemeGrainDial(value: theme.noise) { [weak self] in self?.changed() }
+        grain = ThemeGrainDial(value: theme.noise, texture: theme.texture) { [weak self] in self?.changed() }
         let controls = Grid()
         controls.columnDefinitions.append(UI.column(UI.star))
         controls.columnDefinitions.append(UI.column(UI.pixels(ThemeGrainDial.side)))
@@ -332,8 +332,10 @@ final class SpaceStyleEditorView {
 
     /// The pad's state as a theme (SpaceThemeVariants), shown in the space at once.
     private func changed() {
-        let theme = SpaceThemeVariants.theme(key: key, intensity: intensity.value, noise: grain.value, appearance: appearance,
+        var theme = SpaceThemeVariants.theme(key: key, intensity: intensity.value, noise: grain.value, appearance: appearance,
                                              wheel: wheel)
+        // The dial's texture (#1293): without it every change went back to grain.
+        theme.texture = grain.texture
         onChange(theme)
         refresh(theme)
     }

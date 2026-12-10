@@ -20,14 +20,18 @@ public enum SidebarMaterialFill {
     /// The grey (0...1) a space's sidebar reads over, active or not: Arc's material for the theme as
     /// shown (its light one by the space's appearance, its darker one under a dark editor gradient),
     /// over Windows' window ground. A theme Arc draws over a blur instead (an imported vibrant one)
-    /// takes the same material; an opaque theme shows none of it (SidebarSurface.flatStops).
+    /// takes the same material; an opaque theme shows none of it (SidebarSurface.flatStops). Windows' dark app mode
+    /// stands for macOS Dark.
     public static func grey(theme: SpaceTheme, active: Bool, systemDark: Bool, reduceTransparency: Bool) -> Double {
         let shown = theme.resolved(systemDark: systemDark)
         let material = SidebarBackdrop.resolve(
             solid: true, active: active, fullscreen: false, reduceTransparency: reduceTransparency,
             tintAvailable: false, vibrant: SidebarBackdrop.Vibrant(dim: 1, liftTop: 0, liftBottom: 0, dimInactive: 1, liftInactive: 0),
             lightMaterial: theme.usesLightMaterial(systemDark: systemDark),
-            darkGradient: shown.drawnOverDarkGradientMaterial)
+            darkGradient: shown.drawnOverDarkGradientMaterial,
+            // A one-colour space on Windows' dark mode lies on Arc's darker macOS Dark grey, active or not (#876), the
+            // ground the floating sidebar shares (#1304).
+            oneColour: shown.solid, macOSDark: systemDark)
         return grey(material, backdrop: windowGround(dark: systemDark))
     }
 

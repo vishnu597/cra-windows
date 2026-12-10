@@ -328,6 +328,13 @@ typedef struct CraImage {
 /// PNG, ICO, JPEG, GIF or BMP bytes. `side` > 0 scales the image to `side` × `side`; 0 keeps
 /// its size, shrunk to fit 256 × 256. 1 on success. Any thread.
 int cra_image_decode(const uint8_t *bytes, size_t length, int side, CraImage *out);
+/// The same at its own size, shrunk (its shape kept) only past `max_side` pixels a side: a page
+/// screenshot or the desktop wallpaper for Capture in Portrait Mode. 1 on success. Any thread.
+int cra_image_decode_fit(const uint8_t *bytes, size_t length, int max_side, CraImage *out);
+/// Straight RGBA, top-down, `width * 4` bytes a row, as a compressed PNG file (WIC's encoder):
+/// Capture in Portrait Mode's 5088 px image, which CraCore's stored-deflate PNGFile would leave
+/// tens of megabytes. A buffer to free with cra_data_free and its length, or NULL. Any thread.
+uint8_t *cra_png_encode(const uint8_t *rgba, int width, int height, size_t *out_length);
 /// Explorer's picture of a file, fitting `side` × `side` pixels: a preview of a picture or a
 /// document when it has one, else its icon; for a path that doesn't exist (yet), the icon of
 /// its file type. 1 on success. Any thread, and slow for a big file: not the UI thread.
@@ -339,6 +346,10 @@ int cra_emoji_render(const char *text, int side, CraImage *out);
 /// `text` (a Segoe Fluent Icons glyph, Segoe MDL2 Assets on Windows 10) drawn in black the same
 /// way: a symbol picked as a tab's custom icon (Change Icon…). 1 on success. Any thread.
 int cra_symbol_render(const char *text, int side, CraImage *out);
+/// `text` on one line in Segoe UI Variable Text (Segoe UI on Windows 10) at `size` pixels and
+/// DirectWrite weight `weight` (400 regular, 600 semibold), black on clear, in a bitmap as big as
+/// the line: Capture in Portrait Mode's "Captured with Cra". 1 on success. Any thread.
+int cra_text_render(const char *text, float size, int weight, CraImage *out);
 /// A window icon (HICON) of premultiplied BGRA pixels, top-down, `width * 4` bytes a row (a
 /// CraImage's): for WM_SETICON, the app icon picked in Settings ▸ General. 0 on failure. Free
 /// with cra_icon_destroy once no window shows it.

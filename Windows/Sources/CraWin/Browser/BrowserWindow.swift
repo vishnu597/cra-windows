@@ -88,6 +88,10 @@ final class BrowserWindow {
     private var pages: [UUID: WebPage] = [:]
     /// The kept-light stylesheet each tab's document has now (KeptLightPage); none when absent.
     private var keptLightShown: [UUID: String] = [:]
+    /// Each tab's Reader (#1202), over its page while that page shows.
+    private var readers: [UUID: ReaderOverlay] = [:]
+    /// Capture in Portrait Mode's popover while it is open.
+    private var portraitPopover: PortraitCapturePopover?
     /// Every page this window made that Chromium hasn't finished closing: the window waits for
     /// them before it goes (CEF's DoClose order). Other windows' pages don't count.
     private var livePages: Set<ObjectIdentifier> = []
@@ -340,6 +344,7 @@ final class BrowserWindow {
             self?.placeSidebarEdge()
             self?.repositionPeeks()
             self?.placeFindBar()
+            self?.syncReaders()
             self?.placePermissionPrompt()
             self?.hideSiteControlCenter()
             self?.toast?.ownerMoved()
@@ -507,9 +512,11 @@ final class BrowserWindow {
             placeSidebarEdge()
             syncPages()
             syncKeptLight()
+            syncReaders()
             syncNowPlaying()
             syncSlowResponse()
             syncTopBar()
+            syncLoadingBarMotion()
             showAddress(store.selectedTab(window: windowID)?.tab?.url ?? "")
         } onChange: { [weak self] in
             // Called inside the change, on the main thread: draw once it is done.
@@ -684,6 +691,9 @@ final class BrowserWindow {
         commandBar.close()
         hideFindBar()
         hideSiteControlCenter()
+        for reader in readers.values { reader.close() }
+        readers.removeAll()
+        portraitPopover?.close()
         loadingBar?.close()
         loadingBar = nil
         sidebarEdge?.close()
@@ -1206,6 +1216,10 @@ final class BrowserWindow {
         hideSiteControlCenter()
     }
 
+    /// New Tab in Group's group, until the bar opens for it, and while that bar is up.
+    private var pendingBarGroup: UUID?
+    private var commandBarGroup: UUID?
+
     private func presentCommandBar(_ mode: CommandBarMode) {
         guard !closing, let commandWindow else { return }
         // An empty pane gets Arc's "Search or Enter URL…" bar; the result fills the pane.
@@ -1213,6 +1227,8 @@ final class BrowserWindow {
         let prefill = mode == .editURL && !fillingEmptyPane ? store.selectedTab(window: windowID)?.tab?.url : nil
         let effective: CommandBarMode = mode == .editURL && (store.selectedTab(window: windowID) == nil || fillingEmptyPane) ? .newTab : mode
         commandBarDeactivated = false
+        commandBarGroup = effective == .newTab && !fillingEmptyPane ? pendingBarGroup : nil
+        pendingBarGroup = nil
         commandBar.open(mode: effective, prefill: prefill, theme: store.focusedSpace(window: windowID).theme)
         placeCommandBar()
         commandWindow.show { [weak self] in self?.commandBar.focusField() }
@@ -1238,6 +1254,11 @@ final class BrowserWindow {
         func open(_ url: String) {
             store.recordQuerySelection(query: query, url: url)
             let fillsEmptyPane = store.selectedTab(window: windowID)?.isEmptyTab == true
+            // A group's New Tab in Group asked for a tab at the group's end, while the group is still there.
+            if mode == .newTab, !fillsEmptyPane, let group = commandBarGroup, let it = store.item(group), it.isFolder {
+                store.createTab(url: url, in: store.spaceID(ofItem: group), parent: group, index: it.children.count, window: windowID)
+                return
+            }
             if mode == .editURL || fillsEmptyPane, store.selectedTabID(window: windowID) != nil {
                 loadInSelectedTab(url)
             } else if !isStandalone, let space = store.settings.space(forTypedURL: url), space != store.focusedSpaceID(window: windowID),
@@ -1347,6 +1368,7 @@ final class BrowserWindow {
         case "findPrevious": findNext(forward: false)
         case "useSelectionForFind": useSelectionForFind()
         case "jumpToSelection": shownPage?.jumpToSelection()
+        case "readerMode": toggleReader()
         case "savePageAs":
             if let page = shownPage {
                 page.savePageAs(owner: hwnd, title: store.selectedTab(window: windowID)?.displayTitle ?? "") { [weak self] in self?.showToast($0) }
@@ -1433,6 +1455,7 @@ final class BrowserWindow {
         case "pasteAndGo": pasteAndGo()
         case "stayOnTop": window.staysOnTop.toggle()
         case "capturePage": capture(fullPage: false)
+        case "capturePortrait": capturePortrait()
         case "captureFullPage": capture(fullPage: true)
         case "clearCache": shownPage?.clearSiteDataAndReload(cookies: false)
         case "clearCookies": shownPage?.clearSiteDataAndReload(cookies: true)
@@ -2518,6 +2541,7 @@ final class BrowserWindow {
         placePaneBars()
         window.pill = paneDrag.flatMap { paneGaps.indices.contains($0.divider) ? pill(in: paneGaps[$0.divider]) : nil }
         placeFindBar()
+        syncReaders()
         if slowResponseToastTab != nil { toast?.ownerMoved() }
     }
 
@@ -3365,9 +3389,13 @@ final class BrowserWindow {
         extensionPopup?.close()
         guard !closing, let window, let host = HWND(bitPattern: hwnd) else { return }
         do {
+            // Settings ▸ Extensions ▸ Popups ▸ Attach popups to their icon (#1379): a popover with an
+            // arrow at the extension's button; from the Site Control Center's sliders, Arc's window.
             let popup = try ExtensionPopup(url: url, profilePath: profilePath, owner: window,
                                            corner: anchor.map { corner(under: $0.button, onToolbar: $0.onToolbar, host: host, scale: window.scale) }
-                                               ?? slidersCorner(host: host, scale: window.scale))
+                                               ?? slidersCorner(host: host, scale: window.scale),
+                                           attached: anchor != nil
+                                               && ExtensionPopupStyle(attachedToIcon: store.settings.extensionPopupsAttachedToIcon) == .popover)
             popup.onClose = { [weak self, weak popup] in
                 if self?.extensionPopup === popup { self?.extensionPopup = nil }
             }
@@ -3493,6 +3521,66 @@ final class BrowserWindow {
                 return
             }
             shoot(PageCapture.screenshotParams(fullPageWidth: size.width, height: size.height))
+        }
+    }
+
+    /// Arc's Capture in Portrait Mode (#1295, the Mac's PageCommands.capturePortrait): the visible page, as laid out in
+    /// the window, in its popover beside the page's left edge; the popover's button copies the framed image, with the
+    /// toast's Save as for the other captures. Again while it is open, it closes.
+    private func capturePortrait() {
+        if let open = portraitPopover {
+            open.close()
+            return
+        }
+        guard let page = shownPage, !capturing, let window, let host = HWND(bitPattern: hwnd) else { return }
+        capturing = true
+        let frame = shownTabID.flatMap { paneFrames[$0] } ?? contentFrame()
+        let siteColor = PortraitCapture.parseColor(store.selectedTab(window: windowID)?.tab?.themeColor)
+        page.sendDevToolsMethod("Page.captureScreenshot", params: PageCapture.screenshotParams()) { [weak self] shot, error in
+            guard let self else { return }
+            self.capturing = false
+            guard !self.closing else { return }
+            guard let png = shot.flatMap(PageCapture.png(screenshot:)), let pixels = Pixels.decode(png, fitting: 8192) else {
+                print("Cra: portrait capture failed: \(error ?? "no data")")
+                self.showToast("Capture Failed")
+                return
+            }
+            let source = PortraitCapturePopover.Source(page: PortraitCaptureRaster.Image(pixels: pixels), siteColor: siteColor,
+                                                       wallpaper: PortraitCapturePopover.wallpaper(maxSide: Int(Double(PortraitCapture.canvasWidth))))
+            let popover = PortraitCapturePopover(owner: window, source: source, scale: window.scale)
+            popover.onClose = { [weak self, weak popover] in
+                if let self, self.portraitPopover === popover { self.portraitPopover = nil }
+            }
+            popover.onCapture = { [weak self] choices in self?.renderPortrait(source, choices: choices) }
+            self.portraitPopover = popover
+            var corner = POINT(x: frame.x, y: frame.y)
+            _ = ClientToScreen(host, &corner)
+            popover.show(beside: RECT(left: corner.x, top: corner.y, right: corner.x + frame.width, bottom: corner.y + frame.height))
+        }
+    }
+
+    /// The full-size image, drawn and encoded off the main thread (seconds), then on the clipboard with the toast.
+    private func renderPortrait(_ source: PortraitCapturePopover.Source, choices: PortraitCapture.Choices) {
+        guard let dispatcher = (try? WinAppSDK.DispatcherQueue.getForCurrentThread()) ?? nil else { return }
+        showToast("Capture in Progress")
+        let queue = UncheckedSendable(value: dispatcher)
+        let done: @MainActor (Data?) -> Void = { [weak self] png in
+            guard let self, !self.closing else { return }
+            guard let png, WinShell.copy(png: png) else {
+                print("Cra: portrait capture failed to draw")
+                self.showToast("Capture Failed")
+                return
+            }
+            self.showToast("Screenshot Copied to Clipboard", action: ToastView.Action(title: "Save") { [weak self] in self?.saveCapture(png) })
+        }
+        let finish = UncheckedSendable(value: done)
+        let input = UncheckedSendable(value: source)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let s = input.value
+            let image = PortraitCaptureRaster.render(page: s.page, siteColor: s.siteColor, choices: choices, wallpaper: s.wallpaper,
+                                                     watermark: PortraitCapturePopover.watermark())
+            let png = PortraitCapturePopover.png(image)
+            _ = try? queue.value.tryEnqueue { onMain { finish.value(png) } }
         }
     }
 
@@ -3916,6 +4004,12 @@ extension BrowserWindow: SidebarActions {
         openCommandBar(.newTab)
     }
 
+    /// New Tab in Group (Open folders on cards): the bar for a new tab, which opens at the group's end.
+    func newTabInGroup(_ id: UUID) {
+        pendingBarGroup = id
+        openCommandBar(.newTab)
+    }
+
     func addPane(toSplit id: UUID) {
         guard let last = store.children(of: id).last(where: \.isTab) else { return }
         store.selectTab(last.id, window: windowID)
@@ -3953,6 +4047,15 @@ extension BrowserWindow: WebPageDelegate {
         let phase = shownPage.map { LoadingIndicator.Phase(isLoading: $0.isLoading, committed: $0.hasCommittedLoad) } ?? .hidden
         placeLoadingBar()
         loadingBar.set(phase, animated: animated)
+    }
+
+    /// Settings ▸ Advanced ▸ Power saving mode (#1068): while it saves power, only the window in
+    /// use moves its loading bar, and one behind holds it still (LoadingIndicator.animates). An
+    /// activation change refreshes the window, and so does the setting; the battery is read then.
+    private func syncLoadingBarMotion() {
+        guard let loadingBar, let window else { return }
+        let saving = store.settings.powerSaving.isActive(onBattery: WinPower.onBattery)
+        loadingBar.moving = LoadingIndicator.animates(isKey: window.activeLook, isMain: false, powerSaving: saving)
     }
 
     /// Centred over the page area in the window's top 10 DIPs (LoadingIndicator.topBand), over
@@ -4014,6 +4117,79 @@ extension BrowserWindow: WebPageDelegate {
         shownPage?.sendDevToolsMethod("Page.navigateToHistoryEntry", params: #"{"entryId":\#(entryID)}"#) { _, _ in }
     }
 
+    // MARK: Reader
+
+    /// View ▸ Show Reader (Ctrl+Alt+R; MainWindowController.toggleReader): the shown tab's article
+    /// over its page, or the page again if Reader shows.
+    private func toggleReader() {
+        guard let id = shownTabID, let page = pages[id], let window else { return }
+        if readers[id] != nil { return closeReader(id) }
+        let url = page.currentURL
+        guard ReaderArticle.readable(url: url) else { return showToast("No article to read on this page") }
+        page.sendDevToolsMethod("Runtime.evaluate", params: ReaderArticle.evaluateParams(ReaderArticle.jsonScript)) { [weak self, weak page] reply, _ in
+            guard let self, !self.closing, let page, self.pages[id] === page, self.readers[id] == nil else { return }
+            guard let article = ReaderArticle(devToolsReply: reply) else {
+                if id == self.shownTabID { self.showToast("No article to read on this page") }
+                return
+            }
+            let reader = ReaderOverlay(tabID: id, article: article, settings: self.store.settings.reader, owner: window, parent: self.hwnd,
+                                       frame: self.paneFrames[id] ?? self.contentFrame(), profilePath: page.profilePath, sourceURL: url)
+            reader.onClose = { [weak self] in self?.closeReader(id) }
+            reader.onLink = { [weak self] link, newTab in self?.followReaderLink(link, newTab: newTab, from: id) }
+            reader.onSettings = { [weak self] settings in
+                guard let self, self.store.settings.reader != settings else { return }
+                self.store.settings.reader = settings  // every window's readers take it in their refresh
+            }
+            reader.onKey = { [weak self, weak page] key in
+                guard let self, let page else { return false }
+                return self.page(page, handleKey: key)
+            }
+            reader.onUnhandledKey = { [weak self, weak page] key in
+                guard let self, let page else { return false }
+                return self.page(page, handleUnhandledKey: key)
+            }
+            self.readers[id] = reader
+            print("Cra: reader open: \(article.text.count) characters")
+            self.syncReaders()
+            if id == self.shownTabID { reader.focus() }
+        }
+    }
+
+    private func closeReader(_ id: UUID) {
+        guard let reader = readers.removeValue(forKey: id) else { return }
+        reader.close()
+        // The keys go back to the page it covered.
+        if id == shownTabID, let page = pages[id] { page.setFocused(true) }
+    }
+
+    /// A link in the article: it opens in the tab, which leaves Reader, or with Ctrl in a new tab behind.
+    private func followReaderLink(_ url: String, newTab: Bool, from id: UUID) {
+        if newTab {
+            store.openLinkTab(url, from: id, inBackground: true, window: windowID)
+            return
+        }
+        closeReader(id)
+        pages[id]?.loadURL(url)
+    }
+
+    /// Readers over the pages on screen, at their panes; hidden with their tab; gone with their
+    /// page. Each takes the app's reading settings (the Aa menu in any window). Run from refresh(),
+    /// so the settings are observed, and as the window moves or lays out.
+    private func syncReaders() {
+        guard !readers.isEmpty, !closing else { return }
+        let settings = store.settings.reader
+        guard let window else { return }
+        for (id, reader) in readers {
+            guard let page = pages[id], !page.isClosed else {
+                closeReader(id)
+                continue
+            }
+            reader.apply(settings)
+            let onScreen = page.isVisible && (id == shownTabID || paneIDs.contains(id)) && libraryPage == nil
+            reader.place(onScreen ? (paneFrames[id] ?? contentFrame()) : nil, host: hwnd, scale: window.scale)
+        }
+    }
+
     // MARK: Dark websites' sites kept light
 
     /// Dark websites' sites kept light (#1452, BrowserManager.applyKeptLight on the Mac): a page on a
@@ -4044,6 +4220,8 @@ extension BrowserWindow: WebPageDelegate {
         store.updateTab(id, url: url)
         if page === shownPage { showAddress(url) }
         applyKeptLight(page, tab: id, newDocument: true)
+        // The page went elsewhere: its Reader goes (BrowserManager.leaveReader on the Mac).
+        if let reader = readers[id], reader.sourceURL != url { closeReader(id) }
         // The translate button waits for the new page to say its language.
         if translations[id]?.url != url, translations[id] != nil {
             translations[id] = nil

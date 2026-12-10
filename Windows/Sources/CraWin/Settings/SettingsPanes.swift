@@ -464,7 +464,7 @@ enum SettingsPanes {
 
     /// The Mac's AdvancedPane, as far as Windows has its features: how Cra opens, and dragging the
     /// window from a page's top.
-    static func advanced(store: SidebarStore, palette: SettingsPalette) -> SettingsPaneContent {
+    static func advanced(store: SidebarStore, palette: SettingsPalette, owner: @escaping @MainActor () -> UInt = { 0 }) -> SettingsPaneContent {
         let stack = StackPanel()
         stack.orientation = .vertical
         stack.margin = Thickness(left: Double(DiaSettingsMetrics.paneInset), top: Double(DiaSettingsMetrics.paneTop),
@@ -507,6 +507,7 @@ enum SettingsPanes {
             settingSwitch("Enable Picture in Picture when you leave a video tab", detail: nil, \.autoPictureInPicture,
                           store: store, palette: palette, syncs: &syncs),
         ], palette: palette))
+        for part in craCard(store: store, palette: palette, owner: owner, syncs: &syncs) { stack.children.append(part) }
         // The Mac's About card: the version (a click copies it with the engine, for a bug report,
         // #461), the engine and where Cra keeps its data.
         let about = header("About", palette: palette)
@@ -614,6 +615,9 @@ enum SettingsPanes {
             checkbox("Tab card on hover", \.tabHoverCard),
             note("Rest the pointer on a tab, and a card beside the sidebar shows its full name with buttons to pin it, add it to Favorites and open it in Split View, as in Dia.", palette: palette),
             // Discussion #915, not in Arc: emoji and Replace Folder in a folder's Change Icon… (FolderIconLook).
+            // GitHub #971, not in Arc (Dia has it): open folders on cards (SidebarFolderCards).
+            checkbox("Open folders on cards", \.folderCards),
+            note("An open folder and its tabs sit on a rounded card, as in Dia, so you can see where the folder ends. A folder open inside it gets a card of its own. A Tidy Tabs group sits on a card too, and opens and closes as a folder does. A folder’s or group’s name has a chevron after it, and a closed one is a plain row.", palette: palette),
             checkbox("More folder icons", \.moreFolderIcons),
             note("A folder’s Change Icon… offers emoji too, and its icon can take the folder’s place instead of sitting inside it.", palette: palette),
             // GitHub #601, not in Arc: Arc's Restore Last Closed Tab switches to the space of the
@@ -704,7 +708,13 @@ enum SettingsPanes {
             duration.isEnabled = store.settings.autoArchiveEnabled
         }
         cleanup.children.append(duration)
-        form.group("Tab Cleanup:", [cleanup])
+        // #1422, not in Arc: off, tabs are still archived, without the toast.
+        form.group("Tab Cleanup:", [
+            cleanup,
+            checkbox("Show a toast when tabs are archived", \.autoArchiveToast),
+            note("After tabs you haven’t used are archived, a toast says how many, and clicking it opens the Archive. Off, tabs are still archived, without the toast. On, as in Arc.",
+                 palette: palette),
+        ])
         // Tab sleeping (GitHub #153): Arc's 4 hours and nothing more unless you ask.
         let memory = StackPanel()
         memory.orientation = .horizontal

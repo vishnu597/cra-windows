@@ -328,6 +328,7 @@ public enum KeyBindingDefaults {
             "capturePage": [KeyChord("2", ctrlShift)],
             // The Mac has no key for it either.
             "captureFullPage": [],
+            "capturePortrait": [],
             "copyURL": [KeyChord("c", ctrlShift)],
             "copyURLMarkdown": [KeyChord("c", [.control, .option, .shift] as KeyChord.Modifiers)],
             // The Mac's ⌃⇧⌘C has no Windows counterpart left (Ctrl+Alt+Shift+C is Markdown).
@@ -431,6 +432,8 @@ public enum KeyBindingDefaults {
             // Arc for Windows' Little Arc key. Where AltGr+N types a letter (Polish ń), Cra lets it
             // type (WinKeyboard.typesCharacter) and doesn't take it from other apps.
             "newLittleWindow": [KeyChord("n", ctrlAlt)],
+            // The Mac's ⌥⌘R (#1202): the page's article alone over the page, or the page again.
+            "readerMode": [KeyChord("r", ctrlAlt)],
             // Arc's ⌥⌘G (gptMessage, #828) as Ctrl+Alt+G. Where AltGr+G types a letter, Cra lets it type
             // (WinKeyboard.typesCharacter), as with Ctrl+Alt+N.
             "newChatGPTMessage": [KeyChord("g", ctrlAlt)],
