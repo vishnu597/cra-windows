@@ -86,6 +86,8 @@ final class BrowserWindow {
 
     /// Pages by tab id.
     private var pages: [UUID: WebPage] = [:]
+    /// The kept-light stylesheet each tab's document has now (KeptLightPage); none when absent.
+    private var keptLightShown: [UUID: String] = [:]
     /// Every page this window made that Chromium hasn't finished closing: the window waits for
     /// them before it goes (CEF's DoClose order). Other windows' pages don't count.
     private var livePages: Set<ObjectIdentifier> = []
@@ -302,6 +304,11 @@ final class BrowserWindow {
         downloads.pointer = pointer
         sidebar.pointer = pointer
         sidebar.folderPreview.host = { [weak self] in self?.window }
+        sidebar.tabCard.host = { [weak self] in self?.window }
+        sidebar.favoritePreview.host = { [weak self] in self?.window }
+        if LiveCalendarWin.shared.parent() == nil {
+            LiveCalendarWin.shared.parent = { [weak self] in self.flatMap { $0.hwnd == 0 ? nil : $0.hwnd } }
+        }
         // A sidebar drag holds the mouse in the window itself, so no page sees it go by.
         sidebar.captureMouse = { [weak self] in
             guard let self, let host = HWND(bitPattern: self.hwnd) else { return }
@@ -499,6 +506,7 @@ final class BrowserWindow {
             syncSidebarSide()
             placeSidebarEdge()
             syncPages()
+            syncKeptLight()
             syncNowPlaying()
             syncSlowResponse()
             syncTopBar()
@@ -884,6 +892,22 @@ final class BrowserWindow {
         sidebarPanel.children.append(library.root)
         try? Grid.setRowSpan(library.root, 3)
 
+        // ⌃Space's ring takes ↑ ↓ Return Esc first, and typing (SidebarKeyRing, #1387).
+        sidebarPanel.previewKeyDown.addHandler { [weak self] _, args in
+            guard let self, let args, self.sidebar.keyRing != nil else { return }
+            let vk = Int32(truncatingIfNeeded: args.key.rawValue)
+            guard let key = SidebarKeyRing.key(virtualKey: vk, control: Self.isDown(0x11), alt: Self.isDown(0x12)) else { return }
+            if self.keyRingTakes(key) { args.handled = true }
+        }
+        sidebarPanel.characterReceived.addHandler { [weak self] _, args in
+            guard let self, let args, self.sidebar.keyRing != nil, let key = SidebarKeyRing.key(character: args.character) else { return }
+            if self.keyRingTakes(key) { args.handled = true }
+        }
+        // A click elsewhere (a row, the page) takes the keys from the pill: the ring ends.
+        addressButton.lostFocus.addHandler { [weak self] _, _ in
+            guard let self, self.sidebar.keyRing != nil else { return }
+            self.endKeyRing(focusPage: false)
+        }
         // Shortcuts while the sidebar has the keyboard; the page reports its own (handleKey).
         sidebarPanel.keyDown.addHandler { [weak self] _, args in
             guard let self, let args, !args.handled else { return }
@@ -909,7 +933,8 @@ final class BrowserWindow {
     /// Arc's magnifier and a short "Search..." in medium that fits the narrowest sidebar. The
     /// command bar and the toolbar keep "Search or Enter URL…".
     private func showAddress(_ url: String) {
-        let reads = SidebarAddressField.reads(address: url.isEmpty ? "" : SuggestionEngine.humanURL(url), hasPage: !url.isEmpty)
+        let reads = SidebarAddressField.reads(address: url.isEmpty ? "" : SuggestionEngine.humanURL(url), hasPage: !url.isEmpty,
+                                              searching: sidebar.keyRing != nil)
         let dark = sidebar.isDark
         address.text = reads.text
         address.fontWeight = UWP.FontWeight(weight: reads.textIsMedium ? 500 : 400)
@@ -1437,7 +1462,8 @@ final class BrowserWindow {
         case "collapsePinned": store.togglePinnedCollapsed(store.focusedSpaceID(window: windowID))
         case "collapseAllFolders": store.setAllFoldersExpanded(false, inSpace: store.focusedSpaceID(window: windowID))
         case "expandAllFolders": store.setAllFoldersExpanded(true, inSpace: store.focusedSpaceID(window: windowID))
-        case "revealTab": revealSelectedTab()
+        case "revealTab": revealCurrentTab()
+        case "joinNextMeeting": joinNextMeeting()
         default:
             if id.hasPrefix("space"), let n = Int(id.dropFirst(5)), (1...9).contains(n) {
                 store.focusSpace(number: n, window: windowID)
@@ -2349,6 +2375,84 @@ final class BrowserWindow {
 
     /// Arc's Reveal Tab in Sidebar: the open tab's folders open, and a collapsed pinned section
     /// shows it again; the Library gives the sidebar back.
+    /// Arc's Reveal Current Tab with the address in the sidebar (SidebarKeyRing, #1387): the pill
+    /// takes the keys and reads "Search...", a ring in the space's ink stands on the open tab, ↑ ↓
+    /// walk it through the sidebar and round, Enter opens the ringed row, Esc gives the keys back to
+    /// the page, a click ends it and typing opens the command bar with what was typed. With the
+    /// toolbar's address, or the sidebar hidden, it reveals the tab as before. Asked again while the
+    /// ring is up, it ends.
+    private func revealCurrentTab() {
+        if sidebar.keyRing != nil { return endKeyRing(focusPage: true) }
+        let fieldShown = sidebarNavigation.last?.visibility != .collapsed
+        guard SidebarKeyRing.starts(addressInSidebar: fieldShown, sidebarDocked: store.window(windowID).sidebarVisible),
+              !commandBar.isOpen else { return revealSelectedTab() }
+        closeLibrary()
+        let open = store.selectedTabID(window: windowID).map { store.splitContaining($0)?.id ?? $0 }
+        if let open { store.revealInSidebar(open) }
+        // After the key or command that asked: the command bar gives the page the keys as it goes.
+        _ = try? dispatcher.tryEnqueue { [weak self] in
+            guard let self, !self.closing else { return }
+            self.sidebar.keyRing = open.map(SidebarKeyRing.Stop.item) ?? SidebarKeyRing.start(in: self.sidebar.keyRingStops, open: [])
+            self.showAddress(self.store.selectedTab(window: self.windowID)?.tab?.url ?? "")
+            // The page lets go of the keys, as Arc's field takes them.
+            self.window.focusXAML()
+            _ = try? self.addressButton.focus(.programmatic)
+            print("Cra: sidebar key ring on")
+        }
+    }
+
+    /// A key while the ring is up; true when it took it. A shortcut goes on to the window's keys
+    /// and the ring ends after it (unless it was Reveal Tab, which ends it itself).
+    private func keyRingTakes(_ key: SidebarKeyRing.Key) -> Bool {
+        switch SidebarKeyRing.outcome(of: key, at: sidebar.keyRing, in: sidebar.keyRingStops) {
+        case .ring(let stop):
+            sidebar.keyRing = stop
+        case .choose(let stop):
+            chooseKeyRing(stop)
+        case .end:
+            endKeyRing(focusPage: true)
+        case .type(let text):
+            endKeyRing(focusPage: false)
+            openCommandBar(.newTab, query: text)
+        case .keep:
+            break
+        case .pass:
+            _ = try? dispatcher.tryEnqueue { [weak self] in self?.endKeyRing(focusPage: false) }
+            return false
+        }
+        return true
+    }
+
+    /// Enter: the ringed row opens as a click on it would. A folder opens or closes and keeps the
+    /// ring; New Tab opens the command bar.
+    private func chooseKeyRing(_ stop: SidebarKeyRing.Stop) {
+        guard case .item(let id) = stop else {
+            endKeyRing(focusPage: false)
+            openCommandBar(.newTab)
+            return
+        }
+        guard let item = store.item(id) else { return endKeyRing(focusPage: true) }
+        if item.isFolder {
+            store.setExpanded(id, !store.isExpanded(id))
+            return
+        }
+        let tab = item.isSplit
+            ? item.split?.focusTabID.flatMap { item.children.contains($0) ? $0 : nil } ?? store.children(of: id).first(where: \.isTab)?.id
+            : id
+        endKeyRing(focusPage: false)
+        if let tab { store.selectTab(tab, window: windowID) }
+        _ = try? dispatcher.tryEnqueue { [weak self] in self?.focusContent() }
+    }
+
+    /// The ring goes; `focusPage` gives the keys back to the page.
+    private func endKeyRing(focusPage: Bool) {
+        guard sidebar.keyRing != nil else { return }
+        sidebar.keyRing = nil
+        showAddress(store.selectedTab(window: windowID)?.tab?.url ?? "")
+        print("Cra: sidebar key ring off")
+        if focusPage { focusContent() }
+    }
+
     private func revealSelectedTab() {
         guard let id = store.selectedTabID(window: windowID) else { return }
         store.revealInSidebar(store.splitContaining(id)?.id ?? id)
@@ -3146,8 +3250,9 @@ final class BrowserWindow {
         var actions = SiteControlCenterView.Actions()
         actions.perform = { [weak self] action in self?.siteControlAction(action) }
         actions.more = { [weak self] item in self?.siteControlMore(item, url: url) }
-        // Windows has two of the three switches: no automatic Picture-in-Picture yet.
-        let switches: Set<SiteControlCenter.Setting> = [.developerMode, .blockAdsAndTrackers]
+        // Windows has these switches: no automatic Picture-in-Picture yet. Dark Website shows while
+        // Dark websites is on (#1452).
+        let switches: Set<SiteControlCenter.Setting> = [.developerMode, .blockAdsAndTrackers, .darkWebsite]
         actions.toggle = { [weak self] setting in
             guard let self else { return }
             SiteControlCenter.toggle(setting, in: &self.store.settings, url: url)
@@ -3733,6 +3838,23 @@ extension BrowserWindow: SidebarActions {
         }
     }
 
+    func openInNewTab(_ url: String) {
+        store.createTab(url: url, window: windowID)
+    }
+
+    /// Arc's Join next video conference (Ctrl+Shift+J on the Mac? none on Windows by default):
+    /// the call on now, or the next one today, from a watched Calendar favorite, in a new tab.
+    private func joinNextMeeting() {
+        guard let url = LiveCalendarWin.shared.nextCall()?.meetingURL else { return }
+        openInNewTab(url)
+    }
+
+    func open(_ url: String, inTab id: UUID) {
+        guard store.item(id)?.tab != nil else { return }
+        if let page = pages[id] { page.loadURL(url) } else { store.updateTab(id, url: url) }
+        store.selectTab(id, window: windowID)
+    }
+
     func editPinnedURL(_ id: UUID) {
         guard !closing, let window, let tab = store.item(id)?.tab, store.isPinned(id), tab.liveItemURL == nil else { return }
         _ = try? dispatcher.tryEnqueue { [weak self] in
@@ -3892,6 +4014,26 @@ extension BrowserWindow: WebPageDelegate {
         shownPage?.sendDevToolsMethod("Page.navigateToHistoryEntry", params: #"{"entryId":\#(entryID)}"#) { _, _ in }
     }
 
+    // MARK: Dark websites' sites kept light
+
+    /// Dark websites' sites kept light (#1452, BrowserManager.applyKeptLight on the Mac): a page on a
+    /// listed site opts out of Chromium's force dark with KeptLightPage's stylesheet, and loses it
+    /// when its site leaves the list or the switch goes off, live without a reload. Run from
+    /// refresh(), so the list and the switch are observed.
+    private func syncKeptLight() {
+        for (id, page) in pages { applyKeptLight(page, tab: id) }
+        keptLightShown = keptLightShown.filter { pages[$0.key] != nil }
+    }
+
+    /// `newDocument`: the page loaded another document, which has no stylesheet yet.
+    private func applyKeptLight(_ page: WebPage, tab id: UUID, newDocument: Bool = false) {
+        if newDocument { keptLightShown[id] = nil }
+        let css = store.settings.keptLightCSS(url: page.currentURL)
+        guard css != (keptLightShown[id] ?? "") else { return }
+        page.executeJavaScript(KeptLightPage.script(css))
+        keptLightShown[id] = css.isEmpty ? nil : css
+    }
+
     func page(_ page: WebPage, didChangeCommittedLoad committed: Bool) {
         syncSlowResponse()
         if page === shownPage { syncLoadingBar(animated: true) }
@@ -3901,6 +4043,7 @@ extension BrowserWindow: WebPageDelegate {
         guard let id = tabID(of: page) else { return }
         store.updateTab(id, url: url)
         if page === shownPage { showAddress(url) }
+        applyKeptLight(page, tab: id, newDocument: true)
         // The translate button waits for the new page to say its language.
         if translations[id]?.url != url, translations[id] != nil {
             translations[id] = nil
@@ -3912,7 +4055,10 @@ extension BrowserWindow: WebPageDelegate {
     }
 
     func page(_ page: WebPage, didFinishLoadingURL url: String, statusCode: Int) {
-        if let id = tabID(of: page) { detectLanguage(page, tab: id) }
+        if let id = tabID(of: page) {
+            detectLanguage(page, tab: id)
+            applyKeptLight(page, tab: id, newDocument: true)
+        }
         guard let id = tabID(of: page), !store.isIncognito(item: id) else { return }
         if url.hasPrefix("chrome://settings") { watchClearBrowsingData(page) }
         store.recordVisit(url: url, title: page.currentTitle, profile: store.profileID(item: id))

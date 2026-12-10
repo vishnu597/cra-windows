@@ -99,6 +99,12 @@ void cra_cef_set_https_only(int enabled);
 /// 0 Windows' own app mode, 1 light, 2 dark (`WebsiteAppearance.chromiumMode`).
 void cra_cef_set_website_appearance(int mode);
 
+/// Settings ▸ Tabs ▸ Dark websites (CraCore DarkWebsites): Chromium's per-profile
+/// `webkit.webprefs.force_dark_mode_enabled` in every profile, so a page with no dark look of
+/// its own is drawn dark. Nonzero while the switch is on and websites are dark. Safe to call
+/// often: it writes only when the value changes.
+void cra_cef_set_force_dark(int enabled);
+
 /// Settings ▸ Profiles ▸ Download location (Arc's, per profile): one line per profile that chose
 /// something, "<Chromium folder>\t<folder>\t<1 to ask where to save>" (`DownloadLocation.bridgeLines`),
 /// the Chromium folder "Default" or "Profile <id>". A profile not listed, or whose folder is
@@ -617,6 +623,13 @@ int cra_browser_ssl_status(CraBrowser *browser, CraSSLStatus *out);
 /// Windows' certificate dialog for the page's certificate and its issuers, owned by `owner` (an
 /// HWND). Modal: returns once it is closed. 0 when the page has no certificate.
 int cra_browser_show_certificate(CraBrowser *browser, uintptr_t owner);
+
+/// The answer to cra_fetch_url: the HTTP status (0 when no answer came) and the body.
+typedef void (*CraFetchResult)(void *context, int status, const char *body, size_t length);
+/// GETs `url` with the cookies of the profile at `profile_path` (NULL or "" for Default), as the
+/// Mac's CraCEFRuntime.fetchURL does for Gmail's preview. `done` is called exactly once, on the
+/// main thread.
+void cra_fetch_url(const char *url, const char *profile_path, void *context, CraFetchResult done);
 
 /// Asynchronous: `closed` fires once Chromium is done, and is the only callback that still
 /// fires after this call. The browser must not be used once `closed` has fired.
