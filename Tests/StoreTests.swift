@@ -118,7 +118,7 @@ enum StoreTests {
             { aLateTitleRetitlesTheVisit() },
             { historyFromBeforeProfilesTakesThemFromChromium() },
             { persistenceFaults() },
-            { incognitoStaysOffDisk() },
+            { try incognitoStaysOffDisk() },
             { incognitoReopensItsClosedTabs() },
             { chromePagesLeaveIncognito() },
             { incognitoKeepsItsSpacesProfile() },
