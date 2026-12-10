@@ -119,6 +119,7 @@ enum StoreTests {
             { historyFromBeforeProfilesTakesThemFromChromium() },
             { persistenceFaults() },
             { try incognitoStaysOffDisk() },
+            { incognitoReopensItsClosedTabs() },
             { chromePagesLeaveIncognito() },
             { incognitoKeepsItsSpacesProfile() },
             { blankWindowKeepsItsSpacesProfile() },
@@ -147,6 +148,7 @@ enum StoreTests {
             { try arcLiveFolderImportsLive() },
             { linkGroupsFormAndGo() },
             { pinnedLinkGroupsGather() },
+            { aCommandClickGroupThatGetsAFolderStays() },
             { try arcSplitViewsImportAsSplits() },
             { try arcSpaceWithoutAnIconImportsAsADot() },
             { try arcSpaceIconTabGlyphImports() },
@@ -2988,6 +2990,42 @@ enum StoreTests {
         expect(store.integrityProblems().isEmpty, "and the sidebar stays sound")
     }
 
+    // promise: #1369
+    /// ⇧⌘T in an Incognito window brings back the tab closed there last, at its place and selected, as Arc and Chrome do.
+    /// Nothing of it reaches the Archive or the disk, another window's ⇧⌘T doesn't see it, and closing the window forgets it.
+    @MainActor
+    private static func incognitoReopensItsClosedTabs() {
+        let store = AppComposition(clock: ManualScheduler()).store
+        let normal = store.createTab(url: "https://example.com/normal-1369")
+        let mainWindow = store.activeWindowID
+        let window = store.addIncognitoWindow(frame: nil)
+        guard let sid = window.focusedSpaceID, let today = store.space(sid)?.todayContainerID else {
+            return expect(false, "set up: an incognito window with its Today")
+        }
+        func tab(_ name: String) -> UUID { store.createTab(url: "https://example.com/\(name)-1369", in: sid, select: false).id }
+        let c = tab("c"), b = tab("b"), a = tab("a")
+        store.selectTab(a, window: window.id)
+        let rows = store.children(of: today).map(\.id)
+        store.archiveTabClosedWithCommandW(b)
+        store.archiveTabClosedWithCommandW(c)
+        expect(!store.archive.contains { [b, c].contains($0.id) }, "an incognito tab closed with ⌘W stays out of the Archive")
+        expect(store.reopenLastClosed(in: mainWindow) == nil || store.item(c) == nil, "a normal window's ⇧⌘T doesn't bring it back")
+        expect(store.reopenLastClosed(in: window.id) == .archived(c) && store.item(c) != nil
+               && store.selectedTabID(window: window.id) == c, "⇧⌘T brings back the tab closed last, selected")
+        store.reopenLastClosed(in: window.id)
+        expect(store.children(of: today).map(\.id) == rows, "and the one before it, each at its place: \(store.children(of: today).map(\.id)) \(rows)")
+        expect(store.spaceID(ofItem: b) == sid && store.isIncognito(item: b), "back in the incognito window")
+        store.flushSaves()
+        let saved = (((try? String(contentsOf: AppPaths.file("sidebar.json"), encoding: .utf8)) ?? "")
+            + ((try? String(contentsOf: AppPaths.file("archive.json"), encoding: .utf8)) ?? "")).replacingOccurrences(of: "\\/", with: "/")
+        expect(saved.contains("normal-1369") && !["a-1369", "b-1369", "c-1369"].contains(where: saved.contains),
+               "the normal tab is saved, nothing of the incognito tabs is")
+        store.archiveTabClosedWithCommandW(b)
+        store.removeWindow(window.id)
+        expect(store.closedIncognitoTabs == 0, "closing the window forgets what was closed in it")
+        expect(store.item(normal.id) != nil && store.integrityProblems().isEmpty, "and the sidebar stays sound")
+    }
+
     /// An Arc sidebar that lists an item's id twice imports as if it were listed once, the later
     /// entry winning as in a dictionary decoded from Arc's key-value array. The nightly fuzzer
     /// found the importer trapping on such a file ("Duplicate values for key") every night from
@@ -3195,6 +3233,50 @@ enum StoreTests {
         expect(store.item(v4.id)?.parentID == store.item(v5.id)?.parentID && store.item(v5.id)?.parentID.flatMap(store.item)?.title == "Group 1",
                "and the one after gathers it into a new Group 1")
         expect(store.integrityProblems().isEmpty, "the sidebar stays sound")
+    }
+
+    /// Settings ▸ Links ▸ "Group links you ⌘-click": a ⌘-click group that gets a folder inside it, by New Folder Inside or
+    /// by a drag, is the person's from then on, as a renamed one is (LinkGroupFolder.taking). It stays when its tabs go,
+    /// holding the folder, where a ⌘-click group would go at one row and leave the folder in its place.
+    @MainActor
+    private static func aCommandClickGroupThatGetsAFolderStays() {
+        let store = AppComposition(clock: ManualScheduler()).store
+        let grouping = store.settings.groupCommandClickedLinks
+        store.settings.groupCommandClickedLinks = true
+        defer { store.settings.groupCommandClickedLinks = grouping }
+        let sid = store.createSpace(title: "Links with a folder", emoji: "🔗", focus: false).id
+        guard let today = store.space(sid)?.todayContainerID else { return expect(false, "set up: the space Links with a folder") }
+        func click(from source: UUID, _ url: String) -> (group: UUID, tab: UUID)? {
+            guard let slot = store.linkGroupSlot(for: source) else { return nil }
+            return (slot.parent, store.createTab(url: url, in: sid, select: false, parent: slot.parent, index: slot.index, referrer: source).id)
+        }
+
+        // New Folder Inside, as the folder menu does it.
+        let first = store.createTab(url: "https://first.example/links-folder", in: sid, select: false)
+        guard let made = click(from: first.id, "https://one.example/links-folder") else { return expect(false, "set up: a ⌘-click group of two tabs") }
+        let inner = store.createFolder(named: "New Folder", in: made.group, index: 0).id
+        expect(store.item(made.group)?.isLinkGroup == false && store.item(made.group)?.linkGroupSource == nil,
+               "New Folder Inside makes a ⌘-click group the person's folder")
+        store.archiveTab(made.tab, reason: .manual)
+        store.moveItem(first.id, to: today, index: 0)
+        expect(store.item(made.group)?.children == [inner] && store.item(inner)?.parentID == made.group,
+               "it stays when its tabs go, holding the folder made inside it")
+
+        // A drag: a ⌘-click group let go on another's row goes in, as a plain folder unpacks there.
+        let second = store.createTab(url: "https://second.example/links-folder", in: sid, select: false)
+        let third = store.createTab(url: "https://third.example/links-folder", in: sid, select: false)
+        guard let target = click(from: second.id, "https://two.example/links-folder"),
+              let dragged = click(from: third.id, "https://three.example/links-folder") else {
+            return expect(false, "set up: two more ⌘-click groups")
+        }
+        store.dropIntoFolder([dragged.group], folder: target.group)
+        expect(store.item(dragged.group)?.parentID == target.group && store.item(target.group)?.isLinkGroup == false,
+               "a ⌘-click group let go on another makes that one the person's folder too")
+        store.archiveTab(target.tab, reason: .manual)
+        store.moveItem(second.id, to: today, index: 0)
+        expect(store.item(target.group)?.children == [dragged.group] && store.item(dragged.group)?.children == [third.id, dragged.tab],
+               "and it stays when its tabs go, holding the group let go on it")
+        expect(store.integrityProblems().isEmpty, "and the sidebar stays sound")
     }
 
     // promise: #215
@@ -4806,6 +4888,7 @@ enum StoreTests {
     /// Arc unpacks a folder dropped into Today: its tabs take its place. On Open folders on cards a group stays a group
     /// there, as Dia's groups live in Today, also one dropped into a group in Today; with cards off again, Arc's rule holds
     /// in such a group too.
+    // promise: #1405
     @MainActor
     private static func groupsStayInTodayOnCards() {
         let store = AppComposition(clock: ManualScheduler()).store
@@ -4915,8 +4998,8 @@ enum StoreTests {
 
     /// Open folders on cards: a ⌘-click group that gets a group inside it, by New Group or by a drag, is the person's
     /// from then on, as a renamed one is (LinkGroupFolder.taking). It stays when its tabs go, holding the group inside
-    /// it, where a ⌘-click group would go at one row and leave that group in its place. With cards off the rule does not
-    /// act: New Folder Inside leaves a ⌘-click group as it is, as on main.
+    /// it, where a ⌘-click group would go at one row and leave that group in its place. With cards off New Folder Inside
+    /// does the same (aCommandClickGroupThatGetsAFolderStays).
     @MainActor
     private static func aCommandClickGroupThatGetsAGroupStays() {
         let store = AppComposition(clock: ManualScheduler()).store
@@ -4960,8 +5043,8 @@ enum StoreTests {
             return expect(false, "set up: a ⌘-click group with cards off")
         }
         _ = store.createFolder(named: "New Folder", in: off.group, index: 0)
-        expect(store.item(off.group)?.isLinkGroup == true,
-               "with cards off New Folder Inside leaves it a ⌘-click group, as on main")
+        expect(store.item(off.group)?.isLinkGroup == false,
+               "with cards off New Folder Inside makes it the person's too")
         expect(store.integrityProblems().isEmpty, "and the sidebar stays sound")
     }
 

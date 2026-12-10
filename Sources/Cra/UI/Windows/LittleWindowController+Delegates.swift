@@ -184,7 +184,9 @@ extension LittleWindowController {
                 if NSApp.isActive, NSApp.keyWindow === self.window { self.commandPanel.makeKeyAndOrderFront(nil); return }
                 if NSApp.keyWindow === self.commandPanel { return }
                 // A test copy runs behind other apps (CRA_TEST_BACKGROUND): it never has the focus to lose.
-                if HitchMonitor.background || Date().timeIntervalSince(self.commandBarOpenedAt) < 0.6 {
+                // Not from another app, though (⌘Tab away right after ⌘T, #1427): it keeps the keys, and the bar closes.
+                if HitchMonitor.background || CommandBarClosing.takesKeysBack(secondsOpen: Date().timeIntervalSince(self.commandBarOpenedAt),
+                                                                               byClick: false, craActive: NSApp.isActive) {
                     self.commandPanel.makeKeyAndOrderFront(nil)
                     return
                 }
@@ -194,9 +196,15 @@ extension LittleWindowController {
         }
         // While opening it takes the keys back, not from a click (#807): a click closes it.
         let click = NSApp.currentEvent.map { [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains($0.type) && $0.window !== commandPanel } ?? false
-        if CommandBarClosing.takesKeysBack(secondsOpen: Date().timeIntervalSince(commandBarOpenedAt), byClick: click) {
+        let open = Date().timeIntervalSince(commandBarOpenedAt)
+        if CommandBarClosing.takesKeysBack(secondsOpen: open, byClick: click) {
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.commandBar.isOpen else { return }
+                // Another app took them (⌘Tab away right after ⌘T): they stay there (#1427).
+                guard CommandBarClosing.takesKeysBack(secondsOpen: open, byClick: click, craActive: NSApp.isActive) else {
+                    self.commandBarLostTheKeys()
+                    return
+                }
                 self.commandPanel.makeKeyAndOrderFront(nil)
             }
             return
@@ -235,11 +243,12 @@ extension LittleWindowController {
         // A loaded page can be asked about (Ask on Page in a Peek, #1097).
         if !loading, browser === self.browser { finder.pageUpdated() }
         peekParent?.syncPeekAddress()
-        // Peek's bar takes the page's colour as the main window's does (#629): its top-right corner.
-        if !loading, browser === self.browser {
+        // Peek's bar takes the page's colour as the main window's does (#629): its top-right corner, once per page.
+        if !loading, browser === self.browser, !stripColor.isRead {
+            let page = stripColor.page
             ToolbarSampler.sample(browser, background: { [weak self] in self?.pageBackground }) { [weak self, weak browser] hex in
-                guard let self, let browser, browser === self.browser, !browser.isLoading else { return }
-                self.stripColor.sampled(hex)
+                guard let self, let hex, let browser, browser === self.browser, !browser.isLoading else { return }
+                self.stripColor.sampled(hex, page: page)
                 self.state.themeColor = self.stripColor.hex
             }
         }

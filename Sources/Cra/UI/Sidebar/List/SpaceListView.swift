@@ -820,6 +820,7 @@ final class SpaceListView: NSView, NSDraggingSource {
                 continue
             }
             views[k] = nil
+            v.isLeaving = true
             gone.append(v)
         }
         let moved = rows[near].contains { row in oldFrames[row.key].map { $0 != row.frame } ?? false }
@@ -2136,6 +2137,13 @@ final class SpaceListView: NSView, NSDraggingSource {
             if ui.keyboardFocusID != nil { ui.keyboardFocusID = nil }
             store.selectTab(id, window: ui.windowID)
         }
+    }
+
+    /// The window shows a split and `id` isn't one of its panes: a press on it waits for the release, so a drag
+    /// from it can aim at the split (SidebarRowPress.selectsOnPress).
+    func outsideShownSplit(_ id: UUID) -> Bool {
+        guard let open = store.selectedTabID(window: ui.windowID), store.splitContaining(open) != nil else { return false }
+        return !store.paneTabIDs(for: open).contains(id)
     }
 
     /// Close acts on every picked tab when this row is one of them.

@@ -127,7 +127,7 @@ echo -n "APPL????" > "$APP/Contents/PkgInfo"
 ICON_OUT="build/app-icon"
 ICON_STAMP="$({ cat "$(xcode-select -p)/../version.plist" 2>/dev/null; sw_vers -productVersion; printf '%s\n' "${CRA_RELEASE:-}"; \
   find resources/AppIcon.icon -type f | sort | while IFS= read -r f; do printf '%s\n' "$f"; cat "$f"; done; \
-  cat scripts/compile-app-icon.sh scripts/render-icon-as-macos.sh; } | shasum | cut -c1-16)"
+  cat scripts/compile-app-icon.sh scripts/render-icon-as-macos.sh scripts/icon-without-macos27-features.py; } | shasum | cut -c1-16)"
 if [ "$(cat "$ICON_OUT/.stamp" 2>/dev/null)" != "$ICON_STAMP" ] || \
    [ ! -s "$ICON_OUT/Assets.car" ] || [ ! -s "$ICON_OUT/AppIcon.icns" ] || [ ! -s "$ICON_OUT/segments-glass.png" ]; then
   rm -rf "$ICON_OUT"
@@ -149,6 +149,11 @@ cp resources/Cra.sdef "$APP/Contents/Resources/Cra.sdef"
 [ -d resources/app-icons ] && cp -R resources/app-icons "$APP/Contents/Resources/app-icons"
 # Settings ▸ Icon's Segments tile on macOS 26 is the icon this build carries (#865), rendered with it above.
 cp "$ICON_OUT/segments-glass.png" "$APP/Contents/Resources/app-icons/segments-glass.png"
+# The icons Settings ▸ Icon composes from a mark and a background, every pair but Segments on sand: a bundle each that
+# macOS 26 draws in the icon style, glass included, as it draws Segments, and for the pairs without a committed
+# picture, the picture macOS 14 and 15 show (GitHub #1399). Compiled when what they are made from changed.
+LAYERED_OUT="$(scripts/layered-app-icons.sh)"
+cp -R "$LAYERED_OUT/"*.prefPane "$LAYERED_OUT/"*.png "$APP/Contents/Resources/app-icons/"
 [ -d resources/licenses ] && cp -R resources/licenses "$APP/Contents/Resources/licenses"
 [ -d resources/fonts ] && cp -R resources/fonts "$APP/Contents/Resources/fonts"
 cp -R resources/live-folder-plugins "$APP/Contents/Resources/live-folder-plugins"
@@ -374,8 +379,18 @@ if [ -n "${CRA_PROVISIONING_PROFILE:-}" ] && [ "$IDENTITY" != "-" ]; then
   cp "$ROOT/resources/Cra.entitlements" "$APP_ENTITLEMENTS"
   $PB -c "Add :com.apple.application-identifier string $APP_ID" \
       -c "Add :com.apple.developer.team-identifier string ${APP_ID%%.*}" "$APP_ENTITLEMENTS"
+  # The keychain groups Chrome's own signature claims, under Cra's app id (the engine's branding names Cra's team
+  # and bundle id): Touch ID passkeys (.webauthn, webauthn-keychain-access-group.patch), Google Password Manager
+  # passkeys' device keys (.webauthn-uvk, EnclaveManager), device-bound sign-in keys (.unexportable-keys) and
+  # Secure Payment Confirmation (.secure-payment-confirmation). Without them those parts of Chromium fail on the
+  # keychain. Ardia claims the same; the profile grants "<team>.*".
   if $PB -c "Print :Entitlements:keychain-access-groups" "$PROFILE" >/dev/null 2>&1; then
-    $PB -c "Add :keychain-access-groups array" -c "Add :keychain-access-groups:0 string $APP_ID.webauthn" "$APP_ENTITLEMENTS"
+    $PB -c "Add :keychain-access-groups array" "$APP_ENTITLEMENTS"
+    i=0
+    for group in webauthn webauthn-uvk unexportable-keys secure-payment-confirmation; do
+      $PB -c "Add :keychain-access-groups:$i string $APP_ID.$group" "$APP_ENTITLEMENTS"
+      i=$((i + 1))
+    done
   fi
   if [ "$($PB -c "Print :Entitlements:com.apple.developer.web-browser.public-key-credential" "$PROFILE" 2>/dev/null)" = true ]; then
     $PB -c "Add :com.apple.developer.web-browser.public-key-credential bool true" "$APP_ENTITLEMENTS"
@@ -384,7 +399,8 @@ if [ -n "${CRA_PROVISIONING_PROFILE:-}" ] && [ "$IDENTITY" != "-" ]; then
   fi
   # iCloud sync (Settings ▸ General ▸ Sync) needs the container entitlements the profile grants
   # once iCloud Documents is on for the App ID. The first container is also named in Info.plist,
-  # so the folder shows in iCloud Drive as "Cra".
+  # as app data: not a "Cra" folder in iCloud Drive, as Arc's and Crest's sync isn't (#1368).
+  # The container is the same one, so older copies of Cra and the iPhone still sync with it.
   if CONTAINER="$($PB -c "Print :Entitlements:com.apple.developer.ubiquity-container-identifiers:0" "$PROFILE" 2>/dev/null)"; then
     for key in com.apple.developer.ubiquity-container-identifiers com.apple.developer.icloud-container-identifiers; do
       $PB -c "Add :$key array" "$APP_ENTITLEMENTS"
@@ -401,7 +417,7 @@ if [ -n "${CRA_PROVISIONING_PROFILE:-}" ] && [ "$IDENTITY" != "-" ]; then
       $PB -c "Add :com.apple.developer.icloud-container-environment string Production" "$APP_ENTITLEMENTS"
     fi
     $PB -c "Add :NSUbiquitousContainers dict" -c "Add :NSUbiquitousContainers:$CONTAINER dict" \
-        -c "Add :NSUbiquitousContainers:$CONTAINER:NSUbiquitousContainerIsDocumentScopePublic bool true" \
+        -c "Add :NSUbiquitousContainers:$CONTAINER:NSUbiquitousContainerIsDocumentScopePublic bool false" \
         -c "Add :NSUbiquitousContainers:$CONTAINER:NSUbiquitousContainerName string Cra" \
         -c "Add :NSUbiquitousContainers:$CONTAINER:NSUbiquitousContainerSupportedFolderLevels string Any" "$APP/Contents/Info.plist"
   else

@@ -52,7 +52,7 @@ final class LibraryView: NSView {
         rail.onBack = { actions.closeLibrary() }
         rail.onGift = { actions.shareCra() }
         rail.pageMenu = { [store, weak self] p in LibraryListView.pageMenu(p, store: store, profile: (self?.window?.windowController as? MainWindowController)?.profileDirectoryName) }
-        list.onEscape = { actions.closeLibrary() }
+        list.onEscape = { [weak self] in self?.escapeInLibrary() }
         addSubview(rail)
         addSubview(list)
         apply()
@@ -138,7 +138,15 @@ final class LibraryView: NSView {
         "pages=\(rail.pages.map(\.rawValue).joined(separator: ",")) wash x=\(Int(rail.washFrame.minX.rounded())) w=\(Int(rail.washFrame.width.rounded()))"
     }
 
-    override func cancelOperation(_ sender: Any?) { actions.closeLibrary() }
+    override func cancelOperation(_ sender: Any?) { escapeInLibrary() }
+
+    /// Esc in the Library (its view, or its search field): it leaves the Library, and with no page open in the user's
+    /// full screen Arc's leaves full screen at once instead (#1398).
+    private func escapeInLibrary() {
+        if (window?.windowController as? MainWindowController)?.escapeLeavesWindowFullscreen(NSApp.currentEvent, origin: .window,
+                                                                                              from: "the Library", inLibrary: true) == true { return }
+        actions.closeLibrary()
+    }
 
     override func layout() {
         super.layout()
@@ -355,7 +363,7 @@ private final class LibraryRailButton: NSView {
         CATransaction.setDisableActions(true)
         wash.frame = to
         CATransaction.commit()
-        guard animated, window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, from != to else {
+        guard animated, window != nil, !ReduceMotion.isOn, from != to else {
             wash.removeAnimation(forKey: "press")
             return
         }

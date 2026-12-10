@@ -105,7 +105,7 @@ enum SidebarMenus {
                 case .color: colorRow(menu, item, list: list)
                 case .rename: add(menu, "Rename…") { ui.renamingID = id }
                 case .changeIcon:
-                    let showsIcon = GroupIcon.shown(item, item: { store.item($0) }, cards: true) != .folder
+                    let showsIcon = GroupIcon.picksLikeATab(item, item: { store.item($0) }, cards: true)
                     add(menu, "Change Icon…") { if showsIcon { list.showGroupIconPicker(id) } else { list.showFolderIconPicker(id) } }
                 case .pin:
                     // A Blank Window has no Pinned to go to, and a live folder in a group never moves into Today.
@@ -708,7 +708,12 @@ enum SidebarMenus {
             add(menu, "Reset Name and Icon") { store.resetSplitNameAndIcon(id) }
         }
         if let changeIcon { add(menu, "Change Icon…") { changeIcon() } }
-        add(menu, "Rename…") { ui.renamingID = id }
+        // A favorite split's tile has no name to edit in place: Arc's Rename Tab… dialog (#1372).
+        if TabRenameDialog.asks(isFavorite: store.isFavorite(id)) {
+            add(menu, "Rename…") { actions.performAction("renameFavorite:\(id.uuidString)") }
+        } else {
+            add(menu, "Rename…") { ui.renamingID = id }
+        }
         menu.addItem(.separator())
         add(menu, "Duplicate") { store.duplicateSplit(id, window: ui.windowID) }
         let spaces = submenu(menu, "Move to")

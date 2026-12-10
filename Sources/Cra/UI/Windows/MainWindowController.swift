@@ -65,6 +65,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
     var contentFullscreenTab: UUID? { didSet { shell?.contentFullscreenTabID = contentFullscreenTab } }
     /// Esc in a page's full screen while the page holds the keyboard (Arc: "[⎋] again to exit fullscreen").
     var keyboardLockEscape = KeyboardLockEscape()
+    /// Esc in the window the user made full screen: a press offers the next, which leaves (#1398).
+    var windowFullscreenEscape = WindowFullscreenEscape()
+    /// Between AppKit's will- and did-callbacks of entering or leaving full screen: Esc does nothing then (#1398).
+    var fullScreenTransitioning = false
+    /// Cra is putting the window back into full screen (enterSavedFullScreen: a launch, a return from the menu bar, a
+    /// new window from a full-screen one, #426): the user didn't just ask, so no toast (#1398).
+    var restoringFullScreen = false
     /// A page's notice that came while the window was still going full screen: shown once it is there.
     var pendingNoticeToast: ExclusiveAccessNotice.Toast?
     var lastSidebarVisible = true
@@ -280,6 +287,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
                 self.store.setSplitWidthFactors(split.id, factors.mapValues { Double($0) })
             }
         }
+        shell.onStacksResizeEnded = { [weak self] stacks in
+            guard let self else { return }
+            self.pageWindowsFollowLive = false
+            if let sel = self.selectedTabID, let split = self.store.splitContaining(sel) {
+                self.store.setSplitStacks(split.id, stacks)
+            }
+        }
         shell.onGridResizeEnded = { [weak self] factors in
             guard let self else { return }
             self.pageWindowsFollowLive = false
@@ -420,6 +434,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         }
         shell.activeAppearance.onChange = { [weak self] in self?.refreshMaterialActive() }
         shell.onWindowActiveChange = { [weak self] in self?.floatingSidebar?.refreshBackdrop() }
+        shell.onOpacityChange = { [weak self] in self?.refreshShadow() }
         NotificationCenter.default.addObserver(forName: DownloadHistory.hidRow, object: nil, queue: .main) { [weak self] note in
             guard let row = note.object as? DownloadHistory.Listed else { return }
             MainActor.assumeIsolated { self?.takeBinIfHidden(row) }
@@ -827,6 +842,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         sidebarActions.toggleReader = { [weak self] id in self?.toggleReader(id) }
         sidebarActions.closePane = { [weak self] id in self?.closeSplitPane(id) }
         sidebarActions.separatePane = { [weak self] id in self?.separatePane(id) }
+        sidebarActions.applySplitLayout = { [weak self] preset, id in self?.applySplitLayout(preset, main: id) }
         sidebarActions.refreshIgnoresCache = { [weak self] in
             guard let self, let url = self.selectedTabID.flatMap({ self.store.item($0)?.tab?.url }) else { return false }
             return self.store.settings.refreshesIgnoringCache(url: url)
@@ -886,6 +902,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         // Popups from an extension's shortcut or chrome.action.openPopup() hang where the
         // menu bar's do: under the extension's toolbar button, else at the card's right end.
         // Arc puts every popup in one place, whatever opened it.
+        // Arc's titled window, or a popover on the button (Settings ▸ Extensions ▸ Popups, #1379), read as each opens.
+        ExtensionPopupWindow.style = { [weak app] in
+            ExtensionPopupStyle(attachedToIcon: app?.store.settings.extensionPopupsAttachedToIcon == true)
+        }
         ExtensionActions.shared.watchPopups { [weak app] id in
             // The window in use is Cra's main window or one of its children at any depth: a popup Chrome opens
             // (chrome.action.openPopup()) is key itself, a child of the page's host strip, a child of the window.
@@ -928,6 +948,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
                 self?.addSplitPane(beside: uuid)
             } else if id.hasPrefix("find:"), let uuid = UUID(uuidString: String(id.dropFirst(5))) {
                 self?.showFindBar(on: uuid)
+            } else if id.hasPrefix("renameFavorite:"), let uuid = UUID(uuidString: String(id.dropFirst(15))) {
+                self?.showRenameTabDialog(uuid)
             } else if id.hasPrefix("castTab:"), let uuid = UUID(uuidString: String(id.dropFirst(8))) {
                 self?.castTab(uuid)
             } else if id.hasPrefix("notifyMe:"), let uuid = UUID(uuidString: String(id.dropFirst(9))) {
@@ -1171,6 +1193,17 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         store.selectTab(id, window: windowID)
     }
 
+    /// A layout from a pane's split menu (Links ▸ "Stack panes in a split", not in Arc): the split turns to the layout's
+    /// orientation, its panes go in its lines with `main` the big one, and every line and pane starts with an equal share.
+    func applySplitLayout(_ preset: SplitLayoutPreset, main: UUID) {
+        guard let split = store.splitContaining(main) else { return }
+        if split.split?.orientation != preset.orientation { store.flipSplitOrientation(split.id) }
+        store.setSplitWidthFactors(split.id, [:])
+        store.setSplitGridFactors(split.id, nil)
+        store.setSplitStacks(split.id, preset.stacks(split.children, main: main))
+        CraLog.note("splitLayout: \(preset.rawValue)")
+    }
+
     /// Arc's View ▸ Expand Current Split: the pane takes the window and the other panes keep the
     /// minimum width, stored as the split's width factors like a divider drag (SplitPaneLayout.expanding).
     /// Arc lays it out in one frame; a double-click on a divider or a drag brings the panes back.
@@ -1302,6 +1335,18 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
     }
 
     func browserManager(download: CraDownloadInfo) {
+        if download.state == .removed {
+            // Chrome dropped it from its own list: an extension took it over (Free Download Manager cancels and erases
+            // each download it takes) or chrome://downloads removed it. Its row goes, and so does the bin over the
+            // Library button unless it holds a file that finished (#1382). Ids only, never the file.
+            CraLog.note("Download \(download.identifier) removed from Chrome's list")
+            DownloadHistory.shared.removedByChrome(id: download.identifier)
+            TidyDownloadsService.shared.cancel(download.identifier, window: windowID)
+            if sidebarUI.recentDownload?.id == download.identifier, !finishedDownloads.contains(download.identifier) {
+                withAnimation(.easeOut(duration: 0.15)) { sidebarUI.recentDownload = nil }
+            }
+            return
+        }
         let name = (download.fullPath as NSString).lastPathComponent.isEmpty ? download.suggestedName : (download.fullPath as NSString).lastPathComponent
         if download.state == .inProgress, !finishedDownloads.contains(download.identifier),
            let tab = browsers.downloadSourceTab, let item = store.item(tab), let t = item.tab {
@@ -1482,13 +1527,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
             keyboardLockEscape.reset()
             pendingNoticeToast = nil
         }
-        // Arc's "To exit full screen, press ⎋." Cra takes a page full screen itself (cra-fullscreen-status.patch),
+        let step = pageFullscreenWindow.page(fullscreen: fullscreen, windowFullscreen: window.styleMask.contains(.fullScreen),
+                                             closing: isTornDown || isPutAway)
+        // Arc's "To exit full screen, press ⎋.", only when the page takes the window full screen with it: none in a
+        // window the user had made full screen (#1373). Cra takes a page full screen itself (cra-fullscreen-status.patch),
         // so Chrome's own notice for it never comes; it shows once the window is full screen.
-        if fullscreen, let toast = ExclusiveAccessNotice.fullscreen.toast(inLittleWindow: false) {
-            if window.styleMask.contains(.fullScreen) { showNoticeToast(toast) } else { pendingNoticeToast = toast }
-        }
-        switch pageFullscreenWindow.page(fullscreen: fullscreen, windowFullscreen: window.styleMask.contains(.fullScreen),
-                                         closing: isTornDown || isPutAway) {
+        if let toast = ExclusiveAccessNotice.pageFullscreenToast(step) { pendingNoticeToast = toast }
+        switch step {
         case .enter, .leave: window.toggleFullScreen(nil)
         case .stay: break
         }

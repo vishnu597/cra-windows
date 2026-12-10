@@ -129,14 +129,17 @@ public struct KeyChord: Codable, Hashable, Sendable {
     /// The Escape key (NSEvent's U+001B), shown ⎋: with a modifier it can be a shortcut, ⇧⎋ for the Task Manager (#855).
     public static let escape = "\u{1B}"
 
-    /// What a key press does while Settings ▸ Shortcuts records one. Plain Esc stops recording and ⌫ or ⌦ clear the
-    /// shortcut, as before; Esc with a modifier is recorded, so Open Task Manager can have Chrome's ⇧⎋ (#855).
+    /// What a key press does while Settings ▸ Shortcuts records one. Plain Esc stops recording;
+    /// Esc with a modifier records. Plain ⌫/⌦ or ⇧ alone clear; with ⌘, ⌃ or ⌥ they record.
     public enum RecordingStep: Equatable { case cancel, clear, record }
 
+    /// ⌫/⌦ clear unless ⌘, ⌃ or ⌥ is held; ⇧ alone still clears.
     public static func recordingStep(keyCode: UInt16, modifiers: UInt) -> RecordingStep {
         let held = Modifiers(rawValue: modifiers).intersection([.shift, .control, .option, .command])
         if keyCode == 53 { return held.isEmpty ? .cancel : .record }
-        if keyCode == 51 || keyCode == 117 { return .clear }
+        if keyCode == 51 || keyCode == 117 {
+            return held.intersection([.command, .control, .option]).isEmpty ? .clear : .record
+        }
         return .record
     }
 

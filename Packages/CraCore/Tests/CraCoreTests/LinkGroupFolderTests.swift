@@ -90,6 +90,37 @@ struct LinkGroupFolderTests {
         }
     }
 
+    /// A pane's new title tells the ⌘-click group its split is in, as one row (#1339), as the link's tab's does: a pane
+    /// whose page is slow to load gets its title after the link's, and the group is named only once two tabs have theirs.
+    /// A tab or a pane in no link group tells none.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1339"))
+    func aPanesTitleTellsItsSplitsGroup() {
+        var today = SidebarItem.container(.today(spaceID: space))
+        let loose = tab(today.id)
+        var split = SidebarItem.split(parent: today.id)
+        let left = tab(split.id)
+        split.children = [left.id]
+        var group = SidebarItem.folder("Group 1", parent: today.id)
+        group.linkGroup = true
+        var inner = SidebarItem.split(parent: group.id)
+        let q0 = tab(inner.id), q1 = tab(inner.id)
+        inner.children = [q0.id, q1.id]
+        let linked = tab(group.id)
+        group.children = [inner.id, linked.id]
+        var folder = SidebarItem.folder("Reading", parent: today.id)
+        let inFolder = tab(folder.id)
+        folder.children = [inFolder.id]
+        today.children = [loose.id, split.id, group.id, folder.id]
+        let item = lookup([today, loose, split, left, group, inner, q0, q1, linked, folder, inFolder])
+        for pane in [q0.id, q1.id] {
+            #expect(LinkGroupFolder.group(of: pane, item: item) == group.id, "a pane of the split in the group")
+        }
+        #expect(LinkGroupFolder.group(of: linked.id, item: item) == group.id, "the link's tab")
+        for id in [loose.id, left.id, inFolder.id] {
+            #expect(LinkGroupFolder.group(of: id, item: item) == nil, "a tab or a pane in no link group")
+        }
+    }
+
     /// A pinned tab's or a favorite's links (#999, brady-sewall; Dia 1.58.2): the first opens loose and waits, the second
     /// makes "Group N" in the first's place in Today with both; the pinned tab or favorite stays where it is.
     @Test(.bug("https://github.com/VictorKildahl/cra/issues/999"))
@@ -176,7 +207,7 @@ struct LinkGroupFolderTests {
         links.linkGroupSource = UUID()
         links.children = [UUID(), UUID()]
         let inner = SidebarItem.folder("Group 2", parent: links.id)
-        var kept = LinkGroupFolder.taking(inner, into: links, cards: true)
+        var kept = LinkGroupFolder.taking(inner, into: links)
         #expect(!kept.isLinkGroup && kept.linkGroupSource == nil)
         kept.children = [inner.id, links.children[0]]
         #expect(!LinkGroupFolder.dissolves(kept))
@@ -184,26 +215,30 @@ struct LinkGroupFolderTests {
         #expect(!LinkGroupFolder.dissolves(kept))
 
         for other in [tab(links.id), SidebarItem.split(parent: links.id)] {
-            var still = LinkGroupFolder.taking(other, into: links, cards: true)
+            var still = LinkGroupFolder.taking(other, into: links)
             #expect(still == links)
             still.children = [other.id]
             #expect(LinkGroupFolder.dissolves(still))
         }
         let plain = SidebarItem.folder("Work", parent: nil)
-        #expect(LinkGroupFolder.taking(inner, into: plain, cards: true) == plain)
+        #expect(LinkGroupFolder.taking(inner, into: plain) == plain)
     }
 
-    /// With cards off the rule does not act, so Cra is as main is: a link group that gets a folder inside it, by New
-    /// Folder Inside, stays a link group and counts the folder as a row, so it goes while it still holds the folder.
-    @Test func withCardsOffAFolderInsideLeavesALinkGroup() {
+    /// With every switch off too, a link group that gets a folder inside it, by New Folder Inside or a drag, is the
+    /// person's: it stays beside the folder at one tab, and with the folder alone, where a link group would count the
+    /// folder as a row and go while it still held it, leaving the folder in its place.
+    @Test func aGroupThatGetsAFolderInsideStays() {
         var links = SidebarItem.folder("Group 1", parent: nil)
         links.linkGroup = true
         links.linkGroupSource = UUID()
+        links.children = [UUID(), UUID()]
         let inner = SidebarItem.folder("New Folder", parent: links.id)
-        var still = LinkGroupFolder.taking(inner, into: links, cards: false)
-        #expect(still == links)
-        still.children = [inner.id]
-        #expect(LinkGroupFolder.dissolves(still))
+        var kept = LinkGroupFolder.taking(inner, into: links)
+        #expect(!kept.isLinkGroup && kept.linkGroupSource == nil, "the person's folder from now on")
+        kept.children = [inner.id, links.children[0]]
+        #expect(!LinkGroupFolder.dissolves(kept), "it stays at one tab beside the folder")
+        kept.children = [inner.id]
+        #expect(!LinkGroupFolder.dissolves(kept), "and with the folder alone")
     }
 
     /// A name from Max ▸ Tidy Group Names is not a rename: the name is Cra's, the folder stays a link group, and it still
