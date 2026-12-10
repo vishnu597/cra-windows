@@ -8,6 +8,9 @@ import WinUI
 /// ExtensionLaunch.popupWindow asks for when there is no toolbar for Chrome's own popup to hang
 /// from, as on Windows (the Mac's ExtensionPopupWindow). It closes on Escape, when the page
 /// closes itself (window.close()), and when another window becomes active, as Chrome's popups do.
+/// With Settings ▸ Extensions ▸ Popups ▸ Attach popups to their icon (#1379) it is a popover
+/// instead: no title, an arrow up to the extension's button, the body centred under it
+/// (CraCore ExtensionPopover), drawn with a window region.
 @MainActor
 final class ExtensionPopup {
     /// Chrome sizes a popup to its page, from 25 × 25 up to 800 × 600 DIPs; Cra gives it a
@@ -26,13 +29,31 @@ final class ExtensionPopup {
     /// A link the popup opens in a tab (target=_blank, Ctrl-click): its owner's tab.
     var openTab: ((String) -> Void)?
 
+    /// The arrow's height in pixels above the page: 0 for Arc's window.
+    private var arrow: Int32 = 0
+
     /// Opens `url` in `profilePath`'s profile, its top right corner at `corner` (screen pixels).
-    init(url: String, profilePath: String?, owner: HostWindow, corner: POINT) throws {
+    /// `attached`: a popover whose arrow points at the button `corner` hangs under.
+    init(url: String, profilePath: String?, owner: HostWindow, corner: POINT, attached: Bool = false) throws {
         window = try HostWindow(content: Grid(), sidebarWidth: 0, owner: owner)
         window.background = HostColor(r: 255, g: 255, b: 255)
         let scale = owner.scale
         let width = Int32((Self.size.width * scale).rounded()), height = Int32((Self.size.height * scale).rounded())
-        window.placeClient(x: max(0, corner.x - width), y: corner.y, width: width, height: height)
+        if attached {
+            arrow = Int32((Double(ExtensionPopover.arrowHeight) * scale).rounded())
+            // CraCore lays it out in AppKit's terms, y up and in points: Windows' y flipped, in DIPs.
+            let work = Self.workArea(at: corner)
+            let layout = ExtensionPopover.layout(
+                page: CGSize(width: CGFloat(Self.size.width), height: CGFloat(Self.size.height)),
+                anchor: CGPoint(x: CGFloat(Double(corner.x) / scale), y: CGFloat(-Double(corner.y) / scale)),
+                visible: CGRect(x: CGFloat(Double(work.left) / scale), y: CGFloat(-Double(work.bottom) / scale),
+                                width: CGFloat(Double(work.right - work.left) / scale), height: CGFloat(Double(work.bottom - work.top) / scale)))
+            let x = Int32((Double(layout.frame.minX) * scale).rounded()), y = Int32((-Double(layout.frame.maxY) * scale).rounded())
+            window.placeClient(x: x, y: y, width: width, height: height + arrow)
+            shape(width: width, height: height, arrowX: Int32((Double(layout.arrowX) * scale).rounded()), scale: scale)
+        } else {
+            window.placeClient(x: max(0, corner.x - width), y: corner.y, width: width, height: height)
+        }
         // The click that opened it ends in its owner, which takes the activation back at once
         // (PC test, 24 Nov 2026: the popup closed as it opened). Then the popup takes it back,
         // once; a later deactivation (a click elsewhere) closes it.
@@ -49,10 +70,47 @@ final class ExtensionPopup {
             }
         }
         window.onClose = { [weak self] in self?.close() }
-        window.onLayout = { [weak self] frame in self?.page?.frame = frame }
-        page = WebPage(parent: window.hwnd, frame: window.contentFrame, url: url, profilePath: profilePath, delegate: self)
+        window.onLayout = { [weak self] frame in
+            guard let self else { return }
+            self.page?.frame = self.body(frame)
+        }
+        page = WebPage(parent: window.hwnd, frame: body(window.contentFrame), url: url, profilePath: profilePath, delegate: self)
         window.activate()
         page?.setFocused(true)
+    }
+
+    /// The page's place: under the arrow, if there is one.
+    private func body(_ frame: PixelRect) -> PixelRect {
+        PixelRect(x: frame.x, y: frame.y + arrow, width: frame.width, height: max(0, frame.height - arrow))
+    }
+
+    /// The popover's outline (ExtensionPopover.outline on the Mac): the body's rounded rect, and the
+    /// arrow on its top edge at `arrowX`, up to the window's top.
+    private func shape(width: Int32, height: Int32, arrowX: Int32, scale: Double) {
+        guard let hwnd = HWND(bitPattern: window.hwnd) else { return }
+        // A window region counts from the window's corner, not its client area's.
+        var client = POINT(x: 0, y: 0), outer = RECT()
+        _ = ClientToScreen(hwnd, &client)
+        _ = GetWindowRect(hwnd, &outer)
+        let dx = client.x - outer.left, dy = client.y - outer.top
+        let round = Int32((Double(ExtensionPopover.cornerRadius) * 2 * scale).rounded())
+        let half = Int32((Double(ExtensionPopover.arrowWidth) / 2 * scale).rounded())
+        guard let region = CreateRoundRectRgn(dx, dy + arrow, dx + width + 1, dy + arrow + height + 1, round, round) else { return }
+        var points = [POINT(x: dx + arrowX - half, y: dy + arrow + 1), POINT(x: dx + arrowX, y: dy),
+                      POINT(x: dx + arrowX + half, y: dy + arrow + 1)]
+        if let tip = CreatePolygonRgn(&points, 3, 2 /* WINDING */) {
+            _ = CombineRgn(region, region, tip, 2 /* RGN_OR */)
+            _ = DeleteObject(UnsafeMutableRawPointer(tip))
+        }
+        // The window owns the region from here.
+        _ = SetWindowRgn(hwnd, region, true)
+    }
+
+    private static func workArea(at point: POINT) -> RECT {
+        var info = MONITORINFO()
+        info.cbSize = DWORD(MemoryLayout<MONITORINFO>.size)
+        if let monitor = MonitorFromPoint(point, DWORD(MONITOR_DEFAULTTONEAREST)), GetMonitorInfoW(monitor, &info) { return info.rcWork }
+        return RECT(left: 0, top: 0, right: 1920, bottom: 1080)
     }
 
     /// Deferred a turn: it is often asked from inside the window's own messages (its
