@@ -120,7 +120,10 @@ enum WinAppearance {
 
     /// Settings ▸ Personalization ▸ Colors ▸ "Choose your app mode": Dark, unless View ▸
     /// Appearance picks Light or Dark.
-    static var isDark: Bool { forcedDark ?? (WinRegistry.dword(personalize, "AppsUseLightTheme") == 0) }
+    static var isDark: Bool { forcedDark ?? systemDark }
+
+    /// Windows' own app mode, whatever View ▸ Appearance says: what Automatic follows.
+    static var systemDark: Bool { WinRegistry.dword(personalize, "AppsUseLightTheme") == 0 }
 
     /// Settings ▸ Personalization ▸ Colors ▸ "Transparency effects" turned off: macOS's Reduce
     /// transparency, which flattens the sidebar's material to one grey, active or not.

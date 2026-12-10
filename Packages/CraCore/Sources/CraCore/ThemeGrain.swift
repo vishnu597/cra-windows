@@ -35,6 +35,41 @@ public enum ThemeGrain {
         isDark ? opacity * grey : opacity * (1 - grey)
     }
 
+    /// How much bigger than in the sidebar the theme editor dial's 41 DIP centre draws a texture, so each reads there
+    /// as Arc's knob pictures do: grain as it always was, sand's specks and denim's weave magnified (the Mac's
+    /// NoiseTexture.knobScale).
+    public static func knobScale(_ texture: ThemeOverlay) -> Double {
+        switch texture {
+        case .grain: return 0.5
+        case .sand, .tweed: return 1
+        case .denim: return 2
+        }
+    }
+
+    /// A press `dx`, `dy` from the dial's centre is on its 41 DIP disc, where a click goes on to the next texture
+    /// rather than turning the dial (#1293, the Mac's GrainDial.onCentre).
+    public static func onDialCentre(dx: Double, dy: Double) -> Bool { (dx * dx + dy * dy).squareRoot() <= 20.5 }
+
+    /// The dial's disc: `texture`'s greys at `knobScale` in a round of `side` pixels (antialiased), as premultiplied
+    /// grey BGRA, `scale` pixels a DIP.
+    public static func disc(_ texture: ThemeOverlay, side: Int, scale: Double) -> [UInt8] {
+        let tile = tile(texture), r = Double(side) / 2, k = knobScale(texture) * max(0.25, scale)
+        var out = [UInt8](repeating: 0, count: side * side * 4)
+        for y in 0..<side {
+            for x in 0..<side {
+                let dx = Double(x) + 0.5 - r, dy = Double(y) + 0.5 - r
+                let cover = min(max(r - (dx * dx + dy * dy).squareRoot() + 0.5, 0), 1)
+                guard cover > 0 else { continue }
+                // The tile is 2 pixels a point; drawn `knobScale` times its size.
+                let tx = Int((Double(x) + 0.5) / k * 2) % pixels, ty = Int((Double(y) + 0.5) / k * 2) % pixels
+                let g = UInt8((Double(tile[ty * pixels + tx]) * cover).rounded()), i = (y * side + x) * 4
+                out[i] = g; out[i + 1] = g; out[i + 2] = g
+                out[i + 3] = UInt8((cover * 255).rounded())
+            }
+        }
+        return out
+    }
+
     /// The texture's grey tile, `pixels` × `pixels`, row by row from the top left, 0...255.
     public static func tile(_ texture: ThemeOverlay) -> [UInt8] {
         switch texture {

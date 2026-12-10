@@ -99,6 +99,12 @@ void cra_cef_set_https_only(int enabled);
 /// 0 Windows' own app mode, 1 light, 2 dark (`WebsiteAppearance.chromiumMode`).
 void cra_cef_set_website_appearance(int mode);
 
+/// Settings ▸ Tabs ▸ Dark websites (CraCore DarkWebsites): Chromium's per-profile
+/// `webkit.webprefs.force_dark_mode_enabled` in every profile, so a page with no dark look of
+/// its own is drawn dark. Nonzero while the switch is on and websites are dark. Safe to call
+/// often: it writes only when the value changes.
+void cra_cef_set_force_dark(int enabled);
+
 /// Settings ▸ Profiles ▸ Download location (Arc's, per profile): one line per profile that chose
 /// something, "<Chromium folder>\t<folder>\t<1 to ask where to save>" (`DownloadLocation.bridgeLines`),
 /// the Chromium folder "Default" or "Profile <id>". A profile not listed, or whose folder is

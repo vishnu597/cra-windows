@@ -61,4 +61,21 @@ struct ThemeGrainTests {
         for x in 0..<4 { #expect(dark[x * 4] == dark[x * 4 + 3], "white, premultiplied") }
         #expect(light.allSatisfy { $0 <= 29 }, "never more than the opacity")
     }
+
+    /// The editor's dial: a click on its centre goes on to the next texture, and the centre shows it.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1293"))
+    func theDialsCentreShowsAndChangesTheTexture() {
+        #expect(ThemeGrain.onDialCentre(dx: 0, dy: 0))
+        #expect(ThemeGrain.onDialCentre(dx: 20, dy: 0))
+        #expect(!ThemeGrain.onDialCentre(dx: 21, dy: 0), "the ring of dots turns the dial")
+        #expect(ThemeOverlay.grain.next == .sand && ThemeOverlay.sand.next == .denim && ThemeOverlay.denim.next == .grain)
+        #expect(ThemeGrain.knobScale(.grain) == 0.5 && ThemeGrain.knobScale(.denim) == 2)
+        let side = 82
+        let grain = ThemeGrain.disc(.grain, side: side, scale: 2), denim = ThemeGrain.disc(.denim, side: side, scale: 2)
+        #expect(grain.count == side * side * 4)
+        #expect(grain != denim)
+        // Round: the corners are clear, the middle opaque.
+        #expect(grain[3] == 0)
+        #expect(grain[((side / 2) * side + side / 2) * 4 + 3] == 255)
+    }
 }
