@@ -793,7 +793,8 @@ enum SettingsPanes {
         ])
         // The Mac's Previews… sheet; only the previews Windows has so far.
         form.group("Show Previews:", [
-            blurb("Save a click! Hover your mouse over a Folder to quickly preview the tabs in it."),
+            blurb("Save a click! Hover your mouse over a Folder, Pinned, or Favorited tab to quickly preview what you need from that site!"),
+            checkbox("Google Mail", \.favoritePreviews),
             checkbox("Folders", \.folderPreviews),
         ])
 

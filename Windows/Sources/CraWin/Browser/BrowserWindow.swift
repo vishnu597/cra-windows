@@ -303,6 +303,7 @@ final class BrowserWindow {
         sidebar.pointer = pointer
         sidebar.folderPreview.host = { [weak self] in self?.window }
         sidebar.tabCard.host = { [weak self] in self?.window }
+        sidebar.gmailPreview.host = { [weak self] in self?.window }
         // A sidebar drag holds the mouse in the window itself, so no page sees it go by.
         sidebar.captureMouse = { [weak self] in
             guard let self, let host = HWND(bitPattern: self.hwnd) else { return }
@@ -3792,6 +3793,12 @@ extension BrowserWindow: SidebarActions {
                 self.store.rename(id, to: name)
             }
         }
+    }
+
+    func open(_ url: String, inTab id: UUID) {
+        guard store.item(id)?.tab != nil else { return }
+        if let page = pages[id] { page.loadURL(url) } else { store.updateTab(id, url: url) }
+        store.selectTab(id, window: windowID)
     }
 
     func editPinnedURL(_ id: UUID) {

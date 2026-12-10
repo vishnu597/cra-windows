@@ -37,6 +37,8 @@ protocol SidebarActions: AnyObject {
     func editPinnedURL(_ id: UUID)
     /// Rename… on a favorite (or Rename Tab while one is open): Arc's Rename Tab… dialog.
     func renameFavorite(_ id: UUID)
+    /// A preview card's link: `url` loads in that tab, which opens.
+    func open(_ url: String, inTab id: UUID)
     /// Ctrl-click on a pinned tab's favicon away from its page: the page moves to a new Today
     /// tab and the pinned tab goes home (Separate From Pinned Tab).
     func separatePinnedTab(_ id: UUID)
@@ -185,6 +187,8 @@ final class SidebarView {
     private(set) lazy var folderPreview = FolderPreview(sidebar: self)
     /// Dia's card beside a resting tab row (Settings ▸ Tabs ▸ Tab card on hover).
     private(set) lazy var tabCard = TabHoverCardView(sidebar: self)
+    /// Arc's Previews card on a Gmail favorite (Show Previews ▸ Google Mail).
+    private(set) lazy var gmailPreview = GmailPreviewCard(sidebar: self)
     /// The favorites' columns as drawn, nil with none.
     private var favoritesColumns: Int?
 
@@ -483,7 +487,18 @@ final class SidebarView {
             tile.horizontalAlignment = .stretch
             tile.verticalAlignment = .stretch
             tile.contextFlyout = tabMenu(item)
-            ArcTip.set(tile, item.displayTitle, placement: .cursor)
+            let tileID = item.id
+            if let url = item.tab?.url, gmailPreview.previews(url) {
+                // The card takes the name tip's place (Arc).
+                tile.pointerEntered.addHandler { [weak self] _, _ in
+                    guard let self, let tile = self.favoriteTiles.first(where: { $0.id == tileID })?.element else { return }
+                    self.gmailPreview.entered(tileID, tile: tile)
+                }
+                tile.pointerExited.addHandler { [weak self] _, _ in self?.gmailPreview.exited(tileID) }
+                tile.pointerPressed.addHandler { [weak self] _, _ in self?.gmailPreview.dismiss() }
+            } else {
+                ArcTip.set(tile, item.displayTitle, placement: .cursor)
+            }
             favorites.children.append(tile)
             try? Grid.setRow(tile, Int32(i / perRow))
             try? Grid.setColumn(tile, Int32(i % perRow))
