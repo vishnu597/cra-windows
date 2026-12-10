@@ -26,7 +26,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 |---|--:|--:|--:|--:|--:|
 | Window, pages and toolbar | 14 | 16 | 0 | 1 | 2 |
 | Sidebar | 13 | 23 | 0 | 1 | 0 |
-| Command bar and shortcuts | 4 | 7 | 0 | 0 | 0 |
+| Command bar and shortcuts | 5 | 6 | 0 | 0 | 0 |
 | Split view | 5 | 3 | 0 | 0 | 0 |
 | Little Windows, Peek and the Library | 1 | 7 | 0 | 2 | 0 |
 | Tabs and memory | 2 | 5 | 0 | 3 | 0 |
@@ -34,11 +34,11 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Profiles, privacy and site data | 8 | 3 | 0 | 4 | 0 |
 | DevTools and Developer Mode | 2 | 0 | 0 | 1 | 0 |
 | Extensions | 1 | 4 | 0 | 1 | 0 |
-| Settings | 1 | 8 | 0 | 6 | 0 |
+| Settings | 3 | 8 | 0 | 4 | 0 |
 | Import and onboarding | 0 | 6 | 0 | 0 | 1 |
 | Arc Max (on-device AI) | 0 | 0 | 0 | 1 | 7 |
 | System integration and release | 6 | 7 | 0 | 6 | 9 |
-| **All** | 58 | 93 | 0 | 27 | 21 |
+| **All** | 61 | 92 | 0 | 25 | 21 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -135,7 +135,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Context menus show shortcut glyphs | ✅ [#81] | `SidebarMenus.swift` | `KeyBindings` | Windows [#81]: the sidebar's tab, split and space menus show each command's key on the right (KeyboardAcceleratorTextOverride, from `WinKeyBindings` so Settings ▸ Shortcuts changes show), for the commands the Mac's SidebarMenus labels; ones with no Windows key show none. |
 | Command bar's search-suggestions notice | ✅ [#81] | `CommandBarController.swift`, `CommandBarView.swift` | `SearchSuggestionsNotice`, `CommandBarTones` | Upstream 50d2fa9 then 0c81531: Arc's (i) opens the search-engine privacy notice, not Site Control Center; Dismiss persists. Windows [#81]: the (i) at the field's end, the black banner in the last row's place with Search Settings… (Settings ▸ Profiles) and Dismiss in the space's tones, and "here" opening the privacy page (`SearchSuggestionsNotice.privacyPage`, the Mac's too). Sync #25: in Dark mode the bar is see-through like Arc's (#502, `CommandBarTones`); Windows' bar is its own window. |
 | File menu's Arc sections, Share… (`share`) and New Profile (`newProfile`) | 🟡 | `AppDelegate.swift` | `FileMenu` | Upstream 7f5759f. Sync #8 exposes the existing Windows profile/share capabilities as commands. The Windows shell still has no native File menu built from `FileMenu.sections`. |
-| Settings: Recent tabs and Results, how many rows ⌘T lists (#1333) | 🟡 | `TabsPane.swift` | `CommandBarRowWindow`, `SuggestionEngine` | Upstream e555c8fd (sync #43). The counts live in shared `SuggestionEngine`, so Windows' bar follows `AppSettings`; Windows Settings has no control for them yet. |
+| Settings: Recent tabs and Results, how many rows ⌘T lists (#1333) | ✅ [#199](https://github.com/vishnu597/cra-windows/pull/199) | `TabsPane.swift` | `CommandBarRowWindow`, `SuggestionEngine` | Upstream e555c8fd (sync #43). The counts live in shared `SuggestionEngine`; Windows Settings ▸ Advanced ▸ Command bar has Recent tabs and Results pickers ([#199](https://github.com/vishnu597/cra-windows/pull/199)). |
 
 ## Split view
 
@@ -247,8 +247,8 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Plugins | ❌ | `PluginsPane.swift` | `LiveFolderPlugin`, `LiveFolderPluginPackage` | With the live-folder plugin runtime: install, permission summary, enable/disable, reload and remove packages. |
 | Advanced: engine, export bookmarks, versions | 🟡 [#65] [#188](https://github.com/vishnu597/cra-windows/pull/188) | `AdvancedPane.swift`, `SidebarExport.swift` | `BookmarksExport` | The bookmarks-file writer is CraCore's `BookmarksExport` ([#65]); the Mac's `SidebarExport` keeps its save panel. Windows: Settings ▸ General ▸ Your data ▸ Export spaces and pinned tabs, with Windows' Save dialog. Windows [#114]: Settings ▸ Advanced ▸ About shows Cra.exe's version (its VERSIONINFO, `cra_app_version`; a local 0.0.0 build says just "Cra", `CraVersion.windowsTitle`), the engine (`EngineVersion.label`) and the data folder; a click on the version copies it with the engine for a bug report (#461, `CraVersion.windowsLine`), and Help ▸ Copy Cra Info now names the version too. Left: the brand mark on the card and the update channel rows (with the updater). Windows [#188](https://github.com/vishnu597/cra-windows/pull/188), upstream #1003: the Sidebar card exposes the shared `swipeBetweenSpaces` preference and keeps it in step across Settings/browser windows; it gates sideways swipe/wheel and Shift + wheel navigation, including the last-space “+” pull. Native Settings reachability/persistence/input checks remain in the release checklist. |
 | Max, Performance | ❌ | `MaxPane.swift`, `PerformancePane.swift` | | See Arc Max and DevTools. |
-| Settings ▸ Advanced ▸ Power saving mode: Off, On battery or Always (#1068) | ❌ | `PowerSource.swift`, `AdvancedPane.swift` | `AppSettings` | Upstream b3d6b16a (sync #40): On battery drops the window shadow only while on battery. Windows would read `GetSystemPowerStatus`/power notifications; not started. |
-| Settings ▸ Advanced ▸ Export Data: every space and its tabs in Arc's Markdown (#1200) | ❌ | `SidebarExport.swift` | `ArcDataExport` | Upstream 52cfe493 (sync #41). The writer is shared; Windows needs the row and a Save dialog, as its bookmarks export ([#65]) has. |
+| Settings ▸ Advanced ▸ Power saving mode: Off, On battery or Always (#1068) | ✅ [#199](https://github.com/vishnu597/cra-windows/pull/199) | `PowerSource.swift`, `AdvancedPane.swift` | `AppSettings` | Upstream b3d6b16a (sync #40). Windows [#199](https://github.com/vishnu597/cra-windows/pull/199): Settings ▸ Advanced ▸ Cra picker (`PowerSaving`); a window behind holds its loading bar still (`LoadingIndicator.Clock.frame(at:moving:)`), On battery from `GetSystemPowerStatus` (`WinPower`). The see-through window shadow is Mac only. |
+| Settings ▸ Advanced ▸ Export Data: every space and its tabs in Arc's Markdown (#1200) | ✅ [#199](https://github.com/vishnu597/cra-windows/pull/199) | `SidebarExport.swift` | `ArcDataExport` | Upstream 52cfe493 (sync #41). Windows [#199](https://github.com/vishnu597/cra-windows/pull/199): Settings ▸ Advanced ▸ Cra ▸ Export Data saves the shared writer's Markdown through the Save dialog. |
 | Settings ▸ Icon: the app icon as a mark on a background (#1399) | ❌ | `AppIconManager.swift` | `AppIconComposition`, `AppIconChoice` | Upstream 36c09f77 (sync #44). The Mac composes its icons now and no longer reads `AppIconChoice`'s presets; Windows keeps those 13 pictures until it can compose. |
 
 | Search Settings | ❌ | `SettingsWindowController.swift`, `SettingsKit.swift` | `SettingsSearch`, `SettingsIndex+Entries` | Sync #39: the Mac searches generated settings entries, opens the matching tab and highlights the row (discussion #1089). Windows has neither the search field nor navigation/highlight wiring. |
@@ -2654,7 +2654,7 @@ New Mac files: `SplitLayoutMenu.swift` (stack panes in a split); `PasskeyAccessS
 | `1271e2eb` | Merge #1436 (Pedro Calogero, the URL field's magnifier as a shape layer): its change landed as 27b2ff5e5 | Merge; carries the commits listed with it. |
 | `82b227ab` | iPhone UI tests: the download test waits for the first announcement to go, not 5 s | iPhone only; no Windows change. |
 | `06eb6bf2` | MCP: add opt-in nativeResolution inline PNG mode to page_screenshot | MCP. Agents are ➖ on Windows. |
-| `8ad9b542` | Settings: "Show a toast when tabs are archived" turns off the auto-archive toast; tabs are still archived (#1422) | Settings: Show a toast when tabs are archived (#1422). Windows archive toast to follow. |
+| `8ad9b542` | Settings: "Show a toast when tabs are archived" turns off the auto-archive toast; tabs are still archived (#1422) | Settings: Show a toast when tabs are archived (#1422). Windows [#199](https://github.com/vishnu597/cra-windows/pull/199): Settings ▸ Tabs ▸ Tab Cleanup checkbox; `AutoArchiveNotices` drops the count when off. |
 | `cd2a8b17` | Spaces: Previous Space (⌥⌘←) on the first space goes to the last space, as in Arc (#1408) | Previous Space wraps to the last space (#1408, shared `WheelSpaceSwitch.menuTarget`). Windows follows; fork port: the Previous Space description in `KeyBindingDefaults`. |
 | `1778a1be` | Docs: Arc shows Chrome's "Use Passkey from another device" on a passkey sign-in field, and Cra keeps it (#1435) | Mac tests, scenarios or docs; no Windows change. |
 | `4d807813` | Folders on cards: the tab's logo is only the icon a group starts with; Tab's Logo \| Folder in Change Icon… puts Arc's folder back (#1426) | Open folders on cards: Windows has no folder cards yet. |

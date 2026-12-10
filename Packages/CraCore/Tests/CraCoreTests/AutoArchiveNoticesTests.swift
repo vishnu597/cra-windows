@@ -64,4 +64,21 @@ struct AutoArchiveNoticesTests {
         after.flush()
         #expect(AutoArchiveNotices(directory: f.directory).pending == 0)
     }
+
+    /// Settings ▸ Tabs ▸ "Show a toast when tabs are archived" off (#1422): Windows' timer counts
+    /// nothing, and a count that waited from before is dropped rather than shown later.
+    @Test func toastOffCountsNothingAndDropsWhatWaited() {
+        let f = StoreFixture()
+        let notices = AutoArchiveNotices(directory: f.directory)
+        notices.archived(3, toastOn: false)
+        #expect(notices.pending == 0)
+        notices.archived(2)
+        #expect(!notices.deliver(userPresent: true, toastOn: false) { _ in
+            Issue.record("the toast is switched off")
+            return true
+        })
+        #expect(notices.pending == 0)
+        notices.flush()
+        #expect(AutoArchiveNotices(directory: f.directory).pending == 0)
+    }
 }
