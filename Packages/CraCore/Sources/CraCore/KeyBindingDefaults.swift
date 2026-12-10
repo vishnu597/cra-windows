@@ -431,6 +431,8 @@ public enum KeyBindingDefaults {
             // Arc for Windows' Little Arc key. Where AltGr+N types a letter (Polish ń), Cra lets it
             // type (WinKeyboard.typesCharacter) and doesn't take it from other apps.
             "newLittleWindow": [KeyChord("n", ctrlAlt)],
+            // The Mac's ⌥⌘R (#1202): the page's article alone over the page, or the page again.
+            "readerMode": [KeyChord("r", ctrlAlt)],
             "promoteLittleWindow": [KeyChord("o", ctrl)],
             "closeLittleWindows": [],
             // The Library: Ctrl+Shift+L as on the Mac; history and downloads take Chrome's keys.
