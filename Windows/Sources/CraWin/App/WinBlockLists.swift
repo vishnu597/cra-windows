@@ -29,7 +29,7 @@ enum WinBlockLists {
         return URLSession(configuration: c)
     }()
 
-    nonisolated fileprivate static func download(_ url: URL) async -> Result<Data, BlockListError> {
+    nonisolated static func download(_ url: URL) async -> Result<Data, BlockListError> {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
         request.setValue("text/plain, */*", forHTTPHeaderField: "Accept")
         return await withCheckedContinuation { (done: CheckedContinuation<Result<Data, BlockListError>, Never>) in

@@ -31,14 +31,14 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Little Windows, Peek and the Library | 1 | 7 | 0 | 2 | 0 |
 | Tabs and memory | 2 | 5 | 0 | 3 | 0 |
 | Media and capture | 1 | 4 | 0 | 1 | 2 |
-| Profiles, privacy and site data | 7 | 3 | 0 | 5 | 0 |
+| Profiles, privacy and site data | 8 | 3 | 0 | 4 | 0 |
 | DevTools and Developer Mode | 2 | 0 | 0 | 1 | 0 |
 | Extensions | 1 | 4 | 0 | 1 | 0 |
 | Settings | 3 | 8 | 0 | 4 | 0 |
 | Import and onboarding | 0 | 6 | 0 | 0 | 1 |
 | Arc Max (on-device AI) | 0 | 0 | 0 | 1 | 7 |
 | System integration and release | 6 | 7 | 0 | 6 | 9 |
-| **All** | 58 | 91 | 0 | 29 | 21 |
+| **All** | 59 | 91 | 0 | 28 | 21 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -211,7 +211,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Safe Browsing, Web Push | ❌ | `CraCEF.mm`, `safe-browsing-update-interval.patch`, `gcm-enabled.patch` | | Needs Cra's CEF patches on the Windows build (today it uses Spotify's stock build). |
 | Passkeys with the platform authenticator | ❌ | `webauthn-keychain-access-group.patch` | | Windows counterpart: Windows Hello, which Chromium uses on Windows. Check it works in CEF. |
 | Opt-in anonymous usage stats and crash reports | ❌ | `SharingService.swift`, `PrivacyPane.swift`, `OnboardingSteps.swift`, `SidebarView.swift` | `Sharing` | Upstream ff99afd, 2eb5877 and 0495029; `docs/sharing.md` describes the fields, release-only guard, daily timing and separate consent. Upstream CONTRIBUTING now expressly documents this opt-in exception. The models and Mac service arrive in the sync; Windows has no sending service, consent UI or sidebar prompt, so the Windows app sends none of these reports. |
-| Ad blocking on Standard takes YouTube's ads out with uBlock Origin's YouTube rules | ❌ | `ContentBlocking` services | `StandardYouTubeRules` | Upstream da7a55b1 (sync #43). Windows' blocking would fetch the two uBO lists `StandardYouTubeRules.addresses` names and keep only YouTube's rules. |
+| Ad blocking on Standard takes YouTube's ads out with uBlock Origin's YouTube rules | ✅ [#214] | `ContentBlocking` services | `StandardYouTubeRules`, `StandardYouTubePageScripts` | Upstream da7a55b1 (sync #43). Windows [#214] (`WinYouTubeRules`): with ad and tracker blocking on, both uBO lists are fetched a day apart at most (kept in Blocklists), and only YouTube's rules run: the scriptlets in the script each new page runs before its own, element and procedural hiding as each page commits, on YouTube's own hosts. CEF hands the start script to each page as it is made, so on the first run a tab opened before the lists arrive gets the scriptlets once it is reopened (the Mac reinstalls them in open pages); later launches start with the kept rules. Added lists' page rules still don't run on Windows, so a subscribed uBO list doesn't replace these. |
 
 ## DevTools and Developer Mode
 
@@ -2439,7 +2439,7 @@ New Mac files: `DarkWebsitesSetting.swift`, `ProfileLoads.swift` (Dark websites)
 | `720aa01b` | Link drops from another app: a window with no page comes forward with its new tab, a page that takes the link leaves Cra behind, as in Arc (#1332) | Link drops from another app (`LinkDropActivation`, `PageDropActivation.swift`, #1332). Windows drop path to check. |
 | `04e70287` | Crash: quitting after a drag that left a file promise on the drag pasteboard no longer crashes Cra (crash-quit-file-promise) | Mac only; no shared decision for Windows. |
 | `8adbf7ee` | Little Window: a page window.open made and still holds stays a window of its own, so Dropbox's Print prints: engine -17 (#1335) | Little Window keeps a window.open page (#1335). Mac engine patch; Windows popups follow CEF. |
-| `da7a55b1` | Ad blocking: Standard takes YouTube's ads out, as Brave does by default, and the videos after the first play without them | Ad blocking: YouTube's uBO rules on Standard (`StandardYouTubeRules`). Windows ad blocking follows where it uses CraCore's lists (new row). |
+| `da7a55b1` | Ad blocking: Standard takes YouTube's ads out, as Brave does by default, and the videos after the first play without them | Ad blocking: YouTube's uBO rules on Standard (`StandardYouTubeRules`). Windows [#214] (YouTube row). |
 | `3c5f29ff` | Release checklist: YouTube's ads on Standard and Strict, first video and the suggested ones after it, on real YouTube | Mac tests, scenarios or docs; no Windows change. |
 | `e728f851` | Update Space dock icons during a trackpad swipe | Dock icons during swipe. Mac only. |
 | `11ca7152` | Settings: General has a Web engine menu, Chromium (default) or WebKit, each with its logo | Settings ▸ General ▸ Web engine (`WebEngineMenu.swift`). Windows is Chromium only, ➖. |
@@ -2918,6 +2918,7 @@ New Mac files: `MainWindowController+KeyRing.swift` (the sidebar key ring); `Mai
 [#209]: https://github.com/vishnu597/cra-windows/pull/209
 [#210]: https://github.com/vishnu597/cra-windows/pull/210
 [#213]: https://github.com/vishnu597/cra-windows/pull/213
+[#214]: https://github.com/vishnu597/cra-windows/pull/214
 [#198]: https://github.com/vishnu597/cra-windows/pull/198
 [#204]: https://github.com/vishnu597/cra-windows/pull/204
 [#206]: https://github.com/vishnu597/cra-windows/pull/206
