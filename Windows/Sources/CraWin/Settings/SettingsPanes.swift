@@ -586,6 +586,7 @@ enum SettingsPanes {
         var syncs: [() -> Void] = []
         func checkbox(_ title: String, get: @escaping @MainActor () -> Bool, set: @escaping @MainActor (Bool) -> Void) -> CheckBox {
             let box = CheckBox()
+            SettingsIndexRecorder.row(title, detail: nil, element: box)
             let label = UI.text(title, trimmed: false)
             label.textWrapping = .wrap
             box.content = label
@@ -787,6 +788,7 @@ enum SettingsPanes {
         var syncs: [() -> Void] = []
         func checkbox(_ title: String, get: @escaping @MainActor () -> Bool, set: @escaping @MainActor (Bool) -> Void) -> CheckBox {
             let box = CheckBox()
+            SettingsIndexRecorder.row(title, detail: nil, element: box)
             let label = UI.text(title, trimmed: false)
             label.textWrapping = .wrap
             box.content = label
@@ -1153,6 +1155,7 @@ enum SettingsPanes {
             title.margin = Thickness(left: 0, top: 6, right: 0, bottom: 0)
             grid.children.append(title)
             try? Grid.setRow(title, rows)
+            SettingsIndexRecorder.formGroup(label, element: title)
             let stack = StackPanel()
             stack.orientation = .vertical
             for control in controls { stack.children.append(control) }
@@ -1167,6 +1170,7 @@ enum SettingsPanes {
         let t = UI.text(title, size: 13, color: palette.text, trimmed: false)
         t.fontWeight = UWP.FontWeight(weight: 600)
         t.margin = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 0, right: 0, bottom: 8)
+        SettingsIndexRecorder.section(title, element: t)
         return t
     }
 
@@ -1203,6 +1207,7 @@ enum SettingsPanes {
     /// in secondary text (the Mac's SettingsToggleRow), and the row grows to fit it.
     static func cardRow(_ title: String, detail: String? = nil, trailing: FrameworkElement, palette: SettingsPalette) -> Grid {
         let row = Grid()
+        SettingsIndexRecorder.row(title, detail: detail, element: row)
         row.minHeight = Double(DiaSettingsMetrics.cardRowHeight)
         let pad = detail == nil ? 0.0 : 10.0
         row.padding = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: pad, right: Double(DiaSettingsMetrics.cardRowInset), bottom: pad)
