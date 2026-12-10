@@ -609,6 +609,9 @@ enum SettingsPanes {
             checkbox("Show the New Tab button above tabs", \.newTabButtonAtTop),
             // The Mac's switch: the open favorite's rim in its logo's colours, not a plain one.
             checkbox("Colorful favorite outline", \.favoriteLogoOutline),
+            // Not in Arc (Dia has it): a card beside a resting tab (TabHoverCard).
+            checkbox("Tab card on hover", \.tabHoverCard),
+            note("Rest the pointer on a tab, and a card beside the sidebar shows its full name with buttons to pin it, add it to Favorites and open it in Split View, as in Dia.", palette: palette),
             // GitHub #601, not in Arc: Arc's Restore Last Closed Tab switches to the space of the
             // tab closed last.
             checkbox("Reopen tabs from this Space only", \.reopenClosedTabCurrentSpaceOnly),

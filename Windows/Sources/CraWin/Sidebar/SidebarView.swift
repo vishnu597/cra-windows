@@ -183,6 +183,8 @@ final class SidebarView {
     private let slideShifts = [TranslateTransform(), TranslateTransform(), TranslateTransform()]
     /// Arc's folder preview: a closed folder's tabs on a card beside the sidebar.
     private(set) lazy var folderPreview = FolderPreview(sidebar: self)
+    /// Dia's card beside a resting tab row (Settings ▸ Tabs ▸ Tab card on hover).
+    private(set) lazy var tabCard = TabHoverCardView(sidebar: self)
     /// The favorites' columns as drawn, nil with none.
     private var favoritesColumns: Int?
 
@@ -225,7 +227,11 @@ final class SidebarView {
         try? Grid.setRow(jumpPill.body, 2)
         try? Canvas.setZIndex(jumpPill.body, 50)
         jumpPill.onClick = { [weak self] in self?.jumpToSelectedRow() }
-        scroll.viewChanged.addHandler { [weak self] _, _ in self?.updateJumpPill() }
+        scroll.viewChanged.addHandler { [weak self] _, _ in
+            self?.updateJumpPill()
+            // Rows slide under a pointer that stays put: the tab card goes (TabHoverCard.Row.scrolling).
+            self?.tabCard.dismiss()
+        }
         scroll.sizeChanged.addHandler { [weak self] _, _ in self?.updateJumpPill() }
         creationHost.visibility = .collapsed
         root.children.append(creationHost)
@@ -767,6 +773,14 @@ final class SidebarView {
                 self?.clickTab(item.id, awayFromHome: away)
             }
             addKeyRing(.item(item.id), to: row, element: row)
+            let id = item.id
+            // The row by its id: a weak capture of a WinRT wrapper made in Swift would come back nil.
+            row.pointerEntered.addHandler { [weak self] _, _ in
+                guard let self, let row = self.rowMeta.first(where: { $0.itemID == id })?.element else { return }
+                self.tabCard.entered(id, row: row)
+            }
+            row.pointerExited.addHandler { [weak self] _, _ in self?.tabCard.exited(id) }
+            row.pointerPressed.addHandler { [weak self] _, _ in self?.tabCard.dismiss() }
         }
     }
 
