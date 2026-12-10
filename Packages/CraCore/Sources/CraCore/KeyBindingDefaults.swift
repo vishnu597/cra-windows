@@ -406,6 +406,8 @@ public enum KeyBindingDefaults {
             "essentialShortcuts": [],
             // Chrome's Task Manager and Cast…, from the command bar (no keys on the Mac either).
             "taskManager": [], "cast": [],
+            // Arc's Share Arc, from the command bar (no key on the Mac either): Share Cra with a friend.
+            "shareCra": [],
             // Arc's ⌃Tab: the switcher over the space's recent tabs. Sidebar order moves to
             // Chrome for Windows' other keys for it.
             "recentTab": [KeyChord(KeyChord.tab, ctrl)],

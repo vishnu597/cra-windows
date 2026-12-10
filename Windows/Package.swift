@@ -31,6 +31,7 @@ let package = Package(
     products: [
         .executable(name: "Cra", targets: ["CraWin"]),
         .executable(name: "CraHelper", targets: ["CraHelperWin"]),
+        .executable(name: "CraPluginHost", targets: ["CraPluginHostWin"]),
     ],
     dependencies: [
         .package(path: "../Packages/CraCore"),
@@ -78,6 +79,27 @@ let package = Package(
             linkerSettings: [
                 .unsafeFlags(["-Xlinker", "/SUBSYSTEM:WINDOWS", "-Xlinker", "/ENTRY:mainCRTStartup"]),
             ]
+        ),
+        // QuickJS (quickjs-ng), fetched by fetch-deps.ps1 into vendor/quickjs, built from the
+        // wrappers in vendor/quickjs-cra.
+        .target(
+            name: "CQuickJS",
+            path: "vendor/quickjs-cra",
+            publicHeadersPath: "include",
+            cSettings: [.unsafeFlags(["-D_CRT_SECURE_NO_WARNINGS", "-DWIN32_LEAN_AND_MEAN", "-w"])]
+        ),
+        // A live folder plugin's one call (the Mac's CraPluginHost): QuickJS runs the plugin, and
+        // its only way out is the pipe to Cra, which checks every request.
+        .target(
+            name: "CraPluginHostCore",
+            dependencies: ["CQuickJS"],
+            path: "Sources/CraPluginHostCore",
+            publicHeadersPath: "include"
+        ),
+        .executableTarget(
+            name: "CraPluginHostWin",
+            dependencies: ["CraPluginHostCore"],
+            path: "Sources/CraPluginHostWin"
         ),
         .executableTarget(
             name: "CraWin",

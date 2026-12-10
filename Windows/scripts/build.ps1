@@ -189,4 +189,32 @@ try {
     $env:Path = $savedPath
 }
 if ($failures) { throw ($failures -join '; ') }
+# The live folder plugin host (CraPluginHost.exe, QuickJS): one call through the Mac's pipe
+# protocol, with a session request answered, must come back as the plugin's result.
+$hostExe = Join-Path $out 'CraPluginHost.exe'
+$script = 'return {refresh(input) { const r = cra.session.fetch(input.url); return {status: r.status, body: r.body, n: input.n + 1}; }};'
+$invocation = @{ script = $script; method = 'refresh'; input = @{ url = 'https://example.com/a'; n = 41 } } | ConvertTo-Json -Compress
+$reply = @{ status = 200; url = 'https://example.com/a'; body = 'hi' } | ConvertTo-Json -Compress
+$psi = New-Object System.Diagnostics.ProcessStartInfo $hostExe
+$psi.UseShellExecute = $false
+$psi.RedirectStandardInput = $true
+$psi.RedirectStandardOutput = $true
+$psi.CreateNoWindow = $true
+$env:Path = $cleanPath
+try { $p = [Diagnostics.Process]::Start($psi) } finally { $env:Path = $savedPath }
+$p.StandardInput.WriteLine($invocation)
+$p.StandardInput.Flush()
+$request = $p.StandardOutput.ReadLine() | ConvertFrom-Json
+if ($request.type -ne 'fetch' -or ($request.request | ConvertFrom-Json).url -ne 'https://example.com/a') {
+    throw "CraPluginHost.exe asked for something else: $($request | ConvertTo-Json -Compress)"
+}
+$p.StandardInput.WriteLine($reply)
+$p.StandardInput.Flush()
+$result = $p.StandardOutput.ReadLine() | ConvertFrom-Json
+if (-not $p.WaitForExit(10000)) { $p.Kill(); throw 'CraPluginHost.exe did not finish' }
+$value = if ($result.type -eq 'result') { $result.json | ConvertFrom-Json } else { $null }
+if ($p.ExitCode -ne 0 -or $value.status -ne 200 -or $value.body -ne 'hi' -or $value.n -ne 42) {
+    throw "CraPluginHost.exe answered $($result | ConvertTo-Json -Compress) (exit $($p.ExitCode))"
+}
+Write-Host 'CraPluginHost.exe ran a plugin call'
 Write-Host "Built $out"

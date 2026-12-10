@@ -1382,6 +1382,8 @@ final class BrowserWindow {
         case "openExtensions": toggleSiteControlCenter()
         case "manageExtensions": store.createTab(url: SiteControlCenter.manageExtensionsURL, window: windowID)
         case "setDefaultBrowser": DefaultBrowser.makeDefault()
+        // Arc's Share Arc: the "Share Arc with a friend" sheet (the Mac's ShareCraSheet).
+        case "shareCra": showShareCra()
         case "importData": if !isIncognito { showImportDialog() }
         // Chrome's Delete browsing data dialog; what it deletes from history leaves the command bar.
         case "clearBrowsingData": if !isIncognito { store.createTab(url: BrowsingDataClear.pageURL, window: windowID) }
@@ -3030,9 +3032,7 @@ final class BrowserWindow {
         do {
             let plan = try source.plan(in: folders, sqlite: SQLiteSnapshot.reader())
             let result = applyImportPlan(plan, includeArchive: true, includeSettings: source.kind == .arc)
-            if let userData = source.userData(in: folders) {
-                store.importTypedHistory(userData: userData, sources: result.historySources, dispatcher: dispatcher)
-            }
+            store.importTypedHistory(from: source, in: folders, sources: result.historySources, dispatcher: dispatcher)
             summary = result.summary(from: source.name)
             profiles = result.profiles
         } catch {
@@ -3452,6 +3452,25 @@ final class BrowserWindow {
         WinShell.share(url: url, title: title, owner: hwnd, dispatcher: dispatcher,
                        isValid: { [weak self] in self?.closing == false },
                        onFailure: { [weak self] in self?.showToast(ShareRetry.failureMessage) })
+    }
+
+    /// Share Cra (`shareCra`, Arc's Share Arc): the Mac's "Share Cra with a friend" sheet as Arc's
+    /// dialog card, its ticket's message and link, Copy Link (Arc's COPY LINK) and Share… (Windows'
+    /// Share window, as the Mac's ShareLink).
+    private func showShareCra() {
+        guard !closing else { return }
+        let sheet = AppDialog(title: "Share Cra with a friend",
+                              message: "Thanks for sharing Cra!\n\n\(ShareCra.message)\n\n\(ShareCra.link)",
+                              actions: [DialogAction("Copy Link"), DialogAction("Share…", role: .secondary), DialogAction("Close", role: .cancel)])
+        print("Cra: share cra sheet opens")
+        sheet.present(over: window) { [weak self] picked in
+            guard let self, !self.closing else { return }
+            switch picked {
+            case 0: if WinShell.copy(ShareCra.link) { self.showToast("Copied Link") }
+            case 1: self.share(url: ShareCra.link, title: ShareCra.message)
+            default: break
+            }
+        }
     }
 
     /// Ctrl+Shift+C (Arc's ⇧⌘C): the page's address; with Alt, as a Markdown link.
