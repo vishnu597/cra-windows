@@ -81,6 +81,9 @@ public enum SiteControlCenter {
     /// The Settings section's switches, in Arc's order.
     public enum Setting: String, CaseIterable, Sendable {
         case developerMode, blockAdsAndTrackers, autoPictureInPicture
+        /// Dark websites on (#1452): whether this site is drawn dark, or kept light as the site draws it. Only while
+        /// the switch is on, and only for a page on a web host.
+        case darkWebsite
     }
 
     public struct SettingRow: Equatable, Sendable {
@@ -97,7 +100,7 @@ public enum SiteControlCenter {
     /// Mode and the ad and tracker blocker, not automatic Picture-in-Picture yet).
     public static func settingRows(_ settings: AppSettings, url: String,
                                    available: Set<Setting> = Set(Setting.allCases)) -> [SettingRow] {
-        Setting.allCases.filter(available.contains).map { s in
+        Setting.allCases.filter(available.contains).compactMap { s in
             switch s {
             case .developerMode:
                 let on = settings.isDeveloperMode(url: url)
@@ -109,6 +112,10 @@ public enum SiteControlCenter {
                 let on = settings.allowsAutoPictureInPicture(url: url)
                 return SettingRow(setting: s, title: "Automatic Picture-In-Picture", subtitle: on ? "Allowed" : "Disabled", isOn: on,
                                   symbol: "gearshape.fill")
+            case .darkWebsite:
+                guard settings.darkenWebsites, AppSettings.filterHost(url) != nil else { return nil }
+                let on = !settings.keepsLight(url: url)
+                return SettingRow(setting: s, title: "Dark Website", subtitle: on ? "On" : "Off", isOn: on, symbol: "moon.fill")
             }
         }
     }
@@ -119,6 +126,7 @@ public enum SiteControlCenter {
         case .developerMode: settings.toggleDeveloperMode(url: url)
         case .blockAdsAndTrackers: settings.blockAdsAndTrackers.toggle()
         case .autoPictureInPicture: settings.toggleAutoPictureInPicture(url: url)
+        case .darkWebsite: settings.toggleDarkWebsite(url: url)
         }
     }
 

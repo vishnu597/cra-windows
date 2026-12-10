@@ -8,8 +8,31 @@ import WinUI
 /// the Mac), drawn as Air Traffic Control's sheet is: the title and an address field with Add, one
 /// row per site (its host, whether its subdomains count, a remove button), and the note. Escape,
 /// the ✕ or a click beside the card closes it, and the list is tidied then.
+/// The same sheet edits Dark websites' sites kept light (#1452), given its list and its words
+/// (KeepActiveSitesView.Copy on the Mac).
 @MainActor
 final class KeepActiveSitesSheet {
+    /// What the sheet says: its title and subtitle, what an empty list shows and the note under the list.
+    struct Copy {
+        var title: String
+        var subtitle: String
+        var empty: String
+        var footnote: String
+
+        static let keepActive = Copy(
+            title: "Always keep these sites active",
+            subtitle: "Their tabs stay in memory and keep running while hidden.",
+            empty: "No sites yet. Type an address above, or pick a site a tab has open.",
+            footnote: "“example.com” with its subdomains also covers app.example.com, never notexample.com. The same list is at chrome://settings/performance.")
+        static let keptLight = Copy(
+            title: "Sites kept light",
+            subtitle: "Dark websites leaves their pages as the site draws them.",
+            empty: "Pages on the sites you add here are never drawn dark. The Site Control Center’s Dark Website switch adds and removes the site you’re on.",
+            footnote: "“example.com” with its subdomains also covers app.example.com, never notexample.com.")
+    }
+
+    private let list: WritableKeyPath<AppSettings, [KeepActiveSite]>
+    private let copy: Copy
     /// Covers the whole window, dimming it; collapsed while the sheet is closed.
     let root = Grid()
     private let store: SidebarStore
@@ -26,10 +49,13 @@ final class KeepActiveSitesSheet {
 
     var isShown: Bool { root.visibility == .visible }
 
-    init(store: SidebarStore, palette: SettingsPalette) {
+    init(store: SidebarStore, palette: SettingsPalette, list: WritableKeyPath<AppSettings, [KeepActiveSite]> = \.keepActiveSites,
+         copy: Copy = .keepActive) {
         self.store = store
         self.palette = palette
-        emptyNote = UI.text("No sites yet. Type an address above, or pick a site a tab has open.", size: 12,
+        self.list = list
+        self.copy = copy
+        emptyNote = UI.text(copy.empty, size: 12,
                             color: palette.secondaryText, trimmed: false)
         root.visibility = .collapsed
         root.background = UI.brush(0, 0, 0, alpha: palette.isDark ? 110 : 60)
@@ -112,7 +138,7 @@ final class KeepActiveSitesSheet {
         layout.children.append(middle)
         try? Grid.setRow(middle, 3)
 
-        let note = UI.text("“example.com” with its subdomains also covers app.example.com, never notexample.com. The same list is at chrome://settings/performance.",
+        let note = UI.text(copy.footnote,
                            size: 11, color: palette.secondaryText, trimmed: false)
         note.textWrapping = .wrap
         note.margin = Thickness(left: 0, top: 14, right: 0, bottom: 14)
@@ -132,7 +158,7 @@ final class KeepActiveSitesSheet {
     func hide() {
         guard isShown else { return }
         root.visibility = .collapsed
-        store.settings.tidyKeepActiveSites()
+        store.settings[keyPath: list] = KeepActiveSite.tidied(store.settings[keyPath: list])
         rows.children.clear()
         kept.removeAll()
         _ = try? opener?.focus(.programmatic)
@@ -147,10 +173,10 @@ final class KeepActiveSitesSheet {
         titles.orientation = .vertical
         titles.spacing = 2
         titles.verticalAlignment = .center
-        let title = UI.text("Always keep these sites active", color: palette.text)
+        let title = UI.text(copy.title, color: palette.text)
         title.fontWeight = UWP.FontWeight(weight: 700)
         titles.children.append(title)
-        titles.children.append(UI.text("Their tabs stay in memory and keep running while hidden.", size: 11, color: palette.secondaryText))
+        titles.children.append(UI.text(copy.subtitle, size: 11, color: palette.secondaryText))
         header.children.append(titles)
         let glyph = FontIcon()
         glyph.glyph = "\u{E711}"  // Cancel
@@ -169,7 +195,8 @@ final class KeepActiveSitesSheet {
     }
 
     private func add(_ text: String) {
-        guard store.settings.addKeepActiveSite(text) != nil else { return }
+        guard let sites = KeepActiveSite.adding(text, to: store.settings[keyPath: list]) else { return }
+        store.settings[keyPath: list] = sites
         field.text = ""
         rebuild()
         _ = try? field.focus(.programmatic)
@@ -178,8 +205,8 @@ final class KeepActiveSitesSheet {
     private func rebuild() {
         rows.children.clear()
         kept.removeAll()
-        for site in store.settings.keepActiveSites { rows.children.append(row(site)) }
-        emptyNote.visibility = store.settings.keepActiveSites.isEmpty ? .visible : .collapsed
+        for site in store.settings[keyPath: self.list] { rows.children.append(row(site)) }
+        emptyNote.visibility = store.settings[keyPath: self.list].isEmpty ? .visible : .collapsed
     }
 
     private func row(_ site: KeepActiveSite) -> UIElement {
@@ -199,12 +226,12 @@ final class KeepActiveSitesSheet {
         scope.verticalAlignment = .center
         scope.margin = Thickness(left: 8, top: 0, right: 0, bottom: 0)
         scope.selectionChanged.addHandler { [weak self, weak scope] _, _ in
-            guard let self, let scope, let i = self.store.settings.keepActiveSites.firstIndex(where: { $0.id == id }) else { return }
-            var s = self.store.settings.keepActiveSites[i]
+            guard let self, let scope, let i = self.store.settings[keyPath: self.list].firstIndex(where: { $0.id == id }) else { return }
+            var s = self.store.settings[keyPath: self.list][i]
             // The switch decides: the host alone, so a typed `*.` or `.` doesn't overrule it.
             s.host = KeepActiveSite.parse(s.host)?.host ?? s.host
             s.includesSubdomains = scope.selectedIndex == 0
-            self.store.settings.keepActiveSites[i] = s
+            self.store.settings[keyPath: self.list][i] = s
         }
         try? AutomationProperties.setName(scope, "Subdomains")
         row.children.append(scope)
@@ -216,7 +243,7 @@ final class KeepActiveSitesSheet {
         minus.foreground = palette.secondaryText
         let remove = UI.button(minus, padding: Thickness(left: 4, top: 4, right: 4, bottom: 4)) { [weak self] in
             guard let self else { return }
-            self.store.settings.keepActiveSites.removeAll { $0.id == id }
+            self.store.settings[keyPath: self.list].removeAll { $0.id == id }
             self.rebuild()
         }
         remove.verticalAlignment = .center
