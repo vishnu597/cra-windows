@@ -612,6 +612,9 @@ enum SettingsPanes {
             // Not in Arc (Dia has it): a card beside a resting tab (TabHoverCard).
             checkbox("Tab card on hover", \.tabHoverCard),
             note("Rest the pointer on a tab, and a card beside the sidebar shows its full name with buttons to pin it, add it to Favorites and open it in Split View, as in Dia.", palette: palette),
+            // Discussion #915, not in Arc: emoji and Replace Folder in a folder's Change Icon… (FolderIconLook).
+            checkbox("More folder icons", \.moreFolderIcons),
+            note("A folder’s Change Icon… offers emoji too, and its icon can take the folder’s place instead of sitting inside it.", palette: palette),
             // GitHub #601, not in Arc: Arc's Restore Last Closed Tab switches to the space of the
             // tab closed last.
             checkbox("Reopen tabs from this Space only", \.reopenClosedTabCurrentSpaceOnly),

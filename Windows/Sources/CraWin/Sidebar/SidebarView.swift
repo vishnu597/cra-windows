@@ -810,7 +810,8 @@ final class SidebarView {
         menu.items.append(MenuFlyoutSeparator())
         menu.items.append(UI.menuItem("Delete Folder (archives tabs)") { [weak self] in self?.store.deleteFolder(id) })
         let peeked = open ? [] : store.peekedTabs(in: id)
-        let row = appendRow(icon: .folder(open: open, symbol: folder.folderSymbol, style: folder.folderIcon, peeking: !peeked.isEmpty),
+        let row = appendRow(icon: .folder(open: open, look: FolderIconLook.drawn(folder, enabled: store.settings.moreFolderIcons),
+                                         style: folder.folderIcon, peeking: !peeked.isEmpty),
                   title: folder.displayTitle, depth: depth, selected: false, unread: false, closable: nil,
                   menu: menu, renames: folder.isLiveFolder ? nil : id) { [weak self] in
             // A drag that starts here leaves the folder as it was.
@@ -856,6 +857,7 @@ final class SidebarView {
     /// Remove Icon while it has one, and the 24 symbols eight to a row, its own one filled.
     func showFolderIconPicker(_ id: UUID) {
         guard let folder = store.item(id), let row = folderRows[id] else { return }
+        if store.settings.moreFolderIcons { return showMoreFolderIconPicker(folder, at: row) }
         let current = folder.folderSymbol
         let flyout = Flyout()
         let panel = StackPanel()
@@ -905,6 +907,65 @@ final class SidebarView {
         try? flyout.showAt(row)
     }
 
+    /// Change Icon… on a folder under Settings ▸ Tabs ▸ More folder icons (FolderIconLook, the Mac's
+    /// FolderIconPicker): a tab's Emoji | Icon picker, opening on Emoji while the folder has no icon
+    /// or an emoji, its Icon tab Arc's 24 glyphs first, and Inside Folder | Replace Folder under it.
+    private func showMoreFolderIconPicker(_ folder: SidebarItem, at row: FrameworkElement) {
+        let id = folder.id
+        let current: SpaceIcon = switch folder.folderIconPick {
+        case .emoji(let e)?: .emoji(e)
+        case let pick?: .symbol(pick.pickerID)
+        case nil: .none
+        }
+        let placement = StackPanel()
+        placement.orientation = .horizontal
+        placement.spacing = 6
+        placement.horizontalAlignment = .center
+        placement.margin = Thickness(left: 0, top: 6, right: 0, bottom: 6)
+        let replaces = folder.folderIconReplaces == true
+        for (title, on) in [("Inside Folder", false), ("Replace Folder", true)] {
+            let choice = UI.button(UI.text(title, size: 12, trimmed: false), fill: on == replaces ? palette.selected : nil) { [weak self] in
+                self?.store.setFolderIconReplaces(on, for: id)
+                try? self?.iconPicker?.flyout.hide()
+            }
+            placement.children.append(choice)
+            kept.append(choice)
+        }
+        let picker = SpaceIconPickerView(current: current, dark: palette.isDark, folderGlyphs: true, footer: placement) { [weak self] icon in
+            guard let self else { return }
+            let pick: FolderIconPick? = switch icon {
+            case .emoji(let e): .emoji(e)
+            case .symbol(let name): FolderIconPick(pickerID: name)
+            case .image, .none: nil
+            }
+            self.store.setFolderIconPick(pick, for: id)
+        }
+        iconPicker = picker
+        picker.show(at: row)
+    }
+
+    /// A folder's icon (FolderIconPick): Arc's glyph, an SF Symbol Segoe Fluent Icons can draw (else
+    /// a dot), or an emoji in its own colours.
+    static func folderPickMark(_ pick: FolderIconPick, size: Double, color: Brush) -> FrameworkElement {
+        switch pick {
+        case .arc(let symbol):
+            return folderSymbolText(symbol, size: size, color: color)
+        case .system(let name):
+            let glyph = FontIcon()
+            glyph.glyph = WinGlyph.known(name) ?? "\u{2022}"
+            glyph.fontSize = size
+            glyph.foreground = color
+            glyph.horizontalAlignment = .center
+            glyph.verticalAlignment = .center
+            return glyph
+        case .emoji(let emoji):
+            let t = UI.text(emoji, size: size, trimmed: false)
+            t.horizontalAlignment = .center
+            t.verticalAlignment = .center
+            return t
+        }
+    }
+
     /// A folder symbol in one colour: Segoe UI Symbol's character for it (Arc draws its own).
     static func folderSymbolText(_ symbol: FolderSymbol, size: Double, color: Brush? = nil) -> TextBlock {
         let t = UI.text(folderSymbolCharacter(symbol), size: size, color: color, trimmed: false)
@@ -950,14 +1011,14 @@ final class SidebarView {
         case text(String)
         /// A folder's glyph: open or closed, its symbol and fixed colour, and three dots while it
         /// lists tabs from inside it closed.
-        case folder(open: Bool, symbol: FolderSymbol?, style: FolderIconStyle?, peeking: Bool)
+        case folder(open: Bool, look: FolderIconLook, style: FolderIconStyle?, peeking: Bool)
     }
 
     private func rowIcon(_ icon: RowIcon) -> FrameworkElement {
         switch icon {
         case .text(let mark):
             return UI.text(mark, color: palette.secondaryText, trimmed: false)
-        case .folder(let open, let symbol, let style, let peeking):
+        case .folder(let open, let look, let style, let peeking):
             let ink: Brush = switch style {
             case .white?: UI.brush(255, 255, 255)
             case .black?: UI.brush(0, 0, 0)
@@ -966,13 +1027,18 @@ final class SidebarView {
             let cell = Grid()
             cell.width = 16
             cell.height = 16
+            // More folder icons' Replace Folder: the icon alone in the glyph's place (FolderIconLook).
+            if look.replacesFolder, let pick = look.pick {
+                cell.children.append(Self.folderPickMark(pick, size: 14, color: ink))
+                return cell
+            }
             let glyph = FontIcon()
             glyph.glyph = open ? "\u{E838}" : "\u{E8B7}"  // FolderOpen, Folder
             glyph.fontSize = 15
             glyph.foreground = ink
             cell.children.append(glyph)
-            if let symbol {
-                let mark = Self.folderSymbolText(symbol, size: 7, color: ink)
+            if let pick = look.pick {
+                let mark = Self.folderPickMark(pick, size: 7, color: ink)
                 mark.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0)
                 cell.children.append(mark)
             } else if peeking {
