@@ -1,3 +1,5 @@
+#if canImport(JavaScriptCore)
+// JavaScriptCore is Apple's: the script's tests run where the iPhone app builds, not on Linux or Windows.
 import CraCore
 import Foundation
 import JavaScriptCore
@@ -135,3 +137,4 @@ struct MobileDarkWebsitesTests {
         #expect(again.darkWebsites)
     }
 }
+#endif
