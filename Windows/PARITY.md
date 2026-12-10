@@ -2919,6 +2919,7 @@ New Mac files: `MainWindowController+KeyRing.swift` (the sidebar key ring); `Mai
 [#210]: https://github.com/vishnu597/cra-windows/pull/210
 [#213]: https://github.com/vishnu597/cra-windows/pull/213
 [#214]: https://github.com/vishnu597/cra-windows/pull/214
+[#216]: https://github.com/vishnu597/cra-windows/pull/216
 [#198]: https://github.com/vishnu597/cra-windows/pull/198
 [#204]: https://github.com/vishnu597/cra-windows/pull/204
 [#206]: https://github.com/vishnu597/cra-windows/pull/206
