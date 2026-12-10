@@ -34,8 +34,13 @@ extension SettingsPanes {
 
     /// Advanced ▸ Command bar (#1333, not in Arc): how many recent tabs the empty bar lists and how
     /// many results once something is typed. Arc's bar lists five and fifteen, the first choices.
+    /// With them, the Mac's Max ▸ "ChatGPT in the Command Bar" (Windows has no Max pane): ChatGPT
+    /// among the bar's site searches, and its key, once its action is on Windows.
     static func commandBarRowCounts(store: SidebarStore, palette: SettingsPalette, syncs: inout [() -> Void]) -> [UIElement] {
         [
+            settingSwitch(ChatGPTCommandBar.settingsTitle,
+                          detail: ChatGPTCommandBar.settingsDetail(shortcut: WinKeyBindings.shared.action(ChatGPTCommandBar.actionID)?.primary?.windowsDisplay),
+                          \.chatGPTInCommandBar, store: store, palette: palette, syncs: &syncs),
             pickerRow("Recent tabs",
                       detail: "How many recent tabs the command bar lists before you type. Five show at once; scroll or use the arrow keys for the rest.",
                       choices: CommandBarRowWindow.recentRowChoices, label: { "\($0)" },

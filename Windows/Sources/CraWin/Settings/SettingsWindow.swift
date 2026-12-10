@@ -28,6 +28,19 @@ final class SettingsWindow {
     private var forwardButton: Button!
     private let scroll = ScrollViewer()
     private var shownPane: DiaSettingsPane?
+    /// The shown pane's content, back in the scroll once the search is cleared.
+    private var paneElement: UIElement?
+    /// Settings search (Discussion #1089): what each pane named the last time it was built, the
+    /// field and what it found, the result the arrows have selected, and the pick to scroll to once
+    /// its pane is built.
+    private var index: [DiaSettingsPane: [SettingsIndexRecorder.Found]] = [:]
+    private let searchField = TextBox()
+    private var searchQuery = ""
+    private var searchResults: [WindowsSettingsEntry] = []
+    private var searchSelection = 0
+    private var pendingReveal: WindowsSettingsEntry?
+    /// Puts a picked row's fill back after it lights.
+    private var flashTimer: WinAppSDK.DispatcherQueueTimer?
     /// Puts the shown pane's controls in step with the settings (changed elsewhere, or by them).
     private var syncPane: () -> Void = {}
     private var refreshQueued = false
@@ -135,9 +148,13 @@ final class SettingsWindow {
 
         sidebarRows.orientation = .vertical
         sidebarRows.spacing = 0
-        sidebarRows.padding = Thickness(left: 8, top: 10, right: 8, bottom: 8)
-        sidebarRows.background = palette.sidebar
-        root.children.append(sidebarRows)
+        sidebarRows.padding = Thickness(left: 8, top: 6, right: 8, bottom: 8)
+        let sidebarColumn = StackPanel()
+        sidebarColumn.orientation = .vertical
+        sidebarColumn.background = palette.sidebar
+        sidebarColumn.children.append(makeSearchField())
+        sidebarColumn.children.append(sidebarRows)
+        root.children.append(sidebarColumn)
 
         let divider = Border()
         divider.background = palette.hairline
@@ -280,6 +297,17 @@ final class SettingsWindow {
 
     private func showPane(_ pane: DiaSettingsPane) {
         shownPane = pane
+        let (built, found) = SettingsIndexRecorder.record(pane) { makePane(pane) }
+        index[pane] = found
+        paneElement = built.element
+        if searchQuery.isEmpty { scroll.content = built.element }
+        syncPane = built.sync
+        _ = try? scroll.changeView(nil, 0, nil, true)
+        revealPending()
+    }
+
+    /// The pane's content, built afresh.
+    private func makePane(_ pane: DiaSettingsPane) -> SettingsPaneContent {
         let built: SettingsPaneContent
         switch pane {
         case .tabs:
@@ -319,9 +347,7 @@ final class SettingsWindow {
                 SettingsPanes.exportSpaces(store: self.store, owner: UInt(self.appWindow.id.value))
             })
         }
-        scroll.content = built.element
-        syncPane = built.sync
-        _ = try? scroll.changeView(nil, 0, nil, true)
+        return built
     }
 
     /// The Mac's SF Symbols for the panes (DiaSettingsPane.symbol) as Segoe Fluent Icons glyphs.
@@ -339,6 +365,162 @@ final class SettingsWindow {
         case .performance: return "\u{EC4A}"  // SpeedHigh
         case .advanced: return "\u{E90F}"  // Repair
         }
+    }
+}
+
+// MARK: Search
+
+/// Settings search (Discussion #1089, the Mac's SettingsSearchResults): a field over the pane list;
+/// what it finds takes the pane's place, each row its name and where it is. A click, or Return on the
+/// row the arrows selected, opens its pane scrolled to the row and lights it.
+extension SettingsWindow {
+    fileprivate func makeSearchField() -> UIElement {
+        searchField.placeholderText = "Search Settings"
+        searchField.margin = Thickness(left: 8, top: 10, right: 8, bottom: 0)
+        try? AutomationProperties.setName(searchField, "Search Settings")
+        searchField.textChanged.addHandler { [weak self] _, _ in self?.searchChanged() }
+        searchField.keyDown.addHandler { [weak self] _, args in
+            guard let self, let args, !self.searchQuery.isEmpty else { return }
+            switch Int32(truncatingIfNeeded: args.key.rawValue) {
+            case 0x28: self.moveSearchSelection(1)  // Down
+            case 0x26: self.moveSearchSelection(-1)  // Up
+            case 0x0D:  // Return
+                guard self.searchResults.indices.contains(self.searchSelection) else { return }
+                self.pick(self.searchResults[self.searchSelection])
+            case 0x1B: self.searchField.text = ""  // Escape
+            default: return
+            }
+            args.handled = true
+        }
+        return searchField
+    }
+
+    private func searchChanged() {
+        let typed = searchField.text
+        let query = typed.trimmingCharacters(in: .whitespaces).isEmpty ? "" : typed
+        guard query != searchQuery else { return }
+        searchQuery = query
+        searchSelection = 0
+        guard !query.isEmpty else {
+            scroll.content = paneElement
+            _ = try? scroll.changeView(nil, 0, nil, true)
+            return
+        }
+        indexAllPanes()
+        let entries = DiaSettingsPane.windowsPanes.flatMap { pane in
+            [WindowsSettingsEntry(pane: pane, section: "", title: pane.title, detail: "")] + (index[pane] ?? []).map(\.entry)
+        }
+        searchResults = WindowsSettingsSearch.results(for: query, in: entries)
+        showSearchResults()
+    }
+
+    /// What each pane names, read by building the ones not built yet once (their content is dropped).
+    private func indexAllPanes() {
+        for pane in DiaSettingsPane.windowsPanes where index[pane] == nil {
+            // Its keys are listed in the pane itself, not as rows.
+            guard pane != .shortcuts else { index[pane] = []; continue }
+            let (_, found) = SettingsIndexRecorder.record(pane) { makePane(pane) }
+            index[pane] = found
+        }
+    }
+
+    private func moveSearchSelection(_ by: Int) {
+        guard !searchResults.isEmpty else { return }
+        searchSelection = min(max(0, searchSelection + by), searchResults.count - 1)
+        showSearchResults()
+    }
+
+    private func showSearchResults() {
+        let list = StackPanel()
+        list.orientation = .vertical
+        list.spacing = 2
+        list.margin = Thickness(left: Double(DiaSettingsMetrics.paneInset) - 10, top: Double(DiaSettingsMetrics.paneTop),
+                                right: Double(DiaSettingsMetrics.paneInset) - 10, bottom: 20)
+        if searchResults.isEmpty {
+            let hint = UI.text("No settings match “\(searchQuery)”.", size: 13, color: palette.secondaryText, trimmed: false)
+            hint.horizontalAlignment = .center
+            hint.margin = Thickness(left: 0, top: 40, right: 0, bottom: 0)
+            list.children.append(hint)
+        }
+        for (i, entry) in searchResults.enumerated() {
+            let words = StackPanel()
+            words.orientation = .vertical
+            words.spacing = 2
+            words.children.append(UI.text(entry.title, size: 13, color: palette.text, trimmed: false))
+            words.children.append(UI.text(entry.place, size: 11, color: palette.secondaryText, trimmed: false))
+            if !entry.detail.isEmpty {
+                let detail = UI.text(entry.detail, size: 11, color: palette.secondaryText, trimmed: false)
+                detail.textWrapping = .wrap
+                words.children.append(detail)
+            }
+            let row = UI.button(words, fill: i == searchSelection ? palette.pill : nil,
+                                padding: Thickness(left: 10, top: 7, right: 10, bottom: 7)) { [weak self] in self?.pick(entry) }
+            row.horizontalAlignment = .stretch
+            row.horizontalContentAlignment = .left
+            try? AutomationProperties.setName(row, "\(entry.title), \(entry.place)")
+            list.children.append(row)
+        }
+        scroll.content = list
+        _ = try? scroll.changeView(nil, 0, nil, true)
+    }
+
+    /// Opens the result's pane scrolled to its row, the search cleared.
+    private func pick(_ entry: WindowsSettingsEntry) {
+        pendingReveal = entry
+        searchField.text = ""
+        searchQuery = ""
+        scroll.content = paneElement
+        if shownPane == entry.pane, nav.pane == entry.pane {
+            revealPending()
+        } else {
+            nav.show(entry.pane)
+        }
+    }
+
+    /// The picked row, once its pane is on screen: scrolled near the top and lit for a moment.
+    fileprivate func revealPending() {
+        guard let entry = pendingReveal, shownPane == entry.pane, let found = index[entry.pane] else { return }
+        pendingReveal = nil
+        let target = found.first { $0.entry.title == entry.title && $0.entry.section == entry.section }
+            ?? found.first { $0.entry.title == entry.title }
+        guard let element = target?.element else { return }
+        scrollTo(element, tries: 5)
+    }
+
+    /// Waits for the pane's layout (a pane built this turn has no positions yet), then scrolls.
+    private func scrollTo(_ element: FrameworkElement, tries: Int) {
+        _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue { [weak self] in
+            guard let self, let pane = self.paneElement else { return }
+            if element.actualHeight == 0, tries > 0 { return self.scrollTo(element, tries: tries - 1) }
+            guard let t = try? element.transformToVisual(pane),
+                  let o = try? t.transformPoint(WindowsFoundation.Point(x: 0, y: 0)) else { return }
+            _ = try? self.scroll.changeView(nil, max(0, Double(o.y) - 24), nil, false)
+            self.flash(element)
+        }
+    }
+
+    /// The Mac lights the row it scrolled to; here its fill shows the selection colour for 1.5 s.
+    private func flash(_ element: FrameworkElement) {
+        let lit = palette.pill
+        let restore: () -> Void
+        if let panel = element as? Panel {
+            let old = panel.background
+            panel.background = lit
+            restore = { panel.background = old }
+        } else if let control = element as? Control {
+            let old = control.background
+            control.background = lit
+            restore = { control.background = old }
+        } else {
+            return
+        }
+        try? flashTimer?.stop()
+        guard let timer = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.createTimer() else { return restore() }
+        timer.interval = TimeSpan(duration: 15 * 1_000_000)
+        timer.isRepeating = false
+        timer.tick.addHandler { _, _ in restore() }
+        try? timer.start()
+        flashTimer = timer
     }
 }
 

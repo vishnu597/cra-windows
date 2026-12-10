@@ -70,6 +70,14 @@ final class LibraryView {
     /// What the rows were last built from: a store change that leaves it alone (a page's title)
     /// doesn't build them again.
     private var builtFrom: Int?
+    /// The Downloads page as last built without its progress lines (`builtFrom` less them), its rows
+    /// as ListRefresh names them, and each download row's button and line, so a progress report
+    /// refreshes them in place: the hovered row keeps its speed tip (#1172).
+    private var builtShape: Int?
+    private var builtKeys: [String?] = []
+    private var downloadRows: [String: (row: Button, detail: TextBlock)] = [:]
+    /// The line addRow made last.
+    private var lastDetail: TextBlock?
 
     init(store: SidebarStore, history: DownloadHistory, incognito: Bool, dispatcher: WinAppSDK.DispatcherQueue, favicons: Favicons = .shared,
          spaces: SpacesManagerView? = nil, actions: LibraryActions) {
@@ -113,6 +121,7 @@ final class LibraryView {
         search.text = ""
         search.placeholderText = page.searchPrompt
         builtFrom = nil
+        builtShape = nil
         let cards = page == .spaces && spaces != nil
         spaces?.root.visibility = cards ? .visible : .collapsed
         listColumn.visibility = cards ? .collapsed : .visible
@@ -149,7 +158,7 @@ final class LibraryView {
         key.combine(archive.map(\.id))
         key.combine(archive.map(\.item.displayTitle))
         key.combine(allDownloads.map(\.id))
-        key.combine(listed.map { "\($0.id)|\($0.name)|\($0.subtitle(now: Date()))" })
+        key.combine(listed.map { "\($0.id)|\($0.name)" })
         key.combine(Calendar.current.startOfDay(for: Date()))
         if page == .media {
             key.combine(store.settings.mediaLibraryEnabled)
@@ -158,6 +167,10 @@ final class LibraryView {
             key.combine(media.files.map(\.path))
             key.combine(media.revision)
         }
+        // What a progress report changes: refreshed in place when nothing else did.
+        let shape = key.finalize()
+        let lines = listed.map { "\($0.subtitle(now: Date()))|\(LibraryDownloadRefresh.speedTip($0) ?? "")" }
+        key.combine(lines)
         let built = key.finalize()
         self.palette = palette
         root.requestedTheme = dark ? .dark : .light
@@ -165,9 +178,20 @@ final class LibraryView {
         // The cards read the spaces, their tabs and colours: drawn on every change they watch.
         if page == .spaces, let spaces {
             builtFrom = nil
+            builtShape = nil
             return spaces.build(dark: dark)
         }
         guard built != builtFrom else { return }
+        let sections = page == .downloads ? LibraryList.downloads(listed) : []
+        let keys = LibraryDownloadRefresh.keys(sections)
+        if page == .downloads, shape == builtShape, ListRefresh.inPlace(old: builtKeys, new: keys) {
+            builtFrom = built
+            for row in listed { showProgress(row) }
+            return
+        }
+        builtShape = page == .downloads ? shape : nil
+        builtKeys = keys
+        downloadRows = [:]
         // Read again when the page shows or its folders change; the scan is off the UI thread.
         if page == .media, store.settings.mediaLibraryEnabled, builtFrom == nil || mediaScanned != store.settings.mediaFolders {
             mediaScanned = store.settings.mediaFolders
@@ -178,7 +202,6 @@ final class LibraryView {
         mediaCard?.visibility = .collapsed
         switch page {
         case .downloads:
-            let sections = LibraryList.downloads(listed)
             for section in sections {
                 addHeader(section.title)
                 for row in section.items { addDownload(row) }
@@ -647,9 +670,20 @@ final class LibraryView {
         let title = path.map(LibraryList.fileName) ?? row.name
         // A click opens the file; a finished one drags out as the file itself (the Mac's
         // LibraryItemCell; a file gone from the disk doesn't start one).
-        addRow(tile: tile, tileInset: 5, title: title, detail: row.subtitle(now: Date()), menu: menu) {
+        let button = addRow(tile: tile, tileInset: 5, title: title, detail: row.subtitle(now: Date()), menu: menu) {
             FileDragOut.pressed(path: path) { if let path { Shell.open(path) } }
         }
+        if let detail = lastDetail { downloadRows[row.id] = (button, detail) }
+        if let speed = LibraryDownloadRefresh.speedTip(row) { ArcTip.set(button, speed, placement: .corner) }
+    }
+
+    /// A progress report on a row already on screen: its line and its speed tip (#1172).
+    private func showProgress(_ row: DownloadHistory.Listed) {
+        guard let shown = downloadRows[row.id] else { return }
+        let line = row.subtitle(now: Date())
+        if shown.detail.text != line { shown.detail.text = line }
+        let speed = LibraryDownloadRefresh.speedTip(row) ?? ""
+        if ((try? AutomationProperties.getHelpText(shown.row)) ?? "") != speed { ArcTip.set(shown.row, speed, placement: .corner) }
     }
 
     /// A 52 DIP card inside 4 × 2 DIPs of padding: the tile, then the title over the detail; the
@@ -668,7 +702,9 @@ final class LibraryView {
         text.verticalAlignment = .center
         text.margin = Thickness(left: 0, top: 0, right: 8, bottom: 0)
         text.children.append(UI.text(title.isEmpty ? "Untitled" : title, size: 14, color: palette.text))
-        text.children.append(UI.text(detail, size: 12, color: palette.secondaryText))
+        let line = UI.text(detail, size: 12, color: palette.secondaryText)
+        lastDetail = line
+        text.children.append(line)
         content.children.append(text)
         try? Grid.setColumn(text, 1)
         let row = UI.button(content, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0), action)

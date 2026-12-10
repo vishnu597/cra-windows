@@ -365,4 +365,47 @@ struct FirefoxImportTests {
         #expect(withoutIcons.spaces[0].today.map(\.url) == space.today.map(\.url), "a missing favicon database never drops tabs or bookmarks")
     }
 
+
+    /// Firefox and Zen on Windows bring what was typed in their address bar into Cra's history
+    /// (#1341): their default profile's places.sqlite, for every space the import made.
+    @MainActor @Test(.bug("https://github.com/VictorKildahl/cra/issues/1341"))
+    func windowsFirefoxBringsTypedAddresses() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let folders = WindowsImportSource.Folders(local: root.appendingPathComponent("Local", isDirectory: true),
+                                                  roaming: root.appendingPathComponent("Roaming", isDirectory: true))
+        let firefox = folders.roaming.appendingPathComponent("Mozilla/Firefox", isDirectory: true)
+        let profile = firefox.appendingPathComponent("Profiles/abc.default-release", isDirectory: true)
+        try fm.createDirectory(at: profile, withIntermediateDirectories: true)
+        try Data("[Profile0]\nIsRelative=1\nPath=Profiles/abc.default-release\nDefault=1\n".utf8).write(to: firefox.appendingPathComponent("profiles.ini"))
+        try Data().write(to: profile.appendingPathComponent("places.sqlite"))
+        let source = try #require(WindowsImportSource.available(in: folders).first)
+        #expect(source.kind == .firefox)
+
+        var asked: [String] = []
+        let sources = [ImportHistorySource(folder: "Default", profile: nil)]
+        let batches = source.typedHistory(in: folders, sources: sources) { file, query in
+            asked.append(file.path)
+            guard query == ImportedTypedHistory.firefoxQuery else { return [] }
+            return [["url": "https://www.youtube.com/", "title": "YouTube", "visit_count": Int64(40),
+                     "last_visit_date": Int64(1_793_491_200_000_000), "typed_count": Int64(12)],
+                    ["url": "https://untyped.example/", "title": "No count"]]
+        }
+        #expect(asked == [profile.appendingPathComponent("places.sqlite").path])
+        #expect(batches.count == 1 && batches[0].source == sources[0])
+        #expect(batches.first?.rows.map(\.url) == ["https://www.youtube.com/"], "a row without a typed count is left out")
+
+        let f = StoreFixture()
+        defer { try? fm.removeItem(at: f.directory) }
+        #expect(f.store.adoptTypedHistory(batches) == 1)
+        let home = try #require(f.store.history["https://www.youtube.com/"])
+        #expect(home.typedCount == 12 && home.visitCount == 40)
+        #expect(home.lastVisit == Date(timeIntervalSince1970: 1_793_491_200))
+
+        #expect(source.typedHistory(in: folders, sources: []) { _, _ in
+            Issue.record("no space came over, so nothing is read")
+            return []
+        }.isEmpty)
+    }
 }
