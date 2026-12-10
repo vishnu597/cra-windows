@@ -80,6 +80,13 @@ final class SidebarView {
     let favorites = Grid()
     private let header = Grid()
     let list = StackPanel()
+    /// Where rows go as they are drawn: the list, or the card of the open folder being drawn
+    /// (Open folders on cards), and the depth that card's rows are indented from.
+    private(set) lazy var rowsHost: StackPanel = list
+    private var rowDepthBase = 0
+    private var cardLevel = 0
+    /// Where the last card drawn ended: the panel it is in and that panel's row count after it.
+    private var cardEnd: (host: StackPanel, count: Int)?
     let scroll = ScrollViewer()
     let spacesBar = StackPanel()
     /// The downloads button on the left (Arc's Library button) over the same cell as the spaces,
@@ -292,6 +299,10 @@ final class SidebarView {
         if chrome.favorites { buildFavorites(space) } else { clearFavorites() }
         buildHeader(space)
         list.children.clear()
+        rowsHost = list
+        rowDepthBase = 0
+        cardLevel = 0
+        cardEnd = nil
         if chrome.pinned {
             for item in store.listedPinnedItems(in: space, window: windowID) { addRow(item, depth: 0) }
         }
@@ -759,7 +770,7 @@ final class SidebarView {
     // MARK: Rows
 
     private func addRow(_ item: SidebarItem, depth: Int) {
-        let before = list.children.count
+        let before = rowsHost.children.count
         defer { if !item.isFolder { noteRow(item, depth: depth, at: before) } }
         if item.isFolder {
             addFolderRow(item, depth: depth)
@@ -811,6 +822,24 @@ final class SidebarView {
     private func addFolderRow(_ folder: SidebarItem, depth: Int) {
         let open = store.isExpanded(folder.id)
         let id = folder.id
+        // Open folders on cards (SidebarFolderCards, #971): an open folder and its rows sit on
+        // Dia's card, a folder open inside it on one of its own; the header is Dia's.
+        let cards = store.settings.folderCards
+        let group: TabGroupCards.Group = folder.isLiveFolder ? .liveFolder : folder.isTabGroup ? .tidyTabs
+            : folder.isLinkGroup ? .linkGroup : .folder
+        let header = TabGroupCards.header(group, expanded: open, cards: cards)
+        let color = GroupColor.drawn(id, cards: cards, item: { [store] in store.item($0) })
+        let outer = (host: rowsHost, base: rowDepthBase)
+        let carded = cards && open
+        if carded { openCard(depth: depth, color: color) }
+        defer {
+            if carded {
+                rowsHost = outer.host
+                rowDepthBase = outer.base
+                cardLevel -= 1
+                cardEnd = (outer.host, outer.host.children.count)
+            }
+        }
         let menu = MenuFlyout()
         menu.items.append(UI.menuItem(open ? "Collapse" : "Expand") { [weak self] in self?.store.setExpanded(id, !open) })
         if !folder.isLiveFolder {
@@ -831,15 +860,18 @@ final class SidebarView {
         menu.items.append(MenuFlyoutSeparator())
         menu.items.append(UI.menuItem("Delete Folder (archives tabs)") { [weak self] in self?.store.deleteFolder(id) })
         let peeked = open ? [] : store.peekedTabs(in: id)
+        let tones = color.tones(dark: palette.isDark)
         let row = appendRow(icon: .folder(open: open, look: FolderIconLook.drawn(folder, enabled: store.settings.moreFolderIcons),
-                                         style: folder.folderIcon, peeking: !peeked.isEmpty),
+                                         style: folder.folderIcon, peeking: header.peekDots && !peeked.isEmpty),
                   title: folder.displayTitle, depth: depth, selected: false, unread: false, closable: nil,
-                  menu: menu, renames: folder.isLiveFolder ? nil : id) { [weak self] in
+                  menu: menu, renames: folder.isLiveFolder ? nil : id,
+                  header: cards ? (semibold: header.semibold, chevron: header.chevron, color: tones.title.map { UI.brush($0) }) : nil,
+                  restFill: header.showsBox(color: color, hovered: false) ? UI.brush(tones.box, alpha: UInt8((tones.boxAlpha * 255).rounded())) : nil) { [weak self] in
             // A drag that starts here leaves the folder as it was.
             self?.dragPressed(.item(id)) { [weak self] in self?.store.setExpanded(id, open) }
             self?.store.setExpanded(id, FolderPeek.clickOpens(expanded: open))
         }
-        noteRow(folder, depth: depth, at: list.children.count - 1)
+        noteRow(folder, depth: depth, at: rowsHost.children.count - 1)
         addKeyRing(.item(id), to: row, element: row)
         folderRows[id] = row
         if !open {
@@ -854,10 +886,38 @@ final class SidebarView {
         let children = store.children(of: id)
         if children.isEmpty {
             let empty = UI.text("Empty", size: 12, color: palette.secondaryText)
-            empty.margin = Thickness(left: Double(depth + 1) * 16 + 10, top: 2, right: 0, bottom: 4)
-            list.children.append(empty)
+            empty.margin = Thickness(left: Double(depth + 1 - rowDepthBase) * 16 + 10, top: 2, right: 0, bottom: 4)
+            rowsHost.children.append(empty)
         }
         for child in children { addRow(child, depth: depth + 1) }
+    }
+
+    /// Dia's tab group card under an open folder (the Mac's SpaceListView.paintCard): the color's
+    /// box (white 12 % over a dark space, black 7 % over a light one when neutral) edged in white or
+    /// black 10 %, SidebarFolderCards.pad inside, rounding `pad` less per level. The folder's rows
+    /// go on it, indented from the folder's depth; a card right after another keeps `between` from it.
+    private func openCard(depth: Int, color: GroupColor) {
+        let pad = Double(SidebarFolderCards.pad)
+        let tones = color.tones(dark: palette.isDark)
+        let card = Border()
+        card.background = UI.brush(tones.box, alpha: UInt8((tones.boxAlpha * 255).rounded()))
+        let edge: UInt8 = palette.isDark ? 255 : 0
+        card.borderBrush = UI.brush(edge, edge, edge, alpha: 26)
+        card.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        let r = Double(SidebarFolderCards.cornerRadius(level: cardLevel))
+        card.cornerRadius = CornerRadius(topLeft: r, topRight: r, bottomRight: r, bottomLeft: r)
+        card.padding = Thickness(left: pad - 1, top: pad - 1, right: pad - 1, bottom: pad - 1)
+        let follows = cardEnd.map { $0.host === rowsHost && $0.count == rowsHost.children.count } ?? false
+        // The pad is inside the card: its edge sits where the folder's row would start without it.
+        card.margin = Thickness(left: Double(depth - rowDepthBase) * 16, top: follows ? Double(SidebarFolderCards.between) : 0,
+                                right: 0, bottom: 0)
+        let inner = StackPanel()
+        card.child = inner
+        rowsHost.children.append(card)
+        kept += [card, inner]
+        rowsHost = inner
+        rowDepthBase = depth
+        cardLevel += 1
     }
 
     /// Icon Color ▸ Auto, White, Black (the Mac's SidebarMenus.iconColor).
@@ -1085,11 +1145,13 @@ final class SidebarView {
     @discardableResult
     private func appendRow(icon: RowIcon, title: String, subtitle: String? = nil, depth: Int, selected: Bool, ring: Bool = false,
                            unread: Bool, closable: UUID?, sound: (UUID, TabSound)? = nil, peek: RowIcon? = nil, menu: MenuFlyout?, renames: UUID? = nil,
-                           homeIcon: (id: UUID, key: String?)? = nil, _ action: @escaping @MainActor () -> Void) -> Grid {
+                           homeIcon: (id: UUID, key: String?)? = nil,
+                           header: (semibold: Bool, chevron: TabGroupCards.Header.Chevron?, color: Brush?)? = nil,
+                           restFill: Brush? = nil, _ action: @escaping @MainActor () -> Void) -> Grid {
         let row = Grid()
         row.columnDefinitions.append(UI.column(UI.star))
         row.columnDefinitions.append(UI.column(UI.auto))
-        row.margin = Thickness(left: Double(depth) * 16, top: 0, right: 0, bottom: 0)
+        row.margin = Thickness(left: Double(depth - rowDepthBase) * 16, top: 0, right: 0, bottom: 0)
 
         let label = StackPanel()
         label.orientation = .horizontal
@@ -1154,7 +1216,7 @@ final class SidebarView {
             pill.child = editing
             row.children.append(pill)
             try? Grid.setColumnSpan(pill, 2)
-            list.children.append(row)
+            rowsHost.children.append(row)
             return row
         }
         // Arc 1.171's speaker between the favicon and the title; a click mutes or unmutes the tab.
@@ -1172,8 +1234,8 @@ final class SidebarView {
             ArcTip.set(button, speaker.help)
             label.children.append(button)
         }
-        let name = UI.text(title.isEmpty ? "New Tab" : title, color: palette.text)
-        if unread { name.fontWeight = UWP.FontWeight(weight: 600) }
+        let name = UI.text(title.isEmpty ? "New Tab" : title, color: header?.color ?? palette.text)
+        if unread || header?.semibold == true { name.fontWeight = UWP.FontWeight(weight: 600) }
         if subtitle != nil || hoverIcons != nil {
             let lines = StackPanel()
             lines.orientation = .vertical
@@ -1189,6 +1251,16 @@ final class SidebarView {
             }
         } else {
             label.children.append(name)
+        }
+        // Dia's chevron right after a group's name on cards: ⌄ open, › closed.
+        if let chevron = header?.chevron {
+            let mark = FontIcon()
+            mark.glyph = chevron == .open ? "\u{E70D}" : "\u{E76C}"  // ChevronDown, ChevronRight
+            mark.fontSize = 9
+            mark.foreground = header?.color ?? palette.secondaryText
+            mark.verticalAlignment = .center
+            mark.margin = Thickness(left: -3, top: 1, right: 0, bottom: 0)
+            label.children.append(mark)
         }
 
         // The Peek's badge sits at the end of the row's own pill (Arc's modalIcon).
@@ -1206,7 +1278,7 @@ final class SidebarView {
             try? Grid.setColumn(badge, 1)
             content = inside
         }
-        let pick = UI.button(content, fill: selected ? palette.selected : nil) { [weak self] in
+        let pick = UI.button(content, fill: selected ? palette.selected : restFill) { [weak self] in
             guard let self else { return }
             let clicks: Int
             if let id = renames {
@@ -1297,7 +1369,7 @@ final class SidebarView {
             }
         }
         if ring { addDeveloperRing(to: row) }
-        list.children.append(row)
+        rowsHost.children.append(row)
         return row
     }
 
