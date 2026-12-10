@@ -146,6 +146,7 @@ struct AppIconCatalogTests {
         }
     }
 
+    #if os(macOS)
     /// GitHub #1399: Settings ▸ Icon composes the icon from a mark and a background, and every pair but Segments on
     /// sand (Cra.app's own icon) is an Icon Composer icon scripts/make-layered-app-icons.py writes at build time. Its
     /// ids are the picks the app looks for a bundle of (AppIconBundle.layeredIDs), in the same order.
@@ -209,6 +210,7 @@ struct AppIconCatalogTests {
             #expect(try Data(contentsOf: made.appendingPathComponent(file)) == Data(contentsOf: source.appendingPathComponent(file)), "\(file)")
         }
     }
+    #endif
 
     /// The picks with a committed picture for macOS 14 and 15 (resources/app-icons/<id>.png) are the ones that shipped as
     /// pictures before they were Icon Composer icons; the build draws one for every other pick, and <id>-glass.png for
@@ -221,6 +223,7 @@ struct AppIconCatalogTests {
         }
     }
 
+    #if os(macOS)
     /// scripts/make-layered-app-icons.py's icons in a folder of their own.
     private static func generate() throws -> URL {
         let out = FileManager.default.temporaryDirectory.appendingPathComponent("cra-composed-icons-\(UUID().uuidString)")
@@ -228,6 +231,7 @@ struct AppIconCatalogTests {
         #expect(made.status == 0, "make-layered-app-icons.py: \(made.output)")
         return out
     }
+    #endif
 
     /// "srgb:0.94902,0.89020,0.76863,1.00000" as "f2e3c4".
     private static func hex(_ colour: String) -> String {

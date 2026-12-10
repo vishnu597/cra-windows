@@ -2684,6 +2684,7 @@ struct MobilePageBehindSearchTests {
         #expect(MobilePageBehindSearch.transform(in: size, safeTop: 59, progress: 2).scale == card.scale)
     }
 
+    #if canImport(CoreGraphics)
     /// As the card goes back, the page's top stays on the status bar's edge on screen and never above it, not even by a
     /// rounding error: UIKit took a scroll view at 61.999 999 999 999 986 under a status bar ending at 62 as under it,
     /// put in its scroll edge effect, and took it out mid-fade once the card reached 62, which left XCTest waiting
@@ -2705,6 +2706,7 @@ struct MobilePageBehindSearchTests {
             #expect(lowest - safeTop < 0.01, "and on the edge, not below it: \(lowest)")
         }
     }
+    #endif
 }
 
 /// What the screen does once something is chosen in the search sheet.
