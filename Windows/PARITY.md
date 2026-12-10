@@ -2627,7 +2627,7 @@ New Mac files: `SplitLayoutMenu.swift` (stack panes in a split); `PasskeyAccessS
 | `3c90c92b` | Tests: a picked icon stays in the Dock and off Cra.app, as #724 decided (#1393) | Shared decision reaches Windows through CraCore; no Windows UI change needed. |
 | `4131208f` | Tests: back from another app, the command bar keeps its field's keys, as Arc 1.176.1 does (#1427) | Shared decision reaches Windows through CraCore; no Windows UI change needed. |
 | `5f1f9540` | Window full screen: Arc's "To exit full screen, press ⎋." on the way in, and Esc leaves in two presses (#1398) | Window full screen: Arc's press-⎋ hint, Esc leaves in two presses (`WindowFullscreenEscape`, #1398). Not on Windows (new row). |
-| `9983c2ab` | Command bar: a shortcut that moves to another tab closes the bar, as in Arc (#1428) | Command bar closes when a shortcut moves tabs (`CommandBarShortcut`, #1428). Windows' `BrowserWindow.perform` reads the same rule, with the bar's own openings counted [#198]. |
+| `9983c2ab` | Command bar: a shortcut that moves to another tab closes the bar, as in Arc (#1428) | Command bar closes when a shortcut moves tabs (`CommandBarShortcut`, #1428). Windows' `BrowserWindow.perform` reads the same rule, with the bar's own openings counted [#204]. |
 | `f716c27c` | Full screen: the window's own full screen says how to leave, and Esc leaves it, as in Arc (#1398) | See 5f1f9540. |
 | `d5b33a31` | Scenarios: three that skipped GitHub's virtual Mac for its timing run there again | Shared decision reaches Windows through CraCore; no Windows UI change needed. |
 | `7fed6a26` | Full screen: f716c27cb's window Esc makes way for #1429's (#1398) | See 5f1f9540. |
@@ -2911,4 +2911,4 @@ New Mac files: `MainWindowController+KeyRing.swift` (the sidebar key ring); `Mai
 
 [#185]: https://github.com/vishnu597/cra-windows/pull/185
 [#197]: https://github.com/vishnu597/cra-windows/pull/197
-[#198]: https://github.com/vishnu597/cra-windows/pull/198
+[#204]: https://github.com/vishnu597/cra-windows/pull/204
