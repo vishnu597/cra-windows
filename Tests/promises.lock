@@ -3154,6 +3154,7 @@
 #1399  Packages/CraCore/Tests/CraCoreTests/AppIconCatalogTests.swift::onlyThePicksPicturedBeforeHaveACommittedPicture  c8c6655794f4
 #1399  Packages/CraCore/Tests/CraCoreTests/AppIconCatalogTests.swift::originalIsGiladsIconUnchanged  ad776b387488
 #1399  Packages/CraCore/Tests/CraCoreTests/AppIconCatalogTests.swift::theGeneratorWritesEveryLayeredPick  97e18776f360
+#1399  Packages/CraCore/Tests/CraCoreTests/AppIconChoiceTests.swift::composedIconsResolveAndHavePictures  97cfdb0ceeab
 #1399  Packages/CraCore/Tests/CraCoreTests/AppIconCompositionTests.swift::aTileIsTheIconItsClickPicks  f55e4225f034
 #1399  Packages/CraCore/Tests/CraCoreTests/AppIconCompositionTests.swift::composedIconsHaveNames  db332ecf32fd
 #1399  Packages/CraCore/Tests/CraCoreTests/AppIconCompositionTests.swift::eachMarkHasAHomeBackground  e6ce1359ab80

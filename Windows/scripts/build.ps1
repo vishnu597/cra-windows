@@ -129,6 +129,9 @@ Copy-Item (Join-Path $cef 'Resources\*') $out -Recurse
 Copy-Item (Join-Path (Split-Path -Parent $root) 'resources\blocklist') (Join-Path $out 'blocklist') -Recurse
 # The Mac's alternate app icons (resources/app-icons), for Settings ▸ General ▸ App icon (WindowIcon).
 Copy-Item (Join-Path (Split-Path -Parent $root) 'resources\app-icons') (Join-Path $out 'app-icons') -Recurse
+# The pictures of the icons composed from a mark and a background that the Mac draws at build time with actool
+# (Windows/scripts/make-composed-app-icons.mjs), beside them.
+Copy-Item (Join-Path $root 'Resources\app-icons\*.png') (Join-Path $out 'app-icons')
 # Cra's mark (resources/brand), for Capture in Portrait Mode's watermark and its switch.
 Copy-Item (Join-Path (Split-Path -Parent $root) 'resources\brand') (Join-Path $out 'brand') -Recurse
 # Everything shipped is x64: an ARM64 DLL (the Windows App SDK bootstrap once was) fails to
