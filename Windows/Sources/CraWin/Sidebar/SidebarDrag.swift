@@ -165,6 +165,7 @@ extension SidebarView {
               let parent = item.parentID else { return }
         let position = store.item(parent)?.children.firstIndex(of: item.id) ?? 0
         rowMeta.append(SidebarRowMeta(element: element, itemID: item.id, parent: parent, index: position, depth: depth))
+        keyRingRows.append(.item(item.id))
         if item.id == drag.draggedItem { element.opacity = 0.4 }
     }
 

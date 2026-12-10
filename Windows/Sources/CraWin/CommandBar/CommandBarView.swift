@@ -686,7 +686,12 @@ final class CommandBarView {
             }
             row.root.visibility = .visible
             let icon = items[i].faviconKey.flatMap { favicons.bitmap(forKey: $0, onDark: dark) }
-            row.show(items[i], favicon: icon, selected: i == selectedIndex, tint: tint, ink: ink, secondary: secondaryInk)
+            let space: Space?
+            switch items[i].kind {
+            case .switchSpace(let id), .moveToSpace(let id): space = store.space(id)
+            default: space = nil
+            }
+            row.show(items[i], favicon: icon, space: space, selected: i == selectedIndex, tint: tint, ink: ink, secondary: secondaryInk)
         }
         onResize(Self.height(forRows: items.count) + (showsBanner ? SearchSuggestionsNotice.bannerHeight + (items.isEmpty ? 1 : 0) : 0))
     }
@@ -727,6 +732,14 @@ final class CommandBarView {
         private let title = TextBlock()
         private let subtitle = TextBlock()
         private let trailing = TextBlock()
+        /// Arc's "Focus on <space>": the space in a pill after the title, its icon then its name (CraCore
+        /// CommandBarSpaceRow).
+        private let pill = Border()
+        private let pillIcon = SpaceMark()
+        private let pillName = TextBlock()
+        /// A Move Tab to <space> row's space icon, before what Return does.
+        private let trailingMark = SpaceMark()
+        private let trailingStack = StackPanel()
 
         init() {
             root.height = CommandBarView.rowHeight
@@ -753,8 +766,32 @@ final class CommandBarView {
             subtitle.verticalAlignment = .center
             trailing.fontSize = 13
             trailing.verticalAlignment = .center
-            trailing.margin = Thickness(left: 12, top: 0, right: 0, bottom: 0)
-            let parts: [FrameworkElement] = [icon, title, subtitle, trailing]
+            trailing.margin = Thickness(left: 6, top: 0, right: 0, bottom: 0)
+            trailingStack.orientation = .horizontal
+            trailingStack.verticalAlignment = .center
+            trailingStack.margin = Thickness(left: 12, top: 0, right: 0, bottom: 0)
+            trailingStack.children.append(trailingMark.root)
+            trailingStack.children.append(trailing)
+            let corner = Double(CommandBarSpaceRow.pillCorner)
+            pill.cornerRadius = CornerRadius(topLeft: corner, topRight: corner, bottomRight: corner, bottomLeft: corner)
+            pill.height = Double(CommandBarSpaceRow.pillHeight)
+            pill.padding = Thickness(left: Double(CommandBarSpaceRow.iconInset), top: 0, right: Double(CommandBarSpaceRow.nameInset), bottom: 0)
+            pill.margin = Thickness(left: Double(CommandBarSpaceRow.pillGap), top: 0, right: 0, bottom: 0)
+            pill.horizontalAlignment = .left
+            pill.verticalAlignment = .center
+            pillName.fontSize = 14
+            pillName.fontWeight = UWP.FontWeight(weight: 600)
+            pillName.textTrimming = .characterEllipsis
+            pillName.verticalAlignment = .center
+            let inPill = StackPanel()
+            inPill.orientation = .horizontal
+            inPill.verticalAlignment = .center
+            inPill.children.append(pillIcon.root)
+            inPill.children.append(pillName)
+            pill.child = inPill
+            grid.children.append(pill)
+            try? Grid.setColumn(pill, 2)
+            let parts: [FrameworkElement] = [icon, title, subtitle, trailingStack]
             for (i, part) in parts.enumerated() {
                 grid.children.append(part)
                 try? Grid.setColumn(part, Int32(i))
@@ -763,19 +800,70 @@ final class CommandBarView {
         }
 
         /// `favicon`: the row's site icon when there is one (CommandBarRowView), else its glyph.
-        func show(_ s: Suggestion, favicon image: WriteableBitmap?, selected: Bool, tint: Brush, ink: Brush, secondary: Brush) {
+        func show(_ s: Suggestion, favicon image: WriteableBitmap?, space: Space?, selected: Bool, tint: Brush, ink: Brush, secondary: Brush) {
             root.background = selected ? tint : UI.clear
             favicon.source = image
             favicon.visibility = image == nil ? .collapsed : .visible
             icon.visibility = image == nil ? .visible : .collapsed
             icon.glyph = WinGlyph.code(WinGlyph.symbol(for: s))
             icon.foreground = selected ? ink : secondary
-            title.text = s.title
+            let pillName = s.pillName
+            title.text = pillName == nil ? s.title : CommandBarSpaceRow.lead
             title.foreground = ink
-            subtitle.text = s.subtitle.isEmpty ? "" : "  —  \(s.subtitle)"
+            subtitle.text = s.subtitle.isEmpty || pillName != nil ? "" : "  —  \(s.subtitle)"
+            subtitle.visibility = pillName == nil ? .visible : .collapsed
             subtitle.foreground = secondary
+            pill.visibility = pillName == nil ? .collapsed : .visible
+            if let pillName {
+                // White at 13 % on the selected row (measured on Arc); unselected, a faint fill of the ink.
+                pill.background = selected ? UI.brush(255, 255, 255, alpha: UInt8((CommandBarSpaceRow.selectedPillWhite * 255).rounded()))
+                    : UI.brush(128, 128, 128, alpha: 18)
+                self.pillName.text = pillName
+                self.pillName.foreground = ink
+                pillIcon.show(space, size: 11, ink: ink)
+                self.pillName.margin = Thickness(left: pillIcon.isShown ? Double(CommandBarSpaceRow.iconToName) : 0, top: 0, right: 0, bottom: 0)
+            }
+            trailingMark.show(pillName == nil ? space : nil, size: 13, ink: selected ? ink : secondary)
             trailing.text = s.trailing.map { s.tabID != nil ? "\($0)  →" : $0 } ?? ""
+            trailing.margin = Thickness(left: trailingMark.isShown && !trailing.text.isEmpty ? 6 : 0, top: 0, right: 0, bottom: 0)
             trailing.foreground = selected ? ink : secondary
+        }
+    }
+
+    /// A space's icon as the bar draws it: its symbol as a Segoe Fluent Icons glyph when Windows has one, else its
+    /// emoji, else nothing (the Mac's SpaceMenuIcon).
+    @MainActor
+    final class SpaceMark {
+        let root = Grid()
+        private let glyph = FontIcon()
+        private let emoji = TextBlock()
+        private(set) var isShown = false
+
+        init() {
+            root.verticalAlignment = .center
+            glyph.verticalAlignment = .center
+            emoji.verticalAlignment = .center
+            root.children.append(glyph)
+            root.children.append(emoji)
+            root.visibility = .collapsed
+        }
+
+        func show(_ space: Space?, size: Double, ink: Brush) {
+            let icon = space?.icon
+            let symbol = icon?.symbol.flatMap(WinGlyph.known)
+            let text = icon?.emoji ?? ""
+            glyph.visibility = symbol == nil ? .collapsed : .visible
+            emoji.visibility = symbol == nil && !text.isEmpty ? .visible : .collapsed
+            if let symbol {
+                glyph.glyph = symbol
+                glyph.fontSize = size
+                glyph.foreground = ink
+            } else {
+                emoji.text = text
+                emoji.fontSize = size
+            }
+            isShown = symbol != nil || !text.isEmpty
+            root.visibility = isShown ? .visible : .collapsed
         }
     }
 }
