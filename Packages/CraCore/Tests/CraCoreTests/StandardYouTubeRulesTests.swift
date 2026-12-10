@@ -62,7 +62,7 @@ import Testing
         www.youtube.com##+js(rpnt, script, /^if \\(window\\.ytcsi/, (()=>{})();$1, sedCount, 1)
         youtube.com##+js(json-prune, playerResponse.adPlacements playerResponse.playerAds adPlacements playerAds adSlots)
         www.youtube.com##ytd-rich-item-renderer:has(> #content > ytd-ad-slot-renderer)
-        youtube.com##ytd-promoted-sparkles-web-renderer
+        youtube.com###masthead-ad
         youtube.com##ytd-search-pyv-renderer:has-text(Sponsored)
         example.com##.ad
         """
@@ -72,7 +72,7 @@ import Testing
         #expect(scripts.documentStartScript(scriptlets: "RUN") == ";(RUN)(" + scripts.scriptletTable + ", globalThis);")
         #expect(scripts.documentStartScript(scriptlets: "").isEmpty)
         // Each host gets its own and its parents' hiding: the www rule stays off m.youtube.com.
-        #expect(scripts.css["m.youtube.com"]?.contains("ytd-promoted-sparkles-web-renderer") == true)
+        #expect(scripts.css["m.youtube.com"]?.contains("#masthead-ad{display:none!important}") == true)
         let wwwOnly = { (host: String) in
             (scripts.css[host]?.contains("ytd-ad-slot-renderer") ?? false)
                 || (scripts.procedural[host]?.contains { $0.contains("ytd-ad-slot-renderer") } ?? false)
