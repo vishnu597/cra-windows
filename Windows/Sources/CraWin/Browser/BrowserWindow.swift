@@ -60,6 +60,7 @@ final class BrowserWindow {
     private var lastLibraryPage: LibraryPage = .downloads
     /// The open tab's address; a click opens the command bar on it (Arc's URL bar in the sidebar).
     private let address = TextBlock()
+    private let addressGlass = FontIcon()
     private var addressButton: Button!
     /// The sidebar's toggle button, which takes the keyboard when the toolbar has the address.
     private var sidebarToggle: Button!
@@ -801,10 +802,24 @@ final class BrowserWindow {
 
         address.fontSize = 13
         address.textTrimming = .characterEllipsis
-        address.text = "Search or enter address"
-        addressButton = UI.button(address) { [weak self] in self?.openCommandBar(.editURL) }
+        address.text = SidebarAddressField.placeholder
+        address.verticalAlignment = .center
+        // Arc's magnifier before "Search..." while no tab is open (SidebarAddressField, #1400).
+        addressGlass.glyph = "\u{E721}"  // Segoe Fluent Icons' Search
+        addressGlass.fontSize = SidebarAddressField.glassBox
+        addressGlass.width = SidebarAddressField.glassBox
+        addressGlass.horizontalAlignment = .left
+        addressGlass.verticalAlignment = .center
+        addressGlass.isHitTestVisible = false
+        let addressContent = Grid()
+        addressContent.children.append(addressGlass)
+        addressContent.children.append(address)
+        // The field's own insets: the glass's middle and the text from its left edge, not the button's padding.
+        addressButton = UI.button(addressContent, padding: Thickness(left: 0, top: 5, right: 8, bottom: 5)) { [weak self] in
+            self?.openCommandBar(.editURL)
+        }
         addressButton.horizontalAlignment = .stretch
-        addressButton.horizontalContentAlignment = .left
+        addressButton.horizontalContentAlignment = .stretch
 
         // Arc's URL pill: the address, then the sliders that open the Site Control Center.
         slidersGlyph.glyph = WinGlyph.code("slider.horizontal.3")
@@ -890,9 +905,21 @@ final class BrowserWindow {
 
     // MARK: Address and command bar
 
+    /// The sidebar's URL field (SidebarAddressField, #1400): a page's address, or with no tab open
+    /// Arc's magnifier and a short "Search..." in medium that fits the narrowest sidebar. The
+    /// command bar and the toolbar keep "Search or Enter URL…".
     private func showAddress(_ url: String) {
-        address.text = url.isEmpty ? "Search or enter address" : SuggestionEngine.humanURL(url)
-        address.foreground = url.isEmpty ? sidebar.secondaryTextColor : sidebar.textColor
+        let reads = SidebarAddressField.reads(address: url.isEmpty ? "" : SuggestionEngine.humanURL(url), hasPage: !url.isEmpty)
+        let dark = sidebar.isDark
+        address.text = reads.text
+        address.fontWeight = UWP.FontWeight(weight: reads.textIsMedium ? 500 : 400)
+        address.margin = Thickness(left: reads.textLeading, top: 0, right: 0, bottom: 0)
+        addressGlass.visibility = reads.showsGlass ? .visible : .collapsed
+        addressGlass.margin = Thickness(left: SidebarAddressField.glassCentre - SidebarAddressField.glassBox / 2, top: 0, right: 0, bottom: 0)
+        addressGlass.foreground = sidebar.secondaryTextColor
+        // A page's address is dim on a dark space, as Arc's (#1397); "Search..." dimmer still.
+        address.foreground = reads.showsGlass ? UI.brush(SidebarTones.addressPlaceholder(dark: dark))
+            : SidebarTones.address(dark: dark).map { UI.brush($0) } ?? sidebar.textColor
         slidersGlyph.foreground = sidebar.secondaryTextColor
         syncPillPins()
         syncTranslateLine()
@@ -1406,7 +1433,8 @@ final class BrowserWindow {
     private func renameSelectedTab() {
         guard let t = store.selectedTabID(window: windowID) else { return }
         let row = store.splitContaining(t)?.id ?? t
-        guard !store.isFavorite(row) else { return }
+        // A favorite has no row to rename in: Arc's Rename Tab… dialog (#1372).
+        if TabRenameDialog.asks(isFavorite: store.isFavorite(row)) { return renameFavorite(row) }
         sidebar.beginRename(item: row)
     }
 
@@ -3648,6 +3676,28 @@ extension BrowserWindow: SidebarActions {
 
     /// Edit Pinned Page ▸ Edit… (the Mac's MainWindowController.editPinnedURL, #54): a tab on its
     /// pinned page goes to the new one; one away from it keeps its page.
+    /// Arc's Rename Tab… card (TabRenameDialog, #1372) with the name selected in its field: Rename
+    /// (Return) keeps the typed name as the tab's own, an emptied field gives the page's title back,
+    /// Cancel (Escape) changes nothing. The name shows on the row once the tab leaves Favorites.
+    func renameFavorite(_ id: UUID) {
+        guard !closing, let item = store.item(id) else { return }
+        let shown = item.displayTitle
+        let dialog = AppDialog(title: TabRenameDialog.title, actions: TabRenameDialog.actions, input: shown)
+        // After the key or click that asked, as the quit sheet shows.
+        _ = try? dispatcher.tryEnqueue { [weak self] in
+            guard let self, !self.closing else { return }
+            dialog.present(over: self.window) { [weak self, dialog] picked in
+                guard let self else { return }
+                if let host = HWND(bitPattern: self.hwnd) { _ = SetForegroundWindow(host) }
+                self.focusContent()
+                guard picked == 0, let now = self.store.item(id),
+                      case .rename(let name) = TabRenameDialog.outcome(dialog.input ?? "", shown: shown, hasOwnName: now.title != nil)
+                else { return }
+                self.store.rename(id, to: name)
+            }
+        }
+    }
+
     func editPinnedURL(_ id: UUID) {
         guard !closing, let window, let tab = store.item(id)?.tab, store.isPinned(id), tab.liveItemURL == nil else { return }
         _ = try? dispatcher.tryEnqueue { [weak self] in
