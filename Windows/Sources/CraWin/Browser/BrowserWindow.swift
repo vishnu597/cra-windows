@@ -884,6 +884,22 @@ final class BrowserWindow {
         sidebarPanel.children.append(library.root)
         try? Grid.setRowSpan(library.root, 3)
 
+        // ⌃Space's ring takes ↑ ↓ Return Esc first, and typing (SidebarKeyRing, #1387).
+        sidebarPanel.previewKeyDown.addHandler { [weak self] _, args in
+            guard let self, let args, self.sidebar.keyRing != nil else { return }
+            let vk = Int32(truncatingIfNeeded: args.key.rawValue)
+            guard let key = SidebarKeyRing.key(virtualKey: vk, control: Self.isDown(0x11), alt: Self.isDown(0x12)) else { return }
+            if self.keyRingTakes(key) { args.handled = true }
+        }
+        sidebarPanel.characterReceived.addHandler { [weak self] _, args in
+            guard let self, let args, self.sidebar.keyRing != nil, let key = SidebarKeyRing.key(character: args.character) else { return }
+            if self.keyRingTakes(key) { args.handled = true }
+        }
+        // A click elsewhere (a row, the page) takes the keys from the pill: the ring ends.
+        addressButton.lostFocus.addHandler { [weak self] _, _ in
+            guard let self, self.sidebar.keyRing != nil else { return }
+            self.endKeyRing(focusPage: false)
+        }
         // Shortcuts while the sidebar has the keyboard; the page reports its own (handleKey).
         sidebarPanel.keyDown.addHandler { [weak self] _, args in
             guard let self, let args, !args.handled else { return }
@@ -909,7 +925,8 @@ final class BrowserWindow {
     /// Arc's magnifier and a short "Search..." in medium that fits the narrowest sidebar. The
     /// command bar and the toolbar keep "Search or Enter URL…".
     private func showAddress(_ url: String) {
-        let reads = SidebarAddressField.reads(address: url.isEmpty ? "" : SuggestionEngine.humanURL(url), hasPage: !url.isEmpty)
+        let reads = SidebarAddressField.reads(address: url.isEmpty ? "" : SuggestionEngine.humanURL(url), hasPage: !url.isEmpty,
+                                              searching: sidebar.keyRing != nil)
         let dark = sidebar.isDark
         address.text = reads.text
         address.fontWeight = UWP.FontWeight(weight: reads.textIsMedium ? 500 : 400)
@@ -1402,7 +1419,7 @@ final class BrowserWindow {
         case "collapsePinned": store.togglePinnedCollapsed(store.focusedSpaceID(window: windowID))
         case "collapseAllFolders": store.setAllFoldersExpanded(false, inSpace: store.focusedSpaceID(window: windowID))
         case "expandAllFolders": store.setAllFoldersExpanded(true, inSpace: store.focusedSpaceID(window: windowID))
-        case "revealTab": revealSelectedTab()
+        case "revealTab": revealCurrentTab()
         default:
             if id.hasPrefix("space"), let n = Int(id.dropFirst(5)), (1...9).contains(n) {
                 store.focusSpace(number: n, window: windowID)
@@ -2314,6 +2331,84 @@ final class BrowserWindow {
 
     /// Arc's Reveal Tab in Sidebar: the open tab's folders open, and a collapsed pinned section
     /// shows it again; the Library gives the sidebar back.
+    /// Arc's Reveal Current Tab with the address in the sidebar (SidebarKeyRing, #1387): the pill
+    /// takes the keys and reads "Search...", a ring in the space's ink stands on the open tab, ↑ ↓
+    /// walk it through the sidebar and round, Enter opens the ringed row, Esc gives the keys back to
+    /// the page, a click ends it and typing opens the command bar with what was typed. With the
+    /// toolbar's address, or the sidebar hidden, it reveals the tab as before. Asked again while the
+    /// ring is up, it ends.
+    private func revealCurrentTab() {
+        if sidebar.keyRing != nil { return endKeyRing(focusPage: true) }
+        let fieldShown = sidebarNavigation.last?.visibility != .collapsed
+        guard SidebarKeyRing.starts(addressInSidebar: fieldShown, sidebarDocked: store.window(windowID).sidebarVisible),
+              !commandBar.isOpen else { return revealSelectedTab() }
+        closeLibrary()
+        let open = store.selectedTabID(window: windowID).map { store.splitContaining($0)?.id ?? $0 }
+        if let open { store.revealInSidebar(open) }
+        // After the key or command that asked: the command bar gives the page the keys as it goes.
+        _ = try? dispatcher.tryEnqueue { [weak self] in
+            guard let self, !self.closing else { return }
+            self.sidebar.keyRing = open.map(SidebarKeyRing.Stop.item) ?? SidebarKeyRing.start(in: self.sidebar.keyRingStops, open: [])
+            self.showAddress(self.store.selectedTab(window: self.windowID)?.tab?.url ?? "")
+            // The page lets go of the keys, as Arc's field takes them.
+            self.window.focusXAML()
+            _ = try? self.addressButton.focus(.programmatic)
+            print("Cra: sidebar key ring on")
+        }
+    }
+
+    /// A key while the ring is up; true when it took it. A shortcut goes on to the window's keys
+    /// and the ring ends after it (unless it was Reveal Tab, which ends it itself).
+    private func keyRingTakes(_ key: SidebarKeyRing.Key) -> Bool {
+        switch SidebarKeyRing.outcome(of: key, at: sidebar.keyRing, in: sidebar.keyRingStops) {
+        case .ring(let stop):
+            sidebar.keyRing = stop
+        case .choose(let stop):
+            chooseKeyRing(stop)
+        case .end:
+            endKeyRing(focusPage: true)
+        case .type(let text):
+            endKeyRing(focusPage: false)
+            openCommandBar(.newTab, query: text)
+        case .keep:
+            break
+        case .pass:
+            _ = try? dispatcher.tryEnqueue { [weak self] in self?.endKeyRing(focusPage: false) }
+            return false
+        }
+        return true
+    }
+
+    /// Enter: the ringed row opens as a click on it would. A folder opens or closes and keeps the
+    /// ring; New Tab opens the command bar.
+    private func chooseKeyRing(_ stop: SidebarKeyRing.Stop) {
+        guard case .item(let id) = stop else {
+            endKeyRing(focusPage: false)
+            openCommandBar(.newTab)
+            return
+        }
+        guard let item = store.item(id) else { return endKeyRing(focusPage: true) }
+        if item.isFolder {
+            store.setExpanded(id, !store.isExpanded(id))
+            return
+        }
+        let tab = item.isSplit
+            ? item.split?.focusTabID.flatMap { item.children.contains($0) ? $0 : nil } ?? store.children(of: id).first(where: \.isTab)?.id
+            : id
+        endKeyRing(focusPage: false)
+        if let tab { store.selectTab(tab, window: windowID) }
+        _ = try? dispatcher.tryEnqueue { [weak self] in self?.focusContent() }
+    }
+
+    /// The ring goes; `focusPage` gives the keys back to the page.
+    private func endKeyRing(focusPage: Bool) {
+        guard sidebar.keyRing != nil else { return }
+        sidebar.keyRing = nil
+        showAddress(store.selectedTab(window: windowID)?.tab?.url ?? "")
+        print("Cra: sidebar key ring off")
+        if focusPage { focusContent() }
+    }
+
     private func revealSelectedTab() {
         guard let id = store.selectedTabID(window: windowID) else { return }
         store.revealInSidebar(store.splitContaining(id)?.id ?? id)

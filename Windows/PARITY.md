@@ -25,7 +25,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Area | ✅ | 🟡 | 🔜 | ❌ | ➖ |
 |---|--:|--:|--:|--:|--:|
 | Window, pages and toolbar | 13 | 15 | 0 | 3 | 2 |
-| Sidebar | 13 | 18 | 0 | 6 | 0 |
+| Sidebar | 13 | 19 | 0 | 5 | 0 |
 | Command bar and shortcuts | 4 | 7 | 0 | 0 | 0 |
 | Split view | 3 | 2 | 0 | 3 | 0 |
 | Little Windows, Peek and the Library | 1 | 7 | 0 | 2 | 0 |
@@ -38,7 +38,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Import and onboarding | 0 | 6 | 0 | 0 | 1 |
 | Arc Max (on-device AI) | 0 | 0 | 0 | 1 | 7 |
 | System integration and release | 6 | 7 | 0 | 6 | 9 |
-| **All** | 52 | 86 | 0 | 40 | 21 |
+| **All** | 52 | 87 | 0 | 39 | 21 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -119,7 +119,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Favorites: Rename… opens Arc's Rename Tab… dialog (#1372) | ✅ [#200] | `SidebarRowViews.swift` | `TabRenameDialog` | Upstream cc85c772 (sync #44). Windows renames in place; the dialog's text and rules are CraCore's `TabRenameDialog`. Windows [#200]: Rename… on a favorite's menu, and Rename Tab while a favorite is open, ask on Arc's dialog sheet (`AppDialog`) titled Rename Tab… with the name selected, Rename (Return) and Cancel (Escape); `TabRenameDialog.outcome` decides (the same name keeps the page's title, an emptied field gives it back). Rows still rename in place. |
 | Sidebar address field with no tab: a magnifier and Search..., as in Arc (#1400) | ✅ [#200] | `SidebarView.swift` | `SidebarAddressField` | Upstream 7b09ff47 (sync #44). Windows' sidebar URL field can read `SidebarAddressField`. Windows [#200]: with no tab open the sidebar's URL pill reads `SidebarAddressField`: a magnifier with its middle 17.5 DIPs in and "Search..." in medium from 34 DIPs, dimmed by `SidebarTones.addressPlaceholder`; a page's address starts 12 DIPs in, dim on a dark space (`SidebarTones.address`). Segoe's Search glyph stands in for Arc's drawn magnifier. |
 | Favorites: an unread dot on Gmail, X, WhatsApp and Messenger favorites, fading as Arc's | ✅ [#200] | `SidebarRowViews.swift` | `FavoriteBadge` | Upstream b6416267, dc05936a, 8e60e749 (sync #45). The title-count reading is CraCore's `FavoriteBadge`. Windows [#200]: a favorite tile wears the 5 DIP dot 10.5 DIPs in from its bottom right corner while `FavoriteBadge.badge` finds an unread count in its page's title (a split's when any pane has one), in Arc's colour for the app and tile; it fades in and out over 0.3 s (an opacity transition) from where it was, and a tile drawn with it on just shows it. The favorite's menu has ✓Show Unread Badge, kept per host (`AppSettings.favoriteBadgeOffHosts`). |
-| ⌃Space with the address in the sidebar rings the open tab; ↑/↓ walk the sidebar, Return opens, Esc leaves | ❌ | `MainWindowController+KeyRing.swift` | `SidebarKeyRing` | Upstream ad09688a (sync #45). |
+| ⌃Space with the address in the sidebar rings the open tab; ↑/↓ walk the sidebar, Return opens, Esc leaves | 🟡 [#PRNUM] | `MainWindowController+KeyRing.swift` | `SidebarKeyRing`, `SidebarKeyRingWindows` | Upstream ad09688a (sync #45). Windows [#PRNUM]: Reveal Tab in Sidebar with the address in the sidebar's pill starts the ring: the pill takes the keys and reads "Search...", a solid 2 DIP ring in the space's ink stands on the open tab (or its split or favorite), ↑ ↓ walk the favorites, Pinned's rows, New Tab and Today and go round, Enter opens the row (a folder opens or closes, New Tab opens the bar), Esc gives the page the keys, a click elsewhere ends it, typing opens the command bar with the text, and a Ctrl or Alt shortcut ends it and runs. The Windows keys are CraCore's (`key(virtualKey:)`, `key(character:)`). Left: Reveal Tab has no Windows key by default (Ctrl+Space switches input methods), so it starts from the command bar or a key set in Settings ▸ Shortcuts. |
 
 ## Command bar and shortcuts
 

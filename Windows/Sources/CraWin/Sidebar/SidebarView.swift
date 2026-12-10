@@ -153,6 +153,15 @@ final class SidebarView {
     /// The app each favorite's dot was last for, so one fading out keeps its colour.
     private var lastBadgeApp: [UUID: FavoriteBadge.App] = [:]
     var spaceCells: [(element: FrameworkElement, id: UUID)] = []
+    /// ⌃Space's ring (SidebarKeyRing, #1387): the stop it stands on while the window's address
+    /// pill has the keys, nil while it's off. Setting it draws the sidebar again.
+    var keyRing: SidebarKeyRing.Stop? {
+        didSet { if keyRing != oldValue { build() } }
+    }
+    /// The list's rows as the ring passes them, top to bottom (noteRow and the New Tab row).
+    var keyRingRows: [SidebarKeyRing.Stop?] = []
+    /// The row or tile wearing the ring, brought into view once drawn.
+    private var keyRingElement: FrameworkElement?
     /// The pointer in the XAML's coordinates (DIPs from the island's top left), and the mouse
     /// held for a drag so no page sees it: set by the window.
     var pointer: () -> (x: Double, y: Double)? = { nil }
@@ -263,6 +272,8 @@ final class SidebarView {
         kept = []
         folderRows = [:]
         rowMeta = []
+        keyRingRows = []
+        keyRingElement = nil
         divider = nil
         // A Blank Window's sidebar is "This Window" over its tabs (BlankWindowChrome, #220).
         let chrome = BlankWindowChrome.sidebar(blank: store.isBlank(space: space.id))
@@ -281,6 +292,34 @@ final class SidebarView {
         showCreationPage(space)
         buildSpacesBar(space)
         watchJumpPillRow()
+        if let ringed = keyRingElement {
+            _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue { [ringed] in try? ringed.startBringIntoView() }
+        }
+    }
+
+    /// The ring's stops as the sidebar is drawn now: the favorites, then the list's rows.
+    var keyRingStops: [SidebarKeyRing.Stop] {
+        SidebarKeyRing.stops(favorites: favoriteTiles.map(\.id), rows: keyRingRows)
+    }
+
+    /// ⌃Space's ring round a row or tile in `grid`: one solid 2 DIP line in the space's ink, as Arc
+    /// 1.176 draws it (FocusRingLayer's ink ring on the Mac), never hit.
+    private func addKeyRing(_ stop: SidebarKeyRing.Stop, to grid: Grid, element: FrameworkElement, row: Int? = nil, column: Int? = nil) {
+        guard keyRing == stop else { return }
+        let ring = WinUI.Rectangle()  // not GDI's Rectangle
+        ring.stroke = palette.text
+        ring.strokeThickness = 2
+        ring.radiusX = 6
+        ring.radiusY = 6
+        ring.isHitTestVisible = false
+        grid.children.append(ring)
+        if let row { try? Grid.setRow(ring, Int32(row)) }
+        if let column { try? Grid.setColumn(ring, Int32(column)) }
+        let columns = grid.columnDefinitions.count
+        if row == nil, columns > 1 { try? Grid.setColumnSpan(ring, Int32(columns)) }
+        try? Canvas.setZIndex(ring, 12)
+        kept.append(ring)
+        keyRingElement = element
     }
 
     // MARK: Create a Space
@@ -443,6 +482,7 @@ final class SidebarView {
             try? Grid.setRow(tile, Int32(i / perRow))
             try? Grid.setColumn(tile, Int32(i % perRow))
             addBadge(item, dark: dark, row: i / perRow, column: i % perRow, seen: &badges)
+            addKeyRing(.item(item.id), to: favorites, element: tile, row: i / perRow, column: i % perRow)
             addMusicNotes(item, dark: dark, row: i / perRow, column: i % perRow)
         }
     }
@@ -702,11 +742,12 @@ final class SidebarView {
             // A click opens the split on the pane last focused in it (Arc: focusItemID).
             let panes = store.paneTabIDs(for: item.children.first ?? item.id)
             let focus = item.split?.focusTabID.flatMap { panes.contains($0) ? $0 : nil } ?? panes.first
-            appendRow(icon: .text("⧉"), title: titles, depth: depth, selected: selected, unread: false, closable: nil,
-                      menu: splitMenu(item, open: selected), renames: item.id) { [weak self] in
+            let row = appendRow(icon: .text("⧉"), title: titles, depth: depth, selected: selected, unread: false, closable: nil,
+                                menu: splitMenu(item, open: selected), renames: item.id) { [weak self] in
                 self?.dragPressed(.item(item.id))
                 if let focus { self?.select(focus) }
             }
+            addKeyRing(.item(item.id), to: row, element: row)
         } else if item.isTab {
             let closable = item.id
             let selected = store.isSelected(item.id, window: windowID)
@@ -717,7 +758,7 @@ final class SidebarView {
             // Resting on that favicon shows the pinned page's icon (PinnedIconHover).
             let homeKey = item.tab.flatMap { PinnedIconHover.iconKey(overIcon: true, separating: false, own: $0.iconKey,
                                                                      customIconKey: $0.customIconKey, savedURL: $0.savedURL) }
-            appendRow(icon: .favicon(item.tab?.iconKey), title: item.displayTitle, subtitle: item.tab?.sidebarSubtitle(developerMode: developer),
+            let row = appendRow(icon: .favicon(item.tab?.iconKey), title: item.displayTitle, subtitle: item.tab?.sidebarSubtitle(developerMode: developer),
                       depth: depth, selected: selected, ring: developer && selected, unread: item.isUnread, closable: closable,
                       sound: TabSound.button(muted: item.tab?.muted ?? false, audible: audibleTabIDs.contains(item.id), editing: renaming.itemID == item.id).map { (item.id, $0) },
                       peek: peekBadge?.tabID == item.id ? .favicon(peekBadge?.iconKey) : nil, menu: tabMenu(item), renames: item.id,
@@ -725,6 +766,7 @@ final class SidebarView {
                 self?.dragPressed(.item(item.id))
                 self?.clickTab(item.id, awayFromHome: away)
             }
+            addKeyRing(.item(item.id), to: row, element: row)
         }
     }
 
@@ -762,6 +804,7 @@ final class SidebarView {
             self?.store.setExpanded(id, FolderPeek.clickOpens(expanded: open))
         }
         noteRow(folder, depth: depth, at: list.children.count - 1)
+        addKeyRing(.item(id), to: row, element: row)
         folderRows[id] = row
         if !open {
             row.pointerEntered.addHandler { [weak self] _, _ in self?.folderPreview.entered(id) }
@@ -1213,6 +1256,8 @@ final class SidebarView {
             row.children.append(clear)
             try? Grid.setColumn(clear, 1)
         }
+        keyRingRows.append(.newTab)
+        addKeyRing(.newTab, to: row, element: row)
         list.children.append(row)
     }
 
