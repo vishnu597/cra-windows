@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "quickjs.h"
+#include "CraPluginHostCore.h"
 
 /// A line can carry a session response, which Cra caps at 4 MiB, JSON-escaped.
 #define MAX_LINE (16 * 1024 * 1024)
@@ -136,7 +137,7 @@ static const char warm_up[] =
     "encodeURIComponent('\\u00e9 ?'); parseInt('ff', 16); String.fromCodePoint(0x1F600);"
     "new Function('return 1')();";
 
-int main(void) {
+int cra_plugin_host_main(void) {
     _setmode(_fileno(stdin), _O_BINARY);
     _setmode(_fileno(stdout), _O_BINARY);
     JSRuntime *runtime = JS_NewRuntime();
@@ -161,5 +162,5 @@ int main(void) {
     int ok = JS_ToBool(context, ran);
     JS_FreeValue(context, ran);
     // The process ends here; freeing the runtime first would only cost time.
-    return ok ? 0 : 1;
+    exit(ok ? 0 : 1);
 }

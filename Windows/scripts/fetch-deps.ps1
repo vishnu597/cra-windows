@@ -118,7 +118,7 @@ if ((Get-PEMachine $bootstrap) -ne 0x8664) {
 # vendor/quickjs-cra holds one wrapper .c per QuickJS source and include/quickjs.h, the C
 # target Package.swift builds as CQuickJS.
 $quickjsTag = 'v0.10.1'
-$quickjsCommit = ''  # the tag's commit, pinned once read from the first build's log
+$quickjsCommit = '3c9afc9943323ee9c7dbd123c0cd991448f4b6c2'  # the tag's commit
 $quickjs = Join-Path $vendor 'quickjs'
 if (-not (Test-Path (Join-Path $quickjs '.git'))) {
     git init -q $quickjs

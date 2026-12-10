@@ -90,9 +90,15 @@ let package = Package(
         ),
         // A live folder plugin's one call (the Mac's CraPluginHost): QuickJS runs the plugin, and
         // its only way out is the pipe to Cra, which checks every request.
+        .target(
+            name: "CraPluginHostCore",
+            dependencies: ["CQuickJS"],
+            path: "Sources/CraPluginHostCore",
+            publicHeadersPath: "include"
+        ),
         .executableTarget(
             name: "CraPluginHostWin",
-            dependencies: ["CQuickJS"],
+            dependencies: ["CraPluginHostCore"],
             path: "Sources/CraPluginHostWin"
         ),
         .executableTarget(
