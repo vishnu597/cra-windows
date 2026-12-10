@@ -82,6 +82,8 @@ struct KeyBindingsTests {
         #expect(win["capturePage"]?.primary?.windowsDisplay == "Ctrl+Shift+2")
         #expect(win["newIncognitoWindow"]?.primary?.windowsDisplay == "Ctrl+Shift+N")
         #expect(win["closeWindow"]?.primary?.windowsDisplay == "Ctrl+Shift+W")
+        // Arc's ⌥⌘G, New ChatGPT Message (#828).
+        #expect(win["newChatGPTMessage"]?.primary?.windowsDisplay == "Ctrl+Alt+G")
         #expect(win["clearCookies"]?.shortcuts == [])
         #expect(win["changeProfile"]?.shortcuts == [] && win["changeProfile"]?.inCommandBar == true)
         #expect(win["devTools"]?.shortcuts.map(\.windowsDisplay) == ["Ctrl+Shift+I", "F12"])
