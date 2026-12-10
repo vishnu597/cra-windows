@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(SQLite3)
 import SQLite3
+#endif
 import Testing
 @testable import CraCore
 
@@ -78,6 +80,8 @@ struct ImportedTypedHistoryTests {
 
     /// A places.sqlite as Zen 1.25 (Firefox) keeps it: a page typed into the address bar has typed = 1 and a visit of
     /// type 2 (TRANSITION_TYPED) for each time; its last visit is in microseconds since 1970.
+    // Apple ships SQLite3 as a module; Linux and Windows CI have no such module for the tests.
+    #if canImport(SQLite3)
     private func firefoxRows(_ sql: String) -> [ImportedTypedHistory.Row] {
         var db: OpaquePointer?
         sqlite3_open(":memory:", &db)
@@ -132,6 +136,8 @@ struct ImportedTypedHistoryTests {
             .compactMap { e in e.typedCount.flatMap { TypedCompletion.Page(url: e.url, typedCount: $0) } }
         #expect(TypedCompletion.lead(for: "youtube", pages: pages)?.completion == "youtube.com", "⌘T completes the site's name as Zen did")
     }
+
+    #endif
 
     @Test(.bug("https://github.com/VictorKildahl/cra/issues/809"))
     func chromiumTimeIsMicrosecondsSince1601() {
