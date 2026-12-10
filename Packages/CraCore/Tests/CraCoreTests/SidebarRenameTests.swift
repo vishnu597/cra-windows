@@ -65,3 +65,14 @@ struct WindowsSidebarCommandsTests {
         }
     }
 }
+
+/// Join Meeting on Windows: the command bar's "Join next video conference", with no key (Ctrl+J is
+/// Downloads there).
+struct WindowsJoinMeetingTests {
+    @Test func itIsInTheCommandBarWithoutAKey() {
+        let join = KeyBindingDefaults.windows.first { $0.id == "joinNextMeeting" }
+        #expect(join?.shortcuts == [])
+        #expect(join?.inCommandBar == true)
+        #expect(join?.triggers.contains("join next video conference") == true)
+    }
+}

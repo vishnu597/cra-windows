@@ -580,7 +580,8 @@ enum SettingsPanes {
     /// Dia's two-column form (TabsPane on the Mac): a label per group, checkboxes beside it.
     /// `keepActiveSites` opens the Always Keep Sites Active sheet from its button. Little Window,
     /// Peek and Air Traffic Control moved to Links.
-    static func tabs(store: SidebarStore, palette: SettingsPalette, keepActiveSites: @escaping @MainActor (Button) -> Void) -> SettingsPaneContent {
+    static func tabs(store: SidebarStore, palette: SettingsPalette, keepActiveSites: @escaping @MainActor (Button) -> Void,
+                     keptLightSites: @escaping @MainActor (Button) -> Void = { _ in }) -> SettingsPaneContent {
         var syncs: [() -> Void] = []
         func checkbox(_ title: String, get: @escaping @MainActor () -> Bool, set: @escaping @MainActor (Bool) -> Void) -> CheckBox {
             let box = CheckBox()
@@ -609,6 +610,15 @@ enum SettingsPanes {
             checkbox("Show the New Tab button above tabs", \.newTabButtonAtTop),
             // The Mac's switch: the open favorite's rim in its logo's colours, not a plain one.
             checkbox("Colorful favorite outline", \.favoriteLogoOutline),
+            // Not in Arc (Dia has it): a card beside a resting tab (TabHoverCard).
+            checkbox("Tab card on hover", \.tabHoverCard),
+            note("Rest the pointer on a tab, and a card beside the sidebar shows its full name with buttons to pin it, add it to Favorites and open it in Split View, as in Dia.", palette: palette),
+            // Discussion #915, not in Arc: emoji and Replace Folder in a folder's Change Icon… (FolderIconLook).
+            // GitHub #971, not in Arc (Dia has it): open folders on cards (SidebarFolderCards).
+            checkbox("Open folders on cards", \.folderCards),
+            note("An open folder and its tabs sit on a rounded card, as in Dia, so you can see where the folder ends. A folder open inside it gets a card of its own. A Tidy Tabs group sits on a card too, and opens and closes as a folder does. A folder’s or group’s name has a chevron after it, and a closed one is a plain row.", palette: palette),
+            checkbox("More folder icons", \.moreFolderIcons),
+            note("A folder’s Change Icon… offers emoji too, and its icon can take the folder’s place instead of sitting inside it.", palette: palette),
             // GitHub #601, not in Arc: Arc's Restore Last Closed Tab switches to the space of the
             // tab closed last.
             checkbox("Reopen tabs from this Space only", \.reopenClosedTabCurrentSpaceOnly),
@@ -629,6 +639,35 @@ enum SettingsPanes {
             // Not in Arc (Zen's compact mode): the toolbar floats over the page's top until wanted.
             checkbox("Hide the toolbar until the pointer reaches the top of the page", \.autoHideToolbar),
             note("Off keeps the address at the top of the sidebar, as in Arc. Toggle Toolbar in the command bar switches it too.", palette: palette),
+        ])
+        // Discussion #751, not in Arc: Chromium darkens pages with no dark look of their own (DarkWebsites).
+        // #1452, asked on Discord: sites Dark websites leaves light, also the Site Control Center's Dark Website.
+        let lightRow = StackPanel()
+        lightRow.orientation = .horizontal
+        lightRow.spacing = 8
+        lightRow.margin = Thickness(left: 0, top: 6, right: 0, bottom: 2)
+        let lightButton = Button()
+        lightButton.content = UI.text("Sites Kept Light…", trimmed: false)
+        lightButton.isEnabled = store.settings.darkenWebsites
+        lightButton.click.addHandler { [weak lightButton] _, _ in
+            if let lightButton { keptLightSites(lightButton) }
+        }
+        lightRow.children.append(lightButton)
+        func lightSummary() -> String {
+            switch store.settings.lightWebsiteList.count {
+            case 0: return "No sites"
+            case 1: return "1 site"
+            case let n: return "\(n) sites"
+            }
+        }
+        let lightCount = UI.text(lightSummary(), size: 11, color: palette.secondaryText)
+        lightCount.verticalAlignment = .center
+        lightRow.children.append(lightCount)
+        form.group("Pages:", [
+            checkbox("Dark websites", \.darkenWebsites),
+            note("While websites are dark, those with only a light look are shown dark too. Sites with a dark mode of their own keep it.", palette: palette),
+            lightRow,
+            note("While Dark websites is on, pages on these sites keep their light look.", palette: palette),
         ])
         // GitHub #464, not in Arc: the window's layout in a mirror (SidebarSide), as on the Mac.
         form.group("Sidebar:", [
@@ -719,9 +758,11 @@ enum SettingsPanes {
         let keptCount = UI.text(keptSummary(), size: 11, color: palette.secondaryText)
         keptCount.verticalAlignment = .center
         keepRow.children.append(keptCount)
-        syncs.append { [sitesButton] in
+        syncs.append { [sitesButton, lightButton] in
             _ = sitesButton
             keptCount.text = keptSummary()
+            lightButton.isEnabled = store.settings.darkenWebsites
+            lightCount.text = lightSummary()
         }
         form.group("Memory:", [memory, sleepNote, keepRow])
         return SettingsPaneContent(element: form.grid) { for sync in syncs { sync() } }
@@ -787,7 +828,9 @@ enum SettingsPanes {
         ])
         // The Mac's Previews… sheet; only the previews Windows has so far.
         form.group("Show Previews:", [
-            blurb("Save a click! Hover your mouse over a Folder to quickly preview the tabs in it."),
+            blurb("Save a click! Hover your mouse over a Folder, Pinned, or Favorited tab to quickly preview what you need from that site!"),
+            checkbox("Google Mail", \.favoritePreviews),
+            checkbox("Google Calendar", \.calendarHoverPreview),
             checkbox("Folders", \.folderPreviews),
         ])
 

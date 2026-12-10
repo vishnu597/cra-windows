@@ -27,7 +27,11 @@ enum WinGlyph {
         case "square.and.arrow.up": return "\u{E72D}"
         case "link": return "\u{E71B}"
         case "pin.fill": return "\u{E841}"  // PinnedFill
+        case "pin": return "\u{E718}"  // Pin
+        case "pin.slash": return "\u{E77A}"  // Unpin
+        case "star": return "\u{E734}"  // FavoriteStar
         case "camera": return "\u{E722}"
+        case "photo": return "\u{E91B}"
         case "text.viewfinder": return "\u{E9A6}"
         case "lock.fill": return "\u{E72E}"
         case "lock.open.fill": return "\u{E785}"
@@ -83,6 +87,7 @@ enum WinGlyph {
         case "apple.terminal.fill": return "\u{E756}"  // CommandPrompt
         case "wrench.and.screwdriver.fill": return "\u{E90F}"  // Repair
         case "moon.fill": return "\u{E708}"  // QuietHours
+        case "doc.plaintext": return "\u{E736}"  // ReadingMode
         case "sun.max.fill": return "\u{E706}"  // Brightness
         case "globe.americas.fill": return "\u{E774}"  // Globe
         case "cloud.fill", "cloud": return "\u{E753}"  // Cloud

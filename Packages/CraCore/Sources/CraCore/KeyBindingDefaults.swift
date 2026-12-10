@@ -328,6 +328,7 @@ public enum KeyBindingDefaults {
             "capturePage": [KeyChord("2", ctrlShift)],
             // The Mac has no key for it either.
             "captureFullPage": [],
+            "capturePortrait": [],
             "copyURL": [KeyChord("c", ctrlShift)],
             "copyURLMarkdown": [KeyChord("c", [.control, .option, .shift] as KeyChord.Modifiers)],
             // The Mac's ⌃⇧⌘C has no Windows counterpart left (Ctrl+Alt+Shift+C is Markdown).
@@ -358,6 +359,9 @@ public enum KeyBindingDefaults {
             // Arc's sidebar commands, from the command bar. Reveal Tab in Sidebar has no key: the
             // Mac's ⌃Space would be Ctrl+Space, which switches input methods on Windows.
             "collapsePinned": [], "revealTab": [], "collapseAllFolders": [], "expandAllFolders": [],
+            // Join Meeting, from the command bar: the Mac's ⌃⌘J has no Windows counterpart (Ctrl+J
+            // is Downloads), so it waits for a key as Arc for Windows gives none.
+            "joinNextMeeting": [],
             "nextSpace": [KeyChord(KeyChord.right, ctrlAlt)],
             "previousSpace": [KeyChord(KeyChord.left, ctrlAlt)],
             "stayOnTop": [],
@@ -428,6 +432,8 @@ public enum KeyBindingDefaults {
             // Arc for Windows' Little Arc key. Where AltGr+N types a letter (Polish ń), Cra lets it
             // type (WinKeyboard.typesCharacter) and doesn't take it from other apps.
             "newLittleWindow": [KeyChord("n", ctrlAlt)],
+            // The Mac's ⌥⌘R (#1202): the page's article alone over the page, or the page again.
+            "readerMode": [KeyChord("r", ctrlAlt)],
             "promoteLittleWindow": [KeyChord("o", ctrl)],
             "closeLittleWindows": [],
             // The Library: Ctrl+Shift+L as on the Mac; history and downloads take Chrome's keys.

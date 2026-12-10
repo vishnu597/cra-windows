@@ -2912,6 +2912,11 @@
 #1289  Packages/CraCore/Tests/CraCoreTests/FullScreenEntryTests.swift::anEntryAppKitNeverAnswersStopsHoldingLaterAsks  bed2c5446f93
 #1289  Tests/Scenarios/new-window-fullscreen-entry-fails.scenario  534cf74eb2e4
 #1292  Tests/Scenarios/favorites-shared-one-page.scenario  82ade8e543e4
+#1293  Packages/CraCore/Tests/CraCoreTests/ThemeGrainTests.swift::eachTextureHasItsStrengthAndNoGrainDrawsNothing  1c99d6e10b71
+#1293  Packages/CraCore/Tests/CraCoreTests/ThemeGrainTests.swift::theDialsCentreShowsAndChangesTheTexture  705ade17359d
+#1293  Packages/CraCore/Tests/CraCoreTests/ThemeGrainTests.swift::theLayerMatchesTheMacsBlend  bdff39ad7c7e
+#1293  Packages/CraCore/Tests/CraCoreTests/ThemeGrainTests.swift::theLayerRepeatsEvery96DIPsAndIsPremultiplied  8f42a68fad35
+#1293  Packages/CraCore/Tests/CraCoreTests/ThemeGrainTests.swift::theTilesAreSeededDistinctAndFull  aa91d5e64853
 #1293  Packages/CraCore/Tests/CraCoreTests/ThemeOverlayTests.swift::anArcImportKeepsItsTexture  d4daef01f582
 #1293  Packages/CraCore/Tests/CraCoreTests/ThemeOverlayTests.swift::grainIsWhatAThemeWithoutOneHasAndIsntWritten  dfc488efa6a3
 #1293  Packages/CraCore/Tests/CraCoreTests/ThemeOverlayTests.swift::theDialsCentreGoesThroughArcsThreeTextures  713b1c842d55
@@ -2933,6 +2938,7 @@
 #1298  Tests/Scenarios/start-on-new-tab.scenario  96551e027544
 #1302  Tests/Scenarios/command-bar-scope-bounce.scenario  d2eaf32d5120
 #1304  Packages/CraCore/Tests/CraCoreTests/SidebarBackdropTests.swift::floatingSidebarTakesTheDockedGroundOnMacOSDark  9a4a097ec66b
+#1304  Packages/CraCore/Tests/CraCoreTests/SidebarMaterialFillTests.swift::theFloatingSidebarLiesOnTheDockedGround  3ea9c2e8f15d
 #1304  Packages/CraCore/Tests/CraCoreTests/SpaceStyleControlsTests.swift::noGrainLeavesTheDialEmptyAsArcs  fac7eb5f9c76
 #1304  Tests/FloatingSidebarTests.swift::groundFollowsTheWindow  2d0d2ed5fa48
 #1304  Tests/Scenarios/floating-sidebar-dark-ground.scenario  f7194108e9c1
@@ -2988,6 +2994,8 @@
 #1330  Packages/CraCore/Tests/CraCoreTests/ArcThemePadTests.swift::editorFindsTheDotsInArcsFile  658e66500e95
 #1330  Packages/CraCore/Tests/CraCoreTests/ArcThemePadTests.swift::setOnTheWheelRebuildsFromAnyDot  a58a9c5831a3
 #1330  Packages/CraCore/Tests/CraCoreTests/ArcThemePadTests.swift::solidAndWheellessThemes  3f5c2f2d958d
+#1330  Packages/CraCore/Tests/CraCoreTests/WindowsArcThemePadTests.swift::anImportedSpaceOpensOnArcsDots  40ebbe0df231
+#1330  Packages/CraCore/Tests/CraCoreTests/WindowsArcThemePadTests.swift::otherThemesAndAMissingArcKeepTheirOwnPad  0dc24a6e774e
 #1330  Tests/Scenarios/theme-editor-arc-import-pad.scenario  c6a70ae32e44
 #1331  Packages/CraCore/Tests/CraCoreTests/SidebarHoverTests.swift::aFloatingSidebarShowsItsControlsWithoutASecondHover  4327069b7661
 #1331  Tests/Scenarios/floating-sidebar-hover-controls.scenario  e8125ed5b698
@@ -3173,6 +3181,9 @@
 #1400  Packages/CraCore/Tests/CraCoreTests/SidebarAddressFieldTests.swift::thePlaceholderIsMediumAndAnAddressRegular  8dbf1a4393a3
 #1400  Packages/CraCore/Tests/CraCoreTests/ToolbarCompositionTests.swift::theEmptyBarsPlaceholderIsMedium  8ef41856c538
 #1400  Tests/Scenarios/sidebar-empty-search-field.scenario  912296a6d862
+#1401  Packages/CraCore/Tests/CraCoreTests/OpaqueThemeInactiveSurfaceTests.swift::anOpaqueThemeShiftsOnlyWhileTheWindowIsInactive  14fd31dee736
+#1401  Packages/CraCore/Tests/CraCoreTests/OpaqueThemeInactiveSurfaceTests.swift::theColoursMoveAlikeAndStayInRange  1507f8369b3b
+#1401  Packages/CraCore/Tests/CraCoreTests/OpaqueThemeInactiveSurfaceTests.swift::themesOverTheMaterialFollowTheMaterialInstead  6d1808760a88
 #1401  Packages/CraCore/Tests/CraCoreTests/OpaqueThemeInactiveTests.swift::anActiveWindowOrASeeThroughThemeKeepsItsColours  a47d39af383b
 #1401  Packages/CraCore/Tests/CraCoreTests/OpaqueThemeInactiveTests.swift::anInactiveDarkWindowGoesDarker  9a9d320dd018
 #1401  Packages/CraCore/Tests/CraCoreTests/OpaqueThemeInactiveTests.swift::anInactiveLightWindowLiftsEveryChannelAlike  0d34437f2368

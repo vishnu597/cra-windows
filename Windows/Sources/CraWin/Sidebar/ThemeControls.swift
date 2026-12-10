@@ -144,12 +144,17 @@ final class ThemeGrainDial {
     private let knob = Border()
     private let knobTurn = CompositeTransform()
     private var held = false
+    /// A press that began on the centre: a click there goes on to the next texture (#1293).
+    private var pressedCentre = false
     private var light = false
     private(set) var value: Double
+    /// The grain's texture the centre shows (Arc's overlay, ThemeOverlay).
+    private(set) var texture: ThemeOverlay
     private let onChange: @MainActor () -> Void
 
-    init(value: Double, onChange: @escaping @MainActor () -> Void) {
+    init(value: Double, texture: ThemeOverlay = .grain, onChange: @escaping @MainActor () -> Void) {
         self.value = min(max(value, 0), 1)
+        self.texture = texture
         self.onChange = onChange
         root.width = Self.side
         root.height = Self.side
@@ -177,7 +182,7 @@ final class ThemeGrainDial {
         disc.fill = UI.brush(0, 0, 0, alpha: 31)
         ring.strokeThickness = 1
         grain.stretch = .fill
-        grain.source = Self.grainDisc(scale: 2)?.bitmap()
+        drawDisc()
         let k = SpaceStyleControls.dialKnobSize
         knob.width = k.width
         knob.height = k.height
@@ -195,6 +200,11 @@ final class ThemeGrainDial {
             let dx = Double(point.position.x) - c, dy = Double(point.position.y) - c
             guard dx * dx + dy * dy <= c * c, (try? self.root.capturePointer(args.pointer)) == true else { return }
             args.handled = true
+            // A press on the centre is a click on it, not a turn (the Mac's GrainDial).
+            if ThemeGrain.onDialCentre(dx: dx, dy: dy) {
+                self.pressedCentre = true
+                return
+            }
             self.held = true
             self.turn(dx: dx, dy: dy)
         }
@@ -204,10 +214,21 @@ final class ThemeGrainDial {
             self.turn(dx: Double(point.position.x) - c, dy: Double(point.position.y) - c)
         }
         root.pointerReleased.addHandler { [weak self] _, args in
+            guard let self else { return }
             args?.handled = true
-            self?.held = false
+            self.held = false
+            guard self.pressedCentre else { return }
+            self.pressedCentre = false
+            guard let args, let point = try? args.getCurrentPoint(self.root),
+                  ThemeGrain.onDialCentre(dx: Double(point.position.x) - c, dy: Double(point.position.y) - c) else { return }
+            self.texture = self.texture.next
+            self.drawDisc()
+            self.onChange()
         }
-        root.pointerCaptureLost.addHandler { [weak self] _, _ in self?.held = false }
+        root.pointerCaptureLost.addHandler { [weak self] _, _ in
+            self?.held = false
+            self?.pressedCentre = false
+        }
         layout()
     }
 
@@ -238,31 +259,9 @@ final class ThemeGrainDial {
         knobTurn.rotation = k.degrees
     }
 
-    /// The dial's face: a grey grain, one random value a point as the Mac's texture, in the disc's
-    /// round (antialiased), drawn once.
-    private static func grainDisc(scale: Int) -> Pixels? {
-        let points = Int(SpaceStyleControls.dialDisc.rounded(.up)), side = points * scale
-        var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
-        var values = [UInt8](repeating: 0, count: points * points)
-        for i in values.indices {
-            seed = seed &* 6364136223846793005 &+ 1442695040888963407
-            values[i] = UInt8(truncatingIfNeeded: seed >> 56)
-        }
-        let r = Double(side) / 2
-        var bgra = [UInt8](repeating: 0, count: side * side * 4)
-        for y in 0..<side {
-            for x in 0..<side {
-                let dx = Double(x) + 0.5 - r, dy = Double(y) + 0.5 - r
-                let cover = min(max(r - (dx * dx + dy * dy).squareRoot() + 0.5, 0), 1)
-                guard cover > 0 else { continue }
-                let g = Double(values[(y / scale) * points + x / scale]) * cover
-                let i = (y * side + x) * 4
-                bgra[i] = UInt8(g.rounded())
-                bgra[i + 1] = UInt8(g.rounded())
-                bgra[i + 2] = UInt8(g.rounded())
-                bgra[i + 3] = UInt8((cover * 255).rounded())
-            }
-        }
-        return Pixels(width: side, height: side, bgra: bgra)
+    /// The dial's face: the theme's texture in the disc's round (ThemeGrain.disc, the Mac's NoiseDisc), at 2 pixels a DIP.
+    private func drawDisc() {
+        let side = Int((SpaceStyleControls.dialDisc * 2).rounded(.up))
+        grain.source = Pixels(width: side, height: side, bgra: ThemeGrain.disc(texture, side: side, scale: 2)).bitmap()
     }
 }

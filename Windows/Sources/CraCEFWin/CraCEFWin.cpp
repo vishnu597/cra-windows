@@ -48,6 +48,7 @@
 #include "include/cef_parser.h"
 #include "include/cef_request_context.h"
 #include "include/cef_task.h"
+#include "include/cef_urlrequest.h"
 #include "include/cef_v8.h"
 #include "include/cef_values.h"
 #include "include/cef_version.h"
@@ -171,6 +172,23 @@ void ApplyWebsiteAppearance(CefRefPtr<CefRequestContext> context) {
     if (context->GetChromeColorSchemeMode() != mode) context->SetChromeColorScheme(mode, 0);
 }
 
+/// Settings ▸ Tabs ▸ Dark websites (DarkWebsites.pref), on every profile. Chromium repaints open
+/// pages when it changes. The Mac's DarkWebsitesSetting.
+bool g_forceDark = false;
+
+void ApplyForceDark(CefRefPtr<CefRequestContext> context) {
+    if (!context) return;
+    CefRefPtr<CefValue> current = context->GetPreference("webkit.webprefs.force_dark_mode_enabled");
+    if (current && current->GetType() == VTYPE_BOOL && current->GetBool() == g_forceDark) return;
+    if (!current && !g_forceDark) return;
+    CefRefPtr<CefValue> value = CefValue::Create();
+    value->SetBool(g_forceDark);
+    CefString error;
+    if (!context->SetPreference("webkit.webprefs.force_dark_mode_enabled", value, error)) {
+        fprintf(stderr, "CraCEFWin: webkit.webprefs.force_dark_mode_enabled: %s\n", error.ToString().c_str());
+    }
+}
+
 /// A page's second download (and its third…) goes ahead. Chrome holds downloads after the first
 /// one from a page until the user answers "download multiple files?", but a Cra page has no
 /// Chrome permission manager to ask with, so Chromium's DownloadRequestLimiter cancelled every
@@ -189,6 +207,7 @@ void ApplyProfilePreferences(CefRefPtr<CefRequestContext> context) {
     AllowMultipleDownloads(context);
     ApplyHttpsOnly(context);
     ApplyWebsiteAppearance(context);
+    ApplyForceDark(context);
 }
 
 /// Set once Cra starts quitting: no more extension calls into Swift.
@@ -2154,6 +2173,18 @@ extern "C" void cra_cef_set_website_appearance(int mode) {
     if (g_incognitoContext && g_incognitoReady) ApplyWebsiteAppearance(g_incognitoContext);
 }
 
+extern "C" void cra_cef_set_force_dark(int enabled) {
+    if ((enabled != 0) == g_forceDark) return;
+    g_forceDark = enabled != 0;
+    // Profiles that load later get it from ApplyProfilePreferences.
+    if (!g_contextInitialized || g_quitting) return;
+    ApplyForceDark(CefRequestContext::GetGlobalContext());
+    for (auto &[path, context] : g_profileContexts) {
+        if (g_readyProfiles.count(path)) ApplyForceDark(context);
+    }
+    if (g_incognitoContext && g_incognitoReady) ApplyForceDark(g_incognitoContext);
+}
+
 extern "C" void cra_cef_load_blocked_domains(const char *path) {
     if (!path || !*path) return;
     std::wstring file = Wide(path);
@@ -2591,4 +2622,56 @@ extern "C" void cra_shell_show_in_folder(const char *path) {
     if (!item) return;
     SHOpenFolderAndSelectItems(item, 0, nullptr, 0);
     ILFree(item);
+}
+
+namespace {
+
+/// One cra_fetch_url: the body as it comes, then `done` once with the status (0 when the request
+/// failed before an answer).
+class CraFetch : public CefURLRequestClient {
+public:
+    CraFetch(void *context, CraFetchResult done) : context_(context), done_(done) {}
+    void OnRequestComplete(CefRefPtr<CefURLRequest> request) override;
+    void OnUploadProgress(CefRefPtr<CefURLRequest>, int64_t, int64_t) override {}
+    void OnDownloadProgress(CefRefPtr<CefURLRequest>, int64_t, int64_t) override {}
+    void OnDownloadData(CefRefPtr<CefURLRequest>, const void *data, size_t length) override {
+        body_.append(static_cast<const char *>(data), length);
+    }
+    bool GetAuthCredentials(bool, const CefString &, int, const CefString &, const CefString &,
+                            CefRefPtr<CefAuthCallback>) override { return false; }
+private:
+    void *context_;
+    CraFetchResult done_;
+    std::string body_;
+    IMPLEMENT_REFCOUNTING(CraFetch);
+};
+
+/// Requests in flight, kept until they answer.
+std::vector<CefRefPtr<CefURLRequest>> g_fetches;
+
+void CraFetch::OnRequestComplete(CefRefPtr<CefURLRequest> request) {
+    CefRefPtr<CefResponse> response = request->GetResponse();
+    int status = request->GetRequestStatus() == UR_SUCCESS && response ? response->GetStatus() : 0;
+    CraFetchResult done = done_;
+    done_ = nullptr;
+    if (done) done(context_, status, body_.data(), body_.size());
+    std::erase_if(g_fetches, [&](const CefRefPtr<CefURLRequest> &r) { return r.get() == request.get(); });
+}
+
+}  // namespace
+
+extern "C" void cra_fetch_url(const char *url, const char *profile_path, void *context, CraFetchResult done) {
+    CefRefPtr<CefRequest> request = CefRequest::Create();
+    request->SetURL(url ? url : "");
+    request->SetMethod("GET");
+    // The profile's own cookies go with it, as a page's request in that profile would send them.
+    request->SetFlags(UR_FLAG_ALLOW_STORED_CREDENTIALS | UR_FLAG_SKIP_CACHE);
+    std::wstring path = profile_path && *profile_path ? CachePath(profile_path) : std::wstring();
+    CefRefPtr<CraFetch> client = new CraFetch(context, done);
+    CefRefPtr<CefURLRequest> started = CefURLRequest::Create(request, client.get(), ProfileContext(path));
+    if (!started) {
+        if (done) done(context, 0, nullptr, 0);
+        return;
+    }
+    g_fetches.push_back(started);
 }

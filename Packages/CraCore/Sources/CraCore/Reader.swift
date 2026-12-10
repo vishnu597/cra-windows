@@ -168,6 +168,31 @@ public struct ReaderArticle: Equatable, Sendable {
     }
 }
 
+/// Reader through DevTools (Windows): what the window sends `Runtime.evaluate` and reads back, as the Mac's
+/// BrowserManager+Reader does in its own code.
+extension ReaderArticle {
+    /// Web pages only: no Cra page, no chrome:// or extension page.
+    public static func readable(url: String) -> Bool {
+        guard let scheme = URL(string: url)?.scheme?.lowercased() else { return false }
+        return ["http", "https", "file"].contains(scheme)
+    }
+
+    /// `Runtime.evaluate`'s params for `expression`, its value returned as is.
+    public static func evaluateParams(_ expression: String) -> String {
+        let params: [String: Any] = ["expression": expression, "returnByValue": true]
+        let data = (try? JSONSerialization.data(withJSONObject: params, options: [.sortedKeys])) ?? Data("{}".utf8)
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// The article from DevTools' answer to `jsonScript`: nil for an exception, no value or no article.
+    public init?(devToolsReply json: String?) {
+        guard let data = json?.data(using: .utf8),
+              let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any], reply["exceptionDetails"] == nil,
+              let value = (reply["result"] as? [String: Any])?["value"] as? String else { return nil }
+        self.init(json: value)
+    }
+}
+
 /// Reader's look (#1202), one set for the whole app (Victor's call; Compass keeps one per profile): the
 /// font, its size, how wide the column is and the colours. Changed from the reader's Aa button, saved
 /// in settings.json as four values of their own (AppSettings.reader).
