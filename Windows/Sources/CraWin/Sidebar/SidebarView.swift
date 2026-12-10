@@ -41,6 +41,10 @@ protocol SidebarActions: AnyObject {
     func open(_ url: String, inTab id: UUID)
     /// A Calendar card's Join: the call opens in a new tab.
     func openInNewTab(_ url: String)
+    /// A group's New Tab in Group (Open folders on cards): the command bar, its tab at the group's end.
+    func newTabInGroup(_ id: UUID)
+    /// The window's toast at the bottom of the page (Copied item links).
+    func showToast(_ text: String, action: ToastView.Action?)
     /// Ctrl-click on a pinned tab's favicon away from its page: the page moves to a new Today
     /// tab and the pinned tab goes home (Separate From Pinned Tab).
     func separatePinnedTab(_ id: UUID)
@@ -840,25 +844,8 @@ final class SidebarView {
                 cardEnd = (outer.host, outer.host.children.count)
             }
         }
-        let menu = MenuFlyout()
-        menu.items.append(UI.menuItem(open ? "Collapse" : "Expand") { [weak self] in self?.store.setExpanded(id, !open) })
-        if !folder.isLiveFolder {
-            menu.items.append(UI.menuItem("Change Icon…") { [weak self] in self?.showFolderIconPicker(id) })
-            menu.items.append(UI.menuItem("Rename…") { [weak self] in self?.beginRename(item: id) })
-            menu.items.append(UI.menuItem("New Folder Inside") { [weak self] in
-                guard let self else { return }
-                // Arc names a new folder at once, first inside the folder, which opens.
-                let inner = self.store.createFolder(named: "New Folder", in: id, index: 0)
-                self.store.setExpanded(id, true)
-                self.beginRename(item: inner.id)
-            })
-            menu.items.append(folderIconColorMenu(folder))
-        }
-        // Arc's Move to ▸ (upstream #662): the folder goes to the end of that space's Pinned with
-        // all it holds.
-        if let move = moveToMenu(id) { menu.items.append(move) }
-        menu.items.append(MenuFlyoutSeparator())
-        menu.items.append(UI.menuItem("Delete Folder (archives tabs)") { [weak self] in self?.store.deleteFolder(id) })
+        // On cards a group's menu is Dia's (a live folder's keeps Arc's, under Color ▸).
+        let menu = cards && !folder.isLiveFolder ? cardsGroupMenu(folder, group: group) : arcFolderMenu(folder, open: open, cards: cards)
         let peeked = open ? [] : store.peekedTabs(in: id)
         let tones = color.tones(dark: palette.isDark)
         let row = appendRow(icon: .folder(open: open, look: FolderIconLook.drawn(folder, enabled: store.settings.moreFolderIcons),
@@ -918,6 +905,130 @@ final class SidebarView {
         rowsHost = inner
         rowDepthBase = depth
         cardLevel += 1
+    }
+
+    /// Arc's folder menu (the Mac's SidebarMenus.folder); on cards a live folder's, under Color ▸.
+    private func arcFolderMenu(_ folder: SidebarItem, open: Bool, cards: Bool) -> MenuFlyout {
+        let id = folder.id
+        let menu = MenuFlyout()
+        if cards { appendColorMenu(to: menu, folder) }
+        menu.items.append(UI.menuItem(open ? "Collapse" : "Expand") { [weak self] in self?.store.setExpanded(id, !open) })
+        if !folder.isLiveFolder {
+            menu.items.append(UI.menuItem("Change Icon…") { [weak self] in self?.showFolderIconPicker(id) })
+            menu.items.append(UI.menuItem("Rename…") { [weak self] in self?.beginRename(item: id) })
+            menu.items.append(UI.menuItem("New Folder Inside") { [weak self] in
+                guard let self else { return }
+                // Arc names a new folder at once, first inside the folder, which opens.
+                let inner = self.store.createFolder(named: "New Folder", in: id, index: 0)
+                self.store.setExpanded(id, true)
+                self.beginRename(item: inner.id)
+            })
+            menu.items.append(folderIconColorMenu(folder))
+        }
+        // Arc's Move to ▸ (upstream #662): the folder goes to the end of that space's Pinned with
+        // all it holds.
+        if let move = moveToMenu(id) { menu.items.append(move) }
+        menu.items.append(MenuFlyoutSeparator())
+        menu.items.append(UI.menuItem("Delete Folder (archives tabs)") { [weak self] in self?.store.deleteFolder(id) })
+        return menu
+    }
+
+    /// A group's menu on Open folders on cards (the Mac's SidebarMenus.cardsGroup): Dia's rows in
+    /// Dia's order (TabGroupEdits.menu), a separator between sections, opening with Color ▸.
+    private func cardsGroupMenu(_ item: SidebarItem, group: TabGroupCards.Group) -> MenuFlyout {
+        let menu = MenuFlyout()
+        let id = item.id, pinned = store.isPinned(id)
+        for (i, section) in TabGroupEdits.menu(group).enumerated() {
+            if i > 0 { menu.items.append(MenuFlyoutSeparator()) }
+            for row in section {
+                switch row {
+                case .color: appendColorMenu(to: menu, item, separator: false)
+                case .rename: menu.items.append(UI.menuItem("Rename…") { [weak self] in self?.beginRename(item: id) })
+                case .changeIcon: menu.items.append(UI.menuItem("Change Icon…") { [weak self] in self?.showFolderIconPicker(id) })
+                case .pin:
+                    // A Blank Window has no Pinned to go to, and a live folder in a group never moves into Today.
+                    let entry = UI.menuItem(pinned ? "Unpin" : "Pin") { [weak self] in
+                        guard let self else { return }
+                        if pinned { self.store.unpinGroup(id) } else { _ = self.store.pinGroup(id) }
+                    }
+                    entry.isEnabled = pinned ? TabGroupEdits.canUnpin(id, item: { [store] in store.item($0) })
+                        : !store.isBlank(space: store.spaceID(ofItem: id))
+                    menu.items.append(entry)
+                case .newTabInGroup:
+                    menu.items.append(UI.menuItem("New Tab in Group") { [weak self] in self?.actions?.newTabInGroup(id) })
+                case .newGroup:
+                    let entry = UI.menuItem("New Group") { [weak self] in
+                        guard let self, let made = self.store.newGroup(inside: id) else { return }
+                        self.beginRename(item: made)
+                    }
+                    entry.isEnabled = store.newGroupPlace(inside: id) != nil
+                    menu.items.append(entry)
+                case .separateTabs: menu.items.append(UI.menuItem("Separate Tabs") { [weak self] in self?.store.separateTabs(id) })
+                case .duplicate:
+                    menu.items.append(UI.menuItem("Duplicate") { [weak self] in
+                        guard let self else { return }
+                        _ = self.store.duplicateGroup(id, window: self.windowID)
+                    })
+                case .copyAllLinks:
+                    let urls = store.tabs(under: id).compactMap { $0.tab?.url }
+                    let entry = UI.menuItem("Copy All Links") { [weak self] in
+                        _ = WinShell.copy(CleanURL.links(urls))
+                        self?.actions?.showToast("Copied item links", action: nil)
+                    }
+                    entry.isEnabled = !urls.isEmpty
+                    menu.items.append(entry)
+                case .shareGroup:
+                    break  // Share Folder… waits for Windows (FolderShareLink).
+                case .moveTo: if let move = moveToMenu(id) { menu.items.append(move) }
+                case .remove:
+                    menu.items.append(UI.menuItem(TabGroupEdits.removeRow(belowLine: !pinned, cards: true)) { [weak self] in
+                        self?.store.deleteFolder(id, closing: TabGroupEdits.closesWhole(belowLine: !pinned, cards: true))
+                    })
+                }
+            }
+        }
+        return menu
+    }
+
+    /// Dia's color swatches as Color ▸ (a menu flyout holds no row of swatches): Dia's 8, the
+    /// drawn one ticked, a second pick of the group's own color removing it (GroupColor.clicked),
+    /// then Other Color… (Windows' colour dialog) for a color of the person's own.
+    private func appendColorMenu(to menu: MenuFlyout, _ item: SidebarItem, separator: Bool = true) {
+        let id = item.id, own = item.groupColor
+        let drawn = GroupColor.drawn(id, cards: true, item: { [store] in store.item($0) })
+        let sub = MenuFlyoutSubItem()
+        sub.text = "Color"
+        for color in GroupColor.dias {
+            let entry = ToggleMenuFlyoutItem()
+            entry.text = color.rawValue.prefix(1).uppercased() + color.rawValue.dropFirst()
+            entry.isChecked = color == drawn
+            let dot = FontIcon()
+            dot.glyph = "\u{E91F}"  // Segoe Fluent Icons' filled circle
+            dot.foreground = UI.brush(color.swatch(dark: palette.isDark))
+            entry.icon = dot
+            entry.click.addHandler { [weak self] _, _ in
+                guard let self else { return }
+                self.store.setGroupColor(GroupColor.clicked(color, own: self.store.item(id)?.groupColor), for: id)
+            }
+            sub.items.append(entry)
+        }
+        sub.items.append(MenuFlyoutSeparator())
+        let other = ToggleMenuFlyoutItem()
+        other.text = "Other Color…"
+        other.isChecked = drawn.isCustom
+        other.click.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            if GroupColor.ringRemoves(own: own) { return self.store.setGroupColor(nil, for: id) }
+            var picked: UInt32 = 0
+            let owner = UInt(bitPattern: GetActiveWindow())
+            let start = drawn.isCustom ? FavoriteTileColors.dialogRGB(tileColor: drawn.rawValue) : -1
+            guard cra_choose_color(owner, Int32(start), &picked) != 0,
+                  let color = GroupColor(rawValue: FavoriteTileColors.hex(rgb: picked)) else { return }
+            self.store.setGroupColor(color, for: id)
+        }
+        sub.items.append(other)
+        menu.items.append(sub)
+        if separator { menu.items.append(MenuFlyoutSeparator()) }
     }
 
     /// Icon Color ▸ Auto, White, Black (the Mac's SidebarMenus.iconColor).
