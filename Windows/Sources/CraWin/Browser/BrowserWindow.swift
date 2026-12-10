@@ -1132,10 +1132,15 @@ final class BrowserWindow {
         }
     }
 
+    /// How many times something asked for the bar, so a command can tell it opened the bar itself (#1428): the bar
+    /// opens a turn later, after perform has returned.
+    private var commandBarOpenings = 0
+
     /// Ctrl+T (`newTab`) or Ctrl+L (`editURL`): the bar over the page, as MainWindowController opens it.
     /// After the event that asks for it: its window taking the front inside a click handler (a
     /// press-mode button) or a page's key callback would take the rest of that input with it.
     func openCommandBar(_ mode: CommandBarMode) {
+        commandBarOpenings += 1
         _ = try? dispatcher.tryEnqueue { [weak self] in self?.presentCommandBar(mode) }
     }
 
@@ -1148,6 +1153,7 @@ final class BrowserWindow {
     /// cra://commandbar: the bar, with `query` typed into it. With the bar already open a new
     /// query is the next keystroke, not a new session (AppDelegate.handleInternalURL).
     func openCommandBar(_ mode: CommandBarMode, query: String?) {
+        commandBarOpenings += 1
         _ = try? dispatcher.tryEnqueue { [weak self] in
             guard let self, !self.closing else { return }
             if !(self.commandBar.isOpen && query != nil) { self.presentCommandBar(mode) }
@@ -1280,6 +1286,22 @@ final class BrowserWindow {
     /// for an id the Windows app doesn't perform yet.
     @discardableResult
     func perform(_ id: String) -> Bool {
+        // A shortcut that moves the window to another tab closes the command bar over it, as Arc's does when the
+        // focus moves (#1428): Ctrl+Y, Ctrl+1, Ctrl+Tab. One that works in the bar keeps it, and so do a space
+        // switch, which the bar follows (#721), and a command that opens the bar itself (CommandBarShortcut).
+        let barOpen = commandBar.isOpen, tabBefore = store.selectedTabID(window: windowID)
+        let spaceBefore = store.focusedSpaceID(window: windowID), openingsBefore = commandBarOpenings
+        let done = performAction(id)
+        if CommandBarShortcut.closesBar(openBefore: barOpen, openAfter: commandBar.isOpen,
+                                        tabBefore: tabBefore, tabAfter: store.selectedTabID(window: windowID),
+                                        spaceChanged: store.focusedSpaceID(window: windowID) != spaceBefore,
+                                        openedBar: commandBarOpenings != openingsBefore) {
+            commandBar.close()
+        }
+        return done
+    }
+
+    private func performAction(_ id: String) -> Bool {
         // A Blank Window has no space list, pinned section or favorites to act on (Arc).
         guard BlankWindowChrome.runs(id, blank: isBlank) else { return true }
         switch id {
