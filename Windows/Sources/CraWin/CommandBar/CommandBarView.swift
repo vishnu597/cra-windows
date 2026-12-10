@@ -336,6 +336,13 @@ final class CommandBarView {
         return true
     }
 
+    /// The bar already scoped to `site`, nothing typed (Arc's ⌥⌘G for ChatGPT, #828): as Tab on its hint.
+    func openScoped(to site: SiteSearch) {
+        scopeTyped = ""
+        scope = .site(site)
+        pushText("")
+    }
+
     private func leaveScope() {
         guard scope != nil else { return }
         scope = nil
@@ -660,7 +667,10 @@ final class CommandBarView {
     private func render() {
         root.background = barFill
         let items = result.items
-        field.placeholderText = scope != nil ? "Search…" : mode == .newTab ? "Search or enter URL…" : "Edit URL or search…"
+        // A site's scope reads "Search…", ChatGPT's "Send a Message…" (SiteSearch.placeholder, #828).
+        let scopedPlaceholder: String
+        if case .site(let site)? = scope { scopedPlaceholder = site.placeholder } else { scopedPlaceholder = "Search…" }
+        field.placeholderText = scope != nil ? scopedPlaceholder : mode == .newTab ? "Search or enter URL…" : "Edit URL or search…"
         pill.visibility = scope == nil ? .collapsed : .visible
         if let scope {
             pillLabel.text = scope.name
@@ -671,7 +681,7 @@ final class CommandBarView {
         // Arc shows no hint for the actions Tab offers on the empty field.
         let offered = scope == nil && !previewing && result.scope != .actions ? result.scope : nil
         hint.visibility = offered == nil ? .collapsed : .visible
-        if let offered { hintLabel.text = "Search \(offered.name)" }
+        if let offered { hintLabel.text = offered.hint }  // "Search YouTube", "Ask ChatGPT" (#828)
         showLeading(leadingGlyph())
         let showsBanner = showsNoticeBanner
         info.visibility = showsNoticeBadge ? .visible : .collapsed

@@ -436,6 +436,9 @@ public enum KeyBindingDefaults {
             "newLittleWindow": [KeyChord("n", ctrlAlt)],
             // The Mac's ⌥⌘R (#1202): the page's article alone over the page, or the page again.
             "readerMode": [KeyChord("r", ctrlAlt)],
+            // Arc's ⌥⌘G (gptMessage, #828) as Ctrl+Alt+G. Where AltGr+G types a letter, Cra lets it type
+            // (WinKeyboard.typesCharacter), as with Ctrl+Alt+N.
+            "newChatGPTMessage": [KeyChord("g", ctrlAlt)],
             "promoteLittleWindow": [KeyChord("o", ctrl)],
             "closeLittleWindows": [],
             // The Library: Ctrl+Shift+L as on the Mac; history and downloads take Chrome's keys.
