@@ -119,11 +119,19 @@ public final class LiveFolderPluginArchive {
         process.standardError = FileHandle.nullDevice
         let ended = ProcessExit(process)
         try process.run()
-        let watchdog = DispatchWorkItem { if process.isRunning { stop(process) } }
+        #if os(Windows)
+        let watchdog = DispatchWorkItem { if process.isRunning { process.terminate() } }
+        #else
+        let watchdog = DispatchWorkItem { if process.isRunning { kill(process.processIdentifier, SIGKILL) } }
+        #endif
         DispatchQueue.global().asyncAfter(deadline: .now() + 5, execute: watchdog)
         defer {
             watchdog.cancel()
-            if process.isRunning { stop(process) }
+            #if os(Windows)
+            if process.isRunning { process.terminate() }
+            #else
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            #endif
             ended.wait()
             try? pipe.fileHandleForReading.close()
         }
@@ -137,14 +145,6 @@ public final class LiveFolderPluginArchive {
         ended.wait()
         guard process.terminationStatus == 0, output.count == size else { throw failure("Could not unpack ZIP entry: \(name)") }
         return output
-    }
-
-    private static func stop(_ process: Process) {
-        #if os(Windows)
-        process.terminate()
-        #else
-        kill(process.processIdentifier, SIGKILL)
-        #endif
     }
 }
 #endif
