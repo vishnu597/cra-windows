@@ -38,7 +38,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Import and onboarding | 0 | 6 | 0 | 0 | 1 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 7 |
 | System integration and release | 6 | 8 | 0 | 5 | 9 |
-| **All** | 60 | 93 | 0 | 25 | 21 |
+| **All** | 60 | 94 | 0 | 24 | 21 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -2495,14 +2495,14 @@ New Mac files: `SplitLayoutMenu.swift` (stack panes in a split); `PasskeyAccessS
 | `14be6b71` | Tests: set the transparency condition for the floating sidebar backdrop | Mac tests, scenarios or docs; no Windows change. |
 | `d35357ae` | Sync: pin profiles and names changed on this Mac | Sync merge rules (shared CraCore). Windows has no sync yet. |
 | `441cd04b` | Sync: keep profiles and names changed on this Mac | Sync merge rules (shared CraCore). Windows has no sync yet. |
-| `79ca1ab1` | Shortcuts: pin modified delete recording | Shortcut recording of modified Delete (shared `KeyChord`). Windows recorder follows. |
-| `c828fa07` | Shortcuts: record modified delete chords | Shortcut recording of modified Delete (shared `KeyChord`). Windows recorder follows. |
+| `79ca1ab1` | Shortcuts: pin modified delete recording | Shortcut recording of modified Delete (shared `KeyChord`). Windows' recorder reads the same rule (`KeyChord.recordingStep(windowsVirtualKey:…)`): Backspace or Delete alone or with Shift clears, with Ctrl, Alt or Win records; Esc always stops [#222]. |
+| `c828fa07` | Shortcuts: record modified delete chords | Shortcut recording of modified Delete (shared `KeyChord`). Windows' recorder reads the same rule (`KeyChord.recordingStep(windowsVirtualKey:…)`): Backspace or Delete alone or with Shift clears, with Ctrl, Alt or Win records; Esc always stops [#222]. |
 | `66cacdeb` | Sync: pin profiles and names changed on this Mac | Sync merge rules (shared CraCore). Windows has no sync yet. |
 | `5c7c63c4` | Sync: keep profiles and names changed on this Mac | Sync merge rules (shared CraCore). Windows has no sync yet. |
 | `e3c7989c` | Sync: three more merge tests for #1359: profiles changed on both Macs keep both, a link group renamed here stays a folder, Default's name renamed here is kept | Sync merge rules (shared CraCore). Windows has no sync yet. |
 | `6dcf722b` | Merge PR #1363 (0xJeu): Sync keeps profiles and names changed on this Mac | Merge; carries the commits listed with it. |
-| `31041abd` | Shortcuts: pin modified delete recording | Shortcut recording of modified Delete (shared `KeyChord`). Windows recorder follows. |
-| `e83207a1` | Shortcuts: record modified delete chords | Shortcut recording of modified Delete (shared `KeyChord`). Windows recorder follows. |
+| `31041abd` | Shortcuts: pin modified delete recording | Shortcut recording of modified Delete (shared `KeyChord`). Windows' recorder reads the same rule (`KeyChord.recordingStep(windowsVirtualKey:…)`): Backspace or Delete alone or with Shift clears, with Ctrl, Alt or Win records; Esc always stops [#222]. |
+| `e83207a1` | Shortcuts: record modified delete chords | Shortcut recording of modified Delete (shared `KeyChord`). Windows' recorder reads the same rule (`KeyChord.recordingStep(windowsVirtualKey:…)`): Backspace or Delete alone or with Shift clears, with Ctrl, Alt or Win records; Esc always stops [#222]. |
 | `177deb95` | Scenarios: forward-delete-shortcut, a ⌘⌦ recorded for Open Task Manager opens it from a page (#1360) | Mac tests, scenarios or docs; no Windows change. |
 | `6e92ab61` | Merge PR #1364 (0xJeu): Shortcuts record ⌫ and ⌦ with ⌘, ⌃ or ⌥ | Merge; carries the commits listed with it. |
 | `1ffdfa14` | Boosts: Zap works on pages that require Trusted Types, such as YouTube, Gmail and Google Meet (#1346) | Shared decision reaches Windows through CraCore; no Windows UI change needed. |
@@ -2928,3 +2928,4 @@ New Mac files: `MainWindowController+KeyRing.swift` (the sidebar key ring); `Mai
 [#211]: https://github.com/vishnu597/cra-windows/pull/211
 [#212]: https://github.com/vishnu597/cra-windows/pull/212
 [#208]: https://github.com/vishnu597/cra-windows/pull/208
+[#222]: https://github.com/vishnu597/cra-windows/pull/222
