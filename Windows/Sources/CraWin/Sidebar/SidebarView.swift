@@ -35,6 +35,10 @@ protocol SidebarActions: AnyObject {
     func resetPinnedTab(_ id: UUID)
     /// Edit Pinned Page ▸ Edit…: the Edit Pinned URL card for a pinned tab or favorite.
     func editPinnedURL(_ id: UUID)
+    /// Rename… on a favorite (or Rename Tab while one is open): Arc's Rename Tab… dialog.
+    func renameFavorite(_ id: UUID)
+    /// A preview card's link: `url` loads in that tab, which opens.
+    func open(_ url: String, inTab id: UUID)
     /// Ctrl-click on a pinned tab's favicon away from its page: the page moves to a new Today
     /// tab and the pinned tab goes home (Separate From Pinned Tab).
     func separatePinnedTab(_ id: UUID)
@@ -145,7 +149,21 @@ final class SidebarView {
     var divider: FrameworkElement?
     /// The favorite tiles and the space icons as drawn.
     var favoriteTiles: [(element: FrameworkElement, id: UUID)] = []
+    /// Which favorites showed Arc's unread badge last time the grid was drawn (FavoriteBadge), so
+    /// a dot that comes or goes fades rather than popping.
+    private var favoriteBadges: [UUID: Bool] = [:]
+    /// The app each favorite's dot was last for, so one fading out keeps its colour.
+    private var lastBadgeApp: [UUID: FavoriteBadge.App] = [:]
     var spaceCells: [(element: FrameworkElement, id: UUID)] = []
+    /// ⌃Space's ring (SidebarKeyRing, #1387): the stop it stands on while the window's address
+    /// pill has the keys, nil while it's off. Setting it draws the sidebar again.
+    var keyRing: SidebarKeyRing.Stop? {
+        didSet { if keyRing != oldValue { build() } }
+    }
+    /// The list's rows as the ring passes them, top to bottom (noteRow and the New Tab row).
+    var keyRingRows: [SidebarKeyRing.Stop?] = []
+    /// The row or tile wearing the ring, brought into view once drawn.
+    private var keyRingElement: FrameworkElement?
     /// The pointer in the XAML's coordinates (DIPs from the island's top left), and the mouse
     /// held for a drag so no page sees it: set by the window.
     var pointer: () -> (x: Double, y: Double)? = { nil }
@@ -167,6 +185,10 @@ final class SidebarView {
     private let slideShifts = [TranslateTransform(), TranslateTransform(), TranslateTransform()]
     /// Arc's folder preview: a closed folder's tabs on a card beside the sidebar.
     private(set) lazy var folderPreview = FolderPreview(sidebar: self)
+    /// Dia's card beside a resting tab row (Settings ▸ Tabs ▸ Tab card on hover).
+    private(set) lazy var tabCard = TabHoverCardView(sidebar: self)
+    /// Arc's Previews card on a Gmail favorite (Show Previews ▸ Google Mail).
+    private(set) lazy var gmailPreview = GmailPreviewCard(sidebar: self)
     /// The favorites' columns as drawn, nil with none.
     private var favoritesColumns: Int?
 
@@ -209,7 +231,11 @@ final class SidebarView {
         try? Grid.setRow(jumpPill.body, 2)
         try? Canvas.setZIndex(jumpPill.body, 50)
         jumpPill.onClick = { [weak self] in self?.jumpToSelectedRow() }
-        scroll.viewChanged.addHandler { [weak self] _, _ in self?.updateJumpPill() }
+        scroll.viewChanged.addHandler { [weak self] _, _ in
+            self?.updateJumpPill()
+            // Rows slide under a pointer that stays put: the tab card goes (TabHoverCard.Row.scrolling).
+            self?.tabCard.dismiss()
+        }
         scroll.sizeChanged.addHandler { [weak self] _, _ in self?.updateJumpPill() }
         creationHost.visibility = .collapsed
         root.children.append(creationHost)
@@ -256,6 +282,8 @@ final class SidebarView {
         kept = []
         folderRows = [:]
         rowMeta = []
+        keyRingRows = []
+        keyRingElement = nil
         divider = nil
         // A Blank Window's sidebar is "This Window" over its tabs (BlankWindowChrome, #220).
         let chrome = BlankWindowChrome.sidebar(blank: store.isBlank(space: space.id))
@@ -274,6 +302,34 @@ final class SidebarView {
         showCreationPage(space)
         buildSpacesBar(space)
         watchJumpPillRow()
+        if let ringed = keyRingElement {
+            _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue { [ringed] in try? ringed.startBringIntoView() }
+        }
+    }
+
+    /// The ring's stops as the sidebar is drawn now: the favorites, then the list's rows.
+    var keyRingStops: [SidebarKeyRing.Stop] {
+        SidebarKeyRing.stops(favorites: favoriteTiles.map(\.id), rows: keyRingRows)
+    }
+
+    /// ⌃Space's ring round a row or tile in `grid`: one solid 2 DIP line in the space's ink, as Arc
+    /// 1.176 draws it (FocusRingLayer's ink ring on the Mac), never hit.
+    private func addKeyRing(_ stop: SidebarKeyRing.Stop, to grid: Grid, element: FrameworkElement, row: Int? = nil, column: Int? = nil) {
+        guard keyRing == stop else { return }
+        let ring = WinUI.Rectangle()  // not GDI's Rectangle
+        ring.stroke = palette.text
+        ring.strokeThickness = 2
+        ring.radiusX = 6
+        ring.radiusY = 6
+        ring.isHitTestVisible = false
+        grid.children.append(ring)
+        if let row { try? Grid.setRow(ring, Int32(row)) }
+        if let column { try? Grid.setColumn(ring, Int32(column)) }
+        let columns = grid.columnDefinitions.count
+        if row == nil, columns > 1 { try? Grid.setColumnSpan(ring, Int32(columns)) }
+        try? Canvas.setZIndex(ring, 12)
+        kept.append(ring)
+        keyRingElement = element
     }
 
     // MARK: Create a Space
@@ -380,6 +436,8 @@ final class SidebarView {
         favorites.columnDefinitions.clear()
         favorites.rowDefinitions.clear()
         favoriteTiles = []
+        var badges: [UUID: Bool] = [:]
+        defer { favoriteBadges = badges }
         let items = store.children(of: space.favoritesContainerID).filter { $0.isTab || $0.isSplit }
         favorites.visibility = items.isEmpty ? .collapsed : .visible
         showFavoritesCard()
@@ -429,11 +487,67 @@ final class SidebarView {
             tile.horizontalAlignment = .stretch
             tile.verticalAlignment = .stretch
             tile.contextFlyout = tabMenu(item)
-            ArcTip.set(tile, item.displayTitle, placement: .cursor)
+            let tileID = item.id
+            if let url = item.tab?.url, gmailPreview.previews(url) {
+                // The card takes the name tip's place (Arc).
+                tile.pointerEntered.addHandler { [weak self] _, _ in
+                    guard let self, let tile = self.favoriteTiles.first(where: { $0.id == tileID })?.element else { return }
+                    self.gmailPreview.entered(tileID, tile: tile)
+                }
+                tile.pointerExited.addHandler { [weak self] _, _ in self?.gmailPreview.exited(tileID) }
+                tile.pointerPressed.addHandler { [weak self] _, _ in self?.gmailPreview.dismiss() }
+            } else {
+                ArcTip.set(tile, item.displayTitle, placement: .cursor)
+            }
             favorites.children.append(tile)
             try? Grid.setRow(tile, Int32(i / perRow))
             try? Grid.setColumn(tile, Int32(i % perRow))
+            addBadge(item, dark: dark, row: i / perRow, column: i % perRow, seen: &badges)
+            addKeyRing(.item(item.id), to: favorites, element: tile, row: i / perRow, column: i % perRow)
             addMusicNotes(item, dark: dark, row: i / perRow, column: i % perRow)
+        }
+    }
+
+    /// Arc's Top App badge (FavoriteBadge): a 5 DIP dot in the tile's bottom right corner while a
+    /// Gmail, X, WhatsApp or Messenger page counts something unread in its title, unless the
+    /// favorite's ✓Show Unread Badge is off for its host. A split's tile wears it when any pane's
+    /// page does. It fades in and out over 0.3 s from where it was; a tile drawn for the first
+    /// time with the dot on just shows it.
+    private func addBadge(_ item: SidebarItem, dark: Bool, row: Int, column: Int, seen: inout [UUID: Bool]) {
+        let panes = item.isSplit ? store.children(of: item.id).filter(\.isTab) : [item]
+        let app = FavoriteBadge.badge(pages: panes.compactMap { p in p.tab.map { (url: $0.url, title: $0.savedTitle) } },
+                                      offHosts: store.settings.favoriteBadgeOffHosts ?? [])
+        let was = favoriteBadges[item.id]
+        let shown = app != nil
+        seen[item.id] = shown
+        // Nothing to draw: no dot now, and none to fade out.
+        guard shown || was == true else { return }
+        let dot = WinUI.Ellipse()  // not GDI's Ellipse
+        let side = Double(FavoriteBadge.side)
+        dot.width = side
+        dot.height = side
+        // A dot fading out keeps its colour.
+        let hex = (app ?? lastBadgeApp[item.id]).map { FavoriteBadge.color($0, dark: dark) } ?? "#EA4335"
+        if let app { lastBadgeApp[item.id] = app }
+        dot.fill = UI.brush(hex)
+        dot.isHitTestVisible = false
+        dot.horizontalAlignment = .right
+        dot.verticalAlignment = .bottom
+        let inset = Double(FavoriteBadge.centreInset) - side / 2
+        dot.margin = Thickness(left: 0, top: 0, right: inset, bottom: inset)
+        favorites.children.append(dot)
+        try? Grid.setRow(dot, Int32(row))
+        try? Grid.setColumn(dot, Int32(column))
+        try? Canvas.setZIndex(dot, 5)
+        guard let was, was != shown else { return }
+        // From where it was to where it goes (Arc: opacity, 0.3 s), once the dot is on screen.
+        dot.opacity = was ? 1 : 0
+        let fade = ScalarTransition()
+        fade.duration = TimeSpan(duration: Int64(FavoriteBadge.fadeDuration * 10_000_000))
+        dot.opacityTransition = fade
+        kept.append(dot)
+        _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue { [dot] in
+            dot.opacity = shown ? 1 : 0
         }
     }
 
@@ -649,11 +763,12 @@ final class SidebarView {
             // A click opens the split on the pane last focused in it (Arc: focusItemID).
             let panes = store.paneTabIDs(for: item.children.first ?? item.id)
             let focus = item.split?.focusTabID.flatMap { panes.contains($0) ? $0 : nil } ?? panes.first
-            appendRow(icon: .text("⧉"), title: titles, depth: depth, selected: selected, unread: false, closable: nil,
-                      menu: splitMenu(item, open: selected), renames: item.id) { [weak self] in
+            let row = appendRow(icon: .text("⧉"), title: titles, depth: depth, selected: selected, unread: false, closable: nil,
+                                menu: splitMenu(item, open: selected), renames: item.id) { [weak self] in
                 self?.dragPressed(.item(item.id))
                 if let focus { self?.select(focus) }
             }
+            addKeyRing(.item(item.id), to: row, element: row)
         } else if item.isTab {
             let closable = item.id
             let selected = store.isSelected(item.id, window: windowID)
@@ -664,7 +779,7 @@ final class SidebarView {
             // Resting on that favicon shows the pinned page's icon (PinnedIconHover).
             let homeKey = item.tab.flatMap { PinnedIconHover.iconKey(overIcon: true, separating: false, own: $0.iconKey,
                                                                      customIconKey: $0.customIconKey, savedURL: $0.savedURL) }
-            appendRow(icon: .favicon(item.tab?.iconKey), title: item.displayTitle, subtitle: item.tab?.sidebarSubtitle(developerMode: developer),
+            let row = appendRow(icon: .favicon(item.tab?.iconKey), title: item.displayTitle, subtitle: item.tab?.sidebarSubtitle(developerMode: developer),
                       depth: depth, selected: selected, ring: developer && selected, unread: item.isUnread, closable: closable,
                       sound: TabSound.button(muted: item.tab?.muted ?? false, audible: audibleTabIDs.contains(item.id), editing: renaming.itemID == item.id).map { (item.id, $0) },
                       peek: peekBadge?.tabID == item.id ? .favicon(peekBadge?.iconKey) : nil, menu: tabMenu(item), renames: item.id,
@@ -672,6 +787,15 @@ final class SidebarView {
                 self?.dragPressed(.item(item.id))
                 self?.clickTab(item.id, awayFromHome: away)
             }
+            addKeyRing(.item(item.id), to: row, element: row)
+            let id = item.id
+            // The row by its id: a weak capture of a WinRT wrapper made in Swift would come back nil.
+            row.pointerEntered.addHandler { [weak self] _, _ in
+                guard let self, let row = self.rowMeta.first(where: { $0.itemID == id })?.element else { return }
+                self.tabCard.entered(id, row: row)
+            }
+            row.pointerExited.addHandler { [weak self] _, _ in self?.tabCard.exited(id) }
+            row.pointerPressed.addHandler { [weak self] _, _ in self?.tabCard.dismiss() }
         }
     }
 
@@ -701,7 +825,8 @@ final class SidebarView {
         menu.items.append(MenuFlyoutSeparator())
         menu.items.append(UI.menuItem("Delete Folder (archives tabs)") { [weak self] in self?.store.deleteFolder(id) })
         let peeked = open ? [] : store.peekedTabs(in: id)
-        let row = appendRow(icon: .folder(open: open, symbol: folder.folderSymbol, style: folder.folderIcon, peeking: !peeked.isEmpty),
+        let row = appendRow(icon: .folder(open: open, look: FolderIconLook.drawn(folder, enabled: store.settings.moreFolderIcons),
+                                         style: folder.folderIcon, peeking: !peeked.isEmpty),
                   title: folder.displayTitle, depth: depth, selected: false, unread: false, closable: nil,
                   menu: menu, renames: folder.isLiveFolder ? nil : id) { [weak self] in
             // A drag that starts here leaves the folder as it was.
@@ -709,6 +834,7 @@ final class SidebarView {
             self?.store.setExpanded(id, FolderPeek.clickOpens(expanded: open))
         }
         noteRow(folder, depth: depth, at: list.children.count - 1)
+        addKeyRing(.item(id), to: row, element: row)
         folderRows[id] = row
         if !open {
             row.pointerEntered.addHandler { [weak self] _, _ in self?.folderPreview.entered(id) }
@@ -746,6 +872,7 @@ final class SidebarView {
     /// Remove Icon while it has one, and the 24 symbols eight to a row, its own one filled.
     func showFolderIconPicker(_ id: UUID) {
         guard let folder = store.item(id), let row = folderRows[id] else { return }
+        if store.settings.moreFolderIcons { return showMoreFolderIconPicker(folder, at: row) }
         let current = folder.folderSymbol
         let flyout = Flyout()
         let panel = StackPanel()
@@ -795,6 +922,65 @@ final class SidebarView {
         try? flyout.showAt(row)
     }
 
+    /// Change Icon… on a folder under Settings ▸ Tabs ▸ More folder icons (FolderIconLook, the Mac's
+    /// FolderIconPicker): a tab's Emoji | Icon picker, opening on Emoji while the folder has no icon
+    /// or an emoji, its Icon tab Arc's 24 glyphs first, and Inside Folder | Replace Folder under it.
+    private func showMoreFolderIconPicker(_ folder: SidebarItem, at row: FrameworkElement) {
+        let id = folder.id
+        let current: SpaceIcon = switch folder.folderIconPick {
+        case .emoji(let e)?: .emoji(e)
+        case let pick?: .symbol(pick.pickerID)
+        case nil: .none
+        }
+        let placement = StackPanel()
+        placement.orientation = .horizontal
+        placement.spacing = 6
+        placement.horizontalAlignment = .center
+        placement.margin = Thickness(left: 0, top: 6, right: 0, bottom: 6)
+        let replaces = folder.folderIconReplaces == true
+        for (title, on) in [("Inside Folder", false), ("Replace Folder", true)] {
+            let choice = UI.button(UI.text(title, size: 12, trimmed: false), fill: on == replaces ? palette.selected : nil) { [weak self] in
+                self?.store.setFolderIconReplaces(on, for: id)
+                try? self?.iconPicker?.flyout.hide()
+            }
+            placement.children.append(choice)
+            kept.append(choice)
+        }
+        let picker = SpaceIconPickerView(current: current, dark: palette.isDark, folderGlyphs: true, footer: placement) { [weak self] icon in
+            guard let self else { return }
+            let pick: FolderIconPick? = switch icon {
+            case .emoji(let e): .emoji(e)
+            case .symbol(let name): FolderIconPick(pickerID: name)
+            case .image, .none: nil
+            }
+            self.store.setFolderIconPick(pick, for: id)
+        }
+        iconPicker = picker
+        picker.show(at: row)
+    }
+
+    /// A folder's icon (FolderIconPick): Arc's glyph, an SF Symbol Segoe Fluent Icons can draw (else
+    /// a dot), or an emoji in its own colours.
+    static func folderPickMark(_ pick: FolderIconPick, size: Double, color: Brush) -> FrameworkElement {
+        switch pick {
+        case .arc(let symbol):
+            return folderSymbolText(symbol, size: size, color: color)
+        case .system(let name):
+            let glyph = FontIcon()
+            glyph.glyph = WinGlyph.known(name) ?? "\u{2022}"
+            glyph.fontSize = size
+            glyph.foreground = color
+            glyph.horizontalAlignment = .center
+            glyph.verticalAlignment = .center
+            return glyph
+        case .emoji(let emoji):
+            let t = UI.text(emoji, size: size, trimmed: false)
+            t.horizontalAlignment = .center
+            t.verticalAlignment = .center
+            return t
+        }
+    }
+
     /// A folder symbol in one colour: Segoe UI Symbol's character for it (Arc draws its own).
     static func folderSymbolText(_ symbol: FolderSymbol, size: Double, color: Brush? = nil) -> TextBlock {
         let t = UI.text(folderSymbolCharacter(symbol), size: size, color: color, trimmed: false)
@@ -840,14 +1026,14 @@ final class SidebarView {
         case text(String)
         /// A folder's glyph: open or closed, its symbol and fixed colour, and three dots while it
         /// lists tabs from inside it closed.
-        case folder(open: Bool, symbol: FolderSymbol?, style: FolderIconStyle?, peeking: Bool)
+        case folder(open: Bool, look: FolderIconLook, style: FolderIconStyle?, peeking: Bool)
     }
 
     private func rowIcon(_ icon: RowIcon) -> FrameworkElement {
         switch icon {
         case .text(let mark):
             return UI.text(mark, color: palette.secondaryText, trimmed: false)
-        case .folder(let open, let symbol, let style, let peeking):
+        case .folder(let open, let look, let style, let peeking):
             let ink: Brush = switch style {
             case .white?: UI.brush(255, 255, 255)
             case .black?: UI.brush(0, 0, 0)
@@ -856,13 +1042,18 @@ final class SidebarView {
             let cell = Grid()
             cell.width = 16
             cell.height = 16
+            // More folder icons' Replace Folder: the icon alone in the glyph's place (FolderIconLook).
+            if look.replacesFolder, let pick = look.pick {
+                cell.children.append(Self.folderPickMark(pick, size: 14, color: ink))
+                return cell
+            }
             let glyph = FontIcon()
             glyph.glyph = open ? "\u{E838}" : "\u{E8B7}"  // FolderOpen, Folder
             glyph.fontSize = 15
             glyph.foreground = ink
             cell.children.append(glyph)
-            if let symbol {
-                let mark = Self.folderSymbolText(symbol, size: 7, color: ink)
+            if let pick = look.pick {
+                let mark = Self.folderPickMark(pick, size: 7, color: ink)
                 mark.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0)
                 cell.children.append(mark)
             } else if peeking {
@@ -1160,6 +1351,8 @@ final class SidebarView {
             row.children.append(clear)
             try? Grid.setColumn(clear, 1)
         }
+        keyRingRows.append(.newTab)
+        addKeyRing(.newTab, to: row, element: row)
         list.children.append(row)
     }
 
@@ -1221,6 +1414,15 @@ final class SidebarView {
         let id = item.id
         let menu = MenuFlyout()
         let favorite = store.isFavorite(id), pinned = store.isPinned(id)
+        // Arc's ✓Show Unread Badge on a Gmail, X, WhatsApp or Messenger favorite, kept per host (FavoriteBadge).
+        if favorite, let url = item.tab?.url, FavoriteBadge.app(for: url) != nil, let host = FavoriteBadge.host(of: url) {
+            let entry = ToggleMenuFlyoutItem()
+            entry.text = "Show Unread Badge"
+            entry.isChecked = store.settings.showsFavoriteBadge(host: host)
+            entry.click.addHandler { [weak self] _, _ in self?.store.settings.toggleFavoriteBadge(host: host) }
+            menu.items.append(entry)
+            menu.items.append(MenuFlyoutSeparator())
+        }
         if favorite {
             menu.items.append(UI.menuItem("Remove from Favorites", action: "favoriteTab") { [weak self] in self?.store.removeFromFavorites(id) })
         } else if BlankWindowChrome.sidebar(blank: store.isBlank(space: store.spaceID(ofItem: id))).pinned {
@@ -1229,8 +1431,12 @@ final class SidebarView {
             menu.items.append(UI.menuItem(pinned ? "Unpin" : "Pin", action: "pinTab") { [weak self] in self?.store.togglePinned(id) })
         }
         if item.isTab {
-            // Favorites draw as tiles, which have no name to edit.
-            if !favorite { menu.items.append(UI.menuItem("Rename…", action: "renameTab") { [weak self] in self?.beginRename(item: id) }) }
+            // A favorite's tile has no name to edit in place: Arc's Rename Tab… dialog (TabRenameDialog, #1372).
+            if TabRenameDialog.asks(isFavorite: favorite) {
+                menu.items.append(UI.menuItem("Rename…", action: "renameTab") { [weak self] in self?.actions?.renameFavorite(id) })
+            } else {
+                menu.items.append(UI.menuItem("Rename…", action: "renameTab") { [weak self] in self?.beginRename(item: id) })
+            }
             // Change Icon… (Arc's Emoji | Icon picker, #640), and Use Site Icon while it has one.
             menu.items.append(UI.menuItem("Change Icon…") { [weak self] in self?.showTabIconPicker(id) })
             if let custom = item.tab?.customIconKey {

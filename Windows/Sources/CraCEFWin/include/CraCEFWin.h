@@ -624,6 +624,13 @@ int cra_browser_ssl_status(CraBrowser *browser, CraSSLStatus *out);
 /// HWND). Modal: returns once it is closed. 0 when the page has no certificate.
 int cra_browser_show_certificate(CraBrowser *browser, uintptr_t owner);
 
+/// The answer to cra_fetch_url: the HTTP status (0 when no answer came) and the body.
+typedef void (*CraFetchResult)(void *context, int status, const char *body, size_t length);
+/// GETs `url` with the cookies of the profile at `profile_path` (NULL or "" for Default), as the
+/// Mac's CraCEFRuntime.fetchURL does for Gmail's preview. `done` is called exactly once, on the
+/// main thread.
+void cra_fetch_url(const char *url, const char *profile_path, void *context, CraFetchResult done);
+
 /// Asynchronous: `closed` fires once Chromium is done, and is the only callback that still
 /// fires after this call. The browser must not be used once `closed` has fired.
 void cra_browser_close(CraBrowser *browser);

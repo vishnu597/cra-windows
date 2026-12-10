@@ -60,6 +60,7 @@ final class BrowserWindow {
     private var lastLibraryPage: LibraryPage = .downloads
     /// The open tab's address; a click opens the command bar on it (Arc's URL bar in the sidebar).
     private let address = TextBlock()
+    private let addressGlass = FontIcon()
     private var addressButton: Button!
     /// The sidebar's toggle button, which takes the keyboard when the toolbar has the address.
     private var sidebarToggle: Button!
@@ -303,6 +304,8 @@ final class BrowserWindow {
         downloads.pointer = pointer
         sidebar.pointer = pointer
         sidebar.folderPreview.host = { [weak self] in self?.window }
+        sidebar.tabCard.host = { [weak self] in self?.window }
+        sidebar.gmailPreview.host = { [weak self] in self?.window }
         // A sidebar drag holds the mouse in the window itself, so no page sees it go by.
         sidebar.captureMouse = { [weak self] in
             guard let self, let host = HWND(bitPattern: self.hwnd) else { return }
@@ -804,10 +807,24 @@ final class BrowserWindow {
 
         address.fontSize = 13
         address.textTrimming = .characterEllipsis
-        address.text = "Search or enter address"
-        addressButton = UI.button(address) { [weak self] in self?.openCommandBar(.editURL) }
+        address.text = SidebarAddressField.placeholder
+        address.verticalAlignment = .center
+        // Arc's magnifier before "Search..." while no tab is open (SidebarAddressField, #1400).
+        addressGlass.glyph = "\u{E721}"  // Segoe Fluent Icons' Search
+        addressGlass.fontSize = SidebarAddressField.glassBox
+        addressGlass.width = SidebarAddressField.glassBox
+        addressGlass.horizontalAlignment = .left
+        addressGlass.verticalAlignment = .center
+        addressGlass.isHitTestVisible = false
+        let addressContent = Grid()
+        addressContent.children.append(addressGlass)
+        addressContent.children.append(address)
+        // The field's own insets: the glass's middle and the text from its left edge, not the button's padding.
+        addressButton = UI.button(addressContent, padding: Thickness(left: 0, top: 5, right: 8, bottom: 5)) { [weak self] in
+            self?.openCommandBar(.editURL)
+        }
         addressButton.horizontalAlignment = .stretch
-        addressButton.horizontalContentAlignment = .left
+        addressButton.horizontalContentAlignment = .stretch
 
         // Arc's URL pill: the address, then the sliders that open the Site Control Center.
         slidersGlyph.glyph = WinGlyph.code("slider.horizontal.3")
@@ -872,6 +889,22 @@ final class BrowserWindow {
         sidebarPanel.children.append(library.root)
         try? Grid.setRowSpan(library.root, 3)
 
+        // ⌃Space's ring takes ↑ ↓ Return Esc first, and typing (SidebarKeyRing, #1387).
+        sidebarPanel.previewKeyDown.addHandler { [weak self] _, args in
+            guard let self, let args, self.sidebar.keyRing != nil else { return }
+            let vk = Int32(truncatingIfNeeded: args.key.rawValue)
+            guard let key = SidebarKeyRing.key(virtualKey: vk, control: Self.isDown(0x11), alt: Self.isDown(0x12)) else { return }
+            if self.keyRingTakes(key) { args.handled = true }
+        }
+        sidebarPanel.characterReceived.addHandler { [weak self] _, args in
+            guard let self, let args, self.sidebar.keyRing != nil, let key = SidebarKeyRing.key(character: args.character) else { return }
+            if self.keyRingTakes(key) { args.handled = true }
+        }
+        // A click elsewhere (a row, the page) takes the keys from the pill: the ring ends.
+        addressButton.lostFocus.addHandler { [weak self] _, _ in
+            guard let self, self.sidebar.keyRing != nil else { return }
+            self.endKeyRing(focusPage: false)
+        }
         // Shortcuts while the sidebar has the keyboard; the page reports its own (handleKey).
         sidebarPanel.keyDown.addHandler { [weak self] _, args in
             guard let self, let args, !args.handled else { return }
@@ -893,9 +926,22 @@ final class BrowserWindow {
 
     // MARK: Address and command bar
 
+    /// The sidebar's URL field (SidebarAddressField, #1400): a page's address, or with no tab open
+    /// Arc's magnifier and a short "Search..." in medium that fits the narrowest sidebar. The
+    /// command bar and the toolbar keep "Search or Enter URL…".
     private func showAddress(_ url: String) {
-        address.text = url.isEmpty ? "Search or enter address" : SuggestionEngine.humanURL(url)
-        address.foreground = url.isEmpty ? sidebar.secondaryTextColor : sidebar.textColor
+        let reads = SidebarAddressField.reads(address: url.isEmpty ? "" : SuggestionEngine.humanURL(url), hasPage: !url.isEmpty,
+                                              searching: sidebar.keyRing != nil)
+        let dark = sidebar.isDark
+        address.text = reads.text
+        address.fontWeight = UWP.FontWeight(weight: reads.textIsMedium ? 500 : 400)
+        address.margin = Thickness(left: reads.textLeading, top: 0, right: 0, bottom: 0)
+        addressGlass.visibility = reads.showsGlass ? .visible : .collapsed
+        addressGlass.margin = Thickness(left: SidebarAddressField.glassCentre - SidebarAddressField.glassBox / 2, top: 0, right: 0, bottom: 0)
+        addressGlass.foreground = sidebar.secondaryTextColor
+        // A page's address is dim on a dark space, as Arc's (#1397); "Search..." dimmer still.
+        address.foreground = reads.showsGlass ? UI.brush(SidebarTones.addressPlaceholder(dark: dark))
+            : SidebarTones.address(dark: dark).map { UI.brush($0) } ?? sidebar.textColor
         slidersGlyph.foreground = sidebar.secondaryTextColor
         syncPillPins()
         syncTranslateLine()
@@ -1108,10 +1154,15 @@ final class BrowserWindow {
         }
     }
 
+    /// How many times something asked for the bar, so a command can tell it opened the bar itself (#1428): the bar
+    /// opens a turn later, after perform has returned.
+    private var commandBarOpenings = 0
+
     /// Ctrl+T (`newTab`) or Ctrl+L (`editURL`): the bar over the page, as MainWindowController opens it.
     /// After the event that asks for it: its window taking the front inside a click handler (a
     /// press-mode button) or a page's key callback would take the rest of that input with it.
     func openCommandBar(_ mode: CommandBarMode) {
+        commandBarOpenings += 1
         _ = try? dispatcher.tryEnqueue { [weak self] in self?.presentCommandBar(mode) }
     }
 
@@ -1124,6 +1175,7 @@ final class BrowserWindow {
     /// cra://commandbar: the bar, with `query` typed into it. With the bar already open a new
     /// query is the next keystroke, not a new session (AppDelegate.handleInternalURL).
     func openCommandBar(_ mode: CommandBarMode, query: String?) {
+        commandBarOpenings += 1
         _ = try? dispatcher.tryEnqueue { [weak self] in
             guard let self, !self.closing else { return }
             if !(self.commandBar.isOpen && query != nil) { self.presentCommandBar(mode) }
@@ -1256,6 +1308,22 @@ final class BrowserWindow {
     /// for an id the Windows app doesn't perform yet.
     @discardableResult
     func perform(_ id: String) -> Bool {
+        // A shortcut that moves the window to another tab closes the command bar over it, as Arc's does when the
+        // focus moves (#1428): Ctrl+Y, Ctrl+1, Ctrl+Tab. One that works in the bar keeps it, and so do a space
+        // switch, which the bar follows (#721), and a command that opens the bar itself (CommandBarShortcut).
+        let barOpen = commandBar.isOpen, tabBefore = store.selectedTabID(window: windowID)
+        let spaceBefore = store.focusedSpaceID(window: windowID), openingsBefore = commandBarOpenings
+        let done = performAction(id)
+        if CommandBarShortcut.closesBar(openBefore: barOpen, openAfter: commandBar.isOpen,
+                                        tabBefore: tabBefore, tabAfter: store.selectedTabID(window: windowID),
+                                        spaceChanged: store.focusedSpaceID(window: windowID) != spaceBefore,
+                                        openedBar: commandBarOpenings != openingsBefore) {
+            commandBar.close()
+        }
+        return done
+    }
+
+    private func performAction(_ id: String) -> Bool {
         // A Blank Window has no space list, pinned section or favorites to act on (Arc).
         guard BlankWindowChrome.runs(id, blank: isBlank) else { return true }
         switch id {
@@ -1378,7 +1446,7 @@ final class BrowserWindow {
         case "collapsePinned": store.togglePinnedCollapsed(store.focusedSpaceID(window: windowID))
         case "collapseAllFolders": store.setAllFoldersExpanded(false, inSpace: store.focusedSpaceID(window: windowID))
         case "expandAllFolders": store.setAllFoldersExpanded(true, inSpace: store.focusedSpaceID(window: windowID))
-        case "revealTab": revealSelectedTab()
+        case "revealTab": revealCurrentTab()
         default:
             if id.hasPrefix("space"), let n = Int(id.dropFirst(5)), (1...9).contains(n) {
                 store.focusSpace(number: n, window: windowID)
@@ -1409,7 +1477,8 @@ final class BrowserWindow {
     private func renameSelectedTab() {
         guard let t = store.selectedTabID(window: windowID) else { return }
         let row = store.splitContaining(t)?.id ?? t
-        guard !store.isFavorite(row) else { return }
+        // A favorite has no row to rename in: Arc's Rename Tab… dialog (#1372).
+        if TabRenameDialog.asks(isFavorite: store.isFavorite(row)) { return renameFavorite(row) }
         sidebar.beginRename(item: row)
     }
 
@@ -2289,6 +2358,84 @@ final class BrowserWindow {
 
     /// Arc's Reveal Tab in Sidebar: the open tab's folders open, and a collapsed pinned section
     /// shows it again; the Library gives the sidebar back.
+    /// Arc's Reveal Current Tab with the address in the sidebar (SidebarKeyRing, #1387): the pill
+    /// takes the keys and reads "Search...", a ring in the space's ink stands on the open tab, ↑ ↓
+    /// walk it through the sidebar and round, Enter opens the ringed row, Esc gives the keys back to
+    /// the page, a click ends it and typing opens the command bar with what was typed. With the
+    /// toolbar's address, or the sidebar hidden, it reveals the tab as before. Asked again while the
+    /// ring is up, it ends.
+    private func revealCurrentTab() {
+        if sidebar.keyRing != nil { return endKeyRing(focusPage: true) }
+        let fieldShown = sidebarNavigation.last?.visibility != .collapsed
+        guard SidebarKeyRing.starts(addressInSidebar: fieldShown, sidebarDocked: store.window(windowID).sidebarVisible),
+              !commandBar.isOpen else { return revealSelectedTab() }
+        closeLibrary()
+        let open = store.selectedTabID(window: windowID).map { store.splitContaining($0)?.id ?? $0 }
+        if let open { store.revealInSidebar(open) }
+        // After the key or command that asked: the command bar gives the page the keys as it goes.
+        _ = try? dispatcher.tryEnqueue { [weak self] in
+            guard let self, !self.closing else { return }
+            self.sidebar.keyRing = open.map(SidebarKeyRing.Stop.item) ?? SidebarKeyRing.start(in: self.sidebar.keyRingStops, open: [])
+            self.showAddress(self.store.selectedTab(window: self.windowID)?.tab?.url ?? "")
+            // The page lets go of the keys, as Arc's field takes them.
+            self.window.focusXAML()
+            _ = try? self.addressButton.focus(.programmatic)
+            print("Cra: sidebar key ring on")
+        }
+    }
+
+    /// A key while the ring is up; true when it took it. A shortcut goes on to the window's keys
+    /// and the ring ends after it (unless it was Reveal Tab, which ends it itself).
+    private func keyRingTakes(_ key: SidebarKeyRing.Key) -> Bool {
+        switch SidebarKeyRing.outcome(of: key, at: sidebar.keyRing, in: sidebar.keyRingStops) {
+        case .ring(let stop):
+            sidebar.keyRing = stop
+        case .choose(let stop):
+            chooseKeyRing(stop)
+        case .end:
+            endKeyRing(focusPage: true)
+        case .type(let text):
+            endKeyRing(focusPage: false)
+            openCommandBar(.newTab, query: text)
+        case .keep:
+            break
+        case .pass:
+            _ = try? dispatcher.tryEnqueue { [weak self] in self?.endKeyRing(focusPage: false) }
+            return false
+        }
+        return true
+    }
+
+    /// Enter: the ringed row opens as a click on it would. A folder opens or closes and keeps the
+    /// ring; New Tab opens the command bar.
+    private func chooseKeyRing(_ stop: SidebarKeyRing.Stop) {
+        guard case .item(let id) = stop else {
+            endKeyRing(focusPage: false)
+            openCommandBar(.newTab)
+            return
+        }
+        guard let item = store.item(id) else { return endKeyRing(focusPage: true) }
+        if item.isFolder {
+            store.setExpanded(id, !store.isExpanded(id))
+            return
+        }
+        let tab = item.isSplit
+            ? item.split?.focusTabID.flatMap { item.children.contains($0) ? $0 : nil } ?? store.children(of: id).first(where: \.isTab)?.id
+            : id
+        endKeyRing(focusPage: false)
+        if let tab { store.selectTab(tab, window: windowID) }
+        _ = try? dispatcher.tryEnqueue { [weak self] in self?.focusContent() }
+    }
+
+    /// The ring goes; `focusPage` gives the keys back to the page.
+    private func endKeyRing(focusPage: Bool) {
+        guard sidebar.keyRing != nil else { return }
+        sidebar.keyRing = nil
+        showAddress(store.selectedTab(window: windowID)?.tab?.url ?? "")
+        print("Cra: sidebar key ring off")
+        if focusPage { focusContent() }
+    }
+
     private func revealSelectedTab() {
         guard let id = store.selectedTabID(window: windowID) else { return }
         store.revealInSidebar(store.splitContaining(id)?.id ?? id)
@@ -3652,6 +3799,34 @@ extension BrowserWindow: SidebarActions {
 
     /// Edit Pinned Page ▸ Edit… (the Mac's MainWindowController.editPinnedURL, #54): a tab on its
     /// pinned page goes to the new one; one away from it keeps its page.
+    /// Arc's Rename Tab… card (TabRenameDialog, #1372) with the name selected in its field: Rename
+    /// (Return) keeps the typed name as the tab's own, an emptied field gives the page's title back,
+    /// Cancel (Escape) changes nothing. The name shows on the row once the tab leaves Favorites.
+    func renameFavorite(_ id: UUID) {
+        guard !closing, let item = store.item(id) else { return }
+        let shown = item.displayTitle
+        let dialog = AppDialog(title: TabRenameDialog.title, actions: TabRenameDialog.actions, input: shown)
+        // After the key or click that asked, as the quit sheet shows.
+        _ = try? dispatcher.tryEnqueue { [weak self] in
+            guard let self, !self.closing else { return }
+            dialog.present(over: self.window) { [weak self, dialog] picked in
+                guard let self else { return }
+                if let host = HWND(bitPattern: self.hwnd) { _ = SetForegroundWindow(host) }
+                self.focusContent()
+                guard picked == 0, let now = self.store.item(id),
+                      case .rename(let name) = TabRenameDialog.outcome(dialog.input ?? "", shown: shown, hasOwnName: now.title != nil)
+                else { return }
+                self.store.rename(id, to: name)
+            }
+        }
+    }
+
+    func open(_ url: String, inTab id: UUID) {
+        guard store.item(id)?.tab != nil else { return }
+        if let page = pages[id] { page.loadURL(url) } else { store.updateTab(id, url: url) }
+        store.selectTab(id, window: windowID)
+    }
+
     func editPinnedURL(_ id: UUID) {
         guard !closing, let window, let tab = store.item(id)?.tab, store.isPinned(id), tab.liveItemURL == nil else { return }
         _ = try? dispatcher.tryEnqueue { [weak self] in
