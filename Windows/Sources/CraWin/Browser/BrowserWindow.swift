@@ -498,6 +498,7 @@ final class BrowserWindow {
             syncSidebarSide()
             placeSidebarEdge()
             syncPages()
+            syncKeptLight()
             syncNowPlaying()
             syncSlowResponse()
             syncTopBar()
@@ -3083,8 +3084,9 @@ final class BrowserWindow {
         var actions = SiteControlCenterView.Actions()
         actions.perform = { [weak self] action in self?.siteControlAction(action) }
         actions.more = { [weak self] item in self?.siteControlMore(item, url: url) }
-        // Windows has two of the three switches: no automatic Picture-in-Picture yet.
-        let switches: Set<SiteControlCenter.Setting> = [.developerMode, .blockAdsAndTrackers]
+        // Windows has these switches: no automatic Picture-in-Picture yet. Dark Website shows while
+        // Dark websites is on (#1452).
+        let switches: Set<SiteControlCenter.Setting> = [.developerMode, .blockAdsAndTrackers, .darkWebsite]
         actions.toggle = { [weak self] setting in
             guard let self else { return }
             SiteControlCenter.toggle(setting, in: &self.store.settings, url: url)
@@ -3807,6 +3809,29 @@ extension BrowserWindow: WebPageDelegate {
         shownPage?.sendDevToolsMethod("Page.navigateToHistoryEntry", params: #"{"entryId":\#(entryID)}"#) { _, _ in }
     }
 
+    // MARK: Dark websites' sites kept light
+
+    /// The kept-light stylesheet each tab's document has now (KeptLightPage); none when absent.
+    private var keptLightShown: [UUID: String] = [:]
+
+    /// Dark websites' sites kept light (#1452, BrowserManager.applyKeptLight on the Mac): a page on a
+    /// listed site opts out of Chromium's force dark with KeptLightPage's stylesheet, and loses it
+    /// when its site leaves the list or the switch goes off, live without a reload. Run from
+    /// refresh(), so the list and the switch are observed.
+    private func syncKeptLight() {
+        for (id, page) in pages { applyKeptLight(page, tab: id) }
+        keptLightShown = keptLightShown.filter { pages[$0.key] != nil }
+    }
+
+    /// `newDocument`: the page loaded another document, which has no stylesheet yet.
+    private func applyKeptLight(_ page: WebPage, tab id: UUID, newDocument: Bool = false) {
+        if newDocument { keptLightShown[id] = nil }
+        let css = store.settings.keptLightCSS(url: page.currentURL)
+        guard css != (keptLightShown[id] ?? "") else { return }
+        page.executeJavaScript(KeptLightPage.script(css))
+        keptLightShown[id] = css.isEmpty ? nil : css
+    }
+
     func page(_ page: WebPage, didChangeCommittedLoad committed: Bool) {
         syncSlowResponse()
         if page === shownPage { syncLoadingBar(animated: true) }
@@ -3816,6 +3841,7 @@ extension BrowserWindow: WebPageDelegate {
         guard let id = tabID(of: page) else { return }
         store.updateTab(id, url: url)
         if page === shownPage { showAddress(url) }
+        applyKeptLight(page, tab: id, newDocument: true)
         // The translate button waits for the new page to say its language.
         if translations[id]?.url != url, translations[id] != nil {
             translations[id] = nil
@@ -3827,7 +3853,10 @@ extension BrowserWindow: WebPageDelegate {
     }
 
     func page(_ page: WebPage, didFinishLoadingURL url: String, statusCode: Int) {
-        if let id = tabID(of: page) { detectLanguage(page, tab: id) }
+        if let id = tabID(of: page) {
+            detectLanguage(page, tab: id)
+            applyKeptLight(page, tab: id, newDocument: true)
+        }
         guard let id = tabID(of: page), !store.isIncognito(item: id) else { return }
         if url.hasPrefix("chrome://settings") { watchClearBrowsingData(page) }
         store.recordVisit(url: url, title: page.currentTitle, profile: store.profileID(item: id))

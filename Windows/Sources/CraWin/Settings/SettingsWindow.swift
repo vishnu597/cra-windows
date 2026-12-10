@@ -35,6 +35,8 @@ final class SettingsWindow {
     private var airTrafficControl: AirTrafficControlSheet!
     /// Settings ▸ Tabs ▸ Memory ▸ Always keep these sites active ▸ Sites…, over the whole window.
     private var keepActiveSites: KeepActiveSitesSheet!
+    /// Settings ▸ Tabs ▸ Pages ▸ Sites Kept Light… (#1452), the same sheet on Dark websites' list.
+    private var keptLightSites: KeepActiveSitesSheet!
     /// Settings ▸ Profiles ▸ Create Profile…: Create a new Profile in the browser window that
     /// last opened Settings.
     var onNewProfile: () -> Void = {}
@@ -61,6 +63,7 @@ final class SettingsWindow {
         try xaml.initialize(appWindow.id)
         airTrafficControl = AirTrafficControlSheet(store: store, palette: palette)
         keepActiveSites = KeepActiveSitesSheet(store: store, palette: palette)
+        keptLightSites = KeepActiveSitesSheet(store: store, palette: palette, list: \.lightWebsiteList, copy: .keptLight)
         xaml.content = makeLayout()
         appWindow.closing.addHandler { [weak self] _, args in
             args?.cancel = true
@@ -97,6 +100,7 @@ final class SettingsWindow {
     func hide() {
         airTrafficControl.hide()
         keepActiveSites.hide()
+        keptLightSites.hide()
         nav.isOpen = false
         try? appWindow.hide()
     }
@@ -156,14 +160,17 @@ final class SettingsWindow {
         try? Grid.setColumnSpan(airTrafficControl.root, 3)
         root.children.append(keepActiveSites.root)
         try? Grid.setColumnSpan(keepActiveSites.root, 3)
+        root.children.append(keptLightSites.root)
+        try? Grid.setColumnSpan(keptLightSites.root, 3)
         // Escape closes the sheet, wherever in it the keyboard is (a menu or a list that is open
         // takes its own Escape first).
         root.keyDown.addHandler { [weak self] _, args in
-            guard let self, let args, !args.handled, self.airTrafficControl.isShown || self.keepActiveSites.isShown,
+            guard let self, let args, !args.handled, self.airTrafficControl.isShown || self.keepActiveSites.isShown || self.keptLightSites.isShown,
                   Int32(truncatingIfNeeded: args.key.rawValue) == 0x1B else { return }
             args.handled = true
             self.airTrafficControl.hide()
             self.keepActiveSites.hide()
+            self.keptLightSites.hide()
         }
         return root
     }
@@ -276,7 +283,9 @@ final class SettingsWindow {
         let built: SettingsPaneContent
         switch pane {
         case .tabs:
-            built = SettingsPanes.tabs(store: store, palette: palette) { [weak self] button in self?.keepActiveSites.show(from: button) }
+            built = SettingsPanes.tabs(store: store, palette: palette,
+                                       keepActiveSites: { [weak self] button in self?.keepActiveSites.show(from: button) },
+                                       keptLightSites: { [weak self] button in self?.keptLightSites.show(from: button) })
         case .links:
             built = SettingsPanes.links(store: store, palette: palette) { [weak self] button in self?.airTrafficControl.show(from: button) }
         case .privacy:

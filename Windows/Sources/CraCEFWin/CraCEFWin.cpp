@@ -171,6 +171,23 @@ void ApplyWebsiteAppearance(CefRefPtr<CefRequestContext> context) {
     if (context->GetChromeColorSchemeMode() != mode) context->SetChromeColorScheme(mode, 0);
 }
 
+/// Settings ▸ Tabs ▸ Dark websites (DarkWebsites.pref), on every profile. Chromium repaints open
+/// pages when it changes. The Mac's DarkWebsitesSetting.
+bool g_forceDark = false;
+
+void ApplyForceDark(CefRefPtr<CefRequestContext> context) {
+    if (!context) return;
+    CefRefPtr<CefValue> current = context->GetPreference("webkit.webprefs.force_dark_mode_enabled");
+    if (current && current->GetType() == VTYPE_BOOL && current->GetBool() == g_forceDark) return;
+    if (!current && !g_forceDark) return;
+    CefRefPtr<CefValue> value = CefValue::Create();
+    value->SetBool(g_forceDark);
+    CefString error;
+    if (!context->SetPreference("webkit.webprefs.force_dark_mode_enabled", value, error)) {
+        fprintf(stderr, "CraCEFWin: webkit.webprefs.force_dark_mode_enabled: %s\n", error.ToString().c_str());
+    }
+}
+
 /// A page's second download (and its third…) goes ahead. Chrome holds downloads after the first
 /// one from a page until the user answers "download multiple files?", but a Cra page has no
 /// Chrome permission manager to ask with, so Chromium's DownloadRequestLimiter cancelled every
@@ -189,6 +206,7 @@ void ApplyProfilePreferences(CefRefPtr<CefRequestContext> context) {
     AllowMultipleDownloads(context);
     ApplyHttpsOnly(context);
     ApplyWebsiteAppearance(context);
+    ApplyForceDark(context);
 }
 
 /// Set once Cra starts quitting: no more extension calls into Swift.
@@ -2152,6 +2170,18 @@ extern "C" void cra_cef_set_website_appearance(int mode) {
         if (g_readyProfiles.count(path)) ApplyWebsiteAppearance(context);
     }
     if (g_incognitoContext && g_incognitoReady) ApplyWebsiteAppearance(g_incognitoContext);
+}
+
+extern "C" void cra_cef_set_force_dark(int enabled) {
+    if ((enabled != 0) == g_forceDark) return;
+    g_forceDark = enabled != 0;
+    // Profiles that load later get it from ApplyProfilePreferences.
+    if (!g_contextInitialized || g_quitting) return;
+    ApplyForceDark(CefRequestContext::GetGlobalContext());
+    for (auto &[path, context] : g_profileContexts) {
+        if (g_readyProfiles.count(path)) ApplyForceDark(context);
+    }
+    if (g_incognitoContext && g_incognitoReady) ApplyForceDark(g_incognitoContext);
 }
 
 extern "C" void cra_cef_load_blocked_domains(const char *path) {
