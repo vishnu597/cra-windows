@@ -191,6 +191,8 @@ enum BrowserManagerLifecycleTests {
 
     @MainActor
     static func main() async {
+        // The fork's JSONStore (CraCore) reports saves through CoreLog; the app hands them to Perf in main.swift.
+        CoreLog.count = { Perf.count($0, $1) }
         mainDocumentLoadingCase()
         downloadSourceAdoptionCase()
         fullscreenTabClosedCase()
