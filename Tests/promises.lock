@@ -3173,6 +3173,9 @@
 #1400  Packages/CraCore/Tests/CraCoreTests/SidebarAddressFieldTests.swift::thePlaceholderIsMediumAndAnAddressRegular  8dbf1a4393a3
 #1400  Packages/CraCore/Tests/CraCoreTests/ToolbarCompositionTests.swift::theEmptyBarsPlaceholderIsMedium  8ef41856c538
 #1400  Tests/Scenarios/sidebar-empty-search-field.scenario  912296a6d862
+#1401  Packages/CraCore/Tests/CraCoreTests/OpaqueThemeInactiveSurfaceTests.swift::anOpaqueThemeShiftsOnlyWhileTheWindowIsInactive  14fd31dee736
+#1401  Packages/CraCore/Tests/CraCoreTests/OpaqueThemeInactiveSurfaceTests.swift::theColoursMoveAlikeAndStayInRange  1507f8369b3b
+#1401  Packages/CraCore/Tests/CraCoreTests/OpaqueThemeInactiveSurfaceTests.swift::themesOverTheMaterialFollowTheMaterialInstead  6d1808760a88
 #1401  Packages/CraCore/Tests/CraCoreTests/OpaqueThemeInactiveTests.swift::anActiveWindowOrASeeThroughThemeKeepsItsColours  a47d39af383b
 #1401  Packages/CraCore/Tests/CraCoreTests/OpaqueThemeInactiveTests.swift::anInactiveDarkWindowGoesDarker  9a9d320dd018
 #1401  Packages/CraCore/Tests/CraCoreTests/OpaqueThemeInactiveTests.swift::anInactiveLightWindowLiftsEveryChannelAlike  0d34437f2368
