@@ -36,6 +36,22 @@ struct Pixels: Sendable {
         return ok != 0 ? Pixels(taking: &image) : nil
     }
 
+    /// PNG (or JPEG…) bytes at their own size, shrunk only past `maxSide` (cra_image_decode_fit).
+    static func decode(_ data: Data, fitting maxSide: Int) -> Pixels? {
+        var image = CraImage()
+        let ok = data.withUnsafeBytes { raw -> Int32 in
+            guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+            return cra_image_decode_fit(base, raw.count, Int32(maxSide), &image)
+        }
+        return ok != 0 ? Pixels(taking: &image) : nil
+    }
+
+    /// A line of text in Segoe UI at `size` pixels, black on clear (cra_text_render).
+    static func text(_ text: String, size: Double, weight: Int = 400) -> Pixels? {
+        var image = CraImage()
+        return cra_text_render(text, Float(size), Int32(weight), &image) != 0 ? Pixels(taking: &image) : nil
+    }
+
     /// An emoji drawn in colour in a `side` pixel square (cra_emoji_render).
     static func emoji(_ text: String, side: Int) -> Pixels? {
         var image = CraImage()

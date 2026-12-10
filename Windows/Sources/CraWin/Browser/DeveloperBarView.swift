@@ -82,9 +82,10 @@ final class DeveloperBarView {
         hairline.background = UI.brush(255, 255, 255, alpha: 26)  // white 10 %
         root.sizeChanged.addHandler { [weak self] _, _ in self?.drawStripes() }
 
-        // From the Mac's layout (Arc 1.170, #88): 8 pt, the address, 7 pt, Copy, 14, a rule, 13,
-        // Console, Network, Inspect, 7, a rule, 8, Split View, 6 pt from the edge.
+        // From the Mac's layout (Arc 1.170, #88, #1295): 8 pt, the address, 7 pt, Copy, 14, a rule, 13,
+        // Capture Window, Capture, 8, a rule, 8, Console, Network, Inspect, 7, a rule, 8, Split View, 6 pt from the edge.
         let columns: [GridLength] = [UI.pixels(8), UI.star, UI.pixels(7), UI.auto, UI.pixels(14), UI.pixels(1), UI.pixels(13),
+                                     UI.auto, UI.auto, UI.pixels(8), UI.pixels(1), UI.pixels(8),
                                      UI.auto, UI.auto, UI.auto, UI.pixels(7), UI.pixels(1), UI.pixels(8), UI.auto, UI.pixels(6)]
         for width in columns { content.columnDefinitions.append(UI.column(width)) }
 
@@ -135,17 +136,20 @@ final class DeveloperBarView {
 
         let bar = ToolbarComposition(kind: .developer, inSplit: false, sidebarVisible: true, focusedPane: true, canGoBack: false,
                                      canGoForward: false, isLoading: false, pinnedExtensions: [])
-        // copy · divider · Console, Network, Inspect, then the right end (Split View), each in
-        // its column above; Arc's second rule only when something follows Inspect.
+        // copy · divider · Capture Window, Capture · divider · Console, Network, Inspect, then the right
+        // end (Split View), each in its column above; Arc's last rule only when something follows Inspect.
         for item in bar.right {
             let element: FrameworkElement, column: Int32
             switch item {
             case .copyURL: (element, column) = (glyph("link", "copyURL", tip: "Copy URL", width: 28), 3)
             case .divider: (element, column) = (divider(), 5)
-            case .console: (element, column) = (glyph("terminal", "jsConsole", tip: "Toggle Console", width: 28), 7)
-            case .network: (element, column) = (glyph("globe", "networkPanel", tip: "Toggle Network Panel", width: 28), 8)
-            case .inspect: (element, column) = (glyph("scope", "inspectElement", tip: "Inspect Element", width: 28), 9)
-            case .addSplit: (element, column) = (glyph("square.split.2x1", "addSplitView", tip: "Add Split View", width: 34, size: 16), 13)
+            case .captureWindow: (element, column) = (glyph("photo", "capturePortrait", tip: "Capture in Portrait Mode", width: 28), 7)
+            case .capture: (element, column) = (glyph("camera", "capturePage", tip: "Capture", width: 28), 8)
+            case .secondDivider: (element, column) = (divider(), 10)
+            case .console: (element, column) = (glyph("terminal", "jsConsole", tip: "Toggle Console", width: 28), 12)
+            case .network: (element, column) = (glyph("globe", "networkPanel", tip: "Toggle Network Panel", width: 28), 13)
+            case .inspect: (element, column) = (glyph("scope", "inspectElement", tip: "Inspect Element", width: 28), 14)
+            case .addSplit: (element, column) = (glyph("square.split.2x1", "addSplitView", tip: "Add Split View", width: 34, size: 16), 18)
             default: continue
             }
             content.children.append(element)
@@ -154,7 +158,7 @@ final class DeveloperBarView {
         if bar.right.last != .inspect {
             let rule = divider()
             content.children.append(rule)
-            try? Grid.setColumn(rule, 11)
+            try? Grid.setColumn(rule, 16)
         }
 
         // Cra's shortcuts while the field has the keyboard (the page reports its own).

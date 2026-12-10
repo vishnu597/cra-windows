@@ -90,6 +90,8 @@ final class BrowserWindow {
     private var keptLightShown: [UUID: String] = [:]
     /// Each tab's Reader (#1202), over its page while that page shows.
     private var readers: [UUID: ReaderOverlay] = [:]
+    /// Capture in Portrait Mode's popover while it is open.
+    private var portraitPopover: PortraitCapturePopover?
     /// Every page this window made that Chromium hasn't finished closing: the window waits for
     /// them before it goes (CEF's DoClose order). Other windows' pages don't count.
     private var livePages: Set<ObjectIdentifier> = []
@@ -690,6 +692,7 @@ final class BrowserWindow {
         hideSiteControlCenter()
         for reader in readers.values { reader.close() }
         readers.removeAll()
+        portraitPopover?.close()
         loadingBar?.close()
         loadingBar = nil
         sidebarEdge?.close()
@@ -1438,6 +1441,7 @@ final class BrowserWindow {
         case "pasteAndGo": pasteAndGo()
         case "stayOnTop": window.staysOnTop.toggle()
         case "capturePage": capture(fullPage: false)
+        case "capturePortrait": capturePortrait()
         case "captureFullPage": capture(fullPage: true)
         case "clearCache": shownPage?.clearSiteDataAndReload(cookies: false)
         case "clearCookies": shownPage?.clearSiteDataAndReload(cookies: true)
@@ -3503,6 +3507,66 @@ final class BrowserWindow {
                 return
             }
             shoot(PageCapture.screenshotParams(fullPageWidth: size.width, height: size.height))
+        }
+    }
+
+    /// Arc's Capture in Portrait Mode (#1295, the Mac's PageCommands.capturePortrait): the visible page, as laid out in
+    /// the window, in its popover beside the page's left edge; the popover's button copies the framed image, with the
+    /// toast's Save as for the other captures. Again while it is open, it closes.
+    private func capturePortrait() {
+        if let open = portraitPopover {
+            open.close()
+            return
+        }
+        guard let page = shownPage, !capturing, let window, let host = HWND(bitPattern: hwnd) else { return }
+        capturing = true
+        let frame = shownTabID.flatMap { paneFrames[$0] } ?? contentFrame()
+        let siteColor = PortraitCapture.parseColor(store.selectedTab(window: windowID)?.tab?.themeColor)
+        page.sendDevToolsMethod("Page.captureScreenshot", params: PageCapture.screenshotParams()) { [weak self] shot, error in
+            guard let self else { return }
+            self.capturing = false
+            guard !self.closing else { return }
+            guard let png = shot.flatMap(PageCapture.png(screenshot:)), let pixels = Pixels.decode(png, fitting: 8192) else {
+                print("Cra: portrait capture failed: \(error ?? "no data")")
+                self.showToast("Capture Failed")
+                return
+            }
+            let source = PortraitCapturePopover.Source(page: PortraitCaptureRaster.Image(pixels: pixels), siteColor: siteColor,
+                                                       wallpaper: PortraitCapturePopover.wallpaper(maxSide: Int(Double(PortraitCapture.canvasWidth))))
+            let popover = PortraitCapturePopover(owner: window, source: source, scale: window.scale)
+            popover.onClose = { [weak self, weak popover] in
+                if let self, self.portraitPopover === popover { self.portraitPopover = nil }
+            }
+            popover.onCapture = { [weak self] choices in self?.renderPortrait(source, choices: choices) }
+            self.portraitPopover = popover
+            var corner = POINT(x: frame.x, y: frame.y)
+            _ = ClientToScreen(host, &corner)
+            popover.show(beside: RECT(left: corner.x, top: corner.y, right: corner.x + frame.width, bottom: corner.y + frame.height))
+        }
+    }
+
+    /// The full-size image, drawn and encoded off the main thread (seconds), then on the clipboard with the toast.
+    private func renderPortrait(_ source: PortraitCapturePopover.Source, choices: PortraitCapture.Choices) {
+        guard let dispatcher = (try? WinAppSDK.DispatcherQueue.getForCurrentThread()) ?? nil else { return }
+        showToast("Capture in Progress")
+        let queue = UncheckedSendable(value: dispatcher)
+        let done: @MainActor (Data?) -> Void = { [weak self] png in
+            guard let self, !self.closing else { return }
+            guard let png, WinShell.copy(png: png) else {
+                print("Cra: portrait capture failed to draw")
+                self.showToast("Capture Failed")
+                return
+            }
+            self.showToast("Screenshot Copied to Clipboard", action: ToastView.Action(title: "Save") { [weak self] in self?.saveCapture(png) })
+        }
+        let finish = UncheckedSendable(value: done)
+        let input = UncheckedSendable(value: source)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let s = input.value
+            let image = PortraitCaptureRaster.render(page: s.page, siteColor: s.siteColor, choices: choices, wallpaper: s.wallpaper,
+                                                     watermark: PortraitCapturePopover.watermark())
+            let png = PortraitCapturePopover.png(image)
+            _ = try? queue.value.tryEnqueue { onMain { finish.value(png) } }
         }
     }
 
