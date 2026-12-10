@@ -36,6 +36,10 @@ final class BrowserWindow {
     /// What the sidebar's gradient was last painted for (paintSidebarGradient).
     private var gradientKey: [Double] = []
     private var gradientColors: [RGB] = []
+    /// The theme's grain over the sidebar's gradient (ThemeGrain, the Mac's ThemeNoiseView): a black or white layer,
+    /// made for the widest column and tallest window so far, and what it was made for.
+    private let grainImage = WinUI.Image()
+    private var grainKey: (texture: ThemeOverlay, dark: Bool, opacity: Double, scale: Double, width: Int, height: Int)?
     /// The space the sidebar last drew and its colours, for the slide to the next (slideIfSwitched).
     private var slidSpace: UUID?
     private var lastDrawnColors: [RGB]?
@@ -844,6 +848,15 @@ final class BrowserWindow {
         try? Grid.setColumnSpan(translateLine, 3)
 
         sidebarNavigation = [back, forward, reload, selector, more, pill]
+        // The grain under everything in the column, from its top left past the padding.
+        grainImage.isHitTestVisible = false
+        grainImage.stretch = .fill
+        grainImage.horizontalAlignment = .left
+        grainImage.verticalAlignment = .top
+        grainImage.margin = Thickness(left: -10, top: -10, right: 0, bottom: 0)
+        grainImage.visibility = .collapsed
+        sidebarPanel.children.append(grainImage)
+        try? Grid.setRowSpan(grainImage, 3)
         let parts: [FrameworkElement] = [toolbar, pill, sidebar.root]
         for (i, part) in parts.enumerated() {
             sidebarPanel.children.append(part)
@@ -1265,7 +1278,7 @@ final class BrowserWindow {
         // A Blank Window has no space list, pinned section or favorites to act on (Arc).
         guard BlankWindowChrome.runs(id, blank: isBlank) else { return true }
         switch id {
-        case "find": showFindBar()
+        case "find": showFindBarForCommand()
         case "findNext": findNext(forward: true)
         case "findPrevious": findNext(forward: false)
         case "useSelectionForFind": useSelectionForFind()
@@ -1893,6 +1906,40 @@ final class BrowserWindow {
         }
     }
 
+    /// Ctrl+F waiting for the page's selection (FindCommand.selectionWait); a newer Ctrl+F replaces it.
+    private var findSelectionWait: ScheduledWork?
+
+    /// Find (MainWindowController.showFindBarForCommand): with text selected on the page (a
+    /// double-clicked word) the bar opens searching it, the word clicked the active match, as
+    /// Chrome's does; with none, or the page silent for FindCommand.selectionWait, it opens with
+    /// the last search. Ctrl+F while the bar has the keys selects what's typed there instead.
+    private func showFindBarForCommand() {
+        findSelectionWait?.cancel()
+        findSelectionWait = nil
+        let barHasKeys = findVisible && UInt(bitPattern: GetForegroundWindow()) == findWindow?.hwnd
+        guard FindCommand.show.showsBarWithSelection(barHasKeys: barHasKeys), let page = shownPage else { return showFindBar() }
+        let wait = clock.after(FindCommand.selectionWait) { [weak self] in
+            self?.findSelectionWait = nil
+            self?.showFindBar()
+        }
+        findSelectionWait = wait
+        // The page's selection, collapsed to its start as it is read: its find then starts at the selected word.
+        page.sendDevToolsMethod("Runtime.evaluate", params: FindCommand.selectionParams) { [weak self, weak page] reply, _ in
+            // Too late (the bar opened without it) or a newer Ctrl+F asked again: that one decides.
+            guard let self, self.findSelectionWait === wait else { return }
+            wait.cancel()
+            self.findSelectionWait = nil
+            guard !self.closing else { return }
+            guard let page, page === self.shownPage, let query = FindCommand.query(fromSelectionReply: reply) else {
+                return self.showFindBar()
+            }
+            let needsSearch = FindSelection.needsSearch(selection: query, barQuery: self.findBar.query)
+            self.findBar.setQuery(query)  // a changed field searches as typing does
+            self.showFindBar()
+            if needsSearch { self.find(query, forward: true) }
+        }
+    }
+
     private func hideFindBar() {
         guard findVisible else { return }
         findVisible = false
@@ -2500,7 +2547,37 @@ final class BrowserWindow {
     /// The page area's own colour (between panes, in an empty pane) is the sidebar's.
     /// The sidebar shows its slice of Arc's window gradient (45° from the window's top left, #669),
     /// so it follows the window's size and the column's place in it.
+    /// The space's grain over the column (#1293's textures), as strong as the Mac draws it: black over a light theme
+    /// for its multiply, white over a dark one for its screen (ThemeGrain). None below one 8-bit step.
+    private func paintGrain() {
+        let theme = store.focusedSpace(window: windowID).theme
+        let dark = sidebar.palette.isDark
+        guard let opacity = ThemeGrain.opacity(noise: theme.resolved(systemDark: WinAppearance.isDark).noise,
+                                               texture: theme.texture, isDark: dark) else {
+            grainImage.visibility = .collapsed
+            grainImage.source = nil
+            grainKey = nil
+            return
+        }
+        let scale = window.scale
+        // Grown only, in steps, so dragging the window or the column's edge doesn't make it again each frame.
+        func step(_ v: Int, _ by: Int) -> Int { (v + by - 1) / by * by }
+        let width = step(Int(((max(tabSidebarWidth, Double(sidebarPanel.actualWidth)) + 20) * scale).rounded(.up)), 128)
+        let height = step(Int(window.appWindow.clientSize.height), 256)
+        if let k = grainKey, k.texture == theme.texture, k.dark == dark, k.opacity == opacity, k.scale == scale,
+           k.width >= width, k.height >= height { return }
+        let w = max(width, grainKey?.width ?? 0), h = max(height, grainKey?.height ?? 0)
+        let bgra = ThemeGrain.layer(theme.texture, width: w, height: h, scale: scale, opacity: opacity, isDark: dark)
+        guard let bitmap = Pixels(width: w, height: h, bgra: bgra).bitmap() else { return }
+        grainKey = (theme.texture, dark, opacity, scale, w, h)
+        grainImage.source = bitmap
+        grainImage.width = Double(w) / scale
+        grainImage.height = Double(h) / scale
+        grainImage.visibility = .visible
+    }
+
     private func paintSidebarGradient() {
+        paintGrain()
         let scale = window.scale, size = window.appWindow.clientSize, origin = window.columnOrigin
         let key = [size.width, size.height, origin.x, origin.y].map(Double.init) + [scale]
         // Mid-switch, the colours on their way from the last space's to this one's (slideTick).

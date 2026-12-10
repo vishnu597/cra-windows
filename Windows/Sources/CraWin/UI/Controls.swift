@@ -119,13 +119,17 @@ struct SidebarPalette {
     let isDark: Bool
 
     /// `active` is the window's active look (HostWindow.activeLook): a theme Arc draws over its
-    /// material goes to the material's flat inactive grey under its colours (SidebarMaterialFill).
+    /// material goes to the material's flat inactive grey under its colours (SidebarMaterialFill),
+    /// and an opaque one shifts its colours (OpaqueThemeInactive).
     init(_ theme: SpaceTheme, active: Bool = true) {
         let dark = WinAppearance.isDark
         let colors = SidebarSurface.shown(theme, systemDark: dark)
         let grey = SidebarMaterialFill.grey(theme: theme, active: active, systemDark: dark,
                                             reduceTransparency: WinAppearance.reduceTransparency)
-        let stops = WindowGradientSlice.colors(colors, over: grey)
+        // An opaque theme covers the material, so Arc shifts its colours instead while the window isn't in front:
+        // up 12.5/255 a channel on a light theme, down 26.7 on a dark one (OpaqueThemeInactive, #1401).
+        let shift = OpaqueThemeInactive.shift(colors, vibrant: theme.vibrant, windowActive: active)
+        let stops = OpaqueThemeInactive.apply(WindowGradientSlice.colors(colors, over: grey), shift: shift)
         self.colors = stops
         isDark = colors.dark
         top = stops.first ?? .black

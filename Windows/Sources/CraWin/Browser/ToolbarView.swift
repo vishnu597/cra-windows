@@ -2,6 +2,7 @@ import CraCore
 import Foundation
 import UWP
 import WinSDK
+import WindowsFoundation
 import WinUI
 
 /// Arc's toolbar over the page (View ▸ Show Toolbar, the Mac's PaneToolbarView with kind `.normal`
@@ -116,11 +117,6 @@ final class ToolbarView {
         historyButtons = []
         for item in bar.left { if let b = button(item, dim: dim, hot: hot) { left.children.append(b) } }
         for item in bar.right { if let b = button(item, dim: dim, hot: hot) { right.children.append(b) } }
-        // The address stays centred, clear of the longer side (four buttons at least, as on the
-        // Mac; more with pinned extensions).
-        let side = 37.0 * Double(max(4, left.children.count, right.children.count)) + 8
-        address.margin = Thickness(left: side, top: 0, right: side, bottom: 0)
-
         let parts = ToolbarAddress.parts(url: state.url, showFullURL: state.showFullURL, easelTitle: state.easelTitle)
         host.text = parts.host
         host.foreground = ink
@@ -132,6 +128,34 @@ final class ToolbarView {
         let menu = addressMenu(showFullURL: state.showFullURL, autoHide: state.autoHide)
         self.menu = menu
         address.contextFlyout = menu
+        placeAddress()
+    }
+
+    /// Arc centres the address on the bar, not between the button groups, and moves it only as far as it must to
+    /// keep 8 + 6 DIPs clear of either group (`ToolbarAddressPlacement`, #1357, the Mac's PaneToolbarView): with four
+    /// buttons on the left and three on the right it stays in the middle of the bar. It is as wide as its text, at
+    /// most the room between the groups.
+    private func placeAddress() {
+        let barWidth = Double(root.actualWidth)
+        guard barWidth > 0 else { return }
+        let infinite = WindowsFoundation.Size(width: .infinity, height: .infinity)
+        try? left.measure(infinite)
+        try? right.measure(infinite)
+        // Its own width again, from its text (a fixed width from the last placing would answer itself).
+        address.width = .nan
+        address.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        try? address.measure(infinite)
+        // The groups' desired sizes carry their 2.5 DIP margins from the bar's ends; the HStack's 6 DIPs go round
+        // the middle, as on the Mac.
+        let leftEnd = Double(left.desiredSize.width), rightStart = barWidth - Double(right.desiredSize.width)
+        let a = leftEnd + (left.children.count == 0 ? 0 : 6), b = rightStart - (right.children.count == 0 ? 0 : 6)
+        let gap = 8.0 + 6
+        let room = max(0, b - a - 2 * gap)
+        let width = min(Double(address.desiredSize.width).rounded(.up), room)
+        let x = ToolbarAddressPlacement.x(width: CGFloat(width), barWidth: CGFloat(barWidth), leftEnd: CGFloat(a),
+                                          rightStart: CGFloat(b), gap: CGFloat(gap))
+        address.width = width
+        address.margin = Thickness(left: Double(x), top: 0, right: 0, bottom: 0)
     }
 
     /// The keyboard in the bar, for its key handler to hear (HostWindow.focusTopBar first).
@@ -165,10 +189,9 @@ final class ToolbarView {
         label.children.append(path)
         address = UI.button(label, padding: Thickness(left: 8, top: 0, right: 8, bottom: 0)) { [weak self] in self?.onAction("editURL") }
         address.height = 26
-        address.horizontalAlignment = .center
+        // Placed from the bar's left edge by placeAddress.
+        address.horizontalAlignment = .left
         address.verticalAlignment = .center
-        // Clear of four buttons on either side (4 × 37 + 2.5, and a little more), as on the Mac.
-        address.margin = Thickness(left: 156, top: 0, right: 156, bottom: 0)
         try? AutomationProperties.setName(address, "Address")
 
         hairline.height = 1
@@ -176,6 +199,7 @@ final class ToolbarView {
         hairline.isHitTestVisible = false
 
         for part in [left, address!, right, hairline] as [FrameworkElement] { root.children.append(part) }
+        root.sizeChanged.addHandler { [weak self] _, _ in self?.placeAddress() }
         root.pointerEntered.addHandler { [weak self] _, _ in self?.onHover(true) }
         root.pointerExited.addHandler { [weak self] _, _ in self?.onHover(false) }
 
