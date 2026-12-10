@@ -235,8 +235,9 @@ public final class CraApp: SwiftApplication {
     @MainActor
     private func startContentBlocking(store: SidebarStore, clock: WinScheduler) {
         // Before windows.restore creates any pages: user edits and Web Audio need recording at
-        // document start, rather than being discovered after the page has already run its scripts.
-        cra_cef_set_document_start_script(TabSleepProbe.documentStartScript)
+        // document start, rather than being discovered after the page has already run its scripts,
+        // and YouTube's scriptlets must run before its player (WinYouTubeRules, installed by follow()).
+        WinYouTubeRules.start(clock: clock)
         // Cra's own list with the ones added in Settings ▸ Privacy ▸ Block lists (#507), handed to
         // the engine once the kept copies are read, and again as lists are added, fetched or removed.
         func followBlockLists() {
@@ -254,8 +255,9 @@ public final class CraApp: SwiftApplication {
             }
             cra_cef_set_content_blocking(ads ? 1 : 0)
             // Arc's Block Cookie Banners: the banners hidden by a stylesheet each page adopts as
-            // it commits (BrowserManager's cookieBannerCSS on the Mac).
-            cra_cef_set_page_start_script(banners ? CookieBanners.pageScript : "")
+            // it commits (BrowserManager's cookieBannerCSS on the Mac); with ad blocking on, Standard's
+            // YouTube rules too (WinYouTubeRules sets both page scripts).
+            WinYouTubeRules.apply(ads: ads, banners: banners)
         }
         follow()
         // The page menu's "Open Link in New Tab": behind the page as in Arc unless Settings ▸
