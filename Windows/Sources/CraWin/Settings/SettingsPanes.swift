@@ -613,6 +613,9 @@ enum SettingsPanes {
             checkbox("Tab card on hover", \.tabHoverCard),
             note("Rest the pointer on a tab, and a card beside the sidebar shows its full name with buttons to pin it, add it to Favorites and open it in Split View, as in Dia.", palette: palette),
             // Discussion #915, not in Arc: emoji and Replace Folder in a folder's Change Icon… (FolderIconLook).
+            // GitHub #971, not in Arc (Dia has it): open folders on cards (SidebarFolderCards).
+            checkbox("Open folders on cards", \.folderCards),
+            note("An open folder and its tabs sit on a rounded card, as in Dia, so you can see where the folder ends. A folder open inside it gets a card of its own. A Tidy Tabs group sits on a card too, and opens and closes as a folder does. A folder’s or group’s name has a chevron after it, and a closed one is a plain row.", palette: palette),
             checkbox("More folder icons", \.moreFolderIcons),
             note("A folder’s Change Icon… offers emoji too, and its icon can take the folder’s place instead of sitting inside it.", palette: palette),
             // GitHub #601, not in Arc: Arc's Restore Last Closed Tab switches to the space of the
