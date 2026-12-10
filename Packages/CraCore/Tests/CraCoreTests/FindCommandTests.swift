@@ -1,6 +1,8 @@
 import CraCore
 import Foundation
+#if canImport(JavaScriptCore)
 import JavaScriptCore
+#endif
 import Testing
 
 struct FindCommandTests {
@@ -69,6 +71,7 @@ struct FindSelectionTests {
         #expect(FindCommand.query(fromSelection: "short line\n" + longest) == nil)
     }
 
+#if canImport(JavaScriptCore)  // Apple only: these run the page script on the Mac, not on Linux or Windows.
     /// The page script returns the selection and collapses it to its start exactly when ⌘F will
     /// search it, so the page's find makes the selected word the active match, not the next one.
     @Test func thePageScriptCollapsesOnlyASelectionItSearches() throws {
@@ -93,6 +96,7 @@ struct FindSelectionTests {
         #expect(none.evaluateScript(FindCommand.selectionScript)?.toString() == "")
     }
 
+#endif
     /// A busy page can't keep ⌘F from opening the bar for long.
     @Test func theWaitForTheSelectionIsShort() {
         #expect(FindCommand.selectionWait > 0 && FindCommand.selectionWait <= 0.3)

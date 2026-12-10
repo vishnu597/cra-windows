@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(JavaScriptCore)
 import JavaScriptCore
+#endif
 import Testing
 @testable import CraCore
 
@@ -226,6 +228,7 @@ import Testing
         #expect(c.camera - c.microphone >= NowPlayingIsland.restCallButton)
     }
 
+#if canImport(JavaScriptCore)  // Apple only: these run the page script on the Mac, not on Linux or Windows.
     // MARK: Which element plays
 
     /// `NowPlayingMedia.choose` run on `list`, as the page's scripts run it.
@@ -306,4 +309,5 @@ import Testing
         let paused = try #require(NowPlayingMedia.parse(pausedJSON))
         #expect(paused.position == 61 && paused.duration == 166.5 && paused.paused, "the track, not the clip, once paused")
     }
+#endif
 }
