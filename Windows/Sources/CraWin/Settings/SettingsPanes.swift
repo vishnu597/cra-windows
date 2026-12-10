@@ -795,6 +795,7 @@ enum SettingsPanes {
         form.group("Show Previews:", [
             blurb("Save a click! Hover your mouse over a Folder, Pinned, or Favorited tab to quickly preview what you need from that site!"),
             checkbox("Google Mail", \.favoritePreviews),
+            checkbox("Google Calendar", \.calendarHoverPreview),
             checkbox("Folders", \.folderPreviews),
         ])
 
