@@ -5,8 +5,8 @@ import Darwin
 import Glibc
 #endif
 
-// Unpacks with /usr/bin/unzip on the Mac; the iOS app has no plugins. Linux and Windows keep it
-// for the ZIP checks that run before extraction (LiveFolderPluginArchiveValidationTests).
+// Unpacks with /usr/bin/unzip on the Mac and Linux, and with Windows' own bsdtar (System32\tar.exe,
+// which reads ZIP) on Windows; the iOS app has no plugins.
 #if !os(iOS)
 public final class LiveFolderPluginArchive {
     public let package: LiveFolderPluginPackage
@@ -101,26 +101,29 @@ public final class LiveFolderPluginArchive {
     }
 
     private static func extract(_ name: String, size: Int, archive: URL) throws -> Data {
-        #if os(Windows)
-        // The Windows app has no plugin installer yet. Manifest and ZIP validation above are
-        // portable; extraction needs the platform's archive service instead of a Unix tool.
-        throw failure("Plugin ZIP extraction is not available on Windows")
-        #else
         let process = Process()
         let pipe = Pipe()
+        #if os(Windows)
+        // bsdtar takes the name as a pattern: the checks above already refused *?[] and backslashes.
+        let windows = ProcessInfo.processInfo.environment["SystemRoot"] ?? #"C:\Windows"#
+        process.executableURL = URL(fileURLWithPath: windows + #"\System32\tar.exe"#)
+        let path = archive.withUnsafeFileSystemRepresentation { $0.map { String(cString: $0) } } ?? archive.path
+        process.arguments = ["-x", "-O", "-f", path, "--", name]
+        #else
         process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
         process.arguments = ["-p", archive.path, name]
         process.environment = ["PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8"]
+        #endif
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
         let ended = ProcessExit(process)
         try process.run()
-        let watchdog = DispatchWorkItem { if process.isRunning { kill(process.processIdentifier, SIGKILL) } }
+        let watchdog = DispatchWorkItem { if process.isRunning { stop(process) } }
         DispatchQueue.global().asyncAfter(deadline: .now() + 5, execute: watchdog)
         defer {
             watchdog.cancel()
-            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            if process.isRunning { stop(process) }
             ended.wait()
             try? pipe.fileHandleForReading.close()
         }
@@ -134,6 +137,13 @@ public final class LiveFolderPluginArchive {
         ended.wait()
         guard process.terminationStatus == 0, output.count == size else { throw failure("Could not unpack ZIP entry: \(name)") }
         return output
+    }
+
+    private static func stop(_ process: Process) {
+        #if os(Windows)
+        process.terminate()
+        #else
+        kill(process.processIdentifier, SIGKILL)
         #endif
     }
 }

@@ -331,6 +331,9 @@ final class SettingsWindow {
         case .extensions:
             built = SettingsPanes.extensions(store: store, palette: palette, owner: { [weak self] in
                 self.map { UInt($0.appWindow.id.value) } ?? 0
+            }, presentDialog: { [weak self] dialog, done in
+                guard let self else { return done(nil) }
+                dialog.present(over: self.appWindow, completion: done)
             }) { [weak self] url in self?.onOpenURL(url) }
         case .advanced:
             built = SettingsPanes.advanced(store: store, palette: palette, owner: { [weak self] in

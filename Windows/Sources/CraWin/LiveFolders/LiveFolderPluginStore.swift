@@ -1,6 +1,7 @@
 import CraCore
 import Foundation
 import Observation
+import WinSDK
 
 /// The live folder plugins Cra knows (the Mac's LiveFolderPluginStore): the bundled ones in
 /// `live-folder-plugins` next to Cra.exe and a person's own in `LiveFolderPlugins` in the data
@@ -50,6 +51,56 @@ final class LiveFolderPluginStore {
         await reload()
         await LiveFolderManager.shared.migrateFolders()
         LiveFolderManager.shared.refreshStale()
+    }
+
+    /// Settings ▸ Extensions ▸ Add Plugin…, once the person said yes: the unpacked package (from
+    /// LiveFolderPluginArchive) is described once to check it, then copied into `LiveFolderPlugins`.
+    func install(_ directory: URL) async throws {
+        let package = try LiveFolderPluginPackage(directory: directory)
+        guard !packages.contains(where: { $0.manifest.id == package.manifest.id }) else {
+            throw LiveFolderPluginError.invalidManifest("A plugin with this ID is already installed")
+        }
+        guard package.manifest.legacySource == nil, package.manifest.legacyCommand == nil else {
+            throw LiveFolderPluginError.invalidManifest("Legacy migration metadata is reserved for bundled plugins")
+        }
+        let data = try await invoke(package, method: "describe", input: Data("{}".utf8), origins: [], profile: nil)
+        let presentation = try JSONDecoder().decode(LiveFolderPluginPresentation.self, from: data)
+        try presentation.validate()
+        _ = try package.resource(presentation.icon)
+        let fm = FileManager.default
+        try fm.createDirectory(at: Self.directory, withIntermediateDirectories: true)
+        let staging = Self.directory.appendingPathComponent(".install-" + UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: staging) }
+        try fm.copyItem(at: directory, to: staging)
+        try fm.moveItem(at: staging, to: Self.directory.appendingPathComponent(package.manifest.id, isDirectory: true))
+        await reload()
+    }
+
+    /// Remove…: a person's own plugin goes to the Recycle Bin (the Mac's Trash); its folders stay.
+    func remove(_ package: LiveFolderPluginPackage) async throws {
+        let root = Self.directory.resolvingSymlinksInPath().standardizedFileURL
+        guard !isBundled(package), package.directory.deletingLastPathComponent().standardizedFileURL.path == root.path else {
+            throw LiveFolderPluginError.invalidManifest("Only installed user plugins can be removed")
+        }
+        guard Self.recycle(package.directory) else {
+            throw LiveFolderPluginError.invalidManifest("The plugin couldn’t be moved to the Recycle Bin")
+        }
+        await reload()
+    }
+
+    /// SHFileOperationW's delete with undo: the folder goes to the Recycle Bin, with no question or progress.
+    private static func recycle(_ folder: URL) -> Bool {
+        guard let path = folder.withUnsafeFileSystemRepresentation({ $0.map { String(cString: $0) } }) else { return false }
+        let from = Array(path.utf16) + [0, 0]
+        let result = from.withUnsafeBufferPointer { buffer -> Int32 in
+            var operation = SHFILEOPSTRUCTW()
+            operation.wFunc = UINT(3)  // FO_DELETE
+            operation.pFrom = buffer.baseAddress
+            // FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI
+            operation.fFlags = FILEOP_FLAGS(0x40 | 0x10 | 0x4 | 0x400)
+            return SHFileOperationW(&operation)
+        }
+        return result == 0 && !FileManager.default.fileExists(atPath: folder.path)
     }
 
     func entry(for live: LiveFolderData) -> Entry? {
@@ -121,6 +172,13 @@ final class LiveFolderPluginStore {
             } catch { errors.append("\(package.manifest.id): \(error.localizedDescription)") }
         }
         entries = loaded
+        // Each plugin's command (New RSS Live Folder…), after New Folder in the command bar and
+        // Settings ▸ Shortcuts; BrowserWindow.perform makes its folder.
+        WinKeyBindings.shared.setPluginActions(loaded.values.sorted { $0.package.manifest.name < $1.package.manifest.name }.map { entry in
+            let manifest = entry.package.manifest
+            return KeyAction(id: Self.commandID(entry), name: manifest.command?.title ?? "Add \(manifest.name) Live Folder",
+                             section: .file, shortcuts: [], triggers: manifest.command?.triggers ?? [manifest.name])
+        })
         failures = errors
         for failure in errors { print("Cra: live folder plugin: \(failure)") }
         self.loaded = true
