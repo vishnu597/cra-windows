@@ -70,8 +70,14 @@ public struct WindowsImportSource: Identifiable, Hashable {
 
     public static let arc = WindowsImportSource(id: "arc", name: "Arc", kind: .arc, root: .local, path: ["Packages", arcPackagePrefix, "LocalCache", "Local", "Arc"])
 
-    /// In the Mac's order (Dia's list), without the browsers Windows doesn't have.
-    public static let all: [WindowsImportSource] = [
+    /// In the Mac's import list order (`ImportSourceList.order`: Arc, Zen, then the biggest browsers,
+    /// then the small ones), without the browsers Windows doesn't have.
+    public static let all: [WindowsImportSource] = {
+        let sources = unordered
+        return ImportSourceList.ordered(sources.map(\.id)).compactMap { id in sources.first { $0.id == id } }
+    }()
+
+    private static let unordered: [WindowsImportSource] = [
         arc,
         chromium("chrome", "Chrome", .local, "Google", "Chrome", "User Data"),
         chromium("brave", "Brave", .local, "BraveSoftware", "Brave-Browser", "User Data"),
