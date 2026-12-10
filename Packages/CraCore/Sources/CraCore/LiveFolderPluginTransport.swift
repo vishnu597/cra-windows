@@ -14,6 +14,11 @@ public struct LiveFolderPluginTransport {
         case failed(LiveFolderPluginError)
     }
 
+    /// "\r\n" is one Character, so `contains("\r")` misses it: look at the scalars.
+    static func breaksLine(_ text: String) -> Bool {
+        text.unicodeScalars.contains { $0 == "\r" || $0 == "\n" }
+    }
+
     public static let maxRequests = 200
     public static let maxResponseBytes = 4 * 1024 * 1024
     public static let maxLineBytes = 8 * 1024 * 1024
@@ -58,8 +63,7 @@ public struct LiveFolderPluginTransport {
                 return .failed(Self.failure("Plugin requested an origin without permission"))
             }
             guard (request.headers ?? [:]).allSatisfy({ key, value in
-                !Self.blockedHeaders.contains(key.lowercased()) && !key.contains("\r") && !key.contains("\n")
-                    && !value.contains("\r") && !value.contains("\n")
+                !Self.blockedHeaders.contains(key.lowercased()) && !Self.breaksLine(key) && !Self.breaksLine(value)
             }) else { return .failed(Self.failure("Plugin supplied a restricted request header")) }
             return .fetch(request)
         default:
