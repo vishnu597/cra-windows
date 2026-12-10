@@ -1144,6 +1144,18 @@ final class BrowserWindow {
         _ = try? dispatcher.tryEnqueue { [weak self] in self?.presentCommandBar(mode) }
     }
 
+    /// Arc's ⌥⌘G (gptMessage, #828), Ctrl+Alt+G here: the Ctrl+T bar scoped to ChatGPT, or the plain bar with
+    /// Settings' ChatGPT in the Command Bar off (the Mac's MainWindowController.newChatGPTMessage). The bar opens a
+    /// turn later, so the scope follows it on the same queue.
+    func newChatGPTMessage() {
+        openCommandBar(.newTab)
+        guard ChatGPTCommandBar.newMessage(enabled: store.settings.chatGPTInCommandBar) == .scopedToChatGPT else { return }
+        _ = try? dispatcher.tryEnqueue { [weak self] in
+            guard let self, !self.closing, self.commandBar.isOpen else { return }
+            self.commandBar.openScoped(to: ChatGPTCommandBar.site)
+        }
+    }
+
     /// A link from another app soon after starting on a new tab: its tab is what the window
     /// shows, so the bar waiting for a new tab goes (the Mac's openExternalURL).
     func closeNewTabBar() {
@@ -1341,6 +1353,7 @@ final class BrowserWindow {
             }
         case "newTab": beginNewTab()
         case "editURL": openCommandBar(.editURL)
+        case ChatGPTCommandBar.actionID: newChatGPTMessage()
         case "reopenClosedTab": reopenClosedTab()
         case "openLibrary": toggleLibrary()
         case "toggleSidebar": toggleSidebar()

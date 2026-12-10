@@ -36,9 +36,9 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Extensions | 0 | 4 | 0 | 2 | 0 |
 | Settings | 1 | 8 | 0 | 6 | 0 |
 | Import and onboarding | 0 | 6 | 0 | 0 | 1 |
-| Arc Max (on-device AI) | 0 | 0 | 0 | 1 | 7 |
+| Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 7 |
 | System integration and release | 6 | 7 | 0 | 6 | 9 |
-| **All** | 52 | 86 | 0 | 40 | 21 |
+| **All** | 52 | 87 | 0 | 39 | 21 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -277,7 +277,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | 5-Second Previews: hover a link for a summary card (#324, #442) | ➖ | `LinkSummaryService.swift`, `LinkSummaryPreview.swift`, `LinkSummaryShareImage.swift`, `LinkSummaryFetch.swift`, `LinkSummaryImageFetch.swift`, `LinkSummaryEligibility.swift` | `LinkSummary`, `LinkSummaryCard`, `LinkSummaryShareBitmap` | Runs on Apple Intelligence, as Tidy Tabs. The fetch, eligibility and card rules in CraCore can be reused once Windows has an on-device model. |
 | Notify Me (`notifyMe`): Cra checks a page on a schedule and says when what you described shows up | ➖ | `PageWatchCommand.swift`, `PageWatchLive.swift`, `PageWatchModel.swift`, `PageWatchNotifier.swift`, `PageWatchPage.swift`, `PageWatchService.swift`, `NotifyMeDebug.swift`, `NotifyMePopover.swift`, `NotifyMeWatchList.swift` | `PageWatch`, `PageWatchAmount`, `PageWatchCondition`, `PageWatchContent`, `PageWatchDiff`, `PageWatchJudging`, `PageWatchNotification`, `PageWatchOpening`, `PageWatchPolicy`, `PageWatchPrompt`, `PageWatchStatus`, `PageWatchStructured`, `PageWatches` | Upstream 89f3198a (sync #41). Judging runs on Apple Intelligence. CraCore's `SuggestionEngine.pageWatchOffered` keeps the command out unless the Mac offers it (fork port). |
 
-| ChatGPT in the command bar (`newChatGPTMessage`) | ❌ | `CommandBarView.swift`, `CommandBarController.swift` | `ChatGPTCommandBar` | Sync #37, upstream #828: an optional site search and scoped message command; Windows has no corresponding UI or default action. |
+| ChatGPT in the command bar (`newChatGPTMessage`) | 🟡 [#PRN] | `CommandBarView.swift`, `CommandBarController.swift` | `ChatGPTCommandBar` | Sync #37, upstream #828: an optional site search and scoped message command. Windows [#PRN]: the shared engine's Ask ChatGPT row and Tab scope, Arc's "Ask ChatGPT" hint and "Send a Message…" placeholder, and Ctrl+Alt+G (`newChatGPTMessage`) opening the bar scoped to ChatGPT (plain with the switch off). Left: Settings' ChatGPT in the Command Bar switch (the Mac's Max pane), so on Windows it stays off unless settings.json turns it on. |
 
 ## System integration and release
 
