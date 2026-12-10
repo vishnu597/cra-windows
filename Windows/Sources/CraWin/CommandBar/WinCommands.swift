@@ -31,6 +31,7 @@ enum WinGlyph {
         case "pin.slash": return "\u{E77A}"  // Unpin
         case "star": return "\u{E734}"  // FavoriteStar
         case "camera": return "\u{E722}"
+        case "photo": return "\u{E91B}"
         case "text.viewfinder": return "\u{E9A6}"
         case "lock.fill": return "\u{E72E}"
         case "lock.open.fill": return "\u{E785}"

@@ -23,6 +23,8 @@ namespace {
 // Spelled out here rather than linked from uuid.lib / windowscodecs.lib.
 const CLSID kWICImagingFactory = {0xcacaf262, 0x9370, 0x4615, {0xa1, 0x3b, 0x9f, 0x55, 0x39, 0xda, 0x4c, 0x0a}};
 const GUID kPixelFormat32bppPBGRA = {0x6fddc324, 0x4e03, 0x4bfe, {0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x10}};
+const GUID kPixelFormat32bppBGRA = {0x6fddc324, 0x4e03, 0x4bfe, {0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x0f}};
+const GUID kContainerFormatPng = {0x1b7cfaf4, 0x713f, 0x473c, {0xbb, 0xcd, 0x61, 0x37, 0x42, 0x5f, 0xae, 0xaf}};
 
 /// The largest side cra_image_decode keeps when asked for the natural size.
 const UINT kMaxNaturalSide = 256;
@@ -191,6 +193,84 @@ extern "C" int cra_image_decode(const uint8_t *bytes, size_t length, int side, C
     }
     factory->Release();
     return ok ? 1 : 0;
+}
+
+extern "C" int cra_image_decode_fit(const uint8_t *bytes, size_t length, int max_side, CraImage *out) {
+    if (!bytes || length == 0 || length > UINT_MAX || max_side <= 0 || !out) return 0;
+    *out = CraImage{};
+    ComScope com;
+    IWICImagingFactory *factory = Factory();
+    if (!factory) return 0;
+    bool ok = false;
+    Com<IWICStream> stream;
+    Com<IWICBitmapDecoder> decoder;
+    Com<IWICBitmapFrameDecode> frame;
+    if (SUCCEEDED(factory->CreateStream(&stream)) &&
+        SUCCEEDED(stream->InitializeFromMemory(const_cast<BYTE *>(bytes), DWORD(length))) &&
+        SUCCEEDED(factory->CreateDecoderFromStream(stream.p, nullptr, WICDecodeMetadataCacheOnDemand, &decoder)) &&
+        SUCCEEDED(decoder->GetFrame(0, &frame))) {
+        UINT w = 0, h = 0;
+        frame->GetSize(&w, &h);
+        const UINT most = UINT(max_side);
+        UINT tw = 0, th = 0;
+        if (w > most || h > most) {
+            tw = w >= h ? most : UINT((unsigned long long)w * most / h);
+            th = h >= w ? most : UINT((unsigned long long)h * most / w);
+            if (tw == 0) tw = 1;
+            if (th == 0) th = 1;
+        }
+        ok = CopyOut(factory, frame.p, tw, th, out);
+    }
+    factory->Release();
+    return ok ? 1 : 0;
+}
+
+extern "C" uint8_t *cra_png_encode(const uint8_t *rgba, int width, int height, size_t *out_length) {
+    if (out_length) *out_length = 0;
+    if (!rgba || width <= 0 || height <= 0 || !out_length) return nullptr;
+    const size_t stride = size_t(width) * 4, bytes = stride * size_t(height);
+    if (bytes > UINT_MAX) return nullptr;
+    // WIC's PNG encoder takes BGRA everywhere; RGBA only from Windows 8 on some builds.
+    auto *bgra = static_cast<uint8_t *>(malloc(bytes));
+    if (!bgra) return nullptr;
+    for (size_t i = 0; i < bytes; i += 4) {
+        bgra[i] = rgba[i + 2];
+        bgra[i + 1] = rgba[i + 1];
+        bgra[i + 2] = rgba[i];
+        bgra[i + 3] = rgba[i + 3];
+    }
+    ComScope com;
+    IWICImagingFactory *factory = Factory();
+    uint8_t *result = nullptr;
+    if (factory) {
+        Com<IStream> stream;
+        Com<IWICBitmapEncoder> encoder;
+        Com<IWICBitmapFrameEncode> frame;
+        WICPixelFormatGUID format = kPixelFormat32bppBGRA;
+        if (SUCCEEDED(CreateStreamOnHGlobal(nullptr, TRUE, &stream)) &&
+            SUCCEEDED(factory->CreateEncoder(kContainerFormatPng, nullptr, &encoder)) &&
+            SUCCEEDED(encoder->Initialize(stream.p, WICBitmapEncoderNoCache)) &&
+            SUCCEEDED(encoder->CreateNewFrame(&frame, nullptr)) && SUCCEEDED(frame->Initialize(nullptr)) &&
+            SUCCEEDED(frame->SetSize(UINT(width), UINT(height))) && SUCCEEDED(frame->SetPixelFormat(&format)) &&
+            IsEqualGUID(format, kPixelFormat32bppBGRA) &&
+            SUCCEEDED(frame->WritePixels(UINT(height), UINT(stride), UINT(bytes), bgra)) && SUCCEEDED(frame->Commit()) &&
+            SUCCEEDED(encoder->Commit())) {
+            HGLOBAL global = nullptr;
+            STATSTG stat = {};
+            if (SUCCEEDED(GetHGlobalFromStream(stream.p, &global)) && SUCCEEDED(stream->Stat(&stat, STATFLAG_NONAME))) {
+                const size_t length = size_t(stat.cbSize.QuadPart);
+                const void *data = GlobalLock(global);
+                if (data && length > 0 && (result = static_cast<uint8_t *>(malloc(length)))) {
+                    memcpy(result, data, length);
+                    *out_length = length;
+                }
+                if (data) GlobalUnlock(global);
+            }
+        }
+        factory->Release();
+    }
+    free(bgra);
+    return result;
 }
 
 extern "C" int cra_shell_file_image(const char *path, int side, CraImage *out) {
