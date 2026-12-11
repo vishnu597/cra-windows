@@ -140,6 +140,8 @@ final class BrowserWindow {
     private var commandBarHeight = CommandBarView.height(forRows: 0)
     /// New tabs Air Traffic Control may still move when their first page redirects (#868).
     private var redirectStates: [UUID: LinkRedirectState] = [:]
+    /// Per tab: whether a title its page sets now goes in its history entry (HistoryTitle).
+    private var historyTitles: [UUID: HistoryTitle] = [:]
     /// The address panel's width in DIPs while the bar opened from the sidebar's address shows (#663).
     private var commandBarPanelWidth = SidebarAddressPanel.fieldMin + SidebarAddressPanel.chrome
     /// The bar closed because another window came to the front: that window keeps the keyboard.
@@ -4293,9 +4295,6 @@ extension BrowserWindow: WebPageDelegate {
             store.retitleVisit(url: historyTitles[id]?.visit ?? page.currentURL, title: title)
         }
     }
-
-    /// Per tab: whether a title its page sets now goes in its history entry (HistoryTitle).
-    private var historyTitles: [UUID: HistoryTitle] = [:]
 
     func page(_ page: WebPage, didChangeLoading loading: Bool, canGoBack: Bool, canGoForward: Bool) {
         if let id = tabID(of: page) {
