@@ -1386,6 +1386,8 @@ final class BrowserWindow {
         case "setDefaultBrowser": DefaultBrowser.makeDefault()
         // Arc's Share Arc: the "Share Arc with a friend" sheet (the Mac's ShareCraSheet).
         case "shareCra": showShareCra()
+        // Cra ▸ Check for Updates… (the Mac's SoftwareUpdater): looks now and answers either way.
+        case "checkForUpdates": WinUpdater.shared.check(userAsked: true)
         case "importData": if !isIncognito { showImportDialog() }
         // Chrome's Delete browsing data dialog; what it deletes from history leaves the command bar.
         case "clearBrowsingData": if !isIncognito { store.createTab(url: BrowsingDataClear.pageURL, window: windowID) }
