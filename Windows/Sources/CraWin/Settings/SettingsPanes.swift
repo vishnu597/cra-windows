@@ -675,7 +675,7 @@ enum SettingsPanes {
     /// under its blurb, then "Choose where links open" with Air Traffic Control…, then Cra's New
     /// tabs card. Rows whose feature Windows doesn't have yet (the Little Window's ⌥⌘-click and
     /// archive time, Peek's ⌘-click Expand, hiding either toolbar, background tabs below the
-    /// current one, Split View's) wait for it.
+    /// current one, Split View's middle-click and more panes) wait for it.
     static func links(store: SidebarStore, palette: SettingsPalette,
                       airTrafficControl: @escaping @MainActor (Button) -> Void) -> SettingsPaneContent {
         var syncs: [() -> Void] = []
@@ -758,6 +758,13 @@ enum SettingsPanes {
             blurb("Choose where links open inside Cra."),
             routesRow,
             note(AirTrafficControl.settingsNote, palette: palette),
+        ])
+        // Cra's own, not in Arc, whose splits are one row or one column (the Mac's Links ▸ Split View card).
+        form.group("Split View:", [
+            checkbox("Show four panes as a grid", \.splitGrid),
+            note("A split of four panes shows them two by two instead of in one row. With more panes, they fill rows of three. Flip Split View Orientation fills columns instead.", palette: palette),
+            checkbox("Stack panes in a split", \.splitStacks),
+            note("A tab dropped on the top or bottom edge of a pane in a split goes above or below that pane, in the same column, instead of taking its place. A pane’s split menu lists the layouts. Flip Split View Orientation stacks them side by side in rows instead.", palette: palette),
         ])
         // Not in Arc's tab: what the page menu's "Open Link in New Tab" does (#276).
         form.group("New tabs:", [
