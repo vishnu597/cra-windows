@@ -353,13 +353,16 @@ final class WindowList: BrowserWindowHost {
             guard let target = normalWindow(forSpace: id) else { return }
             if store.settings.startOnNewTab { target.closeNewTabBar() }
             store.activeWindowID = target.windowID
-            store.createTab(url: url, in: id, select: true, window: target.windowID)
+            let tab = store.createTab(url: url, in: id, select: true, window: target.windowID)
+            // Its first page may still redirect to a routed address (#868).
+            target.beginRedirectRouting(for: tab.id, space: id)
             target.activate()
         case .mostRecentSpace:
             guard let target = lastNormalWindow() else { return }
             if store.settings.startOnNewTab { target.closeNewTabBar() }
             store.activeWindowID = target.windowID
-            store.createTab(url: url, select: true, window: target.windowID)
+            let tab = store.createTab(url: url, select: true, window: target.windowID)
+            target.beginRedirectRouting(for: tab.id, space: store.focusedSpaceID(window: target.windowID))
             target.activate()
         }
     }
