@@ -1,6 +1,7 @@
 import CraCore
 import Foundation
 import UWP
+import WinAppSDK
 import WinSDK
 import WindowsFoundation
 import WinUI
@@ -50,6 +51,9 @@ final class CommandBarView {
     private var selectedIndex = 0
     /// Arrowed onto a row other than the top: the field shows that row (fieldText).
     private var previewing = false
+    /// The arrows moved the selection since the text last changed: a late answer leaves the rows as they
+    /// are (CraCore CommandBarRelist). Set by Up and Down, cleared by the next edit, wherever the selection is.
+    private var arrowed = false
     private var allowCompletion = true
     private var scope: CommandBarScope?
     /// What was typed when Tab entered the scope; Backspace puts it back.
@@ -94,6 +98,13 @@ final class CommandBarView {
     private let banner = Border()
     private let noticeSettings = Button()
     private let noticeDismiss = Button()
+    /// Tab into a scope and out of it (CraCore CommandBarScopeMotion): the bar dips and a site's colour
+    /// washes through it, frame by frame.
+    private let bounceTransform = CompositeTransform()
+    private let splash = Border()
+    private var shownScopeActive = false
+    private var motionStart: Date?
+    private var motionTimer: WinAppSDK.DispatcherQueueTimer?
 
     init(engine: SuggestionEngine, store: SidebarStore, windowID: UUID, favicons: Favicons = .shared) {
         self.windowID = windowID
@@ -148,6 +159,8 @@ final class CommandBarView {
         guard isOpen else { return }
         isOpen = false
         scope = nil
+        shownScopeActive = false
+        stopScopeMotion()
         engine.resetIndex()
         onClose()
     }
@@ -174,6 +187,7 @@ final class CommandBarView {
         self.allowCompletion = allowCompletion
         selectedIndex = 0
         previewing = false
+        arrowed = false
         if let scope {
             switch scope {
             case .site(let site): result = listed(engine.suggestions(for: newQuery, in: site))
@@ -195,17 +209,41 @@ final class CommandBarView {
         applyCompletion()
     }
 
-    /// The search engine answered: list again, keeping the selected row where it still is.
+    /// The search engine answered: list again, keeping the selected row where it still is. Once the arrows
+    /// moved the selection for what is typed, the answer changes nothing: only a row that went away (its tab
+    /// closed) leaves (CraCore CommandBarRelist, the Mac's CommandBarController.relist).
     private func relist() {
         guard scope == nil else { return }
-        let selectedID = result.items.indices.contains(selectedIndex) ? result.items[selectedIndex].id : nil
+        if arrowed {
+            dropGoneRows()
+            return
+        }
+        let shown = result.items.map(\.id)
+        let selectedID = shown.indices.contains(selectedIndex) ? shown[selectedIndex] : nil
         result = listed(engine.suggestions(for: query, mode: mode, currentTabID: store.selectedTabID(window: windowID)))
         if !allowCompletion { result.inlineCompletion = nil }
-        if let i = result.items.firstIndex(where: { $0.id == selectedID }) {
-            selectedIndex = i
-        } else {
-            selectedIndex = 0
-            if previewing { showPreview(nil) }
+        selectedIndex = CommandBarRelist.rows(shown: shown, selected: selectedIndex, fresh: result.items.map(\.id), arrowed: false).selected
+        let stillSelected = result.items.indices.contains(selectedIndex) && result.items[selectedIndex].id == selectedID
+        if !stillSelected, previewing { showPreview(nil) }
+        render()
+    }
+
+    /// A row whose tab closed leaves the arrowed list; the row that takes its place is selected if it was,
+    /// and the completion goes with the row that supplies it.
+    private func dropGoneRows() {
+        let shown = result.items
+        let rows = CommandBarRelist.rows(shown: shown.map(\.id), selected: selectedIndex, fresh: [], arrowed: true) { [store] id in
+            guard let row = shown.first(where: { $0.id == id }), case .switchToTab(let tab) = row.kind else { return false }
+            return store.item(tab) == nil
+        }
+        guard rows.ids.count != shown.count else { return }
+        result.inlineCompletion = CommandBarRelist.completion(result.inlineCompletion, from: result.completionRowID, listed: rows.ids)
+        let wasSelected = shown.indices.contains(selectedIndex) ? shown[selectedIndex].id : nil
+        result.items = shown.filter { rows.ids.contains($0.id) }
+        selectedIndex = rows.selected
+        if !(result.items.indices.contains(selectedIndex) && result.items[selectedIndex].id == wasSelected) {
+            showPreview(selectedIndex == 0 || !result.items.indices.contains(selectedIndex) ? nil
+                        : result.items[selectedIndex].fieldText(typed: query))
         }
         render()
     }
@@ -311,6 +349,7 @@ final class CommandBarView {
         guard !result.items.isEmpty else { return }
         let n = result.items.count
         selectedIndex = ((selectedIndex + delta) % n + n) % n
+        arrowed = true
         // The top row is what was typed (with its completion).
         showPreview(selectedIndex == 0 ? nil : result.items[selectedIndex].fieldText(typed: query))
         render()
@@ -568,6 +607,13 @@ final class CommandBarView {
 
         buildBanner()
 
+        // Under everything else, over the bar's fill: the site's colour after Tab.
+        splash.isHitTestVisible = false
+        splash.opacity = 0
+        root.children.append(splash)
+        try? Grid.setRowSpan(splash, 4)
+        root.renderTransform = bounceTransform
+
         let sections: [FrameworkElement] = [top, divider, rowsPanel, banner]
         for (i, part) in sections.enumerated() {
             root.children.append(part)
@@ -694,6 +740,12 @@ final class CommandBarView {
 
     private func render() {
         root.background = barFill
+        let scoped = scope != nil
+        if isOpen, CommandBarScopeMotion.bounces(from: shownScopeActive, to: scoped) {
+            let color: String? = if case .site(let site)? = scope { site.color } else { nil }
+            startScopeMotion(color: color)
+        }
+        shownScopeActive = isOpen && scoped
         let items = result.items
         // A site's scope reads "Search…", ChatGPT's "Send a Message…" (SiteSearch.placeholder, #828).
         let scopedPlaceholder: String
@@ -734,6 +786,50 @@ final class CommandBarView {
         }
         let rowsHeight = compact ? SidebarAddressPanel.height(rows: items.count) : Self.height(forRows: items.count)
         onResize(rowsHeight + (showsBanner ? SearchSuggestionsNotice.bannerHeight + (items.isEmpty ? 1 : 0) : 0))
+    }
+
+    // MARK: Entering a scope (Arc's CommandBarContainer, 1.171)
+
+    /// The bar bounces, and a site's colour (`color`) washes through it (CommandBarScopeMotion).
+    private func startScopeMotion(color: String?) {
+        if let color {
+            splash.background = UI.brush(color)
+            splash.cornerRadius = root.cornerRadius
+        }
+        splash.opacity = 0
+        splashing = color != nil
+        bounceTransform.centerX = root.actualWidth / 2
+        bounceTransform.centerY = root.actualHeight / 2
+        motionStart = Date()
+        if motionTimer == nil {
+            guard let timer = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.createTimer() else { return }
+            timer.interval = WindowsFoundation.TimeSpan(duration: 16 * 10_000)
+            timer.isRepeating = true
+            timer.tick.addHandler { [weak self] _, _ in self?.scopeMotionFrame() }
+            motionTimer = timer
+        }
+        try? motionTimer?.start()
+        scopeMotionFrame()
+    }
+
+    private var splashing = false
+
+    private func scopeMotionFrame() {
+        guard let motionStart else { return stopScopeMotion() }
+        let t = Date().timeIntervalSince(motionStart)
+        let scale = CommandBarScopeMotion.scale(at: t)
+        bounceTransform.scaleX = scale
+        bounceTransform.scaleY = scale
+        splash.opacity = splashing ? CommandBarScopeMotion.splash(at: t) : 0
+        if t >= max(2 * CommandBarScopeMotion.bounceDuration, splashing ? CommandBarScopeMotion.splashDuration : 0) { stopScopeMotion() }
+    }
+
+    private func stopScopeMotion() {
+        try? motionTimer?.stop()
+        motionStart = nil
+        bounceTransform.scaleX = 1
+        bounceTransform.scaleY = 1
+        splash.opacity = 0
     }
 
     /// The glyph before the text (CommandBarGlyph): what Return does, the highlighted row's
