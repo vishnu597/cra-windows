@@ -25,6 +25,7 @@ enum WinGlyph {
         case "space": return "\u{E8A9}"
         // The site control center's (the Mac's SF Symbols, in Segoe Fluent Icons).
         case "square.and.arrow.up": return "\u{E72D}"
+        case "gift": return "\u{F133}"  // GiftboxOpen (Segoe Fluent Icons)
         case "link": return "\u{E71B}"
         case "pin.fill": return "\u{E841}"  // PinnedFill
         case "pin": return "\u{E718}"  // Pin

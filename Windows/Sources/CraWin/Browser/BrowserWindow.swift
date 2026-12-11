@@ -3461,23 +3461,16 @@ final class BrowserWindow {
                        onFailure: { [weak self] in self?.showToast(ShareRetry.failureMessage) })
     }
 
-    /// Share Cra (`shareCra`, Arc's Share Arc): the Mac's "Share Cra with a friend" sheet as Arc's
-    /// dialog card, its ticket's message and link, Copy Link (Arc's COPY LINK) and Share… (Windows'
-    /// Share window, as the Mac's ShareLink).
+    /// Share Cra (`shareCra`, Arc's Share Arc): the Mac's "Share Cra with a friend" sheet over the
+    /// window (ShareCraSheet: the ticket with the message, the link and COPY LINK, then Share…,
+    /// Windows' Share window, as the Mac's ShareLink).
     private func showShareCra() {
         guard !closing else { return }
-        let sheet = AppDialog(title: "Share Cra with a friend",
-                              message: "Thanks for sharing Cra!\n\n\(ShareCra.message)\n\n\(ShareCra.link)",
-                              actions: [DialogAction("Copy Link"), DialogAction("Share…", role: .secondary), DialogAction("Close", role: .cancel)])
         print("Cra: share cra sheet opens")
-        sheet.present(over: window) { [weak self] picked in
+        ShareCraSheet { [weak self] in
             guard let self, !self.closing else { return }
-            switch picked {
-            case 0: if WinShell.copy(ShareCra.link) { self.showToast("Copied Link") }
-            case 1: self.share(url: ShareCra.link, title: ShareCra.message)
-            default: break
-            }
-        }
+            self.share(url: ShareCra.link, title: ShareCra.message)
+        }.present(over: window.appWindow)
     }
 
     /// Ctrl+Shift+C (Arc's ⇧⌘C): the page's address; with Alt, as a Markdown link.
@@ -3821,6 +3814,9 @@ extension BrowserWindow: SpacesManagerActions {
 }
 
 extension BrowserWindow: LibraryActions {
+    /// The Library's gift button: Share Cra with a Friend, the Library left open as on the Mac.
+    func shareCra() { showShareCra() }
+
     /// The Library takes over the sidebar, 70 DIPs wider for its rail; its search takes the keys.
     func showLibrary(_ page: LibraryPage) {
         guard !closing else { return }

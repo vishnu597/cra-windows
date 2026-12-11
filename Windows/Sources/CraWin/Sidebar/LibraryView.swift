@@ -18,6 +18,8 @@ protocol LibraryActions: AnyObject {
     func focusLibrary()
     /// Arc's preview of `files[index]` over the window (Library ▸ Media's click on a tile).
     func previewMedia(_ files: [MediaLibrary.File], at index: Int)
+    /// Share Cra with a Friend over the window, the Library staying open (the rail's gift button).
+    func shareCra()
 }
 
 /// Arc's Library as a mode of the sidebar (the Mac's LibraryView): the page rail on the left,
@@ -46,6 +48,7 @@ final class LibraryView {
     private let rail = Border()
     private var railButtons: [(page: LibraryPage, button: Button, glyph: FontIcon, label: TextBlock)] = []
     private let backGlyph = FontIcon()
+    private let giftGlyph = FontIcon()
     private var back: Button!
     private let searchBox = Border()
     private let searchGlyph = FontIcon()
@@ -275,6 +278,19 @@ final class LibraryView {
         try? AutomationProperties.setName(back, "Exit the Library")
         column.children.append(back)
         try? Grid.setRow(back, 3)
+        // Arc's gift beside the back arrow, drawn as the arrow is and as far in from the rail's
+        // right edge (LibraryRailTile.giftFrame): Share Cra with a Friend.
+        giftGlyph.glyph = WinGlyph.code("gift")
+        giftGlyph.fontSize = 15
+        let gift = UI.button(giftGlyph, padding: Thickness(left: 8, top: 8, right: 8, bottom: 8)) { [weak self] in
+            self?.actions?.shareCra()
+        }
+        gift.horizontalAlignment = .right
+        gift.margin = Thickness(left: 0, top: 0, right: 8, bottom: 8)
+        ArcTip.set(gift, "Share Cra with a friend")
+        try? AutomationProperties.setName(gift, "Share Cra with a friend")
+        column.children.append(gift)
+        try? Grid.setRow(gift, 3)
 
         rail.child = column
         rail.borderThickness = Thickness(left: 0, top: 0, right: 1, bottom: 0)
@@ -392,6 +408,7 @@ final class LibraryView {
             b.glyph.glyph = WinGlyph.code(selected ? b.page.selectedSymbol : b.page.symbol)
         }
         backGlyph.foreground = palette.secondaryText
+        giftGlyph.foreground = palette.secondaryText
         searchBox.background = UI.brush(ink, ink, ink, alpha: 20)
         searchGlyph.foreground = UI.brush(ink, ink, ink, alpha: 128)
         search.foreground = palette.text
