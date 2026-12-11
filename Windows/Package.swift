@@ -69,6 +69,7 @@ let package = Package(
                 .linkedLibrary("d2d1"),  // an emoji drawn to pixels for the dock (CraEmoji.cpp)
                 .linkedLibrary("dwrite"),
                 .linkedLibrary("shlwapi"),  // AssocQueryString (Library ▸ Media's "Open in …")
+                .linkedLibrary("userenv"),  // CreateAppContainerProfile (the plugin host's sandbox)
             ]
         ),
         // Every Chromium subprocess (renderer, GPU, utility) runs this executable.
