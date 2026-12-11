@@ -43,6 +43,11 @@ final class HostWindow {
     var columnOrigin: (x: Int32, y: Int32) {
         floatingSidebar.map { ($0.x, $0.y) } ?? (sidebarSide == .right ? appWindow.clientSize.width - dockedColumnWidth : 0, 0)
     }
+    /// The sidebar column is on screen, docked or floated out (placeColumn shows it).
+    var columnShows: Bool {
+        if let float = floatingSidebar { return float.width > 0 && float.height > 0 }
+        return dockedColumnWidth > 0
+    }
     /// The docked column's width in physical pixels (0 when it isn't docked).
     private var dockedColumnWidth: Int32 {
         min(appWindow.clientSize.width, Int32((sidebarWidth * scale).rounded()))

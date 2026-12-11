@@ -138,6 +138,8 @@ final class BrowserWindow {
     private var commandBar: CommandBarView!
     private var commandWindow: FloatingWindow?
     private var commandBarHeight = CommandBarView.height(forRows: 0)
+    /// The address panel's width in DIPs while the bar opened from the sidebar's address shows (#663).
+    private var commandBarPanelWidth = SidebarAddressPanel.fieldMin + SidebarAddressPanel.chrome
     /// The bar closed because another window came to the front: that window keeps the keyboard.
     private var commandBarDeactivated = false
     /// Ctrl+F: find in the shown page, in a window of its own at the page's top right.
@@ -870,7 +872,8 @@ final class BrowserWindow {
         addressContent.children.append(address)
         // The field's own insets: the glass's middle and the text from its left edge, not the button's padding.
         addressButton = UI.button(addressContent, padding: Thickness(left: 0, top: 5, right: 8, bottom: 5)) { [weak self] in
-            self?.openCommandBar(.editURL)
+            // Arc's address panel hanging from the address (#663), not the centred bar.
+            self?.openCommandBar(.editURL, fromSidebarAddress: true)
         }
         addressButton.horizontalAlignment = .stretch
         addressButton.horizontalContentAlignment = .stretch
@@ -1210,9 +1213,9 @@ final class BrowserWindow {
     /// Ctrl+T (`newTab`) or Ctrl+L (`editURL`): the bar over the page, as MainWindowController opens it.
     /// After the event that asks for it: its window taking the front inside a click handler (a
     /// press-mode button) or a page's key callback would take the rest of that input with it.
-    func openCommandBar(_ mode: CommandBarMode) {
+    func openCommandBar(_ mode: CommandBarMode, fromSidebarAddress: Bool = false) {
         commandBarOpenings += 1
-        _ = try? dispatcher.tryEnqueue { [weak self] in self?.presentCommandBar(mode) }
+        _ = try? dispatcher.tryEnqueue { [weak self] in self?.presentCommandBar(mode, fromSidebarAddress: fromSidebarAddress) }
     }
 
     /// Arc's ⌥⌘G (gptMessage, #828), Ctrl+Alt+G here: the Ctrl+T bar scoped to ChatGPT, or the plain bar with
@@ -1256,7 +1259,7 @@ final class BrowserWindow {
     private var pendingBarGroup: UUID?
     private var commandBarGroup: UUID?
 
-    private func presentCommandBar(_ mode: CommandBarMode) {
+    private func presentCommandBar(_ mode: CommandBarMode, fromSidebarAddress: Bool = false) {
         guard !closing, let commandWindow else { return }
         // An empty pane gets Arc's "Search or Enter URL…" bar; the result fills the pane.
         let fillingEmptyPane = store.selectedTab(window: windowID)?.isEmptyTab == true
@@ -1265,6 +1268,15 @@ final class BrowserWindow {
         commandBarDeactivated = false
         commandBarGroup = effective == .newTab && !fillingEmptyPane ? pendingBarGroup : nil
         pendingBarGroup = nil
+        // From the sidebar's address, Arc's panel over the top of the sidebar, as wide as the address
+        // (#663, SidebarAddressPanel); the centred bar when the address isn't on screen.
+        let anchor = fromSidebarAddress ? addressOnScreen() : nil
+        commandBar.compact = anchor != nil
+        if let anchor, let window {
+            let shown = prefill ?? ""
+            let available = Double(window.appWindow.position.x + window.appWindow.size.width - anchor.x) / window.scale
+            commandBarPanelWidth = CommandBarView.addressPanelWidth(for: shown, available: available)
+        }
         commandBar.open(mode: effective, prefill: prefill, theme: store.focusedSpace(window: windowID).theme)
         placeCommandBar()
         commandWindow.show { [weak self] in self?.commandBar.focusField() }
@@ -1275,6 +1287,13 @@ final class BrowserWindow {
     private func placeCommandBar() {
         guard let commandWindow, commandBar.isOpen, let window else { return }
         let scale = window.scale
+        if commandBar.compact, let anchor = addressOnScreen() {
+            // Its top left on the address field's, where the field is now; the rows hang below (#663).
+            commandWindow.place(origin: PointInt32(x: anchor.x, y: anchor.y),
+                                size: SizeInt32(width: Int32((commandBarPanelWidth * scale).rounded()),
+                                                height: Int32((commandBarHeight * scale).rounded())))
+            return
+        }
         let position = window.appWindow.position, size = window.appWindow.size
         let width = min(CommandBarView.width, Double(size.width) / scale - 80) * scale
         let fullHeight = CommandBarView.height(forRows: SuggestionEngine.maxRows) * scale
@@ -1417,6 +1436,12 @@ final class BrowserWindow {
         // Arc's Open Extensions (⌘E on the Mac): the Site Control Center, its extension tiles.
         case "openExtensions": toggleSiteControlCenter()
         case "manageExtensions": store.createTab(url: SiteControlCenter.manageExtensionsURL, window: windowID)
+        // The Mac's Open Passwords (#905): Chrome's password manager for the space's profile,
+        // searched for the site on screen; from a private window, the whole list in a normal one.
+        case "openPasswords":
+            let page = PasswordManagerPage.address(forPage: store.selectedTab(window: windowID)?.tab?.url, incognito: isIncognito)
+            let profile = isIncognito ? "Default" : store.profileDirectoryName(space: store.focusedSpaceID(window: windowID))
+            host?.openExtensionPage(page, profile: profile, from: self, singleton: true)
         case "setDefaultBrowser": DefaultBrowser.makeDefault()
         // Arc's Share Arc: the "Share Arc with a friend" sheet (the Mac's ShareCraSheet).
         case "shareCra": showShareCra()
@@ -3435,6 +3460,20 @@ final class BrowserWindow {
         corner.x = max(0, corner.x - width)
         siteControlWindow.place(origin: PointInt32(x: corner.x, y: corner.y), size: SizeInt32(width: width, height: height))
         siteControlWindow.show { [weak self] in self?.siteControl.focus() }
+    }
+
+    /// The sidebar address's top left on screen, in physical pixels, while it shows (the Mac's
+    /// SidebarView.addressFrameOnScreen).
+    private func addressOnScreen() -> (x: Int32, y: Int32)? {
+        guard let window, window.columnShows, let host = HWND(bitPattern: hwnd), let addressButton, addressButton.actualWidth > 0,
+              addressButton.visibility == .visible,
+              let transform = try? addressButton.transformToVisual(nil),
+              let origin = try? transform.transformPoint(WindowsFoundation.Point(x: 0, y: 0)) else { return nil }
+        let column = window.columnOrigin
+        var corner = POINT(x: Int32((Double(origin.x) * window.scale).rounded()) + column.x,
+                           y: Int32((Double(origin.y) * window.scale).rounded()) + column.y)
+        _ = ClientToScreen(host, &corner)
+        return (corner.x, corner.y)
     }
 
     /// Under the sliders, on screen: their right edge, 4 DIPs below them (where the Site Control

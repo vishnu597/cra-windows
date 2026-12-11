@@ -35,6 +35,10 @@ protocol BrowserWindowHost: AnyObject {
     /// open quits Cra, which may ask first (QuitPrompt): then false, and the window is asked to
     /// close again once the user says Quit.
     func confirmQuit(closing window: BrowserWindow) -> Bool
+    /// A chrome:// or extension page as a tab (the Mac's openExtensionPage): in `window`, or the
+    /// normal window used last when that's incognito or a Blank Window; `singleton` selects a tab
+    /// already showing it instead of opening another.
+    func openExtensionPage(_ url: String, profile: String, from window: BrowserWindow?, singleton: Bool)
     func closePeeks(over window: BrowserWindow)
     func hasPeek(over window: BrowserWindow) -> Bool
     /// A Peek over `window` is on screen and not on its way out (closing, or its page moved
@@ -364,8 +368,10 @@ final class WindowList: BrowserWindowHost {
     /// chrome://extensions, its chrome.tabs.create, its welcome page after an install): a tab in
     /// the browser window used last, in a space on the profile it came from, and an options page
     /// already open there is selected instead (ExtensionPagePlacement, the Mac's openExtensionPage).
-    func openExtensionPage(_ url: String, profile: String) {
-        guard let target = lastNormalWindow() else { return }
+    /// A command from `window` (Open Passwords) opens it there unless that window is incognito
+    /// or a Blank Window, where Chrome's pages for the normal profile can't load (#107).
+    func openExtensionPage(_ url: String, profile: String, from window: BrowserWindow? = nil, singleton: Bool = false) {
+        guard let target = window.flatMap({ $0.isStandalone ? nil : $0 }) ?? lastNormalWindow() else { return }
         let page = { (u: String) in u.split(separator: "#", maxSplits: 1).first.map(String.init) ?? u }
         let space = { [store] (id: UUID) in ExtensionPagePlacement.Space(id: id, profile: store.profileDirectoryName(space: id)) }
         let open = store.allTabs().compactMap { [store] t -> (tab: UUID, space: UUID)? in
@@ -379,7 +385,7 @@ final class WindowList: BrowserWindowHost {
         let placement = ExtensionPagePlacement.target(
             focused: space(store.focusedSpaceID(window: target.windowID)),
             spaces: store.orderedSpaces.filter { !store.isIncognito(space: $0.id) }.map { space($0.id) },
-            profile: profile, openTabs: open, singleton: options)
+            profile: profile, openTabs: open, singleton: singleton || options)
         store.activeWindowID = target.windowID
         switch placement {
         case .select(let tab): store.selectTab(tab, window: target.windowID)

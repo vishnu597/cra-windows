@@ -441,6 +441,9 @@ public enum KeyBindingDefaults {
             // Arc's ⌥⌘G (gptMessage, #828) as Ctrl+Alt+G. Where AltGr+G types a letter, Cra lets it type
             // (WinKeyboard.typesCharacter), as with Ctrl+Alt+N.
             "newChatGPTMessage": [KeyChord("g", ctrlAlt)],
+            // The Mac's ⌥⌘P (#905) as Ctrl+Alt+P; Ctrl+P is Print. Where AltGr+P types a letter, Cra
+            // lets it type (WinKeyboard.typesCharacter), as with Ctrl+Alt+N.
+            "openPasswords": [KeyChord("p", ctrlAlt)],
             "promoteLittleWindow": [KeyChord("o", ctrl)],
             "closeLittleWindows": [],
             // The Library: Ctrl+Shift+L as on the Mac; history and downloads take Chrome's keys.
