@@ -642,6 +642,33 @@ typedef void (*CraFetchResult)(void *context, int status, const char *body, size
 /// main thread.
 void cra_fetch_url(const char *url, const char *profile_path, void *context, CraFetchResult done);
 
+/// The answer to cra_session_fetch: the HTTP status (0 when no answer came), the address that
+/// answered, its Location for a 3xx (NULL otherwise) and the body.
+typedef void (*CraSessionFetchResult)(void *context, int status, const char *url, const char *location,
+                                      const char *body, size_t length);
+/// A live folder plugin's session request (the Mac's CraCEFRuntime.fetchPluginURL): GETs `url` with
+/// the cookies of the profile at `profile_path` and `headers` ("Name: value" lines), and stops at a
+/// redirect, whose next address the caller checks before following it. `done` is called exactly
+/// once, on the main thread.
+void cra_session_fetch(const char *url, const char *headers, const char *profile_path, void *context,
+                       CraSessionFetchResult done);
+
+/// A live folder plugin call's host process (CraPluginHost.cpp): CraPluginHost.exe at `exe_path`,
+/// started in an AppContainer with no capabilities and a job that allows it no other process, its
+/// stdin and stdout piped to Cra. NULL when it could not start, with the reason in `error`. Any thread.
+typedef struct CraPluginHost CraPluginHost;
+CraPluginHost *cra_plugin_host_start(const char *exe_path, char *error, size_t error_size);
+/// Writes all of `data` to the host's stdin; 0 when the pipe is gone.
+int cra_plugin_host_write(CraPluginHost *host, const char *data, size_t length);
+/// Blocks for the host's next line, handed out without its line end in `*line` (free it with
+/// cra_plugin_host_free_line): its length, -1 once the host has ended, -2 past `max` bytes.
+long long cra_plugin_host_read_line(CraPluginHost *host, char **line, size_t max);
+void cra_plugin_host_free_line(char *line);
+/// Ends the host at once (the watchdog), from any thread: a read waiting on it returns -1.
+void cra_plugin_host_kill(CraPluginHost *host);
+/// Ends the host if it still runs and frees everything; after the last read and write.
+void cra_plugin_host_close(CraPluginHost *host);
+
 /// Asynchronous: `closed` fires once Chromium is done, and is the only callback that still
 /// fires after this call. The browser must not be used once `closed` has fired.
 void cra_browser_close(CraBrowser *browser);

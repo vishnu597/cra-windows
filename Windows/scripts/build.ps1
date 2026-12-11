@@ -129,6 +129,8 @@ Copy-Item (Join-Path $cef 'Resources\*') $out -Recurse
 Copy-Item (Join-Path (Split-Path -Parent $root) 'resources\blocklist') (Join-Path $out 'blocklist') -Recurse
 # The Mac's alternate app icons (resources/app-icons), for Settings ▸ General ▸ App icon (WindowIcon).
 Copy-Item (Join-Path (Split-Path -Parent $root) 'resources\app-icons') (Join-Path $out 'app-icons') -Recurse
+# The bundled live folder plugins (resources/live-folder-plugins), loaded by LiveFolderPluginStore.
+Copy-Item (Join-Path (Split-Path -Parent $root) 'resources\live-folder-plugins') (Join-Path $out 'live-folder-plugins') -Recurse
 # Cra's mark (resources/brand), for Capture in Portrait Mode's watermark and its switch.
 Copy-Item (Join-Path (Split-Path -Parent $root) 'resources\brand') (Join-Path $out 'brand') -Recurse
 # Everything shipped is x64: an ARM64 DLL (the Windows App SDK bootstrap once was) fails to
@@ -217,4 +219,23 @@ if ($p.ExitCode -ne 0 -or $value.status -ne 200 -or $value.body -ne 'hi' -or $va
     throw "CraPluginHost.exe answered $($result | ConvertTo-Json -Compress) (exit $($p.ExitCode))"
 }
 Write-Host 'CraPluginHost.exe ran a plugin call'
+# Each bundled plugin describes itself in QuickJS as it does in JavaScriptCore on the Mac.
+$psi.StandardInputEncoding = [Text.UTF8Encoding]::new($false)
+$psi.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
+foreach ($plugin in Get-ChildItem (Join-Path $out 'live-folder-plugins') -Directory) {
+    $manifest = Get-Content (Join-Path $plugin.FullName 'manifest.json') -Raw | ConvertFrom-Json
+    $source = Get-Content (Join-Path $plugin.FullName $manifest.entry) -Raw -Encoding UTF8
+    $invocation = @{ script = $source; method = 'describe'; input = @{} } | ConvertTo-Json -Compress -Depth 4
+    $env:Path = $cleanPath
+    try { $p = [Diagnostics.Process]::Start($psi) } finally { $env:Path = $savedPath }
+    $p.StandardInput.WriteLine($invocation)
+    $p.StandardInput.Flush()
+    $result = $p.StandardOutput.ReadLine() | ConvertFrom-Json
+    if (-not $p.WaitForExit(10000)) { $p.Kill(); throw "CraPluginHost.exe did not finish describing $($plugin.Name)" }
+    $value = if ($result.type -eq 'result') { $result.json | ConvertFrom-Json } else { $null }
+    if ($p.ExitCode -ne 0 -or -not $value.folderTitle) {
+        throw "The $($plugin.Name) plugin did not describe itself: $($result | ConvertTo-Json -Compress)"
+    }
+    Write-Host "Live folder plugin $($plugin.Name): $($value.folderTitle)"
+}
 Write-Host "Built $out"

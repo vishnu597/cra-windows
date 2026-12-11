@@ -64,6 +64,10 @@ protocol SidebarActions: AnyObject {
     func splitDragMoved(tab id: UUID, before: UUID?) -> Bool
     /// That drag left the page or ended; `drop` makes the split it offered.
     func splitDragEnded(tab id: UUID, drop: Bool)
+    /// Live Folders ▸ a plugin: its setup card when it asks for an address, then the folder in `space`.
+    func addLiveFolder(plugin id: String, space: UUID)
+    /// Delete Live Folder (or a ticked plugin in Live Folders ▸): Arc asks first.
+    func confirmDeleteLiveFolder(_ id: UUID)
 }
 
 /// The row or space header whose name is being edited (the Mac's SidebarUIState.renamingID and
@@ -845,7 +849,8 @@ final class SidebarView {
             }
         }
         // On cards a group's menu is Dia's (a live folder's keeps Arc's, under Color ▸).
-        let menu = cards && !folder.isLiveFolder ? cardsGroupMenu(folder, group: group) : arcFolderMenu(folder, open: open, cards: cards)
+        let menu = folder.isLiveFolder ? liveFolderMenu(folder, cards: cards)
+            : cards ? cardsGroupMenu(folder, group: group) : arcFolderMenu(folder, open: open, cards: cards)
         let peeked = open ? [] : store.peekedTabs(in: id)
         let tones = color.tones(dark: palette.isDark)
         let row = appendRow(icon: .folder(open: open, look: FolderIconLook.drawn(folder, enabled: store.settings.moreFolderIcons),
@@ -860,6 +865,7 @@ final class SidebarView {
         }
         noteRow(folder, depth: depth, at: rowsHost.children.count - 1)
         addKeyRing(.item(id), to: row, element: row)
+        if folder.isLiveFolder { addLiveFolderAccessory(folder, to: row) }
         folderRows[id] = row
         if !open {
             row.pointerEntered.addHandler { [weak self] _, _ in self?.folderPreview.entered(id) }
@@ -931,6 +937,217 @@ final class SidebarView {
         menu.items.append(MenuFlyoutSeparator())
         menu.items.append(UI.menuItem("Delete Folder (archives tabs)") { [weak self] in self?.store.deleteFolder(id) })
         return menu
+    }
+
+    // MARK: Live folders
+
+    /// A live folder's refresh button at the row's end (the Mac's FolderRowView accessory): on
+    /// hover at rest, always while it runs (dimmed, nothing to click) or after a failure, when it
+    /// is Arc's warning instead (a key for single sign-on): a click signs in, or tries again.
+    private func addLiveFolderAccessory(_ folder: SidebarItem, to row: Grid) {
+        guard let live = folder.liveFolder else { return }
+        let id = folder.id
+        let manager = LiveFolderManager.shared
+        let busy = manager.refreshing.contains(id)
+        let alert = busy ? nil : live.alert
+        let glyph = FontIcon()
+        glyph.glyph = alert.map { $0.symbol == "key" ? "\u{E8D7}" : "\u{E7BA}" } ?? "\u{E72C}"  // Permissions, Warning, Refresh
+        glyph.fontSize = 12
+        glyph.foreground = palette.secondaryText
+        let signIn = alert?.url
+        let button = UI.button(glyph, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) { [weak self] in
+            if let signIn { self?.actions?.openInNewTab(signIn) } else { LiveFolderManager.shared.refresh(id) }
+        }
+        button.width = Self.closeSize
+        button.height = Self.closeSize
+        button.horizontalAlignment = .right
+        button.verticalAlignment = .center
+        button.margin = Thickness(left: 0, top: 0, right: Double(TabRowTrailing.endInset), bottom: 0)
+        button.isEnabled = !busy
+        if busy { button.opacity = 0.5 }
+        let help: String
+        if busy {
+            help = "Updating…"
+        } else if let alert {
+            if case .failed(let error) = alert { help = "\(manager.status(error, live: live)). Click to try again." } else { help = alert.help ?? "" }
+        } else {
+            help = live.lastFetch == nil ? "Refresh" : "Refresh · \(manager.lastUpdate(live))"
+        }
+        try? AutomationProperties.setName(button, help)
+        ArcTip.set(button, help)
+        let always = busy || alert != nil
+        button.visibility = always ? .visible : .collapsed
+        row.children.append(button)
+        try? Grid.setColumn(button, 0)
+        kept += [button, glyph]
+        if !always {
+            row.pointerEntered.addHandler { [weak button] _, _ in button?.visibility = .visible }
+            row.pointerExited.addHandler { [weak button] _, _ in button?.visibility = .collapsed }
+        }
+    }
+
+    private func toggleItem(_ title: String, on: Bool, enabled: Bool = true, _ action: @escaping @MainActor () -> Void) -> ToggleMenuFlyoutItem {
+        let item = ToggleMenuFlyoutItem()
+        item.text = title
+        item.isChecked = on
+        item.isEnabled = enabled
+        item.click.addHandler { _, _ in action() }
+        return item
+    }
+
+    private func noteItem(_ title: String) -> MenuFlyoutItem {
+        let item = UI.menuItem(title) {}
+        item.isEnabled = false
+        return item
+    }
+
+    /// The live folder's menu (the Mac's SidebarMenus.liveFolder, Arc's liveFolderContextMenu): the
+    /// plugin's submenu (when it last updated, Fetch Interval, Refresh, its filters, option groups,
+    /// groups to hide, its sign-in switch and links), Move to ▸, Icon Color ▸, Rename…, Copy All
+    /// Links as Markdown and Delete Live Folder. On cards, Color ▸ first.
+    private func liveFolderMenu(_ item: SidebarItem, cards: Bool) -> MenuFlyout {
+        let id = item.id
+        let manager = LiveFolderManager.shared
+        let live = item.liveFolder ?? LiveFolderData()
+        let menu = MenuFlyout()
+        if cards { appendColorMenu(to: menu, item) }
+        let entry = LiveFolderPluginStore.shared.entry(for: live)
+        let requests = MenuFlyoutSubItem()
+        requests.text = entry?.presentation.menuTitle ?? item.title ?? "Live Folder"
+        menu.items.append(requests)
+        requests.items.append(noteItem(manager.refreshing.contains(id) ? "Updating…" : manager.lastUpdate(live)))
+        if let detail = live.plugin?.detailLabel { requests.items.append(noteItem(detail)) }
+        if let intervals = entry?.presentation.refreshIntervals, !intervals.isEmpty {
+            let sub = MenuFlyoutSubItem()
+            sub.text = "Fetch Interval"
+            let current = live.effectiveRefreshInterval(default: entry?.presentation.defaultRefreshInterval ?? LiveFolderManager.refreshInterval)
+            for seconds in intervals {
+                sub.items.append(toggleItem(LiveFolderRefreshInterval.title(for: seconds), on: abs(current - seconds) < 1) { [weak self] in
+                    self?.store.updateLiveFolder(id) { $0.refreshInterval = seconds }
+                    LiveFolderManager.shared.refreshStale()
+                })
+            }
+            requests.items.append(sub)
+        }
+        requests.items.append(UI.menuItem("Refresh") { LiveFolderManager.shared.refresh(id) })
+        if let filters = entry?.presentation.filters, !filters.isEmpty {
+            requests.items.append(MenuFlyoutSeparator())
+            for filter in filters {
+                let on = live.plugin?.filters.contains(filter.id) == true
+                requests.items.append(toggleItem(filter.title, on: on) { [weak self] in
+                    self?.store.updateLiveFolder(id) { live in
+                        if on { live.plugin?.filters.removeAll { $0 == filter.id } } else { live.plugin?.filters.append(filter.id) }
+                    }
+                    LiveFolderManager.shared.refresh(id, force: true)
+                })
+            }
+        }
+        if let groups = entry?.presentation.optionGroups, !groups.isEmpty {
+            requests.items.append(MenuFlyoutSeparator())
+            for group in groups {
+                let selected = live.plugin?.selectedOption(for: group)
+                let sub = MenuFlyoutSubItem()
+                sub.text = group.title
+                for choice in group.choices {
+                    sub.items.append(toggleItem(choice.title, on: selected == choice.id) { [weak self] in
+                        self?.store.updateLiveFolder(id) { $0.plugin?.settings[group.id] = choice.id }
+                        LiveFolderManager.shared.refresh(id, force: true)
+                    })
+                }
+                requests.items.append(sub)
+            }
+        }
+        let repos = store.liveRepositories(id, fetched: manager.repositories[id])
+        if !repos.isEmpty, let groups = entry?.presentation.groups {
+            requests.items.append(MenuFlyoutSeparator())
+            let sub = MenuFlyoutSubItem()
+            sub.text = groups.title
+            sub.items.append(noteItem(groups.description))
+            sub.items.append(MenuFlyoutSeparator())
+            for repo in repos {
+                let shown = !live.filter.isRepositoryHidden(repo)
+                sub.items.append(toggleItem(repo, on: shown) { [weak self] in
+                    self?.store.updateLiveFolder(id) { $0.filter.setRepository(repo, hidden: shown) }
+                    LiveFolderManager.shared.refresh(id, force: true)
+                })
+            }
+            requests.items.append(sub)
+        }
+        // Arc's Single Sign-On ▸ Required, shown while some items wait for it and while it's off.
+        if let toggle = entry?.presentation.signInSwitch, let plugin = live.plugin,
+           !plugin.signInRequired || plugin.snapshot?.warning != nil || plugin.snapshot?.actions.isEmpty == false {
+            requests.items.append(MenuFlyoutSeparator())
+            let sub = MenuFlyoutSubItem()
+            sub.text = toggle.title
+            if let message = toggle.note { sub.items.append(noteItem(message)) }
+            let required = plugin.signInRequired
+            sub.items.append(toggleItem(toggle.item, on: required) { [weak self] in
+                self?.store.updateLiveFolder(id) { $0.plugin?.signInRequired = !required }
+                LiveFolderManager.shared.refresh(id, force: true)
+            })
+            requests.items.append(sub)
+        }
+        if live.lastError == .notSignedIn, let signIn = live.plugin?.signIn {
+            requests.items.append(MenuFlyoutSeparator())
+            requests.items.append(UI.menuItem(signIn.title) { [weak self] in self?.actions?.openInNewTab(signIn.url) })
+        } else if let plugin = live.plugin, !plugin.heldBackActions.isEmpty {
+            requests.items.append(MenuFlyoutSeparator())
+            if let message = plugin.snapshot?.actionMessage { requests.items.append(noteItem(message)) }
+            for action in plugin.heldBackActions {
+                requests.items.append(UI.menuItem(action.title) { [weak self] in self?.actions?.openInNewTab(action.url) })
+            }
+        }
+        menu.items.append(MenuFlyoutSeparator())
+        if let move = moveToMenu(id) { menu.items.append(move) }
+        menu.items.append(MenuFlyoutSeparator())
+        menu.items.append(folderIconColorMenu(item))
+        menu.items.append(UI.menuItem("Rename…") { [weak self] in self?.beginRename(item: id) })
+        let copy = UI.menuItem("Copy All Links as Markdown") { [weak self] in
+            guard let self else { return }
+            let lines = self.store.tabs(under: id).compactMap { c in c.tab.map { "- [\(c.displayTitle)](\($0.liveItemURL ?? $0.url))" } }
+            _ = cra_clipboard_set_text(lines.joined(separator: "\n"))
+        }
+        copy.isEnabled = !item.children.isEmpty
+        menu.items.append(copy)
+        menu.items.append(MenuFlyoutSeparator())
+        menu.items.append(UI.menuItem("Delete Live Folder") { [weak self] in self?.actions?.confirmDeleteLiveFolder(id) })
+        return menu
+    }
+
+    /// Live Folders ▸ in the space menu (the Mac's SidebarMenus.addLiveFolderPlugins): a plugin with
+    /// no setup is ticked while the space has its folder (a click asks to delete it); one that asks
+    /// for an address lists each folder made from it, ticked, then "Name…" to add another.
+    private func liveFoldersMenu(_ space: Space) -> MenuFlyoutSubItem {
+        let sub = MenuFlyoutSubItem()
+        sub.text = "Live Folders"
+        let standalone = store.isStandalone(space: space.id)
+        for entry in LiveFolderPluginStore.shared.sortedEntries {
+            let plugin = entry.package.manifest.id
+            let existing = store.liveFolders.filter { store.isInSpace($0.id, space.id) && $0.liveFolder?.plugin?.id == plugin }
+                .sorted { ($0.liveFolder?.plugin?.instanceLabel ?? "") < ($1.liveFolder?.plugin?.instanceLabel ?? "") }
+            if entry.presentation.setup == nil {
+                sub.items.append(toggleItem(entry.package.manifest.name, on: !existing.isEmpty, enabled: !standalone) { [weak self] in
+                    if let folder = existing.first { self?.actions?.confirmDeleteLiveFolder(folder.id) }
+                    else { self?.actions?.addLiveFolder(plugin: plugin, space: space.id) }
+                })
+            } else {
+                for folder in existing {
+                    let folderID = folder.id
+                    sub.items.append(toggleItem(folder.liveFolder?.plugin?.instanceLabel ?? entry.package.manifest.name, on: true) { [weak self] in
+                        self?.actions?.confirmDeleteLiveFolder(folderID)
+                    })
+                }
+                let add = UI.menuItem(entry.package.manifest.name + "…") { [weak self] in
+                    self?.actions?.addLiveFolder(plugin: plugin, space: space.id)
+                }
+                add.isEnabled = !standalone
+                sub.items.append(add)
+            }
+        }
+        if sub.items.count == 0 {
+            sub.items.append(noteItem(LiveFolderPluginStore.shared.loaded ? "No Plugins" : "Loading…"))
+        }
+        return sub
     }
 
     /// A group's menu on Open folders on cards (the Mac's SidebarMenus.cardsGroup): Dia's rows in
@@ -1830,6 +2047,7 @@ final class SidebarView {
         if !store.isIncognito(space: space.id) {
             menu.items.append(UI.menuItem("New Space") { [weak self] in self?.newSpace() })
         }
+        if !store.isIncognito(space: space.id) { menu.items.append(liveFoldersMenu(space)) }
         menu.items.append(UI.menuItem("Clear Today", action: "clearToday") { [weak self] in self.map { $0.store.clearToday(space.id, playing: $0.audibleTabIDs) } })
         if !store.isIncognito(space: space.id) { menu.items.append(profileMenu(space)) }
         menu.items.append(searchEngineMenu(space))
