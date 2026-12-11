@@ -34,11 +34,11 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Profiles, privacy and site data | 8 | 3 | 0 | 4 | 0 |
 | DevTools and Developer Mode | 2 | 0 | 0 | 1 | 0 |
 | Extensions | 1 | 4 | 0 | 1 | 0 |
-| Settings | 4 | 9 | 0 | 2 | 0 |
+| Settings | 4 | 10 | 0 | 1 | 0 |
 | Import and onboarding | 0 | 6 | 0 | 0 | 1 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 7 |
 | System integration and release | 6 | 8 | 0 | 5 | 9 |
-| **All** | 64 | 97 | 0 | 17 | 21 |
+| **All** | 64 | 98 | 0 | 16 | 21 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -249,7 +249,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Max, Performance | ❌ | `MaxPane.swift`, `PerformancePane.swift` | | See Arc Max and DevTools. |
 | Settings ▸ Advanced ▸ Power saving mode: Off, On battery or Always (#1068) | ✅ [#199](https://github.com/vishnu597/cra-windows/pull/199) | `PowerSource.swift`, `AdvancedPane.swift` | `AppSettings` | Upstream b3d6b16a (sync #40). Windows [#199](https://github.com/vishnu597/cra-windows/pull/199): Settings ▸ Advanced ▸ Cra picker (`PowerSaving`); a window behind holds its loading bar still (`LoadingIndicator.Clock.frame(at:moving:)`), On battery from `GetSystemPowerStatus` (`WinPower`). The see-through window shadow is Mac only. |
 | Settings ▸ Advanced ▸ Export Data: every space and its tabs in Arc's Markdown (#1200) | ✅ [#199](https://github.com/vishnu597/cra-windows/pull/199) | `SidebarExport.swift` | `ArcDataExport` | Upstream 52cfe493 (sync #41). Windows [#199](https://github.com/vishnu597/cra-windows/pull/199): Settings ▸ Advanced ▸ Cra ▸ Export Data saves the shared writer's Markdown through the Save dialog. |
-| Settings ▸ Icon: the app icon as a mark on a background (#1399) | ❌ | `AppIconManager.swift` | `AppIconComposition`, `AppIconChoice` | Upstream 36c09f77 (sync #44). The Mac composes its icons now and no longer reads `AppIconChoice`'s presets; Windows keeps those 13 pictures until it can compose. |
+| Settings ▸ Icon: the app icon as a mark on a background (#1399) | 🟡 [#219](https://github.com/vishnu597/cra-windows/pull/219) | `AppIconManager.swift`, `AppIconPicker.swift` | `AppIconComposition`, `AppIconChoice` | Upstream 36c09f77 (sync #44). Windows [#219](https://github.com/vishnu597/cra-windows/pull/219): Settings ▸ General ▸ App icon has the Mac's pane: the icon in use, the Icon (mark) and Background rows (`markTiles`, `backgroundTiles`, `picking`), Auto (Sand in Windows' Light app mode, Midnight in Dark, a half-and-half tile), Ready-made (`AppIconChoice.readyMade`) and Your own. The 27 pairs the Mac draws with actool are flat pictures on Windows (Windows/scripts/make-composed-app-icons.mjs from brand/*.svg, in Windows/Resources/app-icons). Left: Icon Composer's glass, dropping an image on Your own. |
 
 | Search Settings | ✅ [#215](https://github.com/vishnu597/cra-windows/pull/215) | `SettingsWindowController.swift`, `SettingsKit.swift` | `SettingsSearch`, `SettingsIndex+Entries` | Sync #39: the Mac searches generated settings entries, opens the matching tab and highlights the row (discussion #1089). Windows [#215](https://github.com/vishnu597/cra-windows/pull/215): a Search Settings field over the pane list; the panes name their headers, rows, form groups and checkboxes as they are built (`SettingsIndexRecorder`), CraCore `WindowsSettingsSearch` ranks them as `SettingsSearch` does, and a pick opens the pane scrolled to the row and lights it. |
 
@@ -2576,7 +2576,7 @@ New Mac files: `SplitLayoutMenu.swift` (stack panes in a split); `PasskeyAccessS
 | `1e716b4d` | Cover floating sidebar swipe transitions in the macOS harness | Mac tests, scenarios or docs; no Windows change. |
 | `f90dc7cf` | Settings: the member card takes cra://debug?reduceMotion=, so its scenarios run on GitHub's virtual Mac | Mac only; no shared decision for Windows. |
 | `b48cc195` | Theme editor: the chosen appearance glyph moves on its own as in Arc: Auto's sparkles and the moon's stars twinkle, the sun turns (#1220) | Theme editor appearance glyph motion (`AppearanceGlyphMotion`). Windows theme editor to follow. |
-| `36c09f77` | feat(icon): compose the app icon from a mark and a background (#1399, #935) | App icon: a mark on a background (`AppIconComposition`, #1399). The Mac no longer reads `AppIconChoice`'s presets; Windows keeps them (new row). |
+| `36c09f77` | feat(icon): compose the app icon from a mark and a background (#1399, #935) | App icon: a mark on a background (`AppIconComposition`, #1399). Windows composes it too [#219](https://github.com/vishnu597/cra-windows/pull/219) (new row). 🟡 |
 | `08d2b2aa` | Passkeys: pages use the passkeys saved on this Mac (Apple Passwords, 1Password and other passkey apps) through macOS's own sheet (engine -22) | Passkeys through macOS (`PasskeyAccess`, `PasskeyAccessService.swift`). Mac only; Windows Chromium uses Windows Hello's own passkeys. |
 | `50c2399f` | Theme editor: with no colour the slider and the dial look empty as in Arc: the whole wave one light tone and the dial an empty ring, not the set controls faded (#1214) | Theme editor empty slider and dial with no colour. Windows theme controls to follow. |
 | `c31bfed1` | Floating sidebar: a window going into full screen with the sidebar out hides the sidebar's buttons and puts it at the screen's edge (#1318) | Mac only; no shared decision for Windows. |

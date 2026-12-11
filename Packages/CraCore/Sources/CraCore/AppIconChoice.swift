@@ -39,16 +39,57 @@ public enum AppIconChoice {
         Option(id: "violet", name: "Violet"),
     ]
 
-    /// The icon to show for what was stored: a preset's id, the user's own while there is one,
-    /// else Segments (nothing stored, a name a later version dropped, a custom icon since removed).
+    /// The pictures that aren't a mark on a background (`AppIconComposition`, #1399): Arc's own icon set in Arc's
+    /// order, redrawn around Cra's C, as the Mac's AppIconManager lists them under Settings ▸ Icon ▸ Ready-made.
+    public static let readyMade = [
+        Option(id: "candy", name: "Candy"),
+        Option(id: "hologram", name: "Hologram"),
+        Option(id: "neon", name: "Neon"),
+        Option(id: "fluted-glass", name: "Fluted Glass"),
+        Option(id: "schoolbook", name: "Schoolbook"),
+        Option(id: "colorful", name: "Colorful"),
+        Option(id: "canary", name: "Canary"),
+        Option(id: "early-birds", name: "Early Birds"),
+    ]
+
+    /// An icon that can be picked: every mark on every background (whose ids include the five that shipped before,
+    /// so a stored Midnight, Mono or Violet is still known), a ready-made picture, or one of `presets`.
+    public static func isPreset(_ id: String) -> Bool {
+        AppIconComposition.ids.contains(id) || readyMade.contains { $0.id == id } || presets.contains { $0.id == id }
+    }
+
+    /// What Settings calls an icon, as the Mac's AppIconManager names it; nil for an id it doesn't know.
+    public static func name(of id: String) -> String? {
+        if id == customID { return "Your own icon" }
+        return AppIconComposition.name(of: id) ?? readyMade.first { $0.id == id }?.name
+            ?? presets.first { $0.id == id }?.name
+    }
+
+    /// The icon to show for what was stored: a preset's id (a mark on a background included), the user's own while
+    /// there is one, else Segments (nothing stored, a name a later version dropped, a custom icon since removed).
     public static func resolved(stored: String?, hasCustom: Bool) -> String {
         guard let stored else { return defaultID }
-        if presets.contains(where: { $0.id == stored }) { return stored }
+        if isPreset(stored) { return stored }
         return stored == customID && hasCustom ? customID : defaultID
     }
 
-    /// The bundled picture of a preset, relative to the app's resources; nil for the user's own.
-    public static func bundledFile(_ id: String) -> String? {
-        presets.contains { $0.id == id } ? "app-icons/\(id).png" : nil
+    /// The bundled picture of a preset, relative to the app's resources; nil for the user's own. A pick on the Auto
+    /// background is the picture of the icon it shows now (`AppIconComposition.shown`): its mark on sand in Light,
+    /// on midnight in Dark.
+    public static func bundledFile(_ id: String, systemIsDark: Bool = false) -> String? {
+        guard isPreset(id) else { return nil }
+        return "app-icons/\(AppIconComposition.shown(id, systemIsDark: systemIsDark)).png"
+    }
+
+    /// An Auto pick's tile, as the Mac's Settings draws it: the left half of `light` (its icon in Light) and the
+    /// right half of `dark`, both `width` pixels wide with 4 bytes a pixel. Nil when the two aren't the same size.
+    public static func halved(light: [UInt8], dark: [UInt8], width: Int) -> [UInt8]? {
+        guard width > 0, light.count == dark.count, light.count % (width * 4) == 0 else { return nil }
+        var out = light
+        let row = width * 4, half = width / 2 * 4
+        for start in stride(from: 0, to: out.count, by: row) {
+            out.replaceSubrange(start + half ..< start + row, with: dark[start + half ..< start + row])
+        }
+        return out
     }
 }

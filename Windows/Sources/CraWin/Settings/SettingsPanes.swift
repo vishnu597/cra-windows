@@ -124,12 +124,14 @@ enum SettingsPanes {
                     trailing: UI.button("Export…") { exportSpaces() }, palette: palette),
         ], palette: palette))
 
-        // Arc's Icon tab (the Mac's IconPane, #372): Cra's four icons and the user's own, the picked one ringed.
+        // Arc's Icon tab (the Mac's IconPane, #372, #1399): a mark on a background, Arc's ready-made set and the
+        // user's own (SettingsAppIcon.swift).
         let iconHeader = header("App icon", palette: palette)
         iconHeader.margin = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 20, right: 0, bottom: 8)
         stack.children.append(iconHeader)
         stack.children.append(appIconCard(palette: palette, owner: owner, syncs: &syncs))
         let iconNote = note("Cra’s windows, their taskbar buttons and Alt+Tab show it at once. A taskbar pin and the Start menu keep Segments. "
+                            + "Auto is Sand in Windows’ Light app mode and Midnight in Dark. "
                             + "For your own, pick any image: a photo or a logo on a background fills the rounded tile.",
                             palette: palette)
         iconNote.margin = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 6, right: 0, bottom: 0)
@@ -142,115 +144,6 @@ enum SettingsPanes {
             _ = syncBrowser()
             syncs.forEach { $0() }
         }
-    }
-
-    /// A tile for each of `AppIconChoice.presets` and the user's own: its 64 DIP picture in a ring
-    /// (the accent once picked), its name under it; a click picks it (`WindowIcon.select`), or, for
-    /// Your own before there is one, opens the picker. Choose Image… and Remove sit under them.
-    private static func appIconCard(palette: SettingsPalette, owner: @escaping @MainActor () -> UInt,
-                                    syncs: inout [() -> Void]) -> UIElement {
-        let row = StackPanel()
-        row.orientation = .horizontal
-        row.spacing = 18
-        row.padding = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 14, right: 14, bottom: 12)
-        func paint(_ ring: Border, _ label: TextBlock, picked: Bool) {
-            if picked { ring.borderBrush = palette.accent } else { ring.borderBrush = UI.clear }
-            label.fontWeight = UWP.FontWeight(weight: picked ? 600 : 400)
-        }
-        var rings: [(String, Border, TextBlock)] = []
-        // The Mac's "Your own icon" row: its picture once there is one, Choose Image… and Remove.
-        let ownID = AppIconChoice.customID
-        let options = AppIconChoice.presets + [AppIconChoice.Option(id: ownID, name: "Your own")]
-        let ownRing = Border()
-        let problem = UI.text("", size: 11, color: palette.secondaryText, trimmed: false)
-        problem.textWrapping = .wrap
-        problem.visibility = .collapsed
-        var refresh: () -> Void = {}
-        func showOwn() {
-            if let bitmap = WindowIcon.customPicture(side: 128)?.bitmap() {
-                ownRing.child = UI.image(bitmap, size: 64)
-            } else {
-                let plus = UI.text("+", size: 28, color: palette.secondaryText)
-                plus.horizontalAlignment = .center
-                plus.verticalAlignment = .center
-                ownRing.child = plus
-            }
-        }
-        func chooseImage() {
-            guard let file = WinShell.pickFile(owner: owner(), title: "Choose an image for Cra’s icon") else { return }
-            do {
-                try WindowIcon.setCustom(from: file)
-                problem.visibility = .collapsed
-            } catch {
-                problem.text = "“\(file.lastPathComponent)” isn’t an image Cra can read."
-                problem.visibility = .visible
-            }
-            showOwn()
-            refresh()
-        }
-        for option in options {
-            let tile = StackPanel()
-            tile.orientation = .vertical
-            tile.spacing = 6
-            tile.background = UI.clear
-            let ring = option.id == ownID ? ownRing : Border()
-            ring.width = 76
-            ring.height = 76
-            ring.cornerRadius = CornerRadius(topLeft: 18, topRight: 18, bottomRight: 18, bottomLeft: 18)
-            ring.borderThickness = Thickness(left: 2, top: 2, right: 2, bottom: 2)
-            ring.padding = Thickness(left: 4, top: 4, right: 4, bottom: 4)
-            if option.id == ownID {
-                showOwn()
-            } else if let file = WindowIcon.pictureFile(option.id), let data = try? Data(contentsOf: file),
-                      let bitmap = Pixels.decode(data, side: 128)?.bitmap() {
-                ring.child = UI.image(bitmap, size: 64)
-            }
-            tile.children.append(ring)
-            let name = UI.text(option.name, size: 12, color: palette.text)
-            name.horizontalAlignment = .center
-            tile.children.append(name)
-            try? AutomationProperties.setName(tile, "\(option.name) app icon")
-            let id = option.id
-            tile.tapped.addHandler { _, _ in
-                // Your own, before there is one: the picker, as the Mac's row does.
-                if id == ownID && !WindowIcon.hasCustom { return chooseImage() }
-                guard WindowIcon.selectedID != id else { return }
-                WindowIcon.select(id)
-                refresh()
-            }
-            row.children.append(tile)
-            rings.append((id, ring, name))
-        }
-        let remove = UI.button("Remove") {
-            WindowIcon.removeCustom()
-            problem.visibility = .collapsed
-            showOwn()
-            refresh()
-        }
-        let buttons = StackPanel()
-        buttons.orientation = .horizontal
-        buttons.spacing = 8
-        buttons.children.append(UI.button("Choose Image…") { chooseImage() })
-        buttons.children.append(remove)
-        let controls = StackPanel()
-        controls.orientation = .vertical
-        controls.spacing = 6
-        controls.padding = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 0, right: 14, bottom: 14)
-        controls.children.append(buttons)
-        controls.children.append(problem)
-        let shown = rings
-        let sync = {
-            for (id, ring, label) in shown { paint(ring, label, picked: id == WindowIcon.selectedID) }
-            remove.visibility = WindowIcon.hasCustom ? .visible : .collapsed
-        }
-        refresh = sync
-        sync()
-        syncs.append(sync)
-        let column = StackPanel()
-        column.orientation = .vertical
-        column.children.append(row)
-        column.children.append(controls)
-        return card([column], palette: palette)
     }
 
     // MARK: Privacy
