@@ -28,6 +28,7 @@ final class UpdateBannerView {
     private var tones = UpdateBannerTones(themeHex: nil, dark: false)
     private var heart: UpdateHeartView?
     private var cardBorder: Border?
+    private var entrance: UpdatedCardMotion?
     private var shown: String?
 
     init() {
@@ -40,6 +41,7 @@ final class UpdateBannerView {
     func stop() {
         WinUpdater.shared.stopObserving(self)
         heart?.stop()
+        entrance?.stop()
     }
 
     /// `themeHex`: the space's accent, or its first colour, as the app shows the theme now.
@@ -81,6 +83,8 @@ final class UpdateBannerView {
         root.visibility = .visible
         heart?.stop()
         heart = nil
+        entrance?.stop()
+        entrance = nil
         switch kind {
         case .ready(let notice): root.child = readyCard(notice)
         case .updated(_, let rows): root.child = updatedCard(rows)
@@ -215,7 +219,8 @@ final class UpdateBannerView {
         stack.margin = Thickness(left: 10, top: 9, right: 10, bottom: 8)
         let title = UI.text("Cra updated!", size: 14, color: titleBrush)
         title.fontWeight = UWP.FontWeight(weight: 500)
-        title.margin = Thickness(left: 0, top: 0, right: 0, bottom: 6)
+        // 12 in, as on the Mac, with its sparkles just past it.
+        title.margin = Thickness(left: 2, top: 0, right: 0, bottom: 6)
         stack.children.append(title)
         for row in rows {
             let line = Grid()
@@ -250,7 +255,14 @@ final class UpdateBannerView {
             stack.children.append(button)
         }
         card.children.append(stack)
+        try? title.measure(WindowsFoundation.Size(width: .infinity, height: .infinity))
+        let titleWidth = Double(title.desiredSize.width) - 2
+        let motion = UpdatedCardMotion(card: body, height: UpdatedCardRow.cardHeight(rows: rows.count),
+                                       titleWidth: titleWidth > 0 ? titleWidth : 80, color: Self.brush(tones.accent))
+        card.children.append(motion.sparkles)
         card.children.append(closeButton())
+        entrance = motion
+        motion.start()
         return body
     }
 }
@@ -362,5 +374,101 @@ final class UpdateHeartView {
         rippleScale.scaleX = r.scale
         rippleScale.scaleY = r.scale
         ripple.opacity = r.opacity
+    }
+}
+
+/// The "Cra updated!" card's motion (the Mac's UpdatedCard.appear and SparklesView): it pops in
+/// from 90 % and a slight tilt on a spring while fading in (CraCore `UpdatedCardEntrance`), and
+/// the sparkles past its title twinkle in turn for as long as it shows (`UpdateSparkles`).
+@MainActor
+final class UpdatedCardMotion {
+    let sparkles = Canvas()
+    private let card: Border
+    private let turn = CompositeTransform()
+    private var stars: [(path: WinUI.Path, scale: CompositeTransform, star: UpdateSparkles.Star)] = []
+    private var timer: WinAppSDK.DispatcherQueueTimer?
+    private let begun = Date()
+
+    init(card: Border, height: Double, titleWidth: Double, color: Brush) {
+        self.card = card
+        let width = 224.0
+        turn.centerX = width / 2
+        turn.centerY = height / 2
+        card.renderTransform = turn
+        let box = UpdateSparkles.box(titleWidth: titleWidth, cardWidth: width)
+        sparkles.isHitTestVisible = false
+        sparkles.horizontalAlignment = .left
+        sparkles.verticalAlignment = .top
+        sparkles.width = box.width
+        sparkles.height = box.height
+        sparkles.margin = Thickness(left: box.x, top: box.y, right: 0, bottom: 0)
+        for star in UpdateSparkles.stars {
+            let path = WinUI.Path()
+            path.fill = color
+            let outline = UpdateSparkles.outline(size: star.size)
+            let figure = PathFigure()
+            figure.startPoint = Self.point(outline[0])
+            figure.isClosed = true
+            figure.isFilled = true
+            let segments = PathSegmentCollection()
+            for p in outline.dropFirst() {
+                let line = LineSegment()
+                line.point = Self.point(p)
+                segments.append(line)
+            }
+            figure.segments = segments
+            let figures = PathFigureCollection()
+            figures.append(figure)
+            let geometry = PathGeometry()
+            geometry.figures = figures
+            path.data = geometry
+            let centre = UpdateSparkles.centre(star, width: box.width, height: box.height)
+            try? Canvas.setLeft(path, Double(centre.x))
+            try? Canvas.setTop(path, Double(centre.y))
+            let scale = CompositeTransform()
+            path.renderTransform = scale
+            sparkles.children.append(path)
+            stars.append((path, scale, star))
+        }
+        draw(0)
+    }
+
+    private static func point(_ p: CGPoint) -> WindowsFoundation.Point {
+        WindowsFoundation.Point(x: Float(p.x), y: Float(p.y))
+    }
+
+    func start() {
+        guard timer == nil, let queue = (try? WinAppSDK.DispatcherQueue.getForCurrentThread()) ?? nil,
+              let timer = try? queue.createTimer() else {
+            draw(UpdatedCardEntrance.settlingDuration)
+            return
+        }
+        timer.interval = TimeSpan(duration: 16 * 10_000)
+        timer.isRepeating = true
+        timer.tick.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            self.draw(Date().timeIntervalSince(self.begun))
+        }
+        try? timer.start()
+        self.timer = timer
+    }
+
+    func stop() {
+        try? timer?.stop()
+        timer = nil
+    }
+
+    private func draw(_ seconds: Double) {
+        let pop = UpdatedCardEntrance.state(at: seconds)
+        turn.scaleX = pop.scale
+        turn.scaleY = pop.scale
+        turn.rotation = pop.rotation
+        card.opacity = pop.opacity
+        for s in stars {
+            let t = UpdateSparkles.twinkle(s.star, at: seconds)
+            s.scale.scaleX = t.scale
+            s.scale.scaleY = t.scale
+            s.path.opacity = t.opacity
+        }
     }
 }

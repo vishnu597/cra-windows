@@ -200,3 +200,90 @@ public enum UpdateHeart {
         return values[values.count - 1]
     }
 }
+
+/// The "Cra updated!" card's twinkling sparkles beside its title (the Mac's `SparklesView`): five
+/// four-point stars with concave sides, the big one just past the title's last glyph, each
+/// growing from 75 % to full and back and brightening from 55 % to full every 1.6 s (ease in and
+/// out), starting at its own delay.
+public enum UpdateSparkles {
+    public struct Star: Equatable, Sendable {
+        /// The star's centre as a fraction of the sparkles' box (x is its right edge less half its size).
+        public var x: Double, y: Double
+        /// Its width and height.
+        public var size: Double
+        public var delay: Double
+    }
+
+    public static let stars: [Star] = [
+        Star(x: 1.0, y: 0.2333, size: 8, delay: 0), Star(x: 0.06, y: 0.88, size: 2.5, delay: 0.5),
+        Star(x: 0.42, y: 0.12, size: 2, delay: 0.9), Star(x: 0.62, y: 0.84, size: 1.8, delay: 1.3),
+        Star(x: 0.24, y: 0.1, size: 1.6, delay: 0.25),
+    ]
+    public static let period = 1.6
+    /// The box: 4 in from the card's left and 2 down, 36 tall, as wide as the title's text plus
+    /// 18.4 (the title starts 12 in, so the big star's centre is 6.4 past its last glyph), leaving
+    /// 36 for the ✕.
+    public static func box(titleWidth: Double, cardWidth: Double) -> (x: Double, y: Double, width: Double, height: Double) {
+        (4, 2, max(0, min(cardWidth - 36, titleWidth + 18.4)), 36)
+    }
+
+    /// The star's centre in its box.
+    public static func centre(_ star: Star, width: Double, height: Double) -> CGPoint {
+        CGPoint(x: width * star.x - star.size / 2, y: height * star.y)
+    }
+
+    /// The star's outline about its centre: its four points joined by gently concave curves.
+    public static func outline(size: Double, steps: Int = 6) -> [CGPoint] {
+        let r = size / 2, k = r * 0.1
+        let corners = [CGPoint(x: 0, y: -r), CGPoint(x: r, y: 0), CGPoint(x: 0, y: r), CGPoint(x: -r, y: 0)]
+        let controls = [CGPoint(x: k, y: -k), CGPoint(x: k, y: k), CGPoint(x: -k, y: k), CGPoint(x: -k, y: -k)]
+        var points: [CGPoint] = []
+        for i in 0..<4 {
+            let a = corners[i], c = controls[i], b = corners[(i + 1) % 4]
+            for j in 0..<steps {
+                let t = Double(j) / Double(steps), u = 1 - t
+                points.append(CGPoint(x: u * u * a.x + 2 * u * t * c.x + t * t * b.x,
+                                      y: u * u * a.y + 2 * u * t * c.y + t * t * b.y))
+            }
+        }
+        return points
+    }
+
+    /// A star's scale and opacity `seconds` after the sparkles start (75 % and 55 % until its delay).
+    public static func twinkle(_ star: Star, at seconds: Double) -> (scale: Double, opacity: Double) {
+        let t = seconds - star.delay
+        guard t > 0 else { return (0.75, 0.55) }
+        let u = UnitBezier(x1: 0.42, y1: 0, x2: 0.58, y2: 1).solve(t.truncatingRemainder(dividingBy: period) / period)
+        let peak = u < 0.5 ? u * 2 : (1 - u) * 2
+        return (0.75 + 0.25 * peak, 0.55 + 0.45 * peak)
+    }
+}
+
+/// How the "Cra updated!" card pops in (the Mac's `UpdatedCard.appear`): from 90 % and turned
+/// 0.05 rad anticlockwise to rest on a spring (mass 1, stiffness 220, damping 16) about its centre,
+/// fading in over 0.2 s.
+public enum UpdatedCardEntrance {
+    public static let fadeDuration = 0.2
+    public static let startScale = 0.9
+    /// In degrees (WinUI turns by degrees; the Mac's 0.05 rad anticlockwise).
+    public static let startRotation = -0.05 * 180 / .pi
+
+    static let stiffness = 220.0, damping = 16.0
+    static var omega: Double { stiffness.squareRoot() }
+    static var zeta: Double { damping / (2 * stiffness.squareRoot()) }
+
+    /// How far from start (0) to rest (1) the spring has come; it overshoots a little.
+    public static func progress(at seconds: Double) -> Double {
+        guard seconds > 0 else { return 0 }
+        let decay = zeta * omega, wd = omega * (1 - zeta * zeta).squareRoot()
+        return 1 - exp(-decay * seconds) * (cos(wd * seconds) + decay / wd * sin(wd * seconds))
+    }
+
+    /// When the spring has come within 0.1 % of rest for good (its envelope has).
+    public static var settlingDuration: Double { log(1000) / (zeta * omega) }
+
+    public static func state(at seconds: Double) -> (scale: Double, rotation: Double, opacity: Double) {
+        let p = seconds >= settlingDuration ? 1 : progress(at: seconds)
+        return (startScale + (1 - startScale) * p, startRotation * (1 - p), min(1, max(0, seconds / fadeDuration)))
+    }
+}
