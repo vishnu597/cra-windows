@@ -138,6 +138,8 @@ final class BrowserWindow {
     private var commandBar: CommandBarView!
     private var commandWindow: FloatingWindow?
     private var commandBarHeight = CommandBarView.height(forRows: 0)
+    /// New tabs Air Traffic Control may still move when their first page redirects (#868).
+    private var redirectStates: [UUID: LinkRedirectState] = [:]
     /// The address panel's width in DIPs while the bar opened from the sidebar's address shows (#663).
     private var commandBarPanelWidth = SidebarAddressPanel.fieldMin + SidebarAddressPanel.chrome
     /// The bar closed because another window came to the front: that window keeps the keyboard.
@@ -1306,28 +1308,42 @@ final class BrowserWindow {
     /// What Return in the bar does (MainWindowController.handleCommit).
     private func handleCommit(_ s: Suggestion?, typed: String, mode: CommandBarMode) {
         let query = commandBar.query
-        func open(_ url: String) {
+        /// `address`: an address the person entered (typed, or a history row), which counts for typed
+        /// completion (#667) in the profile of the space it opens in (TypedDestination, #864).
+        func open(_ url: String, address: Bool = false) {
             store.recordQuerySelection(query: query, url: url)
+            let focused = store.focusedSpaceID(window: windowID)
+            let selected = store.selectedTabID(window: windowID)
             let fillsEmptyPane = store.selectedTab(window: windowID)?.isEmptyTab == true
-            // A group's New Tab in Group asked for a tab at the group's end, while the group is still there.
-            if mode == .newTab, !fillsEmptyPane, let group = commandBarGroup, let it = store.item(group), it.isFolder {
-                store.createTab(url: url, in: store.spaceID(ofItem: group), parent: group, index: it.children.count, window: windowID)
-                return
+            // Air Traffic Control routes a typed URL too (upstream #421): the tab opens in the route's
+            // space and the window goes there, as in Arc.
+            let route = isStandalone ? nil : store.settings.space(forTypedURL: url).flatMap { id in
+                store.orderedSpaces.contains(where: { $0.id == id }) ? id : nil
             }
-            if mode == .editURL || fillsEmptyPane, store.selectedTabID(window: windowID) != nil {
+            // A group's New Tab in Group asked for a tab at the group's end, while the group is still there.
+            let group = mode == .newTab ? commandBarGroup.flatMap { store.item($0)?.isFolder == true ? $0 : nil } : nil
+            let destination = TypedDestination.of(loadsInSelectedTab: (mode == .editURL || fillsEmptyPane) && selected != nil,
+                                                  route: route, focused: focused, group: group)
+            if address { store.recordTyped(url: url, profile: store.profileID(space: destination.space(focused: focused))) }
+            switch destination {
+            case .selectedTab:
+                // An address typed for the tab stays in it and its space (#868).
+                if let selected { redirectStates[selected] = nil }
                 loadInSelectedTab(url)
-            } else if !isStandalone, let space = store.settings.space(forTypedURL: url), space != store.focusedSpaceID(window: windowID),
-                      store.orderedSpaces.contains(where: { $0.id == space }) {
-                // Air Traffic Control routes a typed URL too (upstream #421): the tab opens in the
-                // route's space and the window goes there, as in Arc.
-                store.createTab(url: url, in: space, window: windowID)
-            } else {
-                store.createTab(url: url, window: windowID)
+            case .routed(let space): store.createTab(url: url, in: space, window: windowID)
+            case .newTab:
+                let tab = store.createTab(url: url, window: windowID)
+                beginRedirectRouting(for: tab.id, space: focused)
+            case .group(let id):
+                let tab = store.createTab(url: url, in: store.spaceID(ofItem: id), parent: id, index: store.item(id)?.children.count,
+                                          window: windowID)
+                beginRedirectRouting(for: tab.id, space: focused)
             }
         }
         guard let s else {
             if typed.isEmpty { return }
-            open(SuggestionEngine.looksLikeURL(typed) ? SuggestionEngine.urlFromInput(typed) : engine.searchURL(typed))
+            let address = SuggestionEngine.looksLikeURL(typed)
+            open(address ? SuggestionEngine.urlFromInput(typed) : engine.searchURL(typed), address: address)
             return
         }
         switch s.kind {
@@ -1337,11 +1353,11 @@ final class BrowserWindow {
         case .archived(let id):
             _ = store.restoreArchived(id)
         case .navigate:
-            open(typed == query ? (s.url ?? SuggestionEngine.urlFromInput(typed)) : SuggestionEngine.urlFromInput(typed))
+            open(typed == query ? (s.url ?? SuggestionEngine.urlFromInput(typed)) : SuggestionEngine.urlFromInput(typed), address: true)
         case .search:
             open(s.url ?? engine.searchURL(typed))
         case .history, .topDomain:
-            open(s.url ?? "")
+            open(s.url ?? "", address: true)
         case .command(let id):
             perform(id)
         case .switchSpace(let id):
@@ -4461,6 +4477,7 @@ extension BrowserWindow: WebPageDelegate {
     func page(_ page: WebPage, didChangeURL url: String) {
         guard let id = tabID(of: page) else { return }
         store.updateTab(id, url: url)
+        routeNewTab(id, page: page, url: url)
         if !store.isIncognito(item: id) { LiveFolderManager.shared.pageChanged(tab: id, to: url) }
         if page === shownPage { showAddress(url) }
         applyKeptLight(page, tab: id, newDocument: true)
@@ -4478,6 +4495,8 @@ extension BrowserWindow: WebPageDelegate {
 
     func page(_ page: WebPage, didFinishLoadingURL url: String, statusCode: Int) {
         if let id = tabID(of: page) {
+            // A new tab's first page is in: the redirect grace starts (LinkRedirectState).
+            if url.hasPrefix("http") { redirectStates[id]?.noteLoadFinished(at: Date()) }
             detectLanguage(page, tab: id)
             applyKeptLight(page, tab: id, newDocument: true)
         }
@@ -4513,8 +4532,64 @@ extension BrowserWindow: WebPageDelegate {
 
     /// In the space of the tab it came from, right below it when that is a Today tab
     /// (SidebarStore.openLinkTab, #202).
+    /// Air Traffic Control first (#868): a link whose address a route sends to another space opens
+    /// there, behind and unread for a background tab. A link tab that stays may still move when its
+    /// first page redirects to a routed address (routeNewTab).
     func page(_ page: WebPage, requestsNewTabWithURL url: String, inBackground background: Bool) {
-        store.openLinkTab(url, from: tabID(of: page), inBackground: background, window: windowID)
+        let source = tabID(of: page)
+        let space = source.flatMap { store.spaceID(ofItem: $0) } ?? store.focusedSpaceID(window: windowID)
+        if let target = linkRouteSpace(url, incognito: page.isIncognito, space: space) {
+            let tab = store.createTab(url: url, in: target, select: !background, window: windowID, referrer: source)
+            if background { store.markUnread(tab.id, true) }
+            return
+        }
+        let tab = store.openLinkTab(url, from: source, inBackground: background, window: windowID)
+        if !page.isIncognito { beginRedirectRouting(for: tab.id, space: space) }
+    }
+
+    // MARK: Air Traffic Control for new tabs (#868)
+
+    /// The space a route sends a link from a page in `space` to, nil where it opens in that space: no
+    /// route, or a private or Blank Window's page (BrowserManager.linkRouteSpace).
+    private func linkRouteSpace(_ url: String, incognito: Bool, space: UUID) -> UUID? {
+        let standalone = incognito || store.isStandalone(window: windowID) || store.isStandalone(space: space)
+        return store.settings.space(forLinkURL: url, currentSpaceID: space, isStandalone: standalone,
+                                    spaceAvailable: { [store] in store.space($0) != nil && !store.isStandalone(space: $0) })
+    }
+
+    /// A new tab (a link's, or one the command bar opened) may move once, while its first page loads and
+    /// for LinkRedirectState's grace after, when it redirects to a routed address (BrowserManager's).
+    func beginRedirectRouting(for tabID: UUID, space: UUID?) {
+        guard let space, !store.isStandalone(window: windowID), !store.isStandalone(space: space),
+              !store.isPinned(tabID) else { return }
+        for id in Array(redirectStates.keys) where store.item(id)?.isTab != true { redirectStates[id] = nil }
+        redirectStates[tabID] = LinkRedirectState()
+    }
+
+    /// The tab's address changed: a redirect to a routed address moves a new tab to the route's space
+    /// (LinkRedirectRouting). The window follows a tab it shows; one behind moves alone and is marked unread.
+    private func routeNewTab(_ id: UUID, page: WebPage, url: String) {
+        guard var state = redirectStates[id] else { return }
+        let current = store.spaceID(ofItem: id) ?? store.focusedSpaceID(window: windowID)
+        let decision = LinkRedirectRouting.decision(
+            for: url, currentSpaceID: current,
+            isStandalone: page.isIncognito || store.isStandalone(window: windowID) || store.isStandalone(space: current),
+            isPinnedOrFavorite: store.isPinned(id) || store.isFavorite(id), inSplit: store.splitContaining(id) != nil,
+            isInFront: store.selectedTabID(window: windowID) == id, state: &state, routes: store.settings.linkRoutes,
+            spaceAvailable: { [store] in store.space($0) != nil && !store.isStandalone(space: $0) }, now: Date())
+        redirectStates[id] = state.isTransient ? state : nil
+        guard case .moveTab(let target, let follow) = decision else { return }
+        // Not from inside Chromium's navigation callback: refresh() then gives the tab a page on the
+        // route's profile when that differs.
+        _ = try? dispatcher.tryEnqueue { [weak self] in
+            guard let self, !self.closing, self.store.item(id)?.isTab == true else { return }
+            if follow {
+                self.store.rerouteTab(id, toSpace: target, window: self.windowID)
+            } else {
+                self.store.moveTab(id, toSpace: target)
+                self.store.markUnread(id, true)
+            }
+        }
     }
 
     /// Back (Alt+Left, the header's ←, the toolbar's): the page's own history, else a tab a link
