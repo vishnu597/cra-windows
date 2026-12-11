@@ -22,7 +22,7 @@ public enum WindowsUpdate {
     /// updates: no file, an empty one, or a 0.0.x build (CI's test builds, numbered by run).
     public static func installedVersion(_ text: String?) -> String? {
         guard let version = text?.trimmingCharacters(in: .whitespacesAndNewlines), !version.isEmpty else { return nil }
-        let parts = version.split(separator: ".")
+        let parts = version.split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count >= 2, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isNumber) }) else { return nil }
         if parts[0] == "0", parts[1] == "0" { return nil }
         return version

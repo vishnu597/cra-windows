@@ -33,18 +33,17 @@ public enum ShareCraTicket {
     public static func outline(width: Double, height: Double, tooth: Double = 9, depth: Double = 4) -> [CGPoint] {
         guard width > 0, height > 2 * depth else { return [] }
         let n = max(1, Int((width / tooth).rounded()))
-        let w = width / Double(n)
+        // Each place from the whole width, not a sum of tooth widths, so the teeth end on the edges exactly.
+        func at(_ teeth: Double) -> Double { width * teeth / Double(n) }
         var points = [CGPoint(x: 0, y: depth)]
         for i in 0..<n {
-            let x = Double(i) * w
-            points.append(CGPoint(x: x + w / 2, y: 0))
-            points.append(CGPoint(x: x + w, y: depth))
+            points.append(CGPoint(x: at(Double(i) + 0.5), y: 0))
+            points.append(CGPoint(x: at(Double(i + 1)), y: depth))
         }
         points.append(CGPoint(x: width, y: height - depth))
         for i in 0..<n {
-            let x = width - Double(i) * w
-            points.append(CGPoint(x: x - w / 2, y: height))
-            points.append(CGPoint(x: x - w, y: height - depth))
+            points.append(CGPoint(x: at(Double(n - i) - 0.5), y: height))
+            points.append(CGPoint(x: at(Double(n - i - 1)), y: height - depth))
         }
         return points
     }
