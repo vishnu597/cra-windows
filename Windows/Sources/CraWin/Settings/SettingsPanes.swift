@@ -518,6 +518,12 @@ enum SettingsPanes {
             // tab closed last.
             checkbox("Reopen tabs from this Space only", \.reopenClosedTabCurrentSpaceOnly),
             note("Restore Last Closed Tab (Ctrl+Shift+T) brings back the tab you closed last in the Space you’re in, instead of switching to another Space.", palette: palette),
+            // Not in Arc (UnloadedTabFade, PinnedLaunchReset): the Mac's Settings ▸ Tabs switches.
+            checkbox("Fade pinned tabs that aren’t loaded", \.fadeUnloadedPinnedTabs),
+            checkbox("Fade Today tabs that aren’t loaded", \.fadeUnloadedTodayTabs),
+            note("A tab whose page isn’t open, because it hasn’t loaded since you opened Cra or was put to sleep to free memory, shows its icon and name faded. It loads when you open it.", palette: palette),
+            checkbox("Reset pinned tabs when Cra opens", \.resetPinnedTabsOnLaunch),
+            note("Every pinned tab and Favorite starts on its pinned page each time you open Cra, wherever you had browsed to in it. Off, as in Arc, each opens on the page you left it on.", palette: palette),
         ])
         // Arc's single-space mode ("Hide Space Header" on the space's menu), for people who
         // don't use spaces.
@@ -675,7 +681,7 @@ enum SettingsPanes {
     /// under its blurb, then "Choose where links open" with Air Traffic Control…, then Cra's New
     /// tabs card. Rows whose feature Windows doesn't have yet (the Little Window's ⌥⌘-click and
     /// archive time, Peek's ⌘-click Expand, hiding either toolbar, background tabs below the
-    /// current one, Split View's) wait for it.
+    /// current one, Split View's middle-click and more panes) wait for it.
     static func links(store: SidebarStore, palette: SettingsPalette,
                       airTrafficControl: @escaping @MainActor (Button) -> Void) -> SettingsPaneContent {
         var syncs: [() -> Void] = []
@@ -734,6 +740,7 @@ enum SettingsPanes {
             checkbox("Google Mail", \.favoritePreviews),
             checkbox("Google Calendar", \.calendarHoverPreview),
             checkbox("Folders", \.folderPreviews),
+            checkbox("GitHub Pull Requests", \.pullRequestPreviews),
         ])
 
         let routesRow = StackPanel()
@@ -759,9 +766,22 @@ enum SettingsPanes {
             routesRow,
             note(AirTrafficControl.settingsNote, palette: palette),
         ])
+        // Cra's own, not in Arc, whose splits are one row or one column (the Mac's Links ▸ Split View card).
+        form.group("Split View:", [
+            checkbox("Show four panes as a grid", \.splitGrid),
+            note("A split of four panes shows them two by two instead of in one row. With more panes, they fill rows of three. Flip Split View Orientation fills columns instead.", palette: palette),
+            checkbox("Stack panes in a split", \.splitStacks),
+            note("A tab dropped on the top or bottom edge of a pane in a split goes above or below that pane, in the same column, instead of taking its place. A pane’s split menu lists the layouts. Flip Split View Orientation stacks them side by side in rows instead.", palette: palette),
+        ])
         // Not in Arc's tab: what the page menu's "Open Link in New Tab" does (#276).
         form.group("New tabs:", [
             checkbox("Switch to links opened in new tabs", \.openLinksInForeground),
+            // Not in Arc's settings (GitHub #532): Arc puts a link's tab below its source (LinkTabPlacement).
+            checkbox("Open background tabs below the current tab", \.backgroundTabsBelowCurrent),
+            note("A link you Ctrl-click or middle-click opens right below the tab you’re reading, in the order you open them, instead of with your other new tabs. Links from pinned tabs and favorites still open with your new tabs.", palette: palette),
+            // Not in Arc, after Dia's "Ctrl-clicking links creates tab groups" (LinkGroupFolder, #999).
+            checkbox("Group links you Ctrl-click", \.groupCommandClickedLinks),
+            note("Ctrl-clicking or middle-clicking a link in a Today tab puts that tab and the new one in a folder, and more links from it join the folder. From a pinned tab or a favorite, which stays where it is, the second link puts the first and itself in a folder in Today. Once only one tab is left, the folder goes away. Rename the folder to keep it.", palette: palette),
             note("“Open Link in New Tab” brings the new tab to the front. Off, the page you’re reading stays in front, as in Arc. Ctrl-click opens a link behind the page and Ctrl+Shift-click switches to it either way.", palette: palette),
         ])
 

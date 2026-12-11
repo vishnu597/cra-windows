@@ -33,6 +33,8 @@ protocol SidebarActions: AnyObject {
     func toggleMute(_ id: UUID)
     /// Back to Pinned Page: the pinned tab returns to its pinned page.
     func resetPinnedTab(_ id: UUID)
+    /// Unload Tab: the tab's page closes and the tab stays (TabUnload).
+    func unloadTab(_ id: UUID)
     /// Edit Pinned Page ▸ Edit…: the Edit Pinned URL card for a pinned tab or favorite.
     func editPinnedURL(_ id: UUID)
     /// Rename… on a favorite (or Rename Tab while one is open): Arc's Rename Tab… dialog.
@@ -132,6 +134,8 @@ final class SidebarView {
     /// Controls a handler reaches weakly: a WinRT control made in Swift is only a wrapper, freed
     /// (and its weak references nil) once Swift lets go of it, however long XAML shows it.
     private var kept: [AnyObject] = []
+    /// Turns a live folder's refresh glyph while it refreshes.
+    private let liveSpinner = LiveFolderSpinner()
     /// Arc badges the tab a Peek came from with the peeked page's favicon (modalIcon), at the
     /// row's end. Set by the browser window, which builds the sidebar again.
     var peekBadge: (tabID: UUID, iconKey: String?)?
@@ -297,6 +301,7 @@ final class SidebarView {
         palette = SidebarPalette(space.theme, active: windowActive)
         for case let hover as PinnedIconHoverRow in kept { hover.stop() }
         kept = []
+        liveSpinner.reset()
         folderRows = [:]
         rowMeta = []
         keyRingRows = []
@@ -804,8 +809,20 @@ final class SidebarView {
             // Resting on that favicon shows the pinned page's icon (PinnedIconHover).
             let homeKey = item.tab.flatMap { PinnedIconHover.iconKey(overIcon: true, separating: false, own: $0.iconKey,
                                                                      customIconKey: $0.customIconKey, savedURL: $0.savedURL) }
-            let row = appendRow(icon: .favicon(item.tab?.iconKey), title: item.displayTitle, subtitle: item.tab?.sidebarSubtitle(developerMode: developer),
-                      depth: depth, selected: selected, ring: developer && selected, unread: item.isUnread, closable: closable,
+            // "Fade pinned tabs / Today tabs that aren't loaded" (UnloadedTabFade): read only with a switch on, so the
+            // sidebar doesn't redraw for every page made or closed otherwise.
+            let settings = store.settings
+            let fade = settings.fadeUnloadedPinnedTabs || settings.fadeUnloadedTodayTabs
+                ? UnloadedTabFade.opacity(fadePinned: settings.fadeUnloadedPinnedTabs, fadeToday: settings.fadeUnloadedTodayTabs,
+                                          pinned: store.isPinned(item.id), awake: LoadedPages.shared.isAwake(item.id), selected: selected)
+                : 1
+            // A live folder's item shows its plugin's mark (the Mac's liveIcon), unless the tab has an icon of its own.
+            let live = item.tab.flatMap { $0.liveItemURL != nil && $0.customIconKey == nil ? item.parentID : nil }
+                .flatMap { store.liveFolder(containing: $0)?.liveFolder }
+                .flatMap { LiveFolderPluginStore.shared.entry(for: $0) != nil ? $0 : nil }
+            let row = appendRow(icon: live.map { .plugin($0) } ?? .favicon(item.tab?.iconKey), title: item.displayTitle,
+                      subtitle: item.tab?.sidebarSubtitle(developerMode: developer),
+                      depth: depth, selected: selected, ring: developer && selected, unread: item.isUnread, closable: closable, fade: fade,
                       sound: TabSound.button(muted: item.tab?.muted ?? false, audible: audibleTabIDs.contains(item.id), editing: renaming.itemID == item.id).map { (item.id, $0) },
                       peek: peekBadge?.tabID == item.id ? .favicon(peekBadge?.iconKey) : nil, menu: tabMenu(item), renames: item.id,
                       homeIcon: away ? (item.id, homeKey) : nil) { [weak self] in
@@ -815,12 +832,23 @@ final class SidebarView {
             addKeyRing(.item(item.id), to: row, element: row)
             let id = item.id
             // The row by its id: a weak capture of a WinRT wrapper made in Swift would come back nil.
-            row.pointerEntered.addHandler { [weak self] _, _ in
-                guard let self, let row = self.rowMeta.first(where: { $0.itemID == id })?.element else { return }
-                self.tabCard.entered(id, row: row)
+            // A pull request in a live folder gets Arc's Previews card instead of Dia's tab card
+            // (the Mac's tabPreviewHover, which comes first): not on the open tab.
+            if !selected, favoritePreview.previewsRow(id) {
+                row.pointerEntered.addHandler { [weak self] _, _ in
+                    guard let self, let row = self.rowMeta.first(where: { $0.itemID == id })?.element else { return }
+                    self.favoritePreview.entered(id, tile: row)
+                }
+                row.pointerExited.addHandler { [weak self] _, _ in self?.favoritePreview.exited(id) }
+                row.pointerPressed.addHandler { [weak self] _, _ in self?.favoritePreview.dismiss() }
+            } else {
+                row.pointerEntered.addHandler { [weak self] _, _ in
+                    guard let self, let row = self.rowMeta.first(where: { $0.itemID == id })?.element else { return }
+                    self.tabCard.entered(id, row: row)
+                }
+                row.pointerExited.addHandler { [weak self] _, _ in self?.tabCard.exited(id) }
+                row.pointerPressed.addHandler { [weak self] _, _ in self?.tabCard.dismiss() }
             }
-            row.pointerExited.addHandler { [weak self] _, _ in self?.tabCard.exited(id) }
-            row.pointerPressed.addHandler { [weak self] _, _ in self?.tabCard.dismiss() }
         }
     }
 
@@ -854,7 +882,7 @@ final class SidebarView {
         let peeked = open ? [] : store.peekedTabs(in: id)
         let tones = color.tones(dark: palette.isDark)
         let row = appendRow(icon: .folder(open: open, look: FolderIconLook.drawn(folder, enabled: store.settings.moreFolderIcons),
-                                         style: folder.folderIcon, peeking: header.peekDots && !peeked.isEmpty),
+                                         style: folder.folderIcon, peeking: header.peekDots && !peeked.isEmpty, plugin: folder.liveFolder),
                   title: folder.displayTitle, depth: depth, selected: false, unread: false, closable: nil,
                   menu: menu, renames: folder.isLiveFolder ? nil : id,
                   header: cards ? (semibold: header.semibold, chevron: header.chevron, color: tones.title.map { UI.brush($0) }) : nil,
@@ -963,8 +991,12 @@ final class SidebarView {
         button.horizontalAlignment = .right
         button.verticalAlignment = .center
         button.margin = Thickness(left: 0, top: 0, right: Double(TabRowTrailing.endInset), bottom: 0)
-        button.isEnabled = !busy
-        if busy { button.opacity = 0.5 }
+        if busy {
+            // The Mac's spinner where the button sits: the glyph turns until the refresh is back.
+            glyph.width = 12
+            glyph.height = 12
+            glyph.renderTransform = liveSpinner.transform(size: 12)
+        }
         let help: String
         if busy {
             help = "Updating…"
@@ -1420,14 +1452,32 @@ final class SidebarView {
         case text(String)
         /// A folder's glyph: open or closed, its symbol and fixed colour, and three dots while it
         /// lists tabs from inside it closed.
-        case folder(open: Bool, look: FolderIconLook, style: FolderIconStyle?, peeking: Bool)
+        case folder(open: Bool, look: FolderIconLook, style: FolderIconStyle?, peeking: Bool, plugin: LiveFolderData? = nil)
+        /// A live folder plugin's mark in the glyph colour, in place of a tab's favicon (the Mac's showPluginMark).
+        case plugin(LiveFolderData)
+    }
+
+    /// A plugin's icon (LiveFolderPluginIcons) in `style`'s colour, the glyph colour without one: nil
+    /// when the plugin has none to draw.
+    private func pluginMark(_ live: LiveFolderData, style: FolderIconStyle?, size: Double) -> FrameworkElement? {
+        let light = style == .white || (style == nil && palette.isDark)
+        guard let source = LiveFolderPluginIcons.source(for: live, light: light) else { return nil }
+        let image = UI.image(source, size: size)
+        image.opacity = style != nil ? 1 : palette.isDark ? 0.6 : 0.5
+        image.horizontalAlignment = .center
+        image.verticalAlignment = .center
+        image.isHitTestVisible = false
+        return image
     }
 
     private func rowIcon(_ icon: RowIcon) -> FrameworkElement {
         switch icon {
         case .text(let mark):
             return UI.text(mark, color: palette.secondaryText, trimmed: false)
-        case .folder(let open, let look, let style, let peeking):
+        case .plugin(let live):
+            if let mark = pluginMark(live, style: nil, size: 16) { return mark }
+            return rowIcon(.favicon(nil))
+        case .folder(let open, let look, let style, let peeking, let plugin):
             let ink: Brush = switch style {
             case .white?: UI.brush(255, 255, 255)
             case .black?: UI.brush(0, 0, 0)
@@ -1446,7 +1496,11 @@ final class SidebarView {
             glyph.fontSize = 15
             glyph.foreground = ink
             cell.children.append(glyph)
-            if let pick = look.pick {
+            // A live folder: its plugin's icon on the folder's front (the Mac's FolderEmblem, .template).
+            if let plugin, let mark = pluginMark(plugin, style: style, size: 8) {
+                mark.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0)
+                cell.children.append(mark)
+            } else if let pick = look.pick {
                 let mark = Self.folderPickMark(pick, size: 7, color: ink)
                 mark.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0)
                 cell.children.append(mark)
@@ -1472,7 +1526,7 @@ final class SidebarView {
 
     @discardableResult
     private func appendRow(icon: RowIcon, title: String, subtitle: String? = nil, depth: Int, selected: Bool, ring: Bool = false,
-                           unread: Bool, closable: UUID?, sound: (UUID, TabSound)? = nil, peek: RowIcon? = nil, menu: MenuFlyout?, renames: UUID? = nil,
+                           unread: Bool, closable: UUID?, fade: Double = 1, sound: (UUID, TabSound)? = nil, peek: RowIcon? = nil, menu: MenuFlyout?, renames: UUID? = nil,
                            homeIcon: (id: UUID, key: String?)? = nil,
                            header: (semibold: Bool, chevron: TabGroupCards.Header.Chevron?, color: Brush?)? = nil,
                            restFill: Brush? = nil, _ action: @escaping @MainActor () -> Void) -> Grid {
@@ -1591,6 +1645,8 @@ final class SidebarView {
             label.children.append(mark)
         }
 
+        // A tab without a live page, faded (UnloadedTabFade): its icon and its name.
+        if fade < 1 { label.opacity = fade }
         // The Peek's badge sits at the end of the row's own pill (Arc's modalIcon).
         var content: FrameworkElement = label
         if let peek {
@@ -1868,6 +1924,10 @@ final class SidebarView {
             menu.items.append(UI.menuItem(TabSound.menuTitle(muted: item.tab?.muted ?? false), action: "muteTab") { [weak self] in
                 self?.actions?.toggleMute(id)
             })
+            // Not in Arc (Zen's Unload Tab): dimmed while the tab has no live page (TabUnload).
+            let unload = UI.menuItem("Unload Tab", action: "unloadTab") { [weak self] in self?.actions?.unloadTab(id) }
+            unload.isEnabled = TabUnload.isEnabled(awake: LoadedPages.shared.isAwakeNow(id))
+            menu.items.append(unload)
             // A pinned tab away from its pinned page (the Mac's tab menu).
             if pinned, let tab = item.tab, tab.url != tab.savedURL {
                 menu.items.append(MenuFlyoutSeparator())

@@ -85,7 +85,10 @@ final class BrowserWindow {
     var tooltipTones: TooltipTones { TooltipTones(theme: store.focusedSpace(window: windowID).theme) }
 
     /// Pages by tab id.
-    private var pages: [UUID: WebPage] = [:]
+    private var pages: [UUID: WebPage] = [:] {
+        // The sidebar's faded rows and Unload Tab read which tabs are loaded (LoadedPages).
+        didSet { LoadedPages.shared.set(Set(pages.keys), window: windowID) }
+    }
     /// The kept-light stylesheet each tab's document has now (KeptLightPage); none when absent.
     private var keptLightShown: [UUID: String] = [:]
     /// Each tab's Reader (#1202), over its page while that page shows.
@@ -124,14 +127,19 @@ final class BrowserWindow {
     private var splitDropTarget: SplitDropProposal.Target?
     private var splitDropOverlay: UInt = 0
     private var splitDropSwap: (dragged: UUID, shown: UUID)?
-    /// A divider being dragged: the one after pane `divider`, where it was pressed, and the
-    /// factors then. `factors` follows the pointer and is saved to the split on release.
-    private var paneDrag: (divider: Int, x: Int32, y: Int32, start: [UUID: CGFloat], factors: [UUID: CGFloat])?
+    /// A divider being dragged: its index among the layout's dividers, where it was pressed, and the
+    /// split's arrangement then (a row, a grid or stacks, `SplitArrangement`). `current` follows the
+    /// pointer and is saved to the split on release.
+    private var paneDrag: (divider: Int, x: Int32, y: Int32, start: SplitArrangement, current: SplitArrangement)?
+    /// The pane being dragged by its bar to trade places with another (#1417).
+    private var paneBarDragID: UUID?
     /// Ctrl+T, Ctrl+L: ranked by CraCore's SuggestionEngine, drawn in a window of its own over the page.
     private var engine: SuggestionEngine!
     private var commandBar: CommandBarView!
     private var commandWindow: FloatingWindow?
     private var commandBarHeight = CommandBarView.height(forRows: 0)
+    /// The address panel's width in DIPs while the bar opened from the sidebar's address shows (#663).
+    private var commandBarPanelWidth = SidebarAddressPanel.fieldMin + SidebarAddressPanel.chrome
     /// The bar closed because another window came to the front: that window keeps the keyboard.
     private var commandBarDeactivated = false
     /// Ctrl+F: find in the shown page, in a window of its own at the page's top right.
@@ -461,6 +469,34 @@ final class BrowserWindow {
 
     /// The tab has a live page in this window.
     func hasPage(_ id: UUID) -> Bool { pages[id] != nil }
+
+    /// Unload Tab (TabUnload; Cra's own, Zen's): the tab's page closes now in every window that holds
+    /// it, as tab sleeping closes it, and the tab stays on its page: opened again, it loads that page
+    /// (with its saved back and forward list, PageList). A split's panes go together. The open tab
+    /// first hands over to the newest tab shown before that is still loaded, else to none (the Mac's
+    /// MainWindowController.unloadTab). A page that asks before it closes isn't asked.
+    func unloadTab(_ id: UUID) {
+        guard store.item(id)?.isTab == true, let host else { return }
+        let panes = store.paneTabIDs(for: id)
+        let holders = host.browserWindows.filter { w in panes.contains { w.hasPage($0) } }
+        guard !holders.isEmpty else { return }
+        if let selected = store.selectedTabID(window: windowID), panes.contains(selected) {
+            store.selectTab(store.unloadSuccessor(of: id, window: windowID), window: windowID)
+        }
+        for p in panes {
+            for w in holders { w.unloadPage(p) }
+        }
+    }
+
+    /// Closes tab `id`'s page in this window, as the sleep pass does; its tab loads it again when shown.
+    func unloadPage(_ id: UUID) {
+        guard let page = pages[id] else { return }
+        pages[id] = nil
+        hiddenAt[id] = nil
+        sleepAskAfter[id] = nil
+        page.close()
+        queueRefresh()
+    }
 
     /// A Little Window's live page as tab `id`'s (its "Open in <Space>"): moved into this window,
     /// history, scroll position and sign-ins included (BrowserManager.adopt on the Mac). A page in
@@ -836,7 +872,8 @@ final class BrowserWindow {
         addressContent.children.append(address)
         // The field's own insets: the glass's middle and the text from its left edge, not the button's padding.
         addressButton = UI.button(addressContent, padding: Thickness(left: 0, top: 5, right: 8, bottom: 5)) { [weak self] in
-            self?.openCommandBar(.editURL)
+            // Arc's address panel hanging from the address (#663), not the centred bar.
+            self?.openCommandBar(.editURL, fromSidebarAddress: true)
         }
         addressButton.horizontalAlignment = .stretch
         addressButton.horizontalContentAlignment = .stretch
@@ -1176,9 +1213,9 @@ final class BrowserWindow {
     /// Ctrl+T (`newTab`) or Ctrl+L (`editURL`): the bar over the page, as MainWindowController opens it.
     /// After the event that asks for it: its window taking the front inside a click handler (a
     /// press-mode button) or a page's key callback would take the rest of that input with it.
-    func openCommandBar(_ mode: CommandBarMode) {
+    func openCommandBar(_ mode: CommandBarMode, fromSidebarAddress: Bool = false) {
         commandBarOpenings += 1
-        _ = try? dispatcher.tryEnqueue { [weak self] in self?.presentCommandBar(mode) }
+        _ = try? dispatcher.tryEnqueue { [weak self] in self?.presentCommandBar(mode, fromSidebarAddress: fromSidebarAddress) }
     }
 
     /// Arc's ⌥⌘G (gptMessage, #828), Ctrl+Alt+G here: the Ctrl+T bar scoped to ChatGPT, or the plain bar with
@@ -1222,7 +1259,7 @@ final class BrowserWindow {
     private var pendingBarGroup: UUID?
     private var commandBarGroup: UUID?
 
-    private func presentCommandBar(_ mode: CommandBarMode) {
+    private func presentCommandBar(_ mode: CommandBarMode, fromSidebarAddress: Bool = false) {
         guard !closing, let commandWindow else { return }
         // An empty pane gets Arc's "Search or Enter URL…" bar; the result fills the pane.
         let fillingEmptyPane = store.selectedTab(window: windowID)?.isEmptyTab == true
@@ -1231,6 +1268,15 @@ final class BrowserWindow {
         commandBarDeactivated = false
         commandBarGroup = effective == .newTab && !fillingEmptyPane ? pendingBarGroup : nil
         pendingBarGroup = nil
+        // From the sidebar's address, Arc's panel over the top of the sidebar, as wide as the address
+        // (#663, SidebarAddressPanel); the centred bar when the address isn't on screen.
+        let anchor = fromSidebarAddress ? addressOnScreen() : nil
+        commandBar.compact = anchor != nil
+        if let anchor, let window {
+            let shown = prefill ?? ""
+            let available = Double(window.appWindow.position.x + window.appWindow.size.width - anchor.x) / window.scale
+            commandBarPanelWidth = CommandBarView.addressPanelWidth(for: shown, available: available)
+        }
         commandBar.open(mode: effective, prefill: prefill, theme: store.focusedSpace(window: windowID).theme)
         placeCommandBar()
         commandWindow.show { [weak self] in self?.commandBar.focusField() }
@@ -1241,6 +1287,13 @@ final class BrowserWindow {
     private func placeCommandBar() {
         guard let commandWindow, commandBar.isOpen, let window else { return }
         let scale = window.scale
+        if commandBar.compact, let anchor = addressOnScreen() {
+            // Its top left on the address field's, where the field is now; the rows hang below (#663).
+            commandWindow.place(origin: PointInt32(x: anchor.x, y: anchor.y),
+                                size: SizeInt32(width: Int32((commandBarPanelWidth * scale).rounded()),
+                                                height: Int32((commandBarHeight * scale).rounded())))
+            return
+        }
         let position = window.appWindow.position, size = window.appWindow.size
         let width = min(CommandBarView.width, Double(size.width) / scale - 80) * scale
         let fullHeight = CommandBarView.height(forRows: SuggestionEngine.maxRows) * scale
@@ -1383,6 +1436,12 @@ final class BrowserWindow {
         // Arc's Open Extensions (⌘E on the Mac): the Site Control Center, its extension tiles.
         case "openExtensions": toggleSiteControlCenter()
         case "manageExtensions": store.createTab(url: SiteControlCenter.manageExtensionsURL, window: windowID)
+        // The Mac's Open Passwords (#905): Chrome's password manager for the space's profile,
+        // searched for the site on screen; from a private window, the whole list in a normal one.
+        case "openPasswords":
+            let page = PasswordManagerPage.address(forPage: store.selectedTab(window: windowID)?.tab?.url, incognito: isIncognito)
+            let profile = isIncognito ? "Default" : store.profileDirectoryName(space: store.focusedSpaceID(window: windowID))
+            host?.openExtensionPage(page, profile: profile, from: self, singleton: true)
         case "setDefaultBrowser": DefaultBrowser.makeDefault()
         // Arc's Share Arc: the "Share Arc with a friend" sheet (the Mac's ShareCraSheet).
         case "shareCra": showShareCra()
@@ -1427,6 +1486,7 @@ final class BrowserWindow {
         case "renameTab": renameSelectedTab()
         case "duplicateTab": if let t = store.selectedTabID(window: windowID), store.item(t)?.isTab == true { _ = store.duplicateTab(t) }
         case "muteTab": if let t = store.selectedTabID(window: windowID), store.item(t)?.isTab == true { toggleMute(t) }
+        case "unloadTab": if let t = store.selectedTabID(window: windowID) { unloadTab(t) }
         case "pictureInPicture": shownPage?.togglePictureInPicture()
         case "pauseAllMedia": host?.pauseAllMedia { [weak self] text, action in self?.showToast(text, action: action) }
         case "resetTab": if let t = store.selectedTabID(window: windowID) { resetPinnedTab(t) }
@@ -2531,8 +2591,7 @@ final class BrowserWindow {
         let area = window.contentFrame, scale = window.scale
         let split = paneIDs.first.flatMap { store.splitContaining($0) }
         paneOrientation = split?.split?.orientation ?? .horizontal
-        let factors = paneDrag?.factors ?? SplitPaneLayout.normalizedFactors(ids: paneIDs, stored: split?.split?.widthFactors ?? [:])
-        let result = paneLayout(factors: factors).compute()
+        let result = (paneDrag?.current ?? paneArrangement()).layout(paneGeometry())
         paneLayoutResult = result
         func pixels(_ r: CGRect) -> PixelRect {
             func px(_ v: CGFloat) -> Int32 { Int32((Double(v) * scale).rounded()) }
@@ -2550,7 +2609,10 @@ final class BrowserWindow {
         paneGaps = result.gaps.map(pixels)
         for (id, frame) in paneFrames { pages[id]?.frame = frame }
         placePaneBars()
-        window.pill = paneDrag.flatMap { paneGaps.indices.contains($0.divider) ? pill(in: paneGaps[$0.divider]) : nil }
+        window.pill = paneDrag.flatMap { drag in
+            paneGaps.indices.contains(drag.divider) && result.dividers.indices.contains(drag.divider)
+                ? pill(in: paneGaps[drag.divider], axis: result.dividers[drag.divider].axis) : nil
+        }
         placeFindBar()
         syncReaders()
         if slowResponseToastTab != nil { toast?.ownerMoved() }
@@ -2585,6 +2647,7 @@ final class BrowserWindow {
             self.syncPaneBars()
         }
         bar.onAction = { [weak self] action in self?.paneBarAction(action, index: index) }
+        bar.onPaneDrag = { [weak self] phase in self?.paneBarDrag(phase, index: index) }
         return bar
     }
 
@@ -2641,11 +2704,32 @@ final class BrowserWindow {
     private func showSplitOptions(for id: UUID, from anchor: Button?) {
         guard let anchor else { return }
         let menu = MenuFlyout()
-        for entry in SplitPaneOptionsMenu.entries {
+        // Links ▸ "Stack panes in a split" (not in Arc): the layouts first, this pane the big one in a main layout,
+        // the split's own checked (the Mac's SplitLayoutMenu).
+        if store.settings.splitStacks, let split = store.splitContaining(id), split.children.count >= 2 {
+            let n = split.children.count
+            let current = SplitLayoutPreset.current(ids: split.children, orientation: split.split?.orientation ?? .horizontal,
+                                                    stacks: split.split?.stacks)
+            let header = MenuFlyoutItem()
+            header.text = "Layout"
+            header.isEnabled = false
+            menu.items.append(header)
+            for preset in SplitLayoutPreset.presets(panes: n) {
+                let item = ToggleMenuFlyoutItem()
+                item.text = preset.title(panes: n)
+                item.isChecked = preset == current
+                item.click.addHandler { [weak self] _, _ in _ = self?.store.applySplitLayout(preset, main: id) }
+                menu.items.append(item)
+            }
+            menu.items.append(MenuFlyoutSeparator())
+        }
+        for (position, entry) in SplitPaneOptionsMenu.entries.enumerated() {
             guard let entry else {
                 menu.items.append(MenuFlyoutSeparator())
                 continue
             }
+            // Swap Panes, or Swap With ▸ for more than two (#1417), after Separate Tab from Split as on the Mac.
+            if position == 1, let swap = swapMenuItem(for: id) { menu.items.append(swap) }
             menu.items.append(UI.menuItem(entry.title, action: entry.action) { [weak self] in
                 guard let self else { return }
                 switch entry.action {
@@ -2659,18 +2743,76 @@ final class BrowserWindow {
         try? menu.showAt(anchor)
     }
 
-    private func paneLayout(factors: [UUID: CGFloat]) -> SplitPaneLayout {
+    /// The pane menu's Swap Panes (a split of two) or Swap With ▸ the other panes (SplitPaneSwap.menuEntry).
+    private func swapMenuItem(for id: UUID) -> MenuFlyoutItemBase? {
+        switch SplitPaneSwap.menuEntry(pane: id, children: store.splitContaining(id)?.children ?? []) {
+        case .swap(let other)?:
+            return UI.menuItem(SplitPaneSwap.swapTitle) { [weak self] in self?.swapSplitPanes(id, other) }
+        case .swapWith(let others)?:
+            let sub = MenuFlyoutSubItem()
+            sub.text = SplitPaneSwap.swapWithTitle
+            for other in others {
+                let title = store.item(other)?.displayTitle ?? ""
+                sub.items.append(UI.menuItem(title.isEmpty ? "Untitled" : title) { [weak self] in self?.swapSplitPanes(id, other) })
+            }
+            return sub
+        case nil:
+            return nil
+        }
+    }
+
+    /// Two panes trade places (#1417); the focused pane stays focused, now in the other place.
+    private func swapSplitPanes(_ a: UUID, _ b: UUID) {
+        guard store.swapSplitPanes(a, b) else { return }
+        refresh()
+    }
+
+    /// A split pane dragged by its bar (#1417): past SplitPaneSwap.dragThreshold the pane takes the
+    /// focus, and over another pane the two trade places, so the dragged one stays under the pointer.
+    private func paneBarDrag(_ phase: ToolbarView.PaneDrag, index: Int) {
+        switch phase {
+        case .began:
+            guard paneIDs.count >= 2, paneIDs.indices.contains(index) else { return }
+            let id = paneIDs[index]
+            paneBarDragID = id
+            if store.selectedTabID(window: windowID) != id {
+                store.selectTab(id, window: windowID)
+                refresh()
+            }
+        case .moved:
+            guard let window, let id = paneBarDragID, let host = HWND(bitPattern: hwnd) else { return }
+            var p = POINT()
+            guard GetCursorPos(&p) else { return }
+            _ = ScreenToClient(host, &p)
+            let area = window.contentFrame, scale = window.scale
+            let point = CGPoint(x: Double(p.x - area.x) / scale, y: Double(p.y - area.y) / scale)
+            guard let target = SplitPaneSwap.dropTarget(at: point, dragged: id, frames: paneLayoutResult.frames) else { return }
+            swapSplitPanes(id, target)
+        case .ended:
+            paneBarDragID = nil
+        }
+    }
+
+    /// The split on screen as it shows (CraCore's SplitArrangement: a row, Links ▸ "Show four panes as
+    /// a grid", or Links ▸ "Stack panes in a split"), from its stored sizes.
+    private func paneArrangement() -> SplitArrangement {
+        let split = paneIDs.first.flatMap { store.splitContaining($0) }
+        return SplitArrangement.of(ids: paneIDs, split: split?.split, grid: store.settings.splitGrid, stacks: store.settings.splitStacks)
+    }
+
+    /// The page area in DIPs, y down, for laying out the panes.
+    private func paneGeometry(flipped: Bool = true) -> SplitArrangement.Geometry {
         let area = window.contentFrame, scale = window.scale
-        let panes = paneIDs.map { SplitPaneLayout.Pane(id: $0, factor: factors[$0] ?? 1 / CGFloat(max(1, paneIDs.count))) }
-        return SplitPaneLayout(panes: panes, orientation: paneOrientation,
-                               containerSize: CGSize(width: Double(area.width) / scale, height: Double(area.height) / scale),
-                               backingScaleFactor: CGFloat(scale), flipped: true)
+        return SplitArrangement.Geometry(ids: paneIDs, orientation: paneOrientation,
+                                         size: CGSize(width: Double(area.width) / scale, height: Double(area.height) / scale),
+                                         scale: CGFloat(scale), flipped: flipped)
     }
 
     /// The divider's pill while it is dragged (SplitDraggerHandleView.Style): 4 × 36 DIPs, centred.
-    private func pill(in gap: PixelRect) -> PixelRect {
+    /// `axis`: the divider's own (a grid's and a stack's run both ways).
+    private func pill(in gap: PixelRect, axis: SplitOrientation) -> PixelRect {
         let thick = Int32((4 * window.scale).rounded()), long = Int32((36 * window.scale).rounded())
-        return paneOrientation == .horizontal
+        return axis == .horizontal
             ? PixelRect(x: gap.x + (gap.width - thick) / 2, y: gap.y + (gap.height - long) / 2, width: thick, height: long)
             : PixelRect(x: gap.x + (gap.width - long) / 2, y: gap.y + (gap.height - thick) / 2, width: long, height: thick)
     }
@@ -2682,10 +2824,8 @@ final class BrowserWindow {
     }
 
     private func paneCursor(x: Int32, y: Int32) -> HostCursor? {
-        if paneDrag != nil || divider(x: x, y: y) != nil {
-            return paneOrientation == .horizontal ? .resizeLeftRight : .resizeUpDown
-        }
-        return nil
+        guard let index = paneDrag?.divider ?? divider(x: x, y: y), paneLayoutResult.dividers.indices.contains(index) else { return nil }
+        return paneLayoutResult.dividers[index].axis == .horizontal ? .resizeLeftRight : .resizeUpDown
     }
 
     /// Presses on the page area that no page covers: a divider drags (a double-click makes the
@@ -2694,27 +2834,30 @@ final class BrowserWindow {
         switch event {
         case .down(let x, let y, let clicks):
             if let index = divider(x: x, y: y), let split = paneIDs.first.flatMap({ store.splitContaining($0) }) {
+                let arrangement = paneArrangement()
                 if clicks == 2 {
                     paneDrag = nil
-                    store.setSplitWidthFactors(split.id, [:])
+                    store.saveSplitArrangement(split.id, arrangement.evened(ids: paneIDs))
                     return
                 }
-                let factors = SplitPaneLayout.normalizedFactors(ids: paneIDs, stored: split.split?.widthFactors ?? [:])
-                paneDrag = (divider: index, x: x, y: y, start: factors, factors: factors)
+                paneDrag = (divider: index, x: x, y: y, start: arrangement, current: arrangement)
                 layoutPanes()
             } else if let id = paneIDs.first(where: { paneFrames[$0].map { Self.contains($0, x: x, y: y) } == true }), pages[id] == nil {
                 if store.selectedTabID(window: windowID) == id { openCommandBar(.editURL) } else { store.selectTab(id, window: windowID) }
             }
         case .move(let x, let y):
-            guard let drag = paneDrag else { return }
-            let delta = paneOrientation == .horizontal ? Double(x - drag.x) : Double(y - drag.y)
-            paneDrag?.factors = paneLayout(factors: drag.start).dragging(dividerAfter: drag.divider, by: CGFloat(delta / window.scale)).factors
+            guard let drag = paneDrag, paneLayoutResult.dividers.indices.contains(drag.divider) else { return }
+            // Along the divider's own axis; down is a vertical divider's positive way (y down, SplitArrangement).
+            let axis = paneLayoutResult.dividers[drag.divider].axis
+            let delta = axis == .horizontal ? Double(x - drag.x) : Double(y - drag.y)
+            guard let moved = drag.start.dragging(divider: drag.divider, by: CGFloat(delta / window.scale), in: paneGeometry()) else { return }
+            paneDrag?.current = moved.arrangement
             layoutPanes()
         case .up, .cancelled:
             guard let drag = paneDrag else { return }
             paneDrag = nil
             if let split = paneIDs.first.flatMap({ store.splitContaining($0) }) {
-                store.setSplitWidthFactors(split.id, drag.factors.mapValues { Double($0) })
+                store.saveSplitArrangement(split.id, drag.current)
             }
             layoutPanes()
         }
@@ -3319,6 +3462,20 @@ final class BrowserWindow {
         corner.x = max(0, corner.x - width)
         siteControlWindow.place(origin: PointInt32(x: corner.x, y: corner.y), size: SizeInt32(width: width, height: height))
         siteControlWindow.show { [weak self] in self?.siteControl.focus() }
+    }
+
+    /// The sidebar address's top left on screen, in physical pixels, while it shows (the Mac's
+    /// SidebarView.addressFrameOnScreen).
+    private func addressOnScreen() -> (x: Int32, y: Int32)? {
+        guard let window, window.columnShows, let host = HWND(bitPattern: hwnd), let addressButton, addressButton.actualWidth > 0,
+              addressButton.visibility == .visible,
+              let transform = try? addressButton.transformToVisual(nil),
+              let origin = try? transform.transformPoint(WindowsFoundation.Point(x: 0, y: 0)) else { return nil }
+        let column = window.columnOrigin
+        var corner = POINT(x: Int32((Double(origin.x) * window.scale).rounded()) + column.x,
+                           y: Int32((Double(origin.y) * window.scale).rounded()) + column.y)
+        _ = ClientToScreen(host, &corner)
+        return (corner.x, corner.y)
     }
 
     /// Under the sliders, on screen: their right edge, 4 DIPs below them (where the Site Control
@@ -4681,21 +4838,15 @@ extension BrowserWindow {
     /// The region id the proposal's layout gives the drop region.
     private static let splitDropRegion = UUID()
 
-    /// The panes laid out in DIPs from the page area's bottom left, y up (the proposal's
-    /// coordinates), with the drop region in them when `insert` is given.
-    private func splitDropFrames(inserting insert: SplitDropProposal.Insert?) -> [UUID: CGRect] {
-        let area = window.contentFrame, scale = window.scale
+    /// The panes laid out in DIPs with the drop region where `target` would put the page (the split
+    /// as it shows, a row, a grid or stacks: SplitArrangement.previewing, as the Mac's ShellView lays
+    /// out its preview). `flipped` false: from the page area's bottom left, y up (the proposal's
+    /// coordinates); true: from its top left, as the window places things.
+    private func splitDropFrames(_ target: SplitDropProposal.Target?, flipped: Bool) -> [UUID: CGRect] {
         let split = paneIDs.first.flatMap { store.splitContaining($0) }
-        let factors = SplitPaneLayout.normalizedFactors(ids: paneIDs, stored: split?.split?.widthFactors ?? [:])
-        var panes = paneIDs.map { SplitPaneLayout.Pane(id: $0, factor: factors[$0] ?? 1 / CGFloat(max(1, paneIDs.count))) }
-        var orientation = paneOrientation
-        if let insert {
-            panes = SplitDropProposal.panes(panes, inserting: Self.splitDropRegion, at: insert)
-            if paneIDs.count <= 1 { orientation = insert.orientation }
-        }
-        return SplitPaneLayout(panes: panes, orientation: orientation,
-                               containerSize: CGSize(width: Double(area.width) / scale, height: Double(area.height) / scale),
-                               backingScaleFactor: CGFloat(scale), flipped: false).compute().frames
+        let grid = store.settings.splitGrid ? (split?.split?.grid ?? SplitGridFactors()) : nil
+        let preview = paneArrangement().previewing(target, region: Self.splitDropRegion, in: paneGeometry(flipped: flipped), gridFactors: grid)
+        return preview.arrangement.layout(preview.geometry).frames
     }
 
     /// The pointer moved with sidebar tab `id` off the sidebar: whether the panes offer a split
@@ -4724,10 +4875,15 @@ extension BrowserWindow {
                 break
             }
         }
-        let region = splitDropTarget?.insert.flatMap { splitDropFrames(inserting: $0)[Self.splitDropRegion] }
-        guard let proposal = SplitDropProposal.propose(at: point, ids: paneIDs, frames: splitDropFrames(inserting: nil), orientation: paneOrientation,
+        let region = splitDropTarget.flatMap { $0.opensRegion ? splitDropFrames($0, flipped: false)[Self.splitDropRegion] : nil }
+        // Links ▸ "Stack panes in a split": a pane's top and bottom stack the page with it, but not in a grid.
+        let arrangement = paneArrangement()
+        var lines: [[UUID]]?
+        if case .stacks(let stacks) = arrangement { lines = stacks.lines }
+        guard let proposal = SplitDropProposal.propose(at: point, ids: paneIDs, frames: splitDropFrames(nil, flipped: false), orientation: paneOrientation,
                                                        area: CGRect(origin: .zero, size: size), region: region, current: splitDropTarget,
-                                                       sidebarSide: true, sidebarOn: window.sidebarSide) else {
+                                                       sidebarSide: true, sidebarOn: window.sidebarSide,
+                                                       stacking: store.settings.splitStacks && !arrangement.isGrid, lines: lines) else {
             clearSplitDrop()
             return false
         }
@@ -4781,18 +4937,14 @@ extension BrowserWindow {
         let area = window.contentFrame, scale = window.scale
         var rect: PixelRect?
         switch target {
-        case .insert(let insert):
-            if let r = splitDropFrames(inserting: insert)[Self.splitDropRegion] {
-                let height = Double(area.height) / scale
+        case .insert, .stack:
+            // The region a new pane, or one stacked with a pane, would take, laid out y down.
+            if let r = splitDropFrames(target, flipped: true)[Self.splitDropRegion] {
                 func px(_ v: CGFloat) -> Int32 { Int32((Double(v) * scale).rounded()) }
-                rect = PixelRect(x: area.x + px(r.minX), y: area.y + Int32(((height - Double(r.maxY)) * scale).rounded()),
-                                 width: px(r.width), height: px(r.height))
+                rect = PixelRect(x: area.x + px(r.minX), y: area.y + px(r.minY), width: px(r.width), height: px(r.height))
             }
         case .replace(let index):
             rect = paneIDs.indices.contains(index) ? paneFrames[paneIDs[index]] : nil
-        case .stack:
-            // Links ▸ "Stack panes in a split" isn't on Windows yet, so no proposal stacks.
-            rect = nil
         }
         guard let rect else { return removeSplitDropOverlay() }
         var origin = POINT(x: rect.x, y: rect.y)

@@ -4,7 +4,9 @@ import Foundation
 /// discard and Cra's isolated-world recorder (the Mac's BrowserManager.sleepProbe) aren't
 /// there. Trusted input is recorded before the page's scripts run, as PageScript does on the
 /// Mac: a framework updating defaultValue cannot erase evidence of the user's edit. Running
-/// Web Audio contexts, media elements and the page's own onbeforeunload also keep it awake.
+/// Web Audio contexts, media elements, an open WebRTC connection (a call), a site allowed to show
+/// notifications (#1310) and the page's own onbeforeunload also keep it awake, as Chromium's
+/// freezing reasons do on the Mac (TabSleepPolicy.refusal(freezingReasons:)).
 /// A false "awake" only costs memory; a false "asleep" loses work, so anything unclear keeps it.
 public enum TabSleepProbe {
     /// Install in each new main-frame context, before page scripts can make an AudioContext or
@@ -13,7 +15,7 @@ public enum TabSleepProbe {
     public static let documentStartScript = """
     (() => {
       if (Object.prototype.hasOwnProperty.call(window, '__craTabSleep')) return;
-      const typed = new Map(), contexts = new Set();
+      const typed = new Map(), contexts = new Set(), peers = new Set();
       let failed = false;
       const edited = (e, original) => e.isContentEditable ? e.textContent.trim() !== ''
         : e.type === 'checkbox' || e.type === 'radio' ? e.checked !== original
@@ -28,6 +30,10 @@ public enum TabSleepProbe {
         for (const context of contexts) {
           if (context.state === 'closed') contexts.delete(context);
           else if (context.state === 'running') return 'sound';
+        }
+        for (const peer of peers) {
+          if (peer.signalingState === 'closed' || peer.connectionState === 'closed') peers.delete(peer);
+          else return 'call';
         }
         return failed ? 'probe failed' : '';
       } });
@@ -60,6 +66,21 @@ public enum TabSleepProbe {
           if (window[name] !== Wrapped) failed = true;
         } catch { failed = true; }
       }
+      // A call with the camera and microphone off is still a call (Chromium's freezing policy: an active
+      // WebRTC connection), which the Mac reads from Chromium (TabSleepPolicy.refusal(freezingReasons:)).
+      for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) {
+        const Original = window[name];
+        if (typeof Original !== 'function') continue;
+        try {
+          const Wrapped = new Proxy(Original, { construct(target, args, newTarget) {
+            const peer = Reflect.construct(target, args, newTarget);
+            peers.add(peer);
+            return peer;
+          } });
+          window[name] = Wrapped;
+          if (window[name] !== Wrapped) failed = true;
+        } catch { failed = true; }
+      }
     })()
     """
 
@@ -81,6 +102,10 @@ public enum TabSleepProbe {
       for (const m of document.querySelectorAll('audio, video')) {
         if (!m.paused && !m.ended && !m.muted && m.volume > 0) return 'sound';
       }
+      // A site allowed to show notifications (a Slack or Gmail tab) sends none asleep (#1310).
+      try {
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') return 'notifications';
+      } catch {}
       if (typeof window.onbeforeunload === 'function') return 'beforeunload';
       return '';
     })()
@@ -108,7 +133,7 @@ public extension TabSleepPolicy {
     /// Settings ▸ Tabs' line under the switch: which tabs stay in memory, before the user finds
     /// out (the Mac's TabsPane.tabSleepNote, without its memory-pressure sweep).
     static func settingsNote(timerOn: Bool, after: TabSleepThreshold) -> String {
-        let note = "A tab out of sight that long reloads when you open it. Tabs playing sound or holding text you typed stay in memory."
+        let note = "A tab out of sight that long reloads when you open it. Tabs playing sound, in a call, allowed to send notifications or holding text you typed stay in memory."
         guard timerOn, timer(after).keepsRecentTabs else { return note }
         return note + " So do the 10 tabs you used last."
     }
