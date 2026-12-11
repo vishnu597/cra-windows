@@ -4285,10 +4285,22 @@ extension BrowserWindow: WebPageDelegate {
     }
 
     func page(_ page: WebPage, didChangeTitle title: String) {
-        if let id = tabID(of: page) { store.updateTab(id, title: title) }
+        guard let id = tabID(of: page) else { return }
+        store.updateTab(id, title: title)
+        // A title set while the page loads or just after (Linear's issue, put in by its script) goes in its
+        // visit (HistoryTitle, the Mac's BrowserManager).
+        if !page.isIncognito, historyTitles[id, default: HistoryTitle()].takes(at: Date()) {
+            store.retitleVisit(url: historyTitles[id]?.visit ?? page.currentURL, title: title)
+        }
     }
 
+    /// Per tab: whether a title its page sets now goes in its history entry (HistoryTitle).
+    private var historyTitles: [UUID: HistoryTitle] = [:]
+
     func page(_ page: WebPage, didChangeLoading loading: Bool, canGoBack: Bool, canGoForward: Bool) {
+        if let id = tabID(of: page) {
+            if loading { historyTitles[id, default: HistoryTitle()].started() } else { historyTitles[id]?.stopped() }
+        }
         if !loading { savePageList(page) }
         syncSlowResponse()
         if page === shownPage { syncToolbar() } else { syncPaneBars() }
@@ -4470,6 +4482,8 @@ extension BrowserWindow: WebPageDelegate {
     }
 
     func page(_ page: WebPage, didChangeCommittedLoad committed: Bool) {
+        // Another page starts: its titles wait for its own visit.
+        if !committed, let id = tabID(of: page) { historyTitles[id]?.leaves() }
         syncSlowResponse()
         if page === shownPage { syncLoadingBar(animated: true) }
     }
@@ -4501,6 +4515,8 @@ extension BrowserWindow: WebPageDelegate {
             applyKeptLight(page, tab: id, newDocument: true)
         }
         guard let id = tabID(of: page), !store.isIncognito(item: id) else { return }
+        historyTitles[id, default: HistoryTitle()].finished(at: Date(), visit: url)
+        for gone in Array(historyTitles.keys) where store.item(gone) == nil { historyTitles[gone] = nil }
         if url.hasPrefix("chrome://settings") { watchClearBrowsingData(page) }
         store.recordVisit(url: url, title: page.currentTitle, profile: store.profileID(item: id))
     }
