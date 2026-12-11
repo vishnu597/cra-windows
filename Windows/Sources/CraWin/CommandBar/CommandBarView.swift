@@ -2,6 +2,7 @@ import CraCore
 import Foundation
 import UWP
 import WinSDK
+import WindowsFoundation
 import WinUI
 
 /// Arc's ⌘T / ⌘L bar on Windows (Ctrl+T, Ctrl+L): the field with the highlighted row's glyph,
@@ -39,6 +40,9 @@ final class CommandBarView {
     private let favicons: Favicons
 
     private(set) var isOpen = false
+    /// Arc's address panel from the sidebar's address (#663, CraCore SidebarAddressPanel): a 45 DIP
+    /// field in 13 pt medium, no divider, rows with their titles only in 13 pt. Set before `open`.
+    var compact = false
     private(set) var mode: CommandBarMode = .newTab
     /// What was typed (or accepted), not the completion shown after it.
     private(set) var query = ""
@@ -71,6 +75,7 @@ final class CommandBarView {
     private var lastPointer = (x: -1.0, y: -1.0)
 
     private let field = TextBox()
+    private let fieldRow = UI.row(UI.pixels(CommandBarLayout.fieldHeight))
     private let glyph = FontIcon()
     /// The glyph's place when it is a site's favicon.
     private let leadingFavicon = WinUI.Image()
@@ -119,6 +124,7 @@ final class CommandBarView {
         lastTyped = query
         result = listed(engine.suggestions(for: query, mode: mode, currentTabID: store.selectedTabID(window: windowID)))
         isOpen = true
+        applyCompact()
         applyTheme()
         showText(query, selected: true)
         render()
@@ -451,7 +457,8 @@ final class CommandBarView {
     }
 
     private func build() {
-        for height in [UI.pixels(Self.fieldHeight), UI.auto, UI.star, UI.auto] { root.rowDefinitions.append(UI.row(height)) }
+        root.rowDefinitions.append(fieldRow)
+        for height in [UI.auto, UI.star, UI.auto] { root.rowDefinitions.append(UI.row(height)) }
 
         let top = Grid()
         for width in [UI.pixels(52), UI.auto, UI.star, UI.auto, UI.auto] { top.columnDefinitions.append(UI.column(width)) }
@@ -633,6 +640,27 @@ final class CommandBarView {
         banner.child = grid
     }
 
+    /// The full bar's sizes, or the address panel's (the Mac's CommandBarView with `compact`).
+    private func applyCompact() {
+        fieldRow.height = UI.pixels(compact ? SidebarAddressPanel.inputHeight : Self.fieldHeight)
+        field.fontSize = compact ? SidebarAddressPanel.fontSize : 18
+        field.fontWeight = UWP.FontWeight(weight: compact ? 500 : 400)
+        rowsPanel.padding = Thickness(left: CommandBarLayout.rowInset, top: CommandBarLayout.rowsTop, right: CommandBarLayout.rowInset,
+                                      bottom: compact ? SidebarAddressPanel.bottomPadding : CommandBarLayout.rowsBottom)
+    }
+
+    /// The address panel's width for `address` (13 pt medium, as the sidebar shows it), in a window
+    /// leaving `available` DIPs right of the address (SidebarAddressPanel.width).
+    static func addressPanelWidth(for address: String, available: Double) -> Double {
+        let text = TextBlock()
+        text.text = address
+        text.fontSize = SidebarAddressPanel.fontSize
+        text.fontWeight = UWP.FontWeight(weight: 500)
+        try? text.measure(WindowsFoundation.Size(width: .infinity, height: .infinity))
+        let measured = Double(text.desiredSize.width)
+        return SidebarAddressPanel.width(textWidth: address.isEmpty ? 0 : measured, available: available)
+    }
+
     private func applyTheme() {
         root.requestedTheme = dark ? .dark : .light
         root.background = barFill
@@ -686,7 +714,7 @@ final class CommandBarView {
         let showsBanner = showsNoticeBanner
         info.visibility = showsNoticeBadge ? .visible : .collapsed
         banner.visibility = showsBanner ? .visible : .collapsed
-        divider.visibility = items.isEmpty && !showsBanner ? .collapsed : .visible
+        divider.visibility = compact || (items.isEmpty && !showsBanner) ? .collapsed : .visible
         rowsPanel.visibility = items.isEmpty ? .collapsed : .visible
         let tint = highlight
         for (i, row) in rows.enumerated() {
@@ -701,9 +729,11 @@ final class CommandBarView {
             case .switchSpace(let id), .moveToSpace(let id): space = store.space(id)
             default: space = nil
             }
-            row.show(items[i], favicon: icon, space: space, selected: i == selectedIndex, tint: tint, ink: ink, secondary: secondaryInk)
+            row.show(items[i], favicon: icon, space: space, selected: i == selectedIndex, tint: tint, ink: ink, secondary: secondaryInk,
+                     compact: compact)
         }
-        onResize(Self.height(forRows: items.count) + (showsBanner ? SearchSuggestionsNotice.bannerHeight + (items.isEmpty ? 1 : 0) : 0))
+        let rowsHeight = compact ? SidebarAddressPanel.height(rows: items.count) : Self.height(forRows: items.count)
+        onResize(rowsHeight + (showsBanner ? SearchSuggestionsNotice.bannerHeight + (items.isEmpty ? 1 : 0) : 0))
     }
 
     /// The glyph before the text (CommandBarGlyph): what Return does, the highlighted row's
@@ -810,7 +840,9 @@ final class CommandBarView {
         }
 
         /// `favicon`: the row's site icon when there is one (CommandBarRowView), else its glyph.
-        func show(_ s: Suggestion, favicon image: WriteableBitmap?, space: Space?, selected: Bool, tint: Brush, ink: Brush, secondary: Brush) {
+        /// `compact`: the address panel's row, its title in 13 pt without its address (#663).
+        func show(_ s: Suggestion, favicon image: WriteableBitmap?, space: Space?, selected: Bool, tint: Brush, ink: Brush, secondary: Brush,
+                  compact: Bool = false) {
             root.background = selected ? tint : UI.clear
             favicon.source = image
             favicon.visibility = image == nil ? .collapsed : .visible
@@ -821,7 +853,12 @@ final class CommandBarView {
             title.text = pillName == nil ? s.title : CommandBarSpaceRow.lead
             title.foreground = ink
             subtitle.text = s.subtitle.isEmpty || pillName != nil ? "" : "  —  \(s.subtitle)"
-            subtitle.visibility = pillName == nil ? .visible : .collapsed
+            subtitle.visibility = pillName == nil && !compact ? .visible : .collapsed
+            title.fontSize = compact ? SidebarAddressPanel.fontSize : 14
+            // The panel is as narrow as 350: its titles take the star column (the subtitle's, which it
+            // doesn't show) and trim there, so what Return does stays in sight.
+            try? Grid.setColumn(title, compact && pillName == nil ? 2 : 1)
+            title.maxWidth = compact && pillName == nil ? .infinity : 420
             subtitle.foreground = secondary
             pill.visibility = pillName == nil ? .collapsed : .visible
             if let pillName {
