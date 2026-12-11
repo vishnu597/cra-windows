@@ -1383,6 +1383,12 @@ final class BrowserWindow {
         // Arc's Open Extensions (⌘E on the Mac): the Site Control Center, its extension tiles.
         case "openExtensions": toggleSiteControlCenter()
         case "manageExtensions": store.createTab(url: SiteControlCenter.manageExtensionsURL, window: windowID)
+        // The Mac's Open Passwords (#905): Chrome's password manager for the space's profile,
+        // searched for the site on screen; from a private window, the whole list in a normal one.
+        case "openPasswords":
+            let page = PasswordManagerPage.address(forPage: store.selectedTab(window: windowID)?.tab?.url, incognito: isIncognito)
+            let profile = isIncognito ? "Default" : store.profileDirectoryName(space: store.focusedSpaceID(window: windowID))
+            host?.openExtensionPage(page, profile: profile, from: self, singleton: true)
         case "setDefaultBrowser": DefaultBrowser.makeDefault()
         // Arc's Share Arc: the "Share Arc with a friend" sheet (the Mac's ShareCraSheet).
         case "shareCra": showShareCra()
