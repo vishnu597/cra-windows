@@ -1,0 +1,80 @@
+import CraCore
+import Foundation
+import Testing
+
+struct UpdateBannerArtTests {
+    private func inside(_ p: CGPoint, _ polygon: [CGPoint]) -> Bool {
+        var hit = false
+        var j = polygon.count - 1
+        for i in polygon.indices {
+            let a = polygon[i], b = polygon[j]
+            if (a.y > p.y) != (b.y > p.y), p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x { hit.toggle() }
+            j = i
+        }
+        return hit
+    }
+
+    @Test func theCardTakesTheSpacesColour() {
+        let purple = UpdateBannerTones(themeHex: "#9E6EC4", dark: false)
+        #expect(purple.fill.start == 0.94 && purple.fill.end == 0.58 && purple.hoverFill.start == 0.96 && purple.hoverFill.end == 0.66)
+        // The heart is a paler purple at 60 %: the hue kept, less saturated than the space.
+        let (h, s, _) = SpaceTheme.hsb(purple.heart.color.r, purple.heart.color.g, purple.heart.color.b)
+        let space = SpaceTheme.hsb(0x9E / 255.0, 0x6E / 255.0, 0xC4 / 255.0)
+        #expect(abs(h - space.h) < 0.001 && s < space.s && purple.heart.alpha == 0.6)
+        #expect(purple.title?.alpha == 1 && purple.secondary?.alpha == 0.7 && purple.tertiary?.alpha == 0.36)
+        // A green space gives a green heart.
+        let green = UpdateBannerTones(themeHex: "#3FA34D", dark: false)
+        #expect(abs(SpaceTheme.hsb(green.heart.color.r, green.heart.color.g, green.heart.color.b).h - SpaceTheme.hsb(0x3F / 255.0, 0xA3 / 255.0, 0x4D / 255.0).h) < 0.001)
+    }
+
+    @Test func aPaleSpacesIconsStayReadable() {
+        func luminance(_ c: RGB) -> Double {
+            func lin(_ x: Double) -> Double { x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
+            return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+        }
+        let yellow = UpdateBannerTones(themeHex: "#F7E26B", dark: false)
+        #expect(luminance(yellow.icon.color) <= 0.2101)
+    }
+
+    @Test func overADarkSpaceTheTextIsTheSidebars() {
+        let dark = UpdateBannerTones(themeHex: "#9E6EC4", dark: true)
+        #expect(dark.title == nil && dark.secondary == nil && dark.tertiary == nil)
+        #expect(dark.fill.start == 0.12 && dark.fill.end == 0.07 && dark.heart.alpha == 0.45 && dark.tile == UpdateBannerTones.Tone(.white, 0.03))
+        #expect(UpdateBannerTones(themeHex: nil, dark: true) == UpdateBannerTones(themeHex: "not a colour", dark: true))
+    }
+
+    @Test func theFillFallsTowardTheBottomRight() {
+        let end = UpdateBannerTones.fillEnd(width: 224, height: 56)
+        #expect(end.x > 0 && end.y > 0 && end.x > end.y)
+    }
+
+    @Test func theArrowIsKnockedOutOfTheHeart() {
+        let heart = UpdateHeart.heart()
+        let arrow = UpdateHeart.arrow(dy: 0)
+        #expect(arrow.allSatisfy { inside($0, heart) })
+        for p in [CGPoint(x: 123.5, y: 100), CGPoint(x: 123.5, y: 150), CGPoint(x: 95, y: 131), CGPoint(x: 152, y: 131)] {
+            #expect(inside(p, arrow), "\(p) is on the arrow")
+        }
+        for p in [CGPoint(x: 100, y: 100), CGPoint(x: 123.5, y: 175), CGPoint(x: 147, y: 100)] {
+            #expect(!inside(p, arrow) && inside(p, heart), "\(p) is the heart's")
+        }
+        #expect(zip(UpdateHeart.arrow(dy: 10), arrow).allSatisfy { abs($0.y - $1.y - 10) < 1e-9 && $0.x == $1.x })
+        // The ripple's inner edge is a 75 % heart about the middle.
+        let inner = UpdateHeart.heart(scaledBy: 0.75)
+        #expect(inner.allSatisfy { inside($0, heart) })
+    }
+
+    @Test func theHeartMovesOnArcsTiming() {
+        func at(_ frame: Double) -> Double { frame / 120 * UpdateHeart.cycle }
+        #expect(UpdateHeart.arrowOffset(at: 0) == 0)
+        #expect(abs(UpdateHeart.arrowOffset(at: at(15)) + 10) < 1e-6)
+        #expect(abs(UpdateHeart.arrowOffset(at: at(45)) - 17.5) < 1e-6)
+        #expect(abs(UpdateHeart.arrowOffset(at: at(80))) < 1e-6 && UpdateHeart.arrowOffset(at: 5) == 0)
+        let start = UpdateHeart.ripple(at: 0), held = UpdateHeart.ripple(at: at(20))
+        #expect(start.scale == 1 && start.opacity == 0.8 && held.scale == 1 && held.opacity == 0.8)
+        let mid = UpdateHeart.ripple(at: at(66))
+        #expect(mid.scale > 1 && mid.scale < 1.29 && mid.opacity > 0 && mid.opacity < 0.8)
+        let end = UpdateHeart.ripple(at: at(110))
+        #expect(abs(end.scale - 1.29) < 1e-9 && abs(end.opacity) < 1e-9)
+    }
+}

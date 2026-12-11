@@ -306,7 +306,8 @@ final class SidebarView {
         // set from this setting): reading it here redraws the sidebar when it changes.
         _ = store.settings.websiteAppearance
         palette = SidebarPalette(space.theme, active: windowActive)
-        updateBanner.apply(palette: palette)
+        let shownTheme = space.theme.resolved(systemDark: WinAppearance.isDark)
+        updateBanner.apply(palette: palette, themeHex: shownTheme.accent ?? shownTheme.colors.first)
         for case let hover as PinnedIconHoverRow in kept { hover.stop() }
         kept = []
         liveSpinner.reset()
