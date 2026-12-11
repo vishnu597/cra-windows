@@ -78,3 +78,39 @@ struct UpdateBannerArtTests {
         #expect(abs(end.scale - 1.29) < 1e-9 && abs(end.opacity) < 1e-9)
     }
 }
+
+struct UpdatedCardArtTests {
+    @Test func theSparklesTwinkleInTurn() {
+        let big = UpdateSparkles.stars[0], small = UpdateSparkles.stars[1]
+        let rest = UpdateSparkles.twinkle(small, at: 0.2)
+        #expect(rest.scale == 0.75 && rest.opacity == 0.55, "before its delay")
+        let peak = UpdateSparkles.twinkle(big, at: 0.8)
+        #expect(abs(peak.scale - 1) < 1e-6 && abs(peak.opacity - 1) < 1e-6)
+        let again = UpdateSparkles.twinkle(big, at: 1.6 + 0.8)
+        #expect(abs(again.scale - 1) < 1e-6, "it repeats every 1.6 s")
+        let low = UpdateSparkles.twinkle(big, at: 1.6)
+        #expect(abs(low.scale - 0.75) < 1e-6)
+    }
+
+    @Test func theBigSparkleSitsPastTheTitle() {
+        let box = UpdateSparkles.box(titleWidth: 80, cardWidth: 224)
+        let c = UpdateSparkles.centre(UpdateSparkles.stars[0], width: box.width, height: box.height)
+        #expect(abs(box.x + c.x - (12 + 80 + 6.4)) < 1e-9, "6.4 past the title's last glyph")
+        #expect(UpdateSparkles.box(titleWidth: 400, cardWidth: 224).width == 224 - 36, "the ✕ keeps its room")
+        let star = UpdateSparkles.outline(size: 8)
+        #expect(star.count == 24 && star.allSatisfy { abs($0.x) <= 4 && abs($0.y) <= 4 })
+        #expect(star.contains(CGPoint(x: 0, y: -4)) && star.contains(CGPoint(x: 4, y: 0)))
+    }
+
+    @Test func theCardPopsInOnASpring() {
+        let start = UpdatedCardEntrance.state(at: 0)
+        #expect(start.scale == 0.9 && abs(start.rotation + 2.8648) < 0.001 && start.opacity == 0)
+        #expect(UpdatedCardEntrance.state(at: 0.1).opacity == 0.5 && UpdatedCardEntrance.state(at: 0.3).opacity == 1)
+        // It overshoots a little, then settles.
+        let overshoot = (1...60).map { UpdatedCardEntrance.progress(at: Double($0) / 60) }.max() ?? 0
+        #expect(overshoot > 1 && overshoot < 1.2)
+        let settled = UpdatedCardEntrance.state(at: UpdatedCardEntrance.settlingDuration)
+        #expect(abs(settled.scale - 1) < 1e-12 && settled.rotation == 0)
+        #expect(UpdatedCardEntrance.settlingDuration > 0.5 && UpdatedCardEntrance.settlingDuration < 1.2)
+    }
+}
