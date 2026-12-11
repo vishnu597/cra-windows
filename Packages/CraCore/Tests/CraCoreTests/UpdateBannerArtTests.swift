@@ -95,7 +95,9 @@ struct UpdatedCardArtTests {
     @Test func theBigSparkleSitsPastTheTitle() {
         let box = UpdateSparkles.box(titleWidth: 80, cardWidth: 224)
         let c = UpdateSparkles.centre(UpdateSparkles.stars[0], width: box.width, height: box.height)
-        #expect(abs(box.x + c.x - (12 + 80 + 6.4)) < 1e-9, "6.4 past the title's last glyph")
+        let bigStar: Double = box.x + Double(c.x)
+        let pastTitle: Double = 12 + 80 + 6.4
+        #expect(abs(bigStar - pastTitle) < 1e-9, "6.4 past the title's last glyph")
         #expect(UpdateSparkles.box(titleWidth: 400, cardWidth: 224).width == 224 - 36, "the ✕ keeps its room")
         let star = UpdateSparkles.outline(size: 8)
         #expect(star.count == 24 && star.allSatisfy { abs($0.x) <= 4 && abs($0.y) <= 4 })
