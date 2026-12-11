@@ -43,6 +43,9 @@ final class FavoritePreviewWin {
         }
     }
 
+    /// A pull request's card takes its checks when they come.
+    private var listensForChecks = false
+
     /// The tile the card hangs from.
     private var shownTile: FrameworkElement?
     /// The calendar card's gear.
@@ -55,10 +58,22 @@ final class FavoritePreviewWin {
     }
 
     private func kind(_ id: UUID) -> SidebarTabPreview? {
+        if pullRequest(id) != nil { return .pullRequest }
         guard let url = sidebar.store.item(id)?.tab?.url else { return nil }
         let kind = SidebarTabPreview.kind(for: url, settings: sidebar.store.settings)
         return kind == .gmail || kind == .calendar ? kind : nil
     }
+
+    /// A pull request in a live folder (the Mac's tabPreviewHover: a pinned row, not the open one),
+    /// with Settings ▸ Links ▸ Show Previews for pull requests on.
+    private func pullRequest(_ id: UUID) -> LiveFolderPluginItem? {
+        guard let item = LiveFolderManager.shared.pullRequestItem(for: id),
+              SidebarTabPreview.kind(for: item.url, settings: sidebar.store.settings) == .pullRequest else { return nil }
+        return item
+    }
+
+    /// Whether a sidebar row of `id` gets the Previews card (a pull request in a live folder).
+    func previewsRow(_ id: UUID) -> Bool { pullRequest(id) != nil }
 
     private func key(_ id: UUID) -> (feed: String, profile: String?, key: String)? {
         guard let url = sidebar.store.item(id)?.tab?.url, kind(id) == .gmail, let feed = GmailPreview.feedURL(for: url) else { return nil }
@@ -73,6 +88,7 @@ final class FavoritePreviewWin {
 
     /// The card has what it shows: Gmail's feed has answered, or the calendar has been read.
     private func ready(_ id: UUID) -> Bool {
+        if pullRequest(id) != nil { return true }
         if let k = key(id) { return inbox[k.key] != nil }
         if let c = calendar(id) { return LiveCalendarWin.shared.state(for: c.favorite, profilePath: c.profile)?.fetched != nil }
         return false
@@ -84,6 +100,21 @@ final class FavoritePreviewWin {
         if shownID == id {
             hovered = (id, tile, now)
             outsideSince = nil
+            return
+        }
+        if let item = pullRequest(id) {
+            hovered = (id, tile, now)
+            if !listensForChecks {
+                listensForChecks = true
+                LiveFolderManager.shared.listenForChecks { [weak self] in
+                    guard let self, let id = self.shownID, self.pullRequest(id) != nil,
+                          let tile = self.hovered?.tile ?? self.shownTile else { return }
+                    self.show(id, tile: tile)
+                }
+            }
+            // The snapshot shows at once; the checks follow (the Mac's FavoritePreviewCard).
+            LiveFolderManager.shared.fetchChecks(for: item, tab: id)
+            startTicking()
             return
         }
         if let c = calendar(id) {
@@ -154,7 +185,10 @@ final class FavoritePreviewWin {
     private func show(_ id: UUID, tile: FrameworkElement) {
         guard let host = host() else { return }
         let size: (width: Double, height: Double)
-        if let k = key(id), let mails = inbox[k.key] {
+        if let item = pullRequest(id) {
+            prepareWindow(host)
+            size = buildPullRequest(item, tab: id)
+        } else if let k = key(id), let mails = inbox[k.key] {
             prepareWindow(host)
             size = build(mails, favorite: id)
         } else if let c = calendar(id), let state = LiveCalendarWin.shared.state(for: c.favorite, profilePath: c.profile) {
@@ -308,6 +342,129 @@ final class FavoritePreviewWin {
         root.borderBrush = brush(tones.edge)
         root.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         return tones
+    }
+
+    /// The Mac's PullRequestPreviewView: the pull request's glyph, its title, repo#number · author ·
+    /// age, a status row (Draft, checks passed/total in green, red or amber, comments, tasks), up to
+    /// three failing checks, and up to three labels in their colours. A click opens it in the tab.
+    private func buildPullRequest(_ item: LiveFolderPluginItem, tab id: UUID) -> (width: Double, height: Double) {
+        let tones = styleRoot()
+        let manager = LiveFolderManager.shared
+        let reserves = manager.reservesChecksSlot(for: item, tab: id)
+        let card = PullRequestPreview.card(item: item, checks: manager.checks(for: item, tab: id), now: Date())
+        let green = UI.brush(63, 185, 80), red = UI.brush(248, 81, 73), amber = UI.brush(210, 153, 34)
+        let width = Double(FavoritePreviewMetrics.width), inset = Double(FavoritePreviewMetrics.inset)
+        root.width = width
+        let body = Grid()
+        body.padding = Thickness(left: inset, top: inset, right: inset, bottom: inset)
+        body.background = UI.clear
+        body.columnDefinitions.append(UI.column(UI.pixels(24)))
+        body.columnDefinitions.append(UI.column(UI.star))
+        let glyph = FontIcon()
+        glyph.glyph = "\u{E8AB}"  // Switch: the pull request's arrows
+        glyph.fontSize = 14
+        glyph.foreground = card.draft ? brush(tones.secondary) : green
+        glyph.verticalAlignment = .top
+        glyph.horizontalAlignment = .left
+        glyph.margin = Thickness(left: 0, top: 2, right: 0, bottom: 0)
+        body.children.append(glyph)
+        let text = StackPanel()
+        text.spacing = 7
+        try? Grid.setColumn(text, 1)
+        body.children.append(text)
+        let title = UI.text(card.title, size: 13, color: brush(tones.text), trimmed: false)
+        title.fontWeight = UWP.FontWeight(weight: 600)
+        title.textWrapping = .wrap
+        title.maxLines = 3
+        title.textTrimming = .characterEllipsis
+        text.children.append(title)
+        let meta = (["\(card.repo)#\(card.number)"] + [card.author, card.age.map { "Updated " + $0 }].compactMap { $0 }).joined(separator: " · ")
+        let metaText = UI.text(meta, size: 12, color: brush(tones.secondary), trimmed: false)
+        metaText.textWrapping = .wrap
+        text.children.append(metaText)
+        func status(_ mark: String, _ label: String, color: Brush, dot: Bool = false, markSize: Double? = nil,
+                    textSize: Double = 13, textColor: Brush? = nil) -> StackPanel {
+            let row = StackPanel()
+            row.orientation = .horizontal
+            row.spacing = 5
+            let icon = FontIcon()
+            icon.glyph = mark
+            icon.fontSize = markSize ?? (dot ? 7 : 12)
+            icon.foreground = color
+            icon.verticalAlignment = .center
+            row.children.append(icon)
+            let words = UI.text(label, size: textSize, color: textColor ?? brush(tones.text))
+            words.verticalAlignment = .center
+            row.children.append(words)
+            return row
+        }
+        if card.showsStatusRow(reservingChecks: reserves) {
+            let statuses = StackPanel()
+            statuses.orientation = .horizontal
+            statuses.spacing = 8
+            if card.draft { statuses.children.append(status("\u{EA3B}", "Draft", color: brush(tones.secondary), dot: true)) }
+            if let checks = card.checks {
+                let (mark, color): (String, Brush) = switch checks.state {
+                case .passed: ("\u{E73E}", green)  // CheckMark
+                case .failed: ("\u{E711}", red)  // Cancel
+                case .pending: ("\u{EA3B}", amber)  // a dot
+                }
+                statuses.children.append(status(mark, "\(checks.passed)/\(checks.total)", color: color, dot: checks.state == .pending))
+            } else if reserves {
+                // The checks' place, kept while they load so nothing moves when they come.
+                let slot = status("\u{E73E}", "00/00", color: green)
+                slot.opacity = 0
+                statuses.children.append(slot)
+            }
+            if let count = card.commentCount { statuses.children.append(status("\u{E8BD}", "\(count)", color: brush(tones.secondary))) }
+            if let tasks = card.tasks { statuses.children.append(status("\u{E9D5}", "\(tasks.done)/\(tasks.total)", color: brush(tones.secondary))) }
+            text.children.append(statuses)
+        }
+        for name in card.failing {
+            text.children.append(status("\u{E711}", name, color: red, markSize: 9, textSize: 12, textColor: brush(tones.secondary)))
+        }
+        if card.extraFailing > 0 {
+            text.children.append(UI.text("and \(card.extraFailing) more", size: 12, color: brush(tones.secondary), trimmed: false))
+        }
+        if !card.labels.isEmpty {
+            let labels = StackPanel()
+            labels.orientation = .horizontal
+            labels.spacing = 5
+            for label in card.labels {
+                let pill = Border()
+                pill.cornerRadius = CornerRadius(topLeft: 9, topRight: 9, bottomRight: 9, bottomLeft: 9)
+                pill.padding = Thickness(left: 7, top: 2, right: 7, bottom: 2)
+                pill.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+                if let color = label.color {
+                    pill.background = UI.brush(color, alpha: 46)
+                    pill.borderBrush = UI.brush(color, alpha: 89)
+                } else {
+                    pill.background = brush(tones.hover)
+                    pill.borderBrush = brush(tones.line)
+                }
+                let name = UI.text(label.name, size: 11, color: label.textColor.map { UI.brush($0) } ?? brush(tones.secondary))
+                name.fontWeight = UWP.FontWeight(weight: 500)
+                name.maxWidth = width - 2 * inset - 24
+                pill.child = name
+                labels.children.append(pill)
+            }
+            if card.extraLabels > 0 {
+                labels.children.append(UI.text("+\(card.extraLabels)", size: 11, color: brush(tones.secondary), trimmed: false))
+            }
+            text.children.append(labels)
+        }
+        let hover = brush(tones.hover)
+        body.pointerEntered.addHandler { [body] _, _ in body.background = hover }
+        body.pointerExited.addHandler { [body] _, _ in body.background = UI.clear }
+        let url = item.url
+        body.tapped.addHandler { [weak self] _, _ in self?.open(url, in: id) }
+        root.children.append(body)
+        kept.append(body)
+        root.height = .nan
+        try? root.measure(WindowsFoundation.Size(width: Float(width), height: .infinity))
+        let height = Double(root.desiredSize.height).rounded(.up)
+        root.height = height
+        return (width, height)
     }
 
     /// Arc's round buttons at the bottom right, right to left.

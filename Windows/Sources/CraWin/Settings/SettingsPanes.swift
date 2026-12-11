@@ -734,6 +734,7 @@ enum SettingsPanes {
             checkbox("Google Mail", \.favoritePreviews),
             checkbox("Google Calendar", \.calendarHoverPreview),
             checkbox("Folders", \.folderPreviews),
+            checkbox("GitHub Pull Requests", \.pullRequestPreviews),
         ])
 
         let routesRow = StackPanel()
