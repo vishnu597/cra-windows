@@ -102,6 +102,9 @@ final class SidebarView {
     /// The downloads button on the left (Arc's Library button) over the same cell as the spaces,
     /// so they stay centred whatever the button shows.
     let footer = Grid()
+    /// Arc's update banners above the dock (UpdateBannerView), and the column holding them over it.
+    private let updateBanner = UpdateBannerView()
+    private let bottom = StackPanel()
     /// Arc's + at the dock's right end: a new space.
     let plusButton = UI.button("+") {}
     /// The dock's cells as drawn, the space under the pointer, and Shift + wheel's running total.
@@ -241,7 +244,11 @@ final class SidebarView {
         footer.children.append(plusButton)
         // A narrower or wider sidebar can squeeze the dock into dots or give them room again.
         footer.sizeChanged.addHandler { [weak self] _, _ in self?.refreshDock() }
-        let parts: [FrameworkElement] = [favorites, header, scroll, footer]
+        bottom.orientation = .vertical
+        bottom.children.append(updateBanner.root)
+        bottom.children.append(footer)
+        updateBanner.onOpen = { [weak self] url in self?.actions?.openInNewTab(url) }
+        let parts: [FrameworkElement] = [favorites, header, scroll, bottom]
         for (i, part) in parts.enumerated() {
             root.children.append(part)
             try? Grid.setRow(part, Int32(i))
@@ -299,6 +306,7 @@ final class SidebarView {
         // set from this setting): reading it here redraws the sidebar when it changes.
         _ = store.settings.websiteAppearance
         palette = SidebarPalette(space.theme, active: windowActive)
+        updateBanner.apply(palette: palette)
         for case let hover as PinnedIconHoverRow in kept { hover.stop() }
         kept = []
         liveSpinner.reset()

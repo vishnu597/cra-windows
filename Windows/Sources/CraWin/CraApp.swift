@@ -122,7 +122,7 @@ public final class CraApp: SwiftApplication {
             openLinksFromOtherApps(windows: windows)
             openStrayPages(windows: windows, store: store)
             // Release builds look for a newer Cra (WinUpdater).
-            WinUpdater.shared.start(windows: windows, clock: clock)
+            WinUpdater.shared.start(windows: windows, store: store, clock: clock)
             DefaultBrowser.updateRegistrationIfMoved()
             DefaultBrowser.registerScheme()
         }

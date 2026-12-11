@@ -1729,11 +1729,16 @@ public:
         // so Default pages load in that profile instead (#81, as in CraCEF.mm).
         command_line->AppendSwitchWithValue("profile-directory", "Default");
         command_line->AppendSwitchWithValue("autoplay-policy", "document-user-activation-required");
-        // Google services Cra never offers, which still set themselves up in the browser process
+        // Hidden tabs keep their last frame (~15 MB of GPU memory each) for an instant switch back.
+        // Chromium keeps 5 and doubles that when memory is plentiful; Cra keeps 5, the tabs freezing
+        // leaves running (HiddenFrameRelease.savedFrames, CraCEF.mm). A hidden page here gets
+        // WasHidden, so Chromium evicts past that cap itself: no window has to draw to let go.
+        // Then Google services Cra never offers, which still set themselves up in the browser process
         // (and some fetch from Google): optimization hints and their models, AI history search,
         // Gemini in Chrome, Lens. The same list as CraCEF.mm's.
         std::string disabled = command_line->GetSwitchValue("disable-features");
         command_line->AppendSwitchWithValue("disable-features", (disabled.empty() ? "" : disabled + ",") +
+            "ScalableFrameEviction,"
             "OptimizationHints,PreloadingHeuristicsMLModel,HistoryEmbeddings,Glic,LensOverlay");
         // --load-extension loads after the first pages start loading. The first extension with
         // webRequest or declarativeNetRequest (an ad blocker) makes Chromium reset the profile's

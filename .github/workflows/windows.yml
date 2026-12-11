@@ -245,5 +245,12 @@ jobs:
             </channel>
           </rss>
           EOF
-          gh release create "$TAG" "dist/$setup" dist/appcast-windows.xml --repo "${{ github.repository }}" \
+          # Stable (UpdateChannel) reads appcast-stable-windows.xml from the latest release: carry the
+          # previous one's forward, so a new release reaches Stable only once windows-promote.yml promotes it.
+          # The first release has none to carry, so it starts Stable too.
+          if ! gh release download --repo "${{ github.repository }}" --pattern appcast-stable-windows.xml --dir prev 2>/dev/null; then
+            mkdir -p prev && cp dist/appcast-windows.xml prev/appcast-stable-windows.xml
+          fi
+          cp prev/appcast-stable-windows.xml dist/appcast-stable-windows.xml
+          gh release create "$TAG" "dist/$setup" dist/appcast-windows.xml dist/appcast-stable-windows.xml --repo "${{ github.repository }}" \
             --title "Cra $version for Windows" --notes "Cra $version for Windows: run $setup. Installed copies update to it themselves." --latest
