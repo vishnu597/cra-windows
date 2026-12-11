@@ -99,6 +99,12 @@ void cra_cef_set_https_only(int enabled);
 /// 0 Windows' own app mode, 1 light, 2 dark (`WebsiteAppearance.chromiumMode`).
 void cra_cef_set_website_appearance(int mode);
 
+/// Settings ▸ Tabs ▸ Dark websites (CraCore DarkWebsites): Chromium's per-profile
+/// `webkit.webprefs.force_dark_mode_enabled` in every profile, so a page with no dark look of
+/// its own is drawn dark. Nonzero while the switch is on and websites are dark. Safe to call
+/// often: it writes only when the value changes.
+void cra_cef_set_force_dark(int enabled);
+
 /// Settings ▸ Profiles ▸ Download location (Arc's, per profile): one line per profile that chose
 /// something, "<Chromium folder>\t<folder>\t<1 to ask where to save>" (`DownloadLocation.bridgeLines`),
 /// the Chromium folder "Default" or "Profile <id>". A profile not listed, or whose folder is
@@ -322,6 +328,13 @@ typedef struct CraImage {
 /// PNG, ICO, JPEG, GIF or BMP bytes. `side` > 0 scales the image to `side` × `side`; 0 keeps
 /// its size, shrunk to fit 256 × 256. 1 on success. Any thread.
 int cra_image_decode(const uint8_t *bytes, size_t length, int side, CraImage *out);
+/// The same at its own size, shrunk (its shape kept) only past `max_side` pixels a side: a page
+/// screenshot or the desktop wallpaper for Capture in Portrait Mode. 1 on success. Any thread.
+int cra_image_decode_fit(const uint8_t *bytes, size_t length, int max_side, CraImage *out);
+/// Straight RGBA, top-down, `width * 4` bytes a row, as a compressed PNG file (WIC's encoder):
+/// Capture in Portrait Mode's 5088 px image, which CraCore's stored-deflate PNGFile would leave
+/// tens of megabytes. A buffer to free with cra_data_free and its length, or NULL. Any thread.
+uint8_t *cra_png_encode(const uint8_t *rgba, int width, int height, size_t *out_length);
 /// Explorer's picture of a file, fitting `side` × `side` pixels: a preview of a picture or a
 /// document when it has one, else its icon; for a path that doesn't exist (yet), the icon of
 /// its file type. 1 on success. Any thread, and slow for a big file: not the UI thread.
@@ -333,6 +346,10 @@ int cra_emoji_render(const char *text, int side, CraImage *out);
 /// `text` (a Segoe Fluent Icons glyph, Segoe MDL2 Assets on Windows 10) drawn in black the same
 /// way: a symbol picked as a tab's custom icon (Change Icon…). 1 on success. Any thread.
 int cra_symbol_render(const char *text, int side, CraImage *out);
+/// `text` on one line in Segoe UI Variable Text (Segoe UI on Windows 10) at `size` pixels and
+/// DirectWrite weight `weight` (400 regular, 600 semibold), black on clear, in a bitmap as big as
+/// the line: Capture in Portrait Mode's "Captured with Cra". 1 on success. Any thread.
+int cra_text_render(const char *text, float size, int weight, CraImage *out);
 /// A window icon (HICON) of premultiplied BGRA pixels, top-down, `width * 4` bytes a row (a
 /// CraImage's): for WM_SETICON, the app icon picked in Settings ▸ General. 0 on failure. Free
 /// with cra_icon_destroy once no window shows it.
@@ -617,6 +634,40 @@ int cra_browser_ssl_status(CraBrowser *browser, CraSSLStatus *out);
 /// Windows' certificate dialog for the page's certificate and its issuers, owned by `owner` (an
 /// HWND). Modal: returns once it is closed. 0 when the page has no certificate.
 int cra_browser_show_certificate(CraBrowser *browser, uintptr_t owner);
+
+/// The answer to cra_fetch_url: the HTTP status (0 when no answer came) and the body.
+typedef void (*CraFetchResult)(void *context, int status, const char *body, size_t length);
+/// GETs `url` with the cookies of the profile at `profile_path` (NULL or "" for Default), as the
+/// Mac's CraCEFRuntime.fetchURL does for Gmail's preview. `done` is called exactly once, on the
+/// main thread.
+void cra_fetch_url(const char *url, const char *profile_path, void *context, CraFetchResult done);
+
+/// The answer to cra_session_fetch: the HTTP status (0 when no answer came), the address that
+/// answered, its Location for a 3xx (NULL otherwise) and the body.
+typedef void (*CraSessionFetchResult)(void *context, int status, const char *url, const char *location,
+                                      const char *body, size_t length);
+/// A live folder plugin's session request (the Mac's CraCEFRuntime.fetchPluginURL): GETs `url` with
+/// the cookies of the profile at `profile_path` and `headers` ("Name: value" lines), and stops at a
+/// redirect, whose next address the caller checks before following it. `done` is called exactly
+/// once, on the main thread.
+void cra_session_fetch(const char *url, const char *headers, const char *profile_path, void *context,
+                       CraSessionFetchResult done);
+
+/// A live folder plugin call's host process (CraPluginHost.cpp): CraPluginHost.exe at `exe_path`,
+/// started in an AppContainer with no capabilities and a job that allows it no other process, its
+/// stdin and stdout piped to Cra. NULL when it could not start, with the reason in `error`. Any thread.
+typedef struct CraPluginHost CraPluginHost;
+CraPluginHost *cra_plugin_host_start(const char *exe_path, char *error, size_t error_size);
+/// Writes all of `data` to the host's stdin; 0 when the pipe is gone.
+int cra_plugin_host_write(CraPluginHost *host, const char *data, size_t length);
+/// Blocks for the host's next line, handed out without its line end in `*line` (free it with
+/// cra_plugin_host_free_line): its length, -1 once the host has ended, -2 past `max` bytes.
+long long cra_plugin_host_read_line(CraPluginHost *host, char **line, size_t max);
+void cra_plugin_host_free_line(char *line);
+/// Ends the host at once (the watchdog), from any thread: a read waiting on it returns -1.
+void cra_plugin_host_kill(CraPluginHost *host);
+/// Ends the host if it still runs and frees everything; after the last read and write.
+void cra_plugin_host_close(CraPluginHost *host);
 
 /// Asynchronous: `closed` fires once Chromium is done, and is the only callback that still
 /// fires after this call. The browser must not be used once `closed` has fired.

@@ -355,20 +355,21 @@ final class ShortcutsPaneView {
         renderDetail()
     }
 
-    /// A key while recording: Esc cancels, Backspace or Delete alone removes the shortcut, a
+    /// A key while recording: Esc cancels, Backspace or Delete alone or with Shift removes the shortcut, a
     /// modifier on its own waits for the rest, anything else becomes the shortcut.
     private func record(_ vk: Int32) {
         guard let id = selectedID else { return stopRecording() }
         let control = Self.isDown(0x11), shift = Self.isDown(0x10), alt = Self.isDown(0x12)
         let windows = Self.isDown(0x5B) || Self.isDown(0x5C)
-        let bare = !control && !alt && !shift && !windows
-        switch vk {
-        case 0x1B: stopRecording()                                                 // Esc
-        case 0x08 where bare, 0x2E where bare:                                     // Backspace, Delete
+        // Esc stops; Backspace or Delete alone or with Shift removes the shortcut, with Ctrl, Alt or Win records it
+        // (KeyChord.recordingStep, the Mac's rule, #1360).
+        switch KeyChord.recordingStep(windowsVirtualKey: vk, control: control, shift: shift, alt: alt, windows: windows) {
+        case .cancel: stopRecording()
+        case .clear:
             recording = false
             bindings.setShortcuts([], for: id)
             renderDetail()
-        default:
+        case .record:
             guard let chord = KeyChord.recorded(windowsVirtualKey: vk, control: control, shift: shift, alt: alt, windows: windows) else { return }
             recording = false
             bindings.setShortcuts([chord], for: id)

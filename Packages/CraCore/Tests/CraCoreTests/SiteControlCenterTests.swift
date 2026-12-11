@@ -23,6 +23,7 @@ struct SiteControlCenterTests {
 
     @Test func togglingFlipsTheRow() {
         var s = AppSettings()
+        s.darkenWebsites = true  // Dark Website shows only with Dark websites on
         let url = "https://github.com/"
         for setting in SiteControlCenter.Setting.allCases {
             let before = SiteControlCenter.settingRows(s, url: url, available: [setting])[0]
@@ -37,6 +38,26 @@ struct SiteControlCenterTests {
         #expect(SiteControlCenter.settingRows(s, url: url, available: [.autoPictureInPicture]).map(\.subtitle) == ["Disabled"])
         #expect(s.autoPictureInPicture, "the site's switch leaves the global default alone")
         #expect(SiteControlCenter.settingRows(s, url: "https://example.com", available: [.autoPictureInPicture]).map(\.subtitle) == ["Allowed"])
+    }
+
+    /// Dark Website (#1452): only while Dark websites is on and on a web page; off keeps the site light, and on again
+    /// takes it off the list.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1452"))
+    func darkWebsiteRowKeepsTheSiteLight() {
+        var s = AppSettings()
+        let url = "https://www.example.com/a"
+        #expect(SiteControlCenter.settingRows(s, url: url, available: [.darkWebsite]).isEmpty)
+        s.darkenWebsites = true
+        #expect(SiteControlCenter.settingRows(s, url: "about:blank", available: [.darkWebsite]).isEmpty)
+        let row = SiteControlCenter.settingRows(s, url: url, available: [.darkWebsite])
+        #expect(row.map(\.title) == ["Dark Website"])
+        #expect(row.map(\.isOn) == [true])
+        #expect(row.map(\.symbol) == ["moon.fill"])
+        SiteControlCenter.toggle(.darkWebsite, in: &s, url: url)
+        #expect(s.keepsLight(url: "https://app.example.com/"))
+        #expect(SiteControlCenter.settingRows(s, url: url, available: [.darkWebsite]).map(\.subtitle) == ["Off"])
+        SiteControlCenter.toggle(.darkWebsite, in: &s, url: url)
+        #expect(s.lightWebsites == nil)
     }
 
     /// A platform without the features shows no Settings section.

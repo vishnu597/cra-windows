@@ -18,6 +18,8 @@ public final class CraApp: SwiftApplication {
     @MainActor private var clock: WinScheduler?
     /// Auto-archive, as the Mac runs it (AppComposition): kept until the app quits.
     @MainActor private var periodic: [ScheduledWork] = []
+    /// Dark websites on Automatic looks at Windows' app mode every few seconds (DarkWebsites).
+    @MainActor private var darkWebsitesCheck: ScheduledWork?
     /// Counts wait across idle passes and relaunches until a visible browser can show them.
     @MainActor private var autoArchiveNotices: WinAutoArchiveNotices?
     /// New Little Window's key from any app (Settings ▸ Tabs).
@@ -76,9 +78,14 @@ public final class CraApp: SwiftApplication {
             self.clock = clock
             self.store = store
             startContentBlocking(store: store, clock: clock)
+            // Live folders: the plugins load, older GitHub/GitLab folders move onto theirs, and the
+            // folders refresh on their schedule (LiveFolderManager).
+            LiveFolderManager.shared.start(store: store)
             let windows = WindowList(store: store, dispatcher: dispatcher)
             self.windows = windows
-            let archiveNotices = WinAutoArchiveNotices(windows: windows, clock: clock, directory: WinPaths.supportDir)
+            let archiveNotices = WinAutoArchiveNotices(windows: windows, clock: clock, directory: WinPaths.supportDir) { [weak store] in
+                store?.settings.autoArchiveToast ?? true
+            }
             autoArchiveNotices = archiveNotices
             periodic = [clock.every(30 * 60) { archiveNotices.archived(store.runAutoArchive()) }]
             // A copy in Extensions/ removed in chrome://extensions goes (ExtensionCopyRemovals): each
@@ -233,8 +240,9 @@ public final class CraApp: SwiftApplication {
     @MainActor
     private func startContentBlocking(store: SidebarStore, clock: WinScheduler) {
         // Before windows.restore creates any pages: user edits and Web Audio need recording at
-        // document start, rather than being discovered after the page has already run its scripts.
-        cra_cef_set_document_start_script(TabSleepProbe.documentStartScript)
+        // document start, rather than being discovered after the page has already run its scripts,
+        // and YouTube's scriptlets must run before its player (WinYouTubeRules, installed by follow()).
+        WinYouTubeRules.start(clock: clock)
         // Cra's own list with the ones added in Settings ▸ Privacy ▸ Block lists (#507), handed to
         // the engine once the kept copies are read, and again as lists are added, fetched or removed.
         func followBlockLists() {
@@ -252,8 +260,9 @@ public final class CraApp: SwiftApplication {
             }
             cra_cef_set_content_blocking(ads ? 1 : 0)
             // Arc's Block Cookie Banners: the banners hidden by a stylesheet each page adopts as
-            // it commits (BrowserManager's cookieBannerCSS on the Mac).
-            cra_cef_set_page_start_script(banners ? CookieBanners.pageScript : "")
+            // it commits (BrowserManager's cookieBannerCSS on the Mac); with ad blocking on, Standard's
+            // YouTube rules too (WinYouTubeRules sets both page scripts).
+            WinYouTubeRules.apply(ads: ads, banners: banners)
         }
         follow()
         // The page menu's "Open Link in New Tab": behind the page as in Arc unless Settings ▸
@@ -283,6 +292,22 @@ public final class CraApp: SwiftApplication {
             cra_cef_set_website_appearance(Int32(appearance.chromiumMode))
         }
         followWebsiteAppearance()
+        // Settings ▸ Tabs ▸ Dark websites (Discussion #751): Chromium's force dark in every profile
+        // while the switch is on and websites are dark (DarkWebsitesSetting on the Mac). On
+        // Automatic, Windows' app mode decides, so a change there is picked up within seconds.
+        func followDarkWebsites() {
+            let (enabled, appearance) = withObservationTracking { (store.settings.darkenWebsites, store.settings.websiteAppearance) } onChange: {
+                onMain { _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue { followDarkWebsites() } }
+            }
+            let on = DarkWebsites.darkens(enabled: enabled, appearance: appearance, macDark: WinAppearance.systemDark)
+            cra_cef_set_force_dark(on ? 1 : 0)
+        }
+        followDarkWebsites()
+        darkWebsitesCheck = clock.every(5) {
+            let on = DarkWebsites.darkens(enabled: store.settings.darkenWebsites, appearance: store.settings.websiteAppearance,
+                                          macDark: WinAppearance.systemDark)
+            cra_cef_set_force_dark(on ? 1 : 0)
+        }
         // Settings ▸ Advanced ▸ Allow window dragging from the top of webpages (PageTopDrag).
         // Windows' pages have no toolbar over them, so the band is the whole reach.
         func followPageTopDrag() {

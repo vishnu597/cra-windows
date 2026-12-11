@@ -9,6 +9,7 @@ extension SettingsPanes {
     /// lists every profile's installs once each. `owner` is the Settings window (the folder
     /// picker's owner); `openURL` opens a page in the browser window in use.
     static func extensions(store: SidebarStore, palette: SettingsPalette, owner: @escaping @MainActor () -> UInt,
+                           presentDialog: @escaping @MainActor (AppDialog, @escaping (Int?) -> Void) -> Void,
                            openURL: @escaping @MainActor (String) -> Void) -> SettingsPaneContent {
         let stack = StackPanel()
         stack.orientation = .vertical
@@ -42,6 +43,28 @@ extension SettingsPanes {
         footnote.textWrapping = .wrap
         footnote.margin = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 10, right: 0, bottom: 0)
         stack.children.append(footnote)
+
+        // Not in Arc (#1379): the popup as a popover with an arrow at its button (ExtensionPopover).
+        let popups = header("Popups", palette: palette)
+        popups.margin = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 20, right: 0, bottom: 8)
+        stack.children.append(popups)
+        let attach = CheckBox()
+        attach.content = UI.text("Attach popups to their icon", trimmed: false)
+        attach.isChecked = store.settings.extensionPopupsAttachedToIcon
+        attach.margin = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 6, right: 0, bottom: 0)
+        attach.click.addHandler { [weak attach] _, _ in
+            guard let attach else { return }
+            store.settings.extensionPopupsAttachedToIcon = attach.isChecked == true
+        }
+        stack.children.append(attach)
+        let attachNote = UI.text("An extension’s popup opens as a popover with an arrow pointing at its button, as in Safari and Chrome, instead of Arc’s window with a title bar that you can drag away.",
+                                 size: 11, color: palette.secondaryText, trimmed: false)
+        attachNote.textWrapping = .wrap
+        attachNote.margin = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 4, right: 0, bottom: 0)
+        stack.children.append(attachNote)
+        // Live folder plugins sit in Extensions, as on the Mac (Settings ▸ "plugins" opens here).
+        let plugins = Self.plugins(palette: palette, owner: owner, presentDialog: presentDialog)
+        stack.children.append(plugins.element)
 
         func show(error text: String?) {
             error.text = text ?? ""
@@ -103,7 +126,11 @@ extension SettingsPanes {
             rebuild()
         }
         rebuild()
-        return SettingsPaneContent(element: stack) { rebuild() }
+        return SettingsPaneContent(element: stack) { [attach] in
+            attach.isChecked = store.settings.extensionPopupsAttachedToIcon
+            rebuild()
+            plugins.sync()
+        }
     }
 
     /// Default's and each profile's extensions, once each, by name; and Cra's folders that

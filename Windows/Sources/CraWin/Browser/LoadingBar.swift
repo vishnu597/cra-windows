@@ -19,6 +19,11 @@ final class LoadingBar {
     private var scale = 1.0
     private var lightInk = true
     private var visible = true
+    /// Whether the pulse and sweep run (LoadingIndicator.animates): false in a window behind with
+    /// Power saving mode active, which holds the bar still (#1068).
+    var moving = true {
+        didSet { if moving != oldValue { draw() } }
+    }
 
     init(owner: UInt, dispatcher: WinAppSDK.DispatcherQueue) {
         bar = UInt(cra_loading_bar_create(UInt(owner)))
@@ -55,9 +60,9 @@ final class LoadingBar {
 
     private func draw() {
         let now = Self.now
-        guard visible, let frame = clock.frame(at: now) else {
+        guard visible, let frame = clock.frame(at: now, moving: moving) else {
             cra_loading_bar_hide(UInt(bar))
-            if !clock.isRunning(at: now) { stopTimer() }
+            if !clock.needsFrames(at: now, moving: moving) { stopTimer() }
             return
         }
         let width = Int32(((LoadingIndicator.trackWidth + 2) * scale).rounded())
@@ -65,7 +70,7 @@ final class LoadingBar {
         cra_loading_bar_draw(UInt(bar), origin.x, origin.y, width, height, scale, frame.width, LoadingIndicator.height,
                              frame.opacity, frame.lit ? 1 : 0, frame.segmentStart ?? -1, frame.segmentEnd ?? -1,
                              lightInk ? 0xFFFFFF : 0x000000, LoadingIndicator.brightAlpha, LoadingIndicator.trackAlpha)
-        startTimer()
+        if clock.needsFrames(at: now, moving: moving) { startTimer() } else { stopTimer() }
     }
 
     private func startTimer() {

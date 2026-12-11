@@ -70,8 +70,14 @@ public struct WindowsImportSource: Identifiable, Hashable {
 
     public static let arc = WindowsImportSource(id: "arc", name: "Arc", kind: .arc, root: .local, path: ["Packages", arcPackagePrefix, "LocalCache", "Local", "Arc"])
 
-    /// In the Mac's order (Dia's list), without the browsers Windows doesn't have.
-    public static let all: [WindowsImportSource] = [
+    /// In the Mac's import list order (`ImportSourceList.order`: Arc, Zen, then the biggest browsers,
+    /// then the small ones), without the browsers Windows doesn't have.
+    public static let all: [WindowsImportSource] = {
+        let sources = unordered
+        return ImportSourceList.ordered(sources.map(\.id)).compactMap { id in sources.first { $0.id == id } }
+    }()
+
+    private static let unordered: [WindowsImportSource] = [
         arc,
         chromium("chrome", "Chrome", .local, "Google", "Chrome", "User Data"),
         chromium("brave", "Brave", .local, "BraveSoftware", "Brave-Browser", "User Data"),
@@ -148,6 +154,27 @@ public struct WindowsImportSource: Identifiable, Hashable {
 
     public static func available(in folders: Folders) -> [WindowsImportSource] {
         all.filter { $0.isAvailable(in: folders) }
+    }
+
+    /// What was typed in the browser's address bar, one batch for each history source the import's
+    /// spaces landed on (`SidebarStore.ImportResult.historySources`): a Chromium profile's History
+    /// typed counts (#809), or Firefox's and Zen's typed visits in their default profile's
+    /// places.sqlite whatever the source's folder (#1341, as the Mac's FirefoxImporter.typedHistory).
+    /// `sqlite` reads a query's rows from a database file another app may hold open.
+    public func typedHistory(in folders: Folders, sources: [ImportHistorySource],
+                             sqlite: (URL, String) -> [[String: Any]]) -> [ImportedTypedHistory.Batch] {
+        guard !sources.isEmpty else { return [] }
+        switch kind {
+        case .arc, .chromium:
+            guard let userData = userData(in: folders) else { return [] }
+            return ImportedTypedHistory.read(userData: userData, sources: sources, sqlite: sqlite)
+        case .firefox, .zen:
+            guard let dir = folder(in: folders), let profile = FirefoxImport.defaultProfile(root: dir) else { return [] }
+            let rows = sqlite(profile.appendingPathComponent("places.sqlite"), ImportedTypedHistory.firefoxQuery)
+                .compactMap(ImportedTypedHistory.firefoxRow)
+            guard !rows.isEmpty else { return [] }
+            return sources.map { ImportedTypedHistory.Batch(source: $0, rows: rows) }
+        }
     }
 
     /// What importing this browser adds. Arc on Windows keeps no preferences Cra reads.

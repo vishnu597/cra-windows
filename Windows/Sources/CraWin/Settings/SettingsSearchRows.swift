@@ -47,7 +47,7 @@ extension SettingsPanes {
                 settingSwitch("Only this space’s tabs",
                               detail: "The command bar finds open tabs in the space you’re in, not in all your spaces.",
                               \.commandBarCurrentSpaceOnly, store: store, palette: palette, syncs: &syncs),
-            ], palette: palette),
+            ] + commandBarRowCounts(store: store, palette: palette, syncs: &syncs), palette: palette),
         ]
     }
 }

@@ -328,6 +328,7 @@ public enum KeyBindingDefaults {
             "capturePage": [KeyChord("2", ctrlShift)],
             // The Mac has no key for it either.
             "captureFullPage": [],
+            "capturePortrait": [],
             "copyURL": [KeyChord("c", ctrlShift)],
             "copyURLMarkdown": [KeyChord("c", [.control, .option, .shift] as KeyChord.Modifiers)],
             // The Mac's ⌃⇧⌘C has no Windows counterpart left (Ctrl+Alt+Shift+C is Markdown).
@@ -358,6 +359,9 @@ public enum KeyBindingDefaults {
             // Arc's sidebar commands, from the command bar. Reveal Tab in Sidebar has no key: the
             // Mac's ⌃Space would be Ctrl+Space, which switches input methods on Windows.
             "collapsePinned": [], "revealTab": [], "collapseAllFolders": [], "expandAllFolders": [],
+            // Join Meeting, from the command bar: the Mac's ⌃⌘J has no Windows counterpart (Ctrl+J
+            // is Downloads), so it waits for a key as Arc for Windows gives none.
+            "joinNextMeeting": [],
             "nextSpace": [KeyChord(KeyChord.right, ctrlAlt)],
             "previousSpace": [KeyChord(KeyChord.left, ctrlAlt)],
             "stayOnTop": [],
@@ -404,6 +408,8 @@ public enum KeyBindingDefaults {
             "essentialShortcuts": [],
             // Chrome's Task Manager and Cast…, from the command bar (no keys on the Mac either).
             "taskManager": [], "cast": [],
+            // Arc's Share Arc, from the command bar (no key on the Mac either): Share Cra with a friend.
+            "shareCra": [],
             // Arc's ⌃Tab: the switcher over the space's recent tabs. Sidebar order moves to
             // Chrome for Windows' other keys for it.
             "recentTab": [KeyChord(KeyChord.tab, ctrl)],
@@ -430,6 +436,11 @@ public enum KeyBindingDefaults {
             // Arc for Windows' Little Arc key. Where AltGr+N types a letter (Polish ń), Cra lets it
             // type (WinKeyboard.typesCharacter) and doesn't take it from other apps.
             "newLittleWindow": [KeyChord("n", ctrlAlt)],
+            // The Mac's ⌥⌘R (#1202): the page's article alone over the page, or the page again.
+            "readerMode": [KeyChord("r", ctrlAlt)],
+            // Arc's ⌥⌘G (gptMessage, #828) as Ctrl+Alt+G. Where AltGr+G types a letter, Cra lets it type
+            // (WinKeyboard.typesCharacter), as with Ctrl+Alt+N.
+            "newChatGPTMessage": [KeyChord("g", ctrlAlt)],
             "promoteLittleWindow": [KeyChord("o", ctrl)],
             "closeLittleWindows": [],
             // The Library: Ctrl+Shift+L as on the Mac; history and downloads take Chrome's keys.
