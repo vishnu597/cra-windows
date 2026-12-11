@@ -43,6 +43,21 @@ public enum WindowsUpdate {
         return elapsed < 0 || elapsed >= checkInterval
     }
 
+    /// The feed a channel reads (the Mac's `UpdateChannel`, #476): New takes every release, Stable the one promoted
+    /// to it (.github/workflows/windows-promote.yml), from `appcast-stable-windows.xml` beside the New feed.
+    public static func feedURL(for channel: UpdateChannel) -> String { channel.feedURL(from: feedURL) }
+
+    /// Where Cra keeps, under HKCU\Software\Cra, the channel (the Mac's defaults key) and the version that ran last.
+    public static let channelKey = "updateChannel"
+    public static let lastRunKey = "lastRunVersion"
+
+    /// The first launch after an update: the version to say "Cra updated!" for (Arc's `updateSummary` card), when
+    /// this release is newer than the one that ran last. Nothing on a first install or a release build run again.
+    public static func updatedTo(installed: String?, lastRun: String?) -> String? {
+        guard let installed, let lastRun, lastRun.compare(installed, options: .numeric) == .orderedAscending else { return nil }
+        return installed
+    }
+
     /// The installer's name in the temporary folder.
     public static func installerFileName(version: String) -> String { "Cra-\(version)-Setup.exe" }
 
