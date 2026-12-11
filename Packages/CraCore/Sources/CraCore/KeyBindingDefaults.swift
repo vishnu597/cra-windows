@@ -410,6 +410,8 @@ public enum KeyBindingDefaults {
             "taskManager": [], "cast": [],
             // Arc's Share Arc, from the command bar (no key on the Mac either): Share Cra with a friend.
             "shareCra": [],
+            // Cra ▸ Check for Updates…, from the command bar (WinUpdater; no key on the Mac either).
+            "checkForUpdates": [],
             // Arc's ⌃Tab: the switcher over the space's recent tabs. Sidebar order moves to
             // Chrome for Windows' other keys for it.
             "recentTab": [KeyChord(KeyChord.tab, ctrl)],

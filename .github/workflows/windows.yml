@@ -5,6 +5,9 @@ name: Windows
 on:
   push:
     branches: [main]
+    # A Windows release (release-windows below): windows-v0.1.0 publishes Cra 0.1.0's installer
+    # and the feed installed copies read (WinUpdater). Not v*: that is the Mac's release.yml.
+    tags: ['windows-v*']
   pull_request:
 
 concurrency:
@@ -171,7 +174,11 @@ jobs:
       - name: Build the installer
         shell: pwsh
         timeout-minutes: 15
-        run: Windows/scripts/installer.ps1 -Version "0.0.${{ github.run_number }}"
+        # A release tag's version (windows-v0.1.0: 0.1.0); otherwise 0.0.<run>, which never updates.
+        run: |
+          $version = "0.0.${{ github.run_number }}"
+          if ("${{ github.ref }}" -match '^refs/tags/windows-v(\d+\.\d+(\.\d+)?)$') { $version = $Matches[1] }
+          Windows/scripts/installer.ps1 -Version $version
 
       - name: Save Swift build
         if: always()
@@ -197,3 +204,46 @@ jobs:
           path: Windows/build/installer/*.exe
           retention-days: 7
           if-no-files-found: error
+
+  # A windows-v<version> tag: the installer and appcast-windows.xml (the Sparkle feed format
+  # WindowsUpdate reads) on a GitHub release of that tag, which becomes the latest, so
+  # releases/latest/download/appcast-windows.xml is what every installed copy reads.
+  release-windows:
+    name: Publish the Windows release
+    if: startsWith(github.ref, 'refs/tags/windows-v')
+    needs: app-windows
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Cra-windows-x64-setup
+          path: dist
+      - name: Write the feed and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#windows-v}"
+          setup="Cra-$version-Setup.exe"
+          test -f "dist/$setup"
+          url="https://github.com/${{ github.repository }}/releases/download/$TAG/$setup"
+          size=$(stat -c %s "dist/$setup")
+          cat > dist/appcast-windows.xml <<EOF
+          <?xml version="1.0" encoding="utf-8"?>
+          <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+            <channel>
+              <title>Cra for Windows</title>
+              <item>
+                <title>Cra $version</title>
+                <pubDate>$(date -R)</pubDate>
+                <sparkle:version>$version</sparkle:version>
+                <sparkle:shortVersionString>$version</sparkle:shortVersionString>
+                <enclosure url="$url" length="$size" type="application/octet-stream"/>
+              </item>
+            </channel>
+          </rss>
+          EOF
+          gh release create "$TAG" "dist/$setup" dist/appcast-windows.xml --repo "${{ github.repository }}" \
+            --title "Cra $version for Windows" --notes "Cra $version for Windows: run $setup. Installed copies update to it themselves." --latest

@@ -27,6 +27,10 @@ if (-not $iscc) {
     if (-not $iscc) { throw 'Inno Setup 6 (ISCC.exe) not found' }
 }
 
+# The version Cra's updater compares with the feed (WinUpdater, WindowsUpdate.installedVersion):
+# beside Cra.exe, so it is installed with it. 0.0.x builds (CI's test runs) never update.
+Set-Content -NoNewline -Encoding ascii -Path (Join-Path $app 'version.txt') -Value $Version
+
 $out = Join-Path $root 'build\installer'
 New-Item -ItemType Directory -Force $out | Out-Null
 & $iscc /Qp "/DAppVersion=$Version" "/DSourceDir=$app" "/DOutputDir=$out" (Join-Path $root 'installer\Cra.iss')

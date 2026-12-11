@@ -121,6 +121,8 @@ public final class CraApp: SwiftApplication {
             observeNotificationArea(store: store, windows: windows)
             openLinksFromOtherApps(windows: windows)
             openStrayPages(windows: windows, store: store)
+            // Release builds look for a newer Cra (WinUpdater).
+            WinUpdater.shared.start(windows: windows, clock: clock)
             DefaultBrowser.updateRegistrationIfMoved()
             DefaultBrowser.registerScheme()
         }

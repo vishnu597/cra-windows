@@ -54,7 +54,8 @@ extension SettingsPanes {
         ]
     }
 
-    /// Advanced ▸ Cra: Power saving mode (#1068, not in Arc) and Export Data (Arc 1.176, #1200).
+    /// Advanced ▸ Cra: Power saving mode (#1068, not in Arc), Export Data (Arc 1.176, #1200) and
+    /// Check for Updates… (the Mac's Cra menu, WinUpdater).
     /// On Windows power saving holds the loading bar still in a window behind; the window keeps its
     /// shadow, which costs Windows nothing while idle.
     static func craCard(store: SidebarStore, palette: SettingsPalette, owner: @escaping @MainActor () -> UInt,
@@ -66,8 +67,15 @@ extension SettingsPanes {
         export.verticalAlignment = .center
         export.click.addHandler { _, _ in SettingsPanes.exportData(store: store, owner: owner()) }
         try? AutomationProperties.setName(export, "Export Data")
-        // Held by the sync so the button's handler outlives the build.
-        syncs.append { _ = export }
+        // Cra ▸ Check for Updates… (WinUpdater), with the version this copy is.
+        let update = Button()
+        update.content = UI.text("Check for Updates…", trimmed: false)
+        update.verticalAlignment = .center
+        update.click.addHandler { _, _ in WinUpdater.shared.check(userAsked: true) }
+        try? AutomationProperties.setName(update, "Check for Updates")
+        let version = WinUpdater.shared.installed
+        // Held by the sync so the buttons' handlers outlive the build.
+        syncs.append { _ = export; _ = update }
         return [
             craHeader,
             card([
@@ -77,6 +85,10 @@ extension SettingsPanes {
                           get: { store.settings.powerSaving }, set: { store.settings.powerSaving = $0 },
                           palette: palette, syncs: &syncs),
                 cardRow("Export Data", detail: "Every space and its tabs, in the Markdown Arc writes.", trailing: export, palette: palette),
+                cardRow("Updates",
+                        detail: version.map { "Cra \($0). Cra looks for a newer version when it opens and every 8 hours." }
+                            ?? "This copy isn’t an installed release, so it doesn’t update itself.",
+                        trailing: update, palette: palette),
             ], palette: palette),
         ]
     }

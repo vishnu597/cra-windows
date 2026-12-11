@@ -61,6 +61,8 @@ Name: "{autodesktop}\Cra"; Filename: "{app}\Cra.exe"; Tasks: desktopicon
 [Run]
 Filename: "{tmp}\windowsappruntimeinstall-x64.exe"; Parameters: "--quiet"; StatusMsg: "Installing the Windows App Runtime…"; Flags: runhidden waituntilterminated skipifdoesntexist; Check: NeedsAppRuntime
 Filename: "{app}\Cra.exe"; Description: "{cm:LaunchProgram,Cra}"; Flags: nowait postinstall skipifsilent
+; Cra's own updater (WinUpdater) runs this installer with /SILENT /relaunch=1 and quits: Cra opens again.
+Filename: "{app}\Cra.exe"; Flags: nowait; Check: RelaunchAfterUpdate
 
 [Code]
 // The Windows App Runtime 1.7 (WinUI 3) is a framework package: installed once per user,
@@ -74,6 +76,12 @@ begin
           '-NoProfile -NonInteractive -Command "if (Get-AppxPackage -Name ''Microsoft.WindowsAppRuntime.1.7'' | Where-Object Architecture -eq ''X64'') { exit 0 } else { exit 1 }"',
           '', SW_HIDE, ewWaitUntilTerminated, Code) then
     Result := Code <> 0;
+end;
+
+// An update from Cra itself (WindowsUpdate.installerArguments): no wizard, and Cra opens again.
+function RelaunchAfterUpdate: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:relaunch|0}') = '1');
 end;
 
 // What Cra registers for itself while it runs (DefaultBrowser.swift, LaunchAtLogin) goes with it,
