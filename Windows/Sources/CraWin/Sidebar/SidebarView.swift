@@ -132,6 +132,8 @@ final class SidebarView {
     /// Controls a handler reaches weakly: a WinRT control made in Swift is only a wrapper, freed
     /// (and its weak references nil) once Swift lets go of it, however long XAML shows it.
     private var kept: [AnyObject] = []
+    /// Turns a live folder's refresh glyph while it refreshes.
+    private let liveSpinner = LiveFolderSpinner()
     /// Arc badges the tab a Peek came from with the peeked page's favicon (modalIcon), at the
     /// row's end. Set by the browser window, which builds the sidebar again.
     var peekBadge: (tabID: UUID, iconKey: String?)?
@@ -297,6 +299,7 @@ final class SidebarView {
         palette = SidebarPalette(space.theme, active: windowActive)
         for case let hover as PinnedIconHoverRow in kept { hover.stop() }
         kept = []
+        liveSpinner.reset()
         folderRows = [:]
         rowMeta = []
         keyRingRows = []
@@ -804,7 +807,12 @@ final class SidebarView {
             // Resting on that favicon shows the pinned page's icon (PinnedIconHover).
             let homeKey = item.tab.flatMap { PinnedIconHover.iconKey(overIcon: true, separating: false, own: $0.iconKey,
                                                                      customIconKey: $0.customIconKey, savedURL: $0.savedURL) }
-            let row = appendRow(icon: .favicon(item.tab?.iconKey), title: item.displayTitle, subtitle: item.tab?.sidebarSubtitle(developerMode: developer),
+            // A live folder's item shows its plugin's mark (the Mac's liveIcon), unless the tab has an icon of its own.
+            let live = item.tab.flatMap { $0.liveItemURL != nil && $0.customIconKey == nil ? item.parentID : nil }
+                .flatMap { store.liveFolder(containing: $0)?.liveFolder }
+                .flatMap { LiveFolderPluginStore.shared.entry(for: $0) != nil ? $0 : nil }
+            let row = appendRow(icon: live.map { .plugin($0) } ?? .favicon(item.tab?.iconKey), title: item.displayTitle,
+                      subtitle: item.tab?.sidebarSubtitle(developerMode: developer),
                       depth: depth, selected: selected, ring: developer && selected, unread: item.isUnread, closable: closable,
                       sound: TabSound.button(muted: item.tab?.muted ?? false, audible: audibleTabIDs.contains(item.id), editing: renaming.itemID == item.id).map { (item.id, $0) },
                       peek: peekBadge?.tabID == item.id ? .favicon(peekBadge?.iconKey) : nil, menu: tabMenu(item), renames: item.id,
@@ -854,7 +862,7 @@ final class SidebarView {
         let peeked = open ? [] : store.peekedTabs(in: id)
         let tones = color.tones(dark: palette.isDark)
         let row = appendRow(icon: .folder(open: open, look: FolderIconLook.drawn(folder, enabled: store.settings.moreFolderIcons),
-                                         style: folder.folderIcon, peeking: header.peekDots && !peeked.isEmpty),
+                                         style: folder.folderIcon, peeking: header.peekDots && !peeked.isEmpty, plugin: folder.liveFolder),
                   title: folder.displayTitle, depth: depth, selected: false, unread: false, closable: nil,
                   menu: menu, renames: folder.isLiveFolder ? nil : id,
                   header: cards ? (semibold: header.semibold, chevron: header.chevron, color: tones.title.map { UI.brush($0) }) : nil,
@@ -963,8 +971,12 @@ final class SidebarView {
         button.horizontalAlignment = .right
         button.verticalAlignment = .center
         button.margin = Thickness(left: 0, top: 0, right: Double(TabRowTrailing.endInset), bottom: 0)
-        button.isEnabled = !busy
-        if busy { button.opacity = 0.5 }
+        if busy {
+            // The Mac's spinner where the button sits: the glyph turns until the refresh is back.
+            glyph.width = 12
+            glyph.height = 12
+            glyph.renderTransform = liveSpinner.transform(size: 12)
+        }
         let help: String
         if busy {
             help = "Updating…"
@@ -1420,14 +1432,32 @@ final class SidebarView {
         case text(String)
         /// A folder's glyph: open or closed, its symbol and fixed colour, and three dots while it
         /// lists tabs from inside it closed.
-        case folder(open: Bool, look: FolderIconLook, style: FolderIconStyle?, peeking: Bool)
+        case folder(open: Bool, look: FolderIconLook, style: FolderIconStyle?, peeking: Bool, plugin: LiveFolderData? = nil)
+        /// A live folder plugin's mark in the glyph colour, in place of a tab's favicon (the Mac's showPluginMark).
+        case plugin(LiveFolderData)
+    }
+
+    /// A plugin's icon (LiveFolderPluginIcons) in `style`'s colour, the glyph colour without one: nil
+    /// when the plugin has none to draw.
+    private func pluginMark(_ live: LiveFolderData, style: FolderIconStyle?, size: Double) -> FrameworkElement? {
+        let light = style == .white || (style == nil && palette.isDark)
+        guard let source = LiveFolderPluginIcons.source(for: live, light: light) else { return nil }
+        let image = UI.image(source, size: size)
+        image.opacity = style != nil ? 1 : palette.isDark ? 0.6 : 0.5
+        image.horizontalAlignment = .center
+        image.verticalAlignment = .center
+        image.isHitTestVisible = false
+        return image
     }
 
     private func rowIcon(_ icon: RowIcon) -> FrameworkElement {
         switch icon {
         case .text(let mark):
             return UI.text(mark, color: palette.secondaryText, trimmed: false)
-        case .folder(let open, let look, let style, let peeking):
+        case .plugin(let live):
+            if let mark = pluginMark(live, style: nil, size: 16) { return mark }
+            return rowIcon(.favicon(nil))
+        case .folder(let open, let look, let style, let peeking, let plugin):
             let ink: Brush = switch style {
             case .white?: UI.brush(255, 255, 255)
             case .black?: UI.brush(0, 0, 0)
@@ -1446,7 +1476,11 @@ final class SidebarView {
             glyph.fontSize = 15
             glyph.foreground = ink
             cell.children.append(glyph)
-            if let pick = look.pick {
+            // A live folder: its plugin's icon on the folder's front (the Mac's FolderEmblem, .template).
+            if let plugin, let mark = pluginMark(plugin, style: style, size: 8) {
+                mark.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0)
+                cell.children.append(mark)
+            } else if let pick = look.pick {
                 let mark = Self.folderPickMark(pick, size: 7, color: ink)
                 mark.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0)
                 cell.children.append(mark)

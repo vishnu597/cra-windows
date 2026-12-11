@@ -13,6 +13,8 @@ final class LiveFolderPluginStore {
     struct Entry {
         let package: LiveFolderPluginPackage
         let presentation: LiveFolderPluginPresentation
+        /// The icon's file: drawn in the row's colour (LiveFolderPluginIcons) when it is SVG.
+        let icon: URL
     }
 
     static let shared = LiveFolderPluginStore()
@@ -166,9 +168,8 @@ final class LiveFolderPluginStore {
                 let data = try await invoke(package, method: "describe", input: Data("{}".utf8), origins: [], profile: nil)
                 let presentation = try JSONDecoder().decode(LiveFolderPluginPresentation.self, from: data)
                 try presentation.validate()
-                // The icon is drawn by the Mac; here it only has to be the package's own file.
-                _ = try package.resource(presentation.icon)
-                loaded[package.manifest.id] = Entry(package: package, presentation: presentation)
+                let icon = try package.resource(presentation.icon)
+                loaded[package.manifest.id] = Entry(package: package, presentation: presentation, icon: icon)
             } catch { errors.append("\(package.manifest.id): \(error.localizedDescription)") }
         }
         entries = loaded
