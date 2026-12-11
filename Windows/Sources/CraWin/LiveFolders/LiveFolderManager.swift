@@ -28,6 +28,9 @@ final class LiveFolderManager {
     @ObservationIgnored private var timer: ScheduledWork?
     @ObservationIgnored private var lastURL: [UUID: String] = [:]
     @ObservationIgnored private var signInChecks: [UUID: ScheduledWork] = [:]
+    @ObservationIgnored private var checksCaches: [String: PullRequestChecksCache] = [:]
+    /// Told when a pull request's checks arrive (the Mac's checksChanged notification).
+    @ObservationIgnored private var checksListeners: [@MainActor () -> Void] = []
 
     /// Dia's github-live-folder-min-refresh-interval-seconds.
     nonisolated static let refreshInterval: TimeInterval = 120
@@ -296,6 +299,59 @@ final class LiveFolderManager {
             guard let live = store.item(id)?.liveFolder, live.waitsForSignIn,
                   store.clock.now.timeIntervalSince(live.lastFetch ?? .distantPast) >= Self.minimumInterval else { return }
             self.refresh(id, force: true)
+        }
+    }
+
+    // MARK: Pull request checks (the Previews card on a pull request in a live folder)
+
+    func listenForChecks(_ listener: @escaping @MainActor () -> Void) { checksListeners.append(listener) }
+
+    /// The plugin's item behind a tab in a live folder, when it is a GitHub pull request.
+    func pullRequestItem(for tab: UUID) -> LiveFolderPluginItem? {
+        guard let store, let url = store.item(tab)?.tab?.liveItemURL,
+              PullRequestPreview.identity(for: url) != nil,
+              let folder = store.liveFolder(containing: tab) else { return nil }
+        return folder.liveFolder?.plugin?.snapshot?.items.first { $0.url == url }
+    }
+
+    func checks(for item: LiveFolderPluginItem, tab: UUID) -> PullRequestChecks? {
+        checksCaches[store?.profilePath(item: tab) ?? ""]?.checks(for: .init(item))
+    }
+
+    func reservesChecksSlot(for item: LiveFolderPluginItem, tab: UUID) -> Bool {
+        checksCaches[store?.profilePath(item: tab) ?? ""]?.reservesSlot(for: .init(item)) ?? true
+    }
+
+    /// The plugin's `checks` for the item, once per version of it; best effort, apart from refresh:
+    /// no folder state or error is written.
+    func fetchChecks(for item: LiveFolderPluginItem, tab: UUID) {
+        guard let store, let folder = store.liveFolder(containing: tab), let configuration = folder.liveFolder?.plugin,
+              let context = store.liveRequestContext(folder.id),
+              LiveFolderPluginStore.shared.isEnabled(configuration.id),
+              let entry = LiveFolderPluginStore.shared.entries[configuration.id] else { return }
+        let profile = store.profilePath(item: tab)
+        let scope = profile ?? ""
+        let key = PullRequestChecksCache.Key(item)
+        if checksCaches[scope] == nil { checksCaches[scope] = PullRequestChecksCache() }
+        guard checksCaches[scope]!.begin(key) else { return }
+        Task { @MainActor in
+            var checks: PullRequestChecks?
+            do {
+                struct Input: Encodable {
+                    var url: String
+                    var revision: String?
+                    var settings: [String: String]
+                    var state: [String: String]
+                }
+                struct Output: Decodable { var checks: PullRequestChecks? }
+                let input = Input(url: item.url, revision: item.revision, settings: configuration.settings, state: configuration.state)
+                let data = try await LiveFolderPluginStore.shared.invoke(entry.package, method: "checks", input: JSONEncoder().encode(input),
+                    origins: configuration.sessionOrigins.map { try LiveFolderSessionOrigin($0) }, profile: profile,
+                    isCurrent: { store.liveRequestContext(folder.id) == context })
+                checks = try JSONDecoder().decode(Output.self, from: data).checks
+            } catch { checks = nil }
+            checksCaches[scope]?.finish(key, checks: checks)
+            for listener in checksListeners { listener() }
         }
     }
 

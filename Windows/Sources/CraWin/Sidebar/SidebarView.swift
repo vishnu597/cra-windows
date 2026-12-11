@@ -823,12 +823,23 @@ final class SidebarView {
             addKeyRing(.item(item.id), to: row, element: row)
             let id = item.id
             // The row by its id: a weak capture of a WinRT wrapper made in Swift would come back nil.
-            row.pointerEntered.addHandler { [weak self] _, _ in
-                guard let self, let row = self.rowMeta.first(where: { $0.itemID == id })?.element else { return }
-                self.tabCard.entered(id, row: row)
+            // A pull request in a live folder gets Arc's Previews card instead of Dia's tab card
+            // (the Mac's tabPreviewHover, which comes first): not on the open tab.
+            if !selected, favoritePreview.previewsRow(id) {
+                row.pointerEntered.addHandler { [weak self] _, _ in
+                    guard let self, let row = self.rowMeta.first(where: { $0.itemID == id })?.element else { return }
+                    self.favoritePreview.entered(id, tile: row)
+                }
+                row.pointerExited.addHandler { [weak self] _, _ in self?.favoritePreview.exited(id) }
+                row.pointerPressed.addHandler { [weak self] _, _ in self?.favoritePreview.dismiss() }
+            } else {
+                row.pointerEntered.addHandler { [weak self] _, _ in
+                    guard let self, let row = self.rowMeta.first(where: { $0.itemID == id })?.element else { return }
+                    self.tabCard.entered(id, row: row)
+                }
+                row.pointerExited.addHandler { [weak self] _, _ in self?.tabCard.exited(id) }
+                row.pointerPressed.addHandler { [weak self] _, _ in self?.tabCard.dismiss() }
             }
-            row.pointerExited.addHandler { [weak self] _, _ in self?.tabCard.exited(id) }
-            row.pointerPressed.addHandler { [weak self] _, _ in self?.tabCard.dismiss() }
         }
     }
 
