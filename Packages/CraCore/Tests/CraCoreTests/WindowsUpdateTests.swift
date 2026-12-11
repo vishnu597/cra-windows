@@ -47,4 +47,25 @@ struct WindowsUpdateTests {
         #expect(WindowsUpdate.installerFileName(version: "0.1.2") == "Cra-0.1.2-Setup.exe")
         #expect(WindowsUpdate.feedURL.hasSuffix("/releases/latest/download/appcast-windows.xml"))
     }
+
+    @Test func eachChannelHasItsFeed() {
+        #expect(WindowsUpdate.feedURL(for: .new) == WindowsUpdate.feedURL)
+        #expect(WindowsUpdate.feedURL(for: .stable)
+            == "https://github.com/vishnu597/cra-windows/releases/latest/download/appcast-stable-windows.xml")
+        #expect(WindowsUpdate.channelKey == "updateChannel")
+    }
+
+    @Test func theFirstLaunchAfterAnUpdateSaysSo() {
+        #expect(WindowsUpdate.updatedTo(installed: "0.1.10", lastRun: "0.1.9") == "0.1.10")
+        #expect(WindowsUpdate.updatedTo(installed: "0.1.9", lastRun: "0.1.9") == nil)
+        #expect(WindowsUpdate.updatedTo(installed: "0.1.9", lastRun: nil) == nil, "a first install")
+        #expect(WindowsUpdate.updatedTo(installed: nil, lastRun: "0.1.9") == nil, "not a release build")
+        #expect(WindowsUpdate.updatedTo(installed: "0.1.8", lastRun: "0.1.9") == nil, "an older installer run by hand")
+    }
+
+    @Test func theCardSaysWhatIsNew() {
+        let prompt = WindowsUpdate.prompt(installed: "0.1.1", available: "0.1.2")
+        #expect(prompt.title == "Cra 0.1.2 is available")
+        #expect(prompt.message.contains("Cra 0.1.1"))
+    }
 }

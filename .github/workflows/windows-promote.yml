@@ -1,0 +1,34 @@
+name: Promote a Windows release to Stable
+
+# Copies one Windows release's feed (appcast-windows.xml of windows-v<version>) to
+# appcast-stable-windows.xml on the latest release, where installed copies on the Stable
+# channel (UpdateChannel, WindowsUpdate.feedURL(for:)) look. New reads every release as it is.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to promote, e.g. 0.1.0 (its tag is windows-v0.1.0)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  promote:
+    name: Promote to Stable
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Copy the feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "Not a version: $VERSION"; exit 1; }
+          mkdir feed
+          gh release download "windows-v$VERSION" --repo "$REPO" --pattern appcast-windows.xml --dir feed
+          mv feed/appcast-windows.xml feed/appcast-stable-windows.xml
+          latest=$(gh release view --repo "$REPO" --json tagName --jq .tagName)
+          case "$latest" in windows-v*) ;; *) echo "The latest release is $latest, not a Windows one"; exit 1;; esac
+          gh release upload "$latest" feed/appcast-stable-windows.xml --repo "$REPO" --clobber
+          echo "Stable now offers Cra $VERSION (feed on $latest)."

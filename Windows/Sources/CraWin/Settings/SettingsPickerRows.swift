@@ -89,6 +89,12 @@ extension SettingsPanes {
                         detail: version.map { "Cra \($0). Cra looks for a newer version when it opens and every 8 hours." }
                             ?? "This copy isn’t an installed release, so it doesn’t update itself.",
                         trailing: update, palette: palette),
+                // GitHub #476, not in Arc: a version that breaks something stays on New until it's fixed.
+                pickerRow("Update channel",
+                          detail: "New gets each version of Cra the day it comes out. Stable gets a version once it has held up on New.",
+                          choices: UpdateChannel.allCases, label: \.title,
+                          get: { WinUpdater.shared.channel }, set: { WinUpdater.shared.channel = $0 },
+                          palette: palette, syncs: &syncs),
             ], palette: palette),
         ]
     }
