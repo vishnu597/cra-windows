@@ -379,6 +379,8 @@ public enum KeyBindingDefaults {
             "renameTab": [],
             "duplicateTab": [],
             "muteTab": [],
+            // Unload Tab (TabUnload): no key on the Mac either.
+            "unloadTab": [],
             "pauseAllMedia": [],
             "pictureInPicture": [],
             // Back to Pinned Page and Reset all tabs in this Space, from the command bar (no keys

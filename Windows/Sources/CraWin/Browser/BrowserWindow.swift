@@ -85,7 +85,10 @@ final class BrowserWindow {
     var tooltipTones: TooltipTones { TooltipTones(theme: store.focusedSpace(window: windowID).theme) }
 
     /// Pages by tab id.
-    private var pages: [UUID: WebPage] = [:]
+    private var pages: [UUID: WebPage] = [:] {
+        // The sidebar's faded rows and Unload Tab read which tabs are loaded (LoadedPages).
+        didSet { LoadedPages.shared.set(Set(pages.keys), window: windowID) }
+    }
     /// The kept-light stylesheet each tab's document has now (KeptLightPage); none when absent.
     private var keptLightShown: [UUID: String] = [:]
     /// Each tab's Reader (#1202), over its page while that page shows.
@@ -466,6 +469,34 @@ final class BrowserWindow {
 
     /// The tab has a live page in this window.
     func hasPage(_ id: UUID) -> Bool { pages[id] != nil }
+
+    /// Unload Tab (TabUnload; Cra's own, Zen's): the tab's page closes now in every window that holds
+    /// it, as tab sleeping closes it, and the tab stays on its page: opened again, it loads that page
+    /// (with its saved back and forward list, PageList). A split's panes go together. The open tab
+    /// first hands over to the newest tab shown before that is still loaded, else to none (the Mac's
+    /// MainWindowController.unloadTab). A page that asks before it closes isn't asked.
+    func unloadTab(_ id: UUID) {
+        guard store.item(id)?.isTab == true, let host else { return }
+        let panes = store.paneTabIDs(for: id)
+        let holders = host.browserWindows.filter { w in panes.contains { w.hasPage($0) } }
+        guard !holders.isEmpty else { return }
+        if let selected = store.selectedTabID(window: windowID), panes.contains(selected) {
+            store.selectTab(store.unloadSuccessor(of: id, window: windowID), window: windowID)
+        }
+        for p in panes {
+            for w in holders { w.unloadPage(p) }
+        }
+    }
+
+    /// Closes tab `id`'s page in this window, as the sleep pass does; its tab loads it again when shown.
+    func unloadPage(_ id: UUID) {
+        guard let page = pages[id] else { return }
+        pages[id] = nil
+        hiddenAt[id] = nil
+        sleepAskAfter[id] = nil
+        page.close()
+        queueRefresh()
+    }
 
     /// A Little Window's live page as tab `id`'s (its "Open in <Space>"): moved into this window,
     /// history, scroll position and sign-ins included (BrowserManager.adopt on the Mac). A page in
@@ -1453,6 +1484,7 @@ final class BrowserWindow {
         case "renameTab": renameSelectedTab()
         case "duplicateTab": if let t = store.selectedTabID(window: windowID), store.item(t)?.isTab == true { _ = store.duplicateTab(t) }
         case "muteTab": if let t = store.selectedTabID(window: windowID), store.item(t)?.isTab == true { toggleMute(t) }
+        case "unloadTab": if let t = store.selectedTabID(window: windowID) { unloadTab(t) }
         case "pictureInPicture": shownPage?.togglePictureInPicture()
         case "pauseAllMedia": host?.pauseAllMedia { [weak self] text, action in self?.showToast(text, action: action) }
         case "resetTab": if let t = store.selectedTabID(window: windowID) { resetPinnedTab(t) }

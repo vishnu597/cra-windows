@@ -203,6 +203,30 @@ test('ordinary fields, HTML media and beforeunload retain their existing protect
   expect(f.ask() === '', 'a quiet page without edits can sleep');
 });
 
+test('an open WebRTC connection keeps the page awake until it closes', () => {
+  class RTCPeerConnection {
+    constructor() { this.signalingState = 'stable'; this.connectionState = 'connected'; }
+    close() { this.signalingState = 'closed'; this.connectionState = 'closed'; }
+  }
+  // The recorder wraps the constructor the page has as the document starts.
+  const g = fixture({installRecorder: false});
+  g.sandbox.RTCPeerConnection = RTCPeerConnection;
+  g.reinstall();
+  const peer = new g.sandbox.RTCPeerConnection();
+  expect(peer instanceof RTCPeerConnection, 'the page still makes a real peer connection');
+  expect(g.ask() === 'call', 'a call with no sound or camera keeps the page');
+  peer.close();
+  expect(g.ask() === '', 'a closed connection lets the page sleep');
+});
+
+test('a site allowed to show notifications stays awake (#1310)', () => {
+  const f = fixture();
+  f.sandbox.Notification = {permission: 'granted'};
+  expect(f.ask() === 'notifications', 'granted notifications keep the page');
+  f.sandbox.Notification = {permission: 'default'};
+  expect(f.ask() === '', 'a site that never asked can sleep');
+});
+
 test('a missing recorder keeps the page instead of silently losing unobserved state', () => {
   expect(fixture({installRecorder: false}).ask() === 'no recorder', 'document-start installation failure refuses sleep');
 });
