@@ -64,7 +64,7 @@ enum LiveFolderPluginRunner {
             defer { cra_plugin_host_free_line(raw) }
             guard length >= 0, let raw else {
                 throw LiveFolderPluginError.executionFailed(length == -2 ? "Plugin message exceeds the size limit"
-                                                            : "Plugin stopped before returning a result (crash or timeout)")
+                                                            : stopped(host))
             }
             let line = Data(bytes: raw, count: Int(length))
             switch transport.read(line: line) {
@@ -79,7 +79,16 @@ enum LiveFolderPluginRunner {
         let ok = data.withUnsafeBytes { bytes in
             cra_plugin_host_write(host, bytes.baseAddress?.assumingMemoryBound(to: CChar.self), bytes.count)
         }
-        guard ok != 0 else { throw LiveFolderPluginError.executionFailed("Plugin stopped before returning a result (crash or timeout)") }
+        guard ok != 0 else { throw LiveFolderPluginError.executionFailed(stopped(host)) }
+    }
+
+    /// The host ended (or the watchdog ended it) without a result; its exit code says why, in the log
+    /// and in Settings ▸ Extensions (0xC0000135: a DLL the sandbox can't load).
+    private static func stopped(_ host: OpaquePointer) -> String {
+        let code = cra_plugin_host_exit_code(host)
+        let text = "Plugin stopped before returning a result (crash or timeout, exit 0x\(String(code, radix: 16, uppercase: true)))"
+        print("Cra: \(text)")
+        return text
     }
 
     /// The Mac's fetch: each hop's address must be inside the origins (else 401, as on the Mac), at

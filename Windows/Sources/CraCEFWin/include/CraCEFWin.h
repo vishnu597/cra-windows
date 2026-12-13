@@ -664,6 +664,9 @@ int cra_plugin_host_write(CraPluginHost *host, const char *data, size_t length);
 /// cra_plugin_host_free_line): its length, -1 once the host has ended, -2 past `max` bytes.
 long long cra_plugin_host_read_line(CraPluginHost *host, char **line, size_t max);
 void cra_plugin_host_free_line(char *line);
+/// The host's exit code once it has ended (waits up to 2 s), STILL_ACTIVE (259) while it runs: the reason a
+/// plug-in stopped (0xC0000135 a DLL the sandbox can't load, 0xC0000022 access denied).
+unsigned long cra_plugin_host_exit_code(CraPluginHost *host);
 /// Ends the host at once (the watchdog), from any thread: a read waiting on it returns -1.
 void cra_plugin_host_kill(CraPluginHost *host);
 /// Ends the host if it still runs and frees everything; after the last read and write.
