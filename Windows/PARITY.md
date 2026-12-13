@@ -4,8 +4,9 @@ Every feature of the Mac app, what the Windows app has of it, and where the code
 can share lives. The goal is the Mac app's features on Windows, built on the Mac's own logic:
 what decides something goes in CraCore once and both shells call it (CLAUDE.md, rule 1).
 
-<!-- upstream-reviewed: e89dbc88 -->
-Upstream reviewed through **e89dbc88** (VictorKildahl/cra main, 9 Dec 2026). Sync #45
+<!-- upstream-reviewed: c082897b -->
+Upstream reviewed through **c082897b** (VictorKildahl/cra main, 12 Dec 2026). Sync #46
+triages the 327 commits after e89dbc88 and catches the fork up with upstream main as of 12 Dec 2026. Sync #45
 triages the 106 commits after 6e4e7bce; sync #44 the 176 after 40324e90; sync #43 the 166 after 0676ab5c; sync #42 the 194 after 7ef52e24; sync #41 the 158 after 899b1bca; sync #40 the 169 after 6e170290. Syncs #40 to #45 caught the fork up with upstream main as of 9 Dec 2026. Sync #39
 triaged all 192 commits after c3641d4a. The preceding sync #38's 197 commits and sync #37's
 235 commits remain recorded below. Windows gaps remain explicit: a shared model arriving
@@ -24,9 +25,9 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 <!-- summary: parity.py summary --write -->
 | Area | ✅ | 🟡 | 🔜 | ❌ | ➖ |
 |---|--:|--:|--:|--:|--:|
-| Window, pages and toolbar | 14 | 16 | 0 | 1 | 2 |
+| Window, pages and toolbar | 14 | 16 | 0 | 4 | 2 |
 | Sidebar | 13 | 24 | 0 | 0 | 0 |
-| Command bar and shortcuts | 5 | 6 | 0 | 0 | 0 |
+| Command bar and shortcuts | 5 | 6 | 0 | 3 | 0 |
 | Split view | 5 | 3 | 0 | 0 | 0 |
 | Little Windows, Peek and the Library | 1 | 7 | 0 | 2 | 0 |
 | Tabs and memory | 5 | 5 | 0 | 0 | 0 |
@@ -38,7 +39,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Import and onboarding | 0 | 6 | 0 | 0 | 1 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 7 |
 | System integration and release | 7 | 8 | 0 | 4 | 9 |
-| **All** | 66 | 97 | 0 | 15 | 21 |
+| **All** | 66 | 97 | 0 | 21 | 21 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -78,6 +79,9 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Dark websites: a light-only page drawn dark while websites are dark (Discussion #751), sites kept light (#1452) | ✅ [#206] | `DarkWebsitesSetting.swift`, `ProfileLoads.swift` | `DarkWebsites`, `KeptLightPage`, `SiteControlCenter` | Upstream 94b3241a (sync #43), f3c51c6d. Windows [#206]: Settings ▸ Tabs ▸ Pages ▸ Dark websites sets Chromium's `webkit.webprefs.force_dark_mode_enabled` in every profile (`cra_cef_set_force_dark`, also as each profile loads) while websites are dark; on Automatic Windows' app mode decides, looked at every 5 s. Sites Kept Light… edits `lightWebsiteList` in the Always Keep Sites Active sheet; a listed site's pages get `KeptLightPage`'s stylesheet as they load and live when the list or switch changes; the Site Control Center has the Dark Website switch (`SiteControlCenter.Setting.darkWebsite`). |
 | Toolbar address on the middle of the bar, moving aside only as far as the button groups make it (#1357) | ✅ [#203](https://github.com/vishnu597/cra-windows/pull/203) | `PaneToolbarView.swift` | `ToolbarAddressPlacement` | Upstream 2560b223 (sync #43). Windows [#203](https://github.com/vishnu597/cra-windows/pull/203): `ToolbarView.placeAddress` measures both button groups and the address on every state change and resize, and puts the address where `ToolbarAddressPlacement.x` says, with the Mac's 6 + 8 DIP clearances: in the middle of the bar whatever buttons are at either end, moved only as far as a group makes it, and as wide as its text up to the room between the groups. It used to sit centred between margins sized for four buttons a side. |
 | Window full screen: Arc's To exit full screen, press ⎋ on the way in, and Esc leaves in two presses (#1398) | ✅ [#201](https://github.com/vishnu597/cra-windows/pull/201) | `MainWindowController.swift` | `WindowFullscreenEscape`, `WindowFullscreenKey` | Upstream 5f1f9540, f716c27c (sync #44). Windows [#201]: F11 (as in Chrome and Edge for Windows; the Mac's ⌃⌘F and green button are AppKit's) puts the window in its own full screen, AppWindow's full-screen presenter (`HostWindow.setFullscreen`), and back to its frame, maximized again if it was (`WindowFullscreenKey`; a held F11 toggles once, and with a video's own full screen up F11 leaves that one, as Chrome's). On the way in the toast says "To exit full screen, press ⎋." (`WindowFullscreenEscape.entryToast`); an Esc the page hands back unused, or one the sidebar or toolbar had, shows "⎋ again to exit fullscreen", and another while that shows leaves (`WindowFullscreenEscape.press`, origins from `handleKey`, `handleUnhandledKey` and the XAML key paths; a text field being typed in keeps its Esc, the Library over a page closes first). Windows' toast draws the ⎋ as text, not the Mac's key cap. Left: reopening full-screen windows at launch (`WindowFrame.fullScreen`, #426, quit row). |
+| Home page: a window or space with no tab shows Cra's own page (frequent sites, greeting, What's New), and New tab opens ▸ Home Page | ❌ | `HomePageView.swift`, `HomeExtrasViews.swift`, `HomeKit.swift`, `HomePowerUp.swift`, `HomeRowMark.swift`, `RiseHomeView.swift`, `MainWindowController+HomePage.swift` | `HomePage`, `HomeLayout`, `HomeExtras`, `FrequentSites` | Upstream 40fff3ca3 (sync #46). The decisions are in CraCore; Windows has no home page view yet. |
+| Sidebar follows the page: the sidebar takes the toolbar's colour from the front page | ❌ | `ToolbarSampler.swift` | `PageTint` | Upstream 096ef41fc (sync #46). Not on Windows yet. |
+| Toggle Dark Websites and Toggle Dark Website for this site, as commands | ❌ | `KeyBindings.swift` | `DarkWebsites`, `AdaptiveDarkPolicy` | Upstream (sync #46): `toggleDarkWebsites`, `toggleDarkWebsiteForSite`. Their ids and descriptions are in CraCore `KeyBindingDefaults`; Windows has no command for them yet. The Mac engine's per-site adaptive dark mode needs the patched Chromium; Windows stays on the global pref. |
 
 ## Sidebar
 
@@ -136,6 +140,9 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Command bar's search-suggestions notice | ✅ [#81] | `CommandBarController.swift`, `CommandBarView.swift` | `SearchSuggestionsNotice`, `CommandBarTones` | Upstream 50d2fa9 then 0c81531: Arc's (i) opens the search-engine privacy notice, not Site Control Center; Dismiss persists. Windows [#81]: the (i) at the field's end, the black banner in the last row's place with Search Settings… (Settings ▸ Profiles) and Dismiss in the space's tones, and "here" opening the privacy page (`SearchSuggestionsNotice.privacyPage`, the Mac's too). Sync #25: in Dark mode the bar is see-through like Arc's (#502, `CommandBarTones`); Windows' bar is its own window. |
 | File menu's Arc sections, Share… (`share`) and New Profile (`newProfile`) | 🟡 | `AppDelegate.swift` | `FileMenu` | Upstream 7f5759f. Sync #8 exposes the existing Windows profile/share capabilities as commands. The Windows shell still has no native File menu built from `FileMenu.sections`. |
 | Settings: Recent tabs and Results, how many rows ⌘T lists (#1333) | ✅ [#199](https://github.com/vishnu597/cra-windows/pull/199) | `TabsPane.swift` | `CommandBarRowWindow`, `SuggestionEngine` | Upstream e555c8fd (sync #43). The counts live in shared `SuggestionEngine`; Windows Settings ▸ Advanced ▸ Command bar has Recent tabs and Results pickers ([#199](https://github.com/vishnu597/cra-windows/pull/199)). |
+| Command bar: Arc's "Extension: <name>" rows run an extension's action (#1580) | ❌ | `CommandBarController.swift` | `ExtensionCommand`, `SuggestionEngine.extensionCommands` | Upstream c93a2356c (sync #46). Windows `SuggestionEngine` leaves `extensionCommands` empty for now. |
+| Command bar: Replace Pin with Current Page (#1537) | ❌ | `CommandBarController.swift` | `ReplacePinCommand` | Upstream 4d6489496 (sync #46). Not on Windows yet. |
+| Shortcuts: Arc's Exit (Esc) can take other keys, and the full-screen hint links to the shortcut (#1512) | ❌ | `KeyBindings.swift`, `ShortcutsPane.swift` | `ExitShortcut` | Upstream 500813d44 (sync #46). `ExitShortcut` is in CraCore `KeyBindingDefaults`; Windows' two-press Esc keeps its fixed key. |
 
 ## Split view
 
@@ -2778,6 +2785,340 @@ New Mac files: `MainWindowController+KeyRing.swift` (the sidebar key ring); `Mai
 | `2c56b4d4` | Engine -28, crash: a Cra helper app started with no arguments exits quietly instead of crashing (crash-helper-bare-launch) | Mac engine only. |
 | `b0d2f2c0` | Scenarios: child-window-attach-throws doesn't ask whether the shadow is off after its caught attach; the bar may lay it out again at once | Mac tests, scenarios or docs; no Windows change. |
 | `e89dbc88` | Floating sidebar: its ground keeps the blur while the window server resolves it, instead of AppKit's flat grey (#1461) | Mac only; no shared decision for Windows. |
+
+### Sync #46: 327 commits after e89dbc88, through c082897b
+
+New Mac files: `HomePageView.swift`, `HomeExtrasViews.swift`, `HomeKit.swift`, `HomePowerUp.swift`, `HomeRowMark.swift`, `RiseHomeView.swift`, `MainWindowController+HomePage.swift` (the home page, new row); `GeneralPage.swift`, `DesignPages.swift`, `DesignPictures.swift`, `SystemPages.swift`, `TabsLinksPages.swift`, `SearchEnginePicker.swift` (Settings' new General/Design/Tabs and Links/System pages, replacing `GeneralPane.swift`, `TabsPane.swift` and `AdvancedPane.swift`; Windows Settings keeps its own panes, the settings thread follows the new layout); `AutoFillHeuristics.swift` (no AutoFill box over the command bar, Mac only); `PointerHover.swift` (hover shade under a resting pointer, `PointerInside`); `HoverCardPanel.swift` (tab cards share the favorite preview panel); `RepeatPress.swift` (a Mac double-click crash); `DrawnWindowShadow.swift` (battery: drawn window shadow, `WindowShadow`, Mac only); `ExceptionDiagnostics.m`, `adaptive_dark_policy.h` (Mac engine). New CraCore: `AnswerOnce` (WebKit camera card crash, Mac only), `ChromeToolbarBubble` (Chrome's chooser and Save password bubble centred, Mac engine), `DialogHost` and `FloatingSidebarUnderSheet` (dialogs and sheets over the floating sidebar), `ExitShortcut`, `ExtensionCommand`, `FindAfterLoad` (find bar searches a newly loaded page again), `FloatingSidebarClick`, `FloatingSidebarCover` (the hidden sidebar under the Dock, Mac only), `FolderPreviewPresence` (folder previews leave with the floating sidebar), `FrequentSites`, `HomeExtras`, `HomeLayout`, `HomePage` (home page row), `MCPBatch`, `MCPInputOutcome`, `MCPOnDemand`, `MCPOpenInView`, `MCPSnapshot` (agents, ➖), `OpaqueThemeLight` (opaque Light themes over Arc's grey, `SidebarSurface`), `PageCaptureReadiness` (captures skip uncommitted loads), `PageElsewhere` (a tab shown in another window), `PageTint` (sidebar follows the page row), `PageTitleAfterLoad` (an untitled page's tab named by its address), `PeekPage` (a pinned tab's target=_blank link peeks Chromium's page), `PicksAfterDrop`, `SplitDropPicks` (picked tabs dropped into a split), `PinTabToast` (Pin/Unpin says where the tab went), `PointerInside`, `ReopenClosedPicks` (one Reopen brings back every picked tab one close took; `SidebarStore.keepClosedPicks`/`takeReopenedPicks` public), `ReplacePinCommand`, `SavePanelHost` (Ask where to save from a Little Window), `SettingsGate`, `SettingsRowLayout` (Settings rows shown only with the setting they need, aligned), `SidebarReveal` (Cmd-click scrolls the list to the new tab), `SpaceSettleFavorites` (shared favorites stay still on a space jump), `SplitPaneLook` (split gap follows the page margin, focused pane glow on dark); `MobileCookieBanners` is the iPhone's. New commands: `toggleDarkWebsites`, `toggleDarkWebsiteForSite` (row above, not on Windows yet). Fork ports: `ExitShortcut`, the two Dark Websites actions, their descriptions and "manage passwords" into `KeyBindingDefaults`; `SidebarStore.sessionStart`, `linkTabSlot(below:afterEarlierLinks:space:)`, `combineIntoSplit(_:picks:onto:leading:)` and `closeCanceled` public; `SuggestionEngine.extensionCommands`; `JSONStore.remove()`; `SidebarSurface(arcGround:)` and `OpaqueThemeInactiveSurface.shift(intensity:)` for `OpaqueThemeLight`; `switcherHighlightRGBA(systemDark:)`, `developerBar(systemDark:)`; `ExtensionStartUpPages` keeps the fork's folder `launch` beside upstream's per-profile `drops(profile:at:alreadyOpen:)`; new CraCore files guard `import CoreGraphics`; Mac-only icon tests are gated off Linux and Windows.
+
+| Commit | Upstream change | Windows |
+|---|---|---|
+| `b36e8d0c` | Picture in Picture: a click, drag or resize on the window no longer pulls the browser window onto AeroSpace's workspace in use | Shared decision in CraCore (`PictureInPictureFront`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `a74dc0e7` | Picture in Picture: the window is Cra's focused one only while Cra comes forward for it, and Back to Tab ends it | Shared decision in CraCore (`PictureInPictureFront`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `00c0439f` | Find bar: a page a link loads under it is searched for its words again, so the count shows without a change to the words | Shared decision in CraCore (`FindAfterLoad`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `3c6ab55c` | Sidebar: picked tabs dragged onto a tab's middle or a split's row all go into the split, or none do | Shared decision in CraCore (`SplitDropPicks`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `84419d56` | Sidebar: a group that closes in a list scrolled to its end stays where it is, and only the rows below it move up | Shared decision in CraCore (`SidebarListHeight`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `7f9f8b32` | Sidebar: tabs picked and dropped into a split are no longer picked, as after Open in Split View | Shared decision in CraCore (`PicksAfterDrop`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `e6d1c070` | Extensions: a popup's passkey sheet keeps the popup open, so "Sign in with a passkey" in a password manager works | Shared decision in CraCore (`ExtensionPopupFocus`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `28f9f259` | Sidebar and toolbar: Arc's ← → ↻ are 15.5 pt medium, and smaller in the narrowest sidebar, where a floating one sits them 3 pt nearer the edge Arc draws the header's and the bar's navigation heavier a | Shared decision in CraCore (`SidebarHeaderLayout`, `ToolbarComposition`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `b82a3a19` | Sidebar: the narrow header's ••• shrink with the arrows beside them They were 15 pt semibold, so they came out bigger and bolder than the 13.5 pt medium arrows now next to them (#1400). They take the  | Mac only; no shared decision for Windows. |
+| `f10fc5bf` | Tests: a sheet on an extension's popup keeps it open, through ExtensionPopupWindow's own focus check | Mac tests, scenarios or docs; no Windows change. |
+| `3e46b214` | Sidebar: a narrow header's glyphs go regular, and a floating one's sit 4.5 pt in instead of 3 Medium read a little too bold at 13.5 pt, so the narrow header's ← → ••• take narrowNavigationGlyphWeight  | Shared decision in CraCore (`SidebarHeaderLayout`, `ToolbarComposition`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `2deb25d5` | Links: a tab's links line up after its whole list, in Today and in a ⌘-click group | Shared decision in CraCore (`LinkGroupFolder`, `LinkTabPlacement`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `7ac559ba` | Sidebar: the narrow header's arrows keep medium, and its ••• keep semibold Regular took away weight the arrows should keep, so the narrow arrows go back to navigationGlyphWeight (medium) at 13.5 pt; o | Shared decision in CraCore (`ToolbarComposition`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `72332d32` | Links: the links of a closed tab stay in its opener's list | Shared decision in CraCore (`IncognitoClosedTabs`, `LinkGroupFolder`, `LinkTabPlacement`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `c7e3aa8f` | Links: a pinned tab's later links line up after its newest list in Today | Shared decision in CraCore (`LinkGroupFolder`, `LinkTabPlacement`, `SettingsIndex+Entries`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `059e0a4a` | Links: Open All and Open Link in New Tab line up after the page's list too | Shared decision in CraCore (`BlockedPopups`, `LinkTabPlacement+Popups`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `25f4ea97` | Tests: the ⌘-click list order in the app, on both engines | Mac tests, scenarios or docs; no Windows change. |
+| `c19842a2` | Sidebar: a narrow header's arrows go one step below bold, and its ••• take bold | Shared decision in CraCore (`SidebarHeaderLayout`, `ToolbarComposition`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `0b292b35` | Sidebar: a floating narrow header's ← → ••• sit 5 pt in, 1 pt nearer the edge than a docked one's | Shared decision in CraCore (`SidebarHeaderLayout`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `5afe415b` | Sidebar: move a floating narrow header's ← → ••• 1 pt further right | Shared decision in CraCore (`SidebarHeaderLayout`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `ea12aef8` | CI: the compiler hash's last line is the runner's macOS, kept in the cache keys on purpose | Mac tests, scenarios or docs; no Windows change. |
+| `1c05bde5` | Scenarios: a Nightly shard stops when the Mac starts no Cra, and 18 scenarios run alone | Mac tests, scenarios or docs; no Windows change. |
+| `2365327d` | Merge remote-tracking branch 'origin/main' into pr-1462 | Merge; see its commits. |
+| `cf34ef7a` | Merge remote-tracking branch 'origin/main' into pr-1463 | Merge; see its commits. |
+| `eb0855b2` | Sidebar: the floating narrow header's comments say what the code does, 4 pt in, 2 pt nearer the edge (#1400) | Shared decision in CraCore (`SidebarHeaderLayout`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `29c4b179` | Picture in Picture: endFront keeps its own doc comment, under backToTab | Mac only; no shared decision for Windows. |
+| `bba61923` | Extensions: a popup's passkey sheet keeps the popup open, so "Sign in with a passkey" in a password manager works (#1464) | Merge; see its commits. |
+| `d592bf11` | Scenarios: cra://debug?coverWindow=park parks off the side no other display is on, as AeroSpace does | Mac only; no shared decision for Windows. |
+| `8d504b11` | Merge remote-tracking branch 'origin/main' into pr-1462 | Merge; see its commits. |
+| `83c4989d` | Merge remote-tracking branch 'origin/main' into pr-1463 | Merge; see its commits. |
+| `24bc183d` | Scenarios: every run downloads into its own data folder, never the real ~/Downloads | Shared decision in CraCore (`DownloadLocation`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `e867e584` | Full screen: the Esc hint goes before the window starts out, not as a dark square in macOS's way out (#1398) | Mac only; no shared decision for Windows. |
+| `361fac86` | Snapshots: the toolbar references record #1463's ← → ↻ and the medium "Search..." placeholders (#1400); toolbar-pinned-extensions fills its new pane | Mac tests, scenarios or docs; no Windows change. |
+| `b316b1e7` | Sidebar: on Open folders on cards a drop on an open group's card as drawn stays in that group, at the end nearer the pointer, in CraCore (#971) | Shared decision in CraCore (`SidebarDragGap`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `75dc26c0` | Sidebar: on Open folders on cards a tab dragged into an open group opens its gap as soon as the pointer is on the group's card, from below and from above, and the gap stays while the pointer moves on  | Mac only; no shared decision for Windows. |
+| `5c9211ca` | fix(icon): make segments' overlaps 35 % see-through (#935, #1399) | Mac tests, scenarios or docs; no Windows change. |
+| `d2b5a449` | feat(ios): draw original from its icon composer icon on the iphone (#1399) | Mac tests, scenarios or docs; no Windows change. |
+| `d5fb2ed7` | Sidebar: put the narrow docked nav at the floating header's 4 pt inset | Shared decision in CraCore (`SidebarHeaderLayout`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `515c3f0a` | feat(ios): draw midnight, mono and violet from the mac's composed icons (#1399) | Mac tests, scenarios or docs; no Windows change. |
+| `daa7da22` | Sidebar: give the address pill's glyphs the navigation weight | Mac only; no shared decision for Windows. |
+| `73721cdd` | feat(ios): keep original's border white in dark on the iphone (#1399) | Mac tests, scenarios or docs; no Windows change. |
+| `c631b910` | Merge PR #1469 | Merge; see its commits. |
+| `0ca049e3` | Merge PR #1471 | Merge; see its commits. |
+| `f382a774` | Merge PR #1472 | Merge; see its commits. |
+| `8f8a2d85` | Merge PR #1475 | Merge; see its commits. |
+| `bdffc491` | Icons: the iPhone's Midnight and Violet copies carry #1469's 35 % overlaps (#1399, #935) | iPhone only. |
+| `2e2f4505` | Sidebar: Arc's narrow header stays measured at 6 pt; Cra's 4 pt is its own (#1472) | Shared decision in CraCore (`SidebarHeaderLayout`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `1d3b8bf3` | Sidebar: the address pill's glyph weight is a CraCore decision, with its test (#1475) | Shared decision in CraCore (`ToolbarComposition`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `1138df19` | Promises: lock theAddressPillsButtonsTakeTheNavigationsWeight and #1472's narrow-header test | Mac tests, scenarios or docs; no Windows change. |
+| `1f018d66` | Settings: General keeps what people change, the rest moves to Advanced, and rows that need another setting show only with it | Shared decision in CraCore (`SettingsGate`, `SettingsIndex+Entries`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `36e4cbb9` | iPhone App Icon: Segments and Original have one clean corner in the picker, not macOS's rim inside it (#1474) | Mac tests, scenarios or docs; no Windows change. |
+| `6aad2464` | iPhone: a page whose consent banner Cra hides scrolls again, as on The Guardian (#1466) | Mac tests, scenarios or docs; no Windows change. |
+| `62ab3882` | Tests: Arc's Site Search, Tab on a site's name and on a site search added on chrome://settings/searchEngines, is pinned to its request (#1478) | Mac tests, scenarios or docs; no Windows change. |
+| `b115fb6a` | Pinned tabs: ⌘W then a click loads the pinned page from the server, not Chromium's cached copy (#1476) | Shared decision in CraCore (`PageHistory`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `70a5dd3d` | Enpass: its browser extension finds the Enpass app, without importing from Chrome first (#1473) | Shared decision in CraCore (`KnownNativeHosts`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `d8737a06` | Windows: a window quit or put away in full screen goes back there before anything of it shows, so it leaves no black Space (#1467) | Mac only; no shared decision for Windows. |
+| `d25b3b26` | Library button: recent screenshots join the hover list only once Library ▸ Media is on, as in Arc (#1468) | Shared decision in CraCore (`ScreenshotFeed`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `0294b649` | Sidebar: a Tidy Tabs group's name gets its width back when the pointer leaves its header, not cut short ("Mu…") until the sidebar shows again (#1479) | Mac only; no shared decision for Windows. |
+| `dd999591` | Folder cards: a card moves with its folder when the list shifts, on the rows' own curve, as in Dia (#1477) | Mac only; no shared decision for Windows. |
+| `bac5259d` | Downloads: with "Ask where to save" on, a download from a Little Window asks on that window, not on the browser window full screen on another Space (#1459) | Shared decision in CraCore (`SavePanelHost`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `f96ddc0a` | Boosts: a long name ends in "…" and leaves the editor's Done and Undo in its header (#1480) | Mac only; no shared decision for Windows. |
+| `a0b16f5a` | Library button: recent screenshots come from the folders Arc watches, not the whole home folder, and listing them no longer holds the main thread for seconds | Shared decision in CraCore (`ScreenshotFeed`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `88c74a54` | Merge #1481: Boosts: a long name ends in "…" and leaves the editor's Done and Undo in its header (#1480) | Merge; see its commits. |
+| `03128c20` | Power saving mode: "At 20% battery" turns it on once the battery is down to 20%, as Arc's Battery Saver did (#1483) | Shared decision in CraCore (`SettingsIndex+Entries`, `Sharing`, `SidebarModel`, `WindowShadow`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `0034b4cb` | Text fields: no empty AutoFill box flashes over the command bar | Mac only; no shared decision for Windows. |
+| `0c49fa90` | Keep the floating sidebar material stable during Space swipes | Mac only; no shared decision for Windows. |
+| `26be75c5` | Keep one native light backing between matching Space materials | Mac only; no shared decision for Windows. |
+| `64252057` | Dismiss the theme editor on navigation and apply appearance with its controls | Mac only; no shared decision for Windows. |
+| `c13ecdec` | Shrink and fade the theme editor back toward its opening point | Shared decision in CraCore (`ThemeEditorReveal`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `ce742fa7` | Begin theme editor dismissal at Library swipe release | Mac only; no shared decision for Windows. |
+| `fb4dca9c` | Fade all theme editor chrome before the closing card becomes a strip | Shared decision in CraCore (`ThemeEditorReveal`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `6c603f5f` | Keep the default Arc media card dark across sidebar themes | Mac only; no shared decision for Windows. |
+| `343994c1` | Themes: an opaque light theme moves behind another app by its intensity, as Arc's; a Blank Window draws Arc's colourless theme (#1401) | Shared decision in CraCore (`BlankWindow`, `OpaqueThemeInactive`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `b6f385cb` | Refresh the address bar tint after a live website appearance change | Mac only; no shared decision for Windows. |
+| `54c80ada` | Keep the floating sidebar during Space menu tracking and theme editor handoff | Mac only; no shared decision for Windows. |
+| `94b49f3c` | Merge remote-tracking branch 'origin/main' into group-drop-slot | Merge; see its commits. |
+| `8b9ffc72` | App icons: the C sits in the middle of its tile in every icon | Mac tests, scenarios or docs; no Windows change. |
+| `31233536` | Arc parity: a drop on an open folder's or group's card as drawn goes into it, as in Dia | Mac tests, scenarios or docs; no Windows change. |
+| `cbba9152` | Floating sidebar: #1484's light-material swipe tests locked under #1420 | Mac tests, scenarios or docs; no Windows change. |
+| `0478de52` | Merge origin/main into pr-1484 | Merge; see its commits. |
+| `9f52e697` | Refresh the toolbar tint after a live website appearance change | Mac only; no shared decision for Windows. |
+| `47d59947` | Keep the floating sidebar open while its Space menu tracks | Mac only; no shared decision for Windows. |
+| `bae15f8b` | Update sidebar appearance in the same theme editor press | Shared decision in CraCore (`SpaceThemeVariants`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `ec67f96d` | Dismiss the theme editor when Space or Library navigation commits | Shared decision in CraCore (`ThemeEditorReveal`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `2fc99628` | Wait for toolbar repaint rather than a fixed delay in the app scenario | Mac tests, scenarios or docs; no Windows change. |
+| `76b24b17` | Check theme editor dismissal without timing-dependent sampling | Mac tests, scenarios or docs; no Windows change. |
+| `efd636c7` | Limit this PR to theme editor dismissal | Merge; see its commits. |
+| `70c97792` | Merge origin/main into pr-1485 | Merge; see its commits. |
+| `09967d4a` | Merge origin/main into pr-1495 | Merge; see its commits. |
+| `c0ec4e48` | Merge origin/main into pr-1496 | Merge; see its commits. |
+| `051ec0fd` | Theme editor: the press's material readout is logged in release builds too, where scenarios run (#1496) | Mac only; no shared decision for Windows. |
+| `f3efecd1` | Keep the miniplayer tint while its playing tab returns | Mac only; no shared decision for Windows. |
+| `afe41ae7` | Crash: closing or unloading a WebKit tab while its camera or microphone card is up no longer crashes Cra (crash-webkit-camera-request-dropped) | Shared decision in CraCore (`AnswerOnce`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `f2eefedd` | Sidebar: a closed folder with tabs in sight offers Arc's − (Close This Folder), which closes those tabs and leaves the folder closed (#1493) | Shared decision in CraCore (`TabGroupHeader`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `920a830a` | Merge origin/main into pr-1495 | Merge; see its commits. |
+| `796dd6a3` | Sidebar URL field: the text slides across when the magnifier comes or goes, as Arc's (#1492) | Shared decision in CraCore (`SidebarAddressField`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `dea769c1` | Merge origin/main into pr-1494 | Merge; see its commits. |
+| `f605585e` | Merge origin/main into pr-1496 | Merge; see its commits. |
+| `a87dce74` | Merge origin/main into pr-1486 | Merge; see its commits. |
+| `7f4f7507` | Player: the hidden card's last-fill readout is in release builds too, where player-space-handoff runs (#1486) | Mac only; no shared decision for Windows. |
+| `6c9ffab5` | Keep the page inset while closing the Library | Shared decision in CraCore (`LibraryWidth`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `bc6d3c83` | Merge origin/main into pr-1496 | Merge; see its commits. |
+| `73a0d8a7` | Merge origin/main into pr-1494 | Merge; see its commits. |
+| `a5f87da7` | Merge origin/main into pr-1486 | Merge; see its commits. |
+| `89a771a8` | Merge origin/main into pr-1497 | Merge; see its commits. |
+| `f1fe4b9a` | Floating sidebar: a click in it brings its window into use when Cra is behind, as Arc's does (#1491) | Shared decision in CraCore (`FloatingSidebarClick`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `13239264` | Merge origin/main into pr-1497 | Merge; see its commits. |
+| `2fc382a7` | Windows: a tab blurred because another window had it shows again once that window switches away, as Arc's (#1499) | Shared decision in CraCore (`PageElsewhere`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `0cc0bc1d` | Extensions: the passkey prompt keeps a popup open wherever it hangs, and the log says what closed one (#1498) | Shared decision in CraCore (`ExtensionPopupFocus`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `1033428b` | Sidebar: a long address fades out before the link button, as Arc, instead of a middle "…" (#1489) | Shared decision in CraCore (`SidebarAddressField`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `ef69ab56` | Sidebar: shared favorites stay still on a jump past the next space (#1488) | Shared decision in CraCore (`SpaceSettleFavorites`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `b8c7870b` | Merge remote-tracking branch 'origin/main' into screenshot-freeze | Merge; see its commits. |
+| `643bc896` | Merge origin/main into group-drop-slot | Merge; see its commits. |
+| `72c28e5b` | Merge origin/main into command-click-list-order | Merge; see its commits. |
+| `f95e3652` | Links: once a tab of a list closes, its links end the list, and the next link goes right below the page, as in Arc | Shared decision in CraCore (`IncognitoClosedTabs`, `LinkGroupFolder`, `LinkTabPlacement`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `504292d4` | Tabs: ⌘W after a ⌘-click shows the tab the link opened, and ⌘W there goes back to its opener, as Arc and Dia | Shared decision in CraCore (`CloseSuccessor`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `6aaccbcf` | Floating sidebar: a popover it opens keeps it out until the popover closes (#1487) | Shared decision in CraCore (`FloatingSidebarKeepOut`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `7e45957e` | Merge PR #1501 (tonibiocic): recent screenshots come from the folders Arc watches, and listing them no longer freezes Cra | Merge; see its commits. |
+| `b6fdd0bb` | Merge PR #1502 (tonibiocic): with Open folders on cards, a tab dragged onto an open group's card opens its gap in the group and keeps it there, as in Dia | Merge; see its commits. |
+| `9f468037` | Merge origin/main into command-click-list-order | Merge; see its commits. |
+| `d2f40a80` | Merge remote-tracking branch 'origin/main' into group-collapse-jump | Merge; see its commits. |
+| `d704807d` | Merge remote-tracking branch 'origin/main' into split-drop-every-pick | Merge; see its commits. |
+| `655ab927` | Merge remote-tracking branch 'origin/main' into split-drop-ends-picks | Merge; see its commits. |
+| `0cdd5af9` | Merge remote-tracking branch 'origin/main' into find-bar-new-page | Merge; see its commits. |
+| `b6e898f1` | Merge remote-tracking branch 'origin/main' into close-selects-command-clicked-tab | Merge; see its commits. |
+| `a045f9f7` | Arc parity: the find bar searches a new page that a link loads in its tab, as in Dia; Arc closes it | Mac tests, scenarios or docs; no Windows change. |
+| `0ee6f1fa` | Tabs: Pin/Unpin Tab says where the tab went, "Pinned Tab to <space>" / "Un-Pinned Tab from <space>", as Arc (#1503) | Shared decision in CraCore (`PinTabToast`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `33f2259f` | Scenarios: tab-group-closed-row expects Arc's − on Project, closed with its open tab in sight (#1493) | Mac tests, scenarios or docs; no Windows change. |
+| `d5a9a1cf` | Merge PR #1507 (tonibiocic): picked tabs dropped on a tab's middle or a split's row all go into the split, or none do, as in Arc | Merge; see its commits. |
+| `00365cca` | Links: compare a list's newest row by isAtOrAfter, which macOS 27.2 betas have (check-weak-imports) | Shared decision in CraCore (`LinkTabPlacement`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `43285ee3` | Merge PR #1504 (tonibiocic): a group that closes in a list scrolled to its end stays where it is, and only the rows below it move up | Merge; see its commits. |
+| `449ee566` | Merge remote-tracking branch 'origin/main' into pr-1508 | Merge; see its commits. |
+| `dd16be80` | Tests: the drop harness's DropUI stub can end the picks, and a split drop is checked to end them (#1508) | Mac tests, scenarios or docs; no Windows change. |
+| `f63bd1d6` | Merge PR #1505 (tonibiocic): a tab's ⌘-clicked links line up after its whole list, as in Arc and Dia | Merge; see its commits. |
+| `c76746c0` | Sidebar: on Open folders on cards picked tabs drag as one stack with their count, and 5 or more fold into a gap one row tall (#971) | Shared decision in CraCore (`SidebarDragGap`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `b5cde7d6` | Merge remote-tracking branch 'origin/main' into drag-picked-stack | Merge; see its commits. |
+| `d5f07019` | Merge remote-tracking branch 'origin/main' into pr-1508 | Merge; see its commits. |
+| `940bdffc` | Merge remote-tracking branch 'origin/main' into pr-1509 | Merge; see its commits. |
+| `e133dd3a` | Merge remote-tracking branch 'origin/main' into pr-1510 | Merge; see its commits. |
+| `3a78b2ff` | Tests: the browser-manager harness compiles FindAfterLoad, and checks a load under the find bar asks for one search after it (#1510) | Mac tests, scenarios or docs; no Windows change. |
+| `28f54317` | Merge remote-tracking branch 'origin/main' into drag-picked-stack | Merge; see its commits. |
+| `36d7914c` | Merge PR #1509 (tonibiocic): ⌘W after a ⌘-click shows the tab the link opened, and ⌘W there goes back to its opener, as in Arc and Dia | Merge; see its commits. |
+| `909ea1f3` | Merge remote-tracking branch 'origin/main' into pr-1510 | Merge; see its commits. |
+| `4d551c13` | Sidebar: a stack of picked tabs names them, "B, C, D", and once 5 or more fold, "B and 11 more" (#971) | Shared decision in CraCore (`SidebarDragGap`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `8d402f32` | Merge remote-tracking branch 'origin/main' into drag-picked-stack | Merge; see its commits. |
+| `7bebfde6` | Tabs: one ⇧⌘T or ⌘Z brings back every picked tab that one ⌘W closed, as the ⌘W found them, as Dia | Shared decision in CraCore (`ReopenClosedPicks`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `e8ce45f1` | Merge remote-tracking branch 'origin/main' into reopen-picked-batch | Merge; see its commits. |
+| `ceb91720` | Sidebar: off Open folders on cards, picked tabs drag as Arc's stack with their count and names, and the rows stay in place | Shared decision in CraCore (`SidebarDragGap`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `7aad8afe` | Arc parity: off Open folders on cards a drag of picked tabs is Arc's stack with the count, and the rows stay in place | Mac tests, scenarios or docs; no Windows change. |
+| `500813d4` | Shortcuts: Arc's Exit (⎋) can be given other keys, and the full-screen hint has "Edit the shortcut ↗" under it (#1512) | Shared decision in CraCore (`ExitShortcut`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `3107d12d` | Merge remote-tracking branch 'origin/main' into drag-picked-stack | Merge; see its commits. |
+| `1ad1f71f` | Merge remote-tracking branch 'origin/main' into reopen-picked-batch | Merge; see its commits. |
+| `24b22cc5` | Crash reports: an Objective-C exception that stops Cra is named in the report (crash-window-layout-exception) | Mac only; no shared decision for Windows. |
+| `8849fea2` | App icons: the C goes back where it looks centred, and the four flat pictures that sat left join it | Mac tests, scenarios or docs; no Windows change. |
+| `14731002` | Picture in Picture: a link from another app opens Little Cra on the Space on screen, and Cra stays there | Shared decision in CraCore (`PictureInPictureFront`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `79b9a62e` | Sidebar: the tab card is as wide as its name and site, 168 to 198 pt, as in Dia | Shared decision in CraCore (`TabHoverCard`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `613ecf7b` | Sidebar: two folder cards one after the other are 6 pt apart, as Dia's tab group cards (Discussion #1511) | Shared decision in CraCore (`SidebarFolderCards`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `56b67c76` | Sidebar: a ⌘-click group from a favorite or a pinned tab shows its first link's logo, not the favorite's | Shared decision in CraCore (`GroupIcon`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `466b9208` | iPhone: in dark mode the Spaces sheet is the Mac's sidebar colour (#1446) | Mac tests, scenarios or docs; no Windows change. |
+| `3fee6593` | iPhone: the Spaces header lets the sheet's gradient show (#1446) | iPhone only. |
+| `be97c65f` | Settings: Pacct's layout, tabs with pages listed down the left (try-out branch) | Shared decision in CraCore (`SettingsGate`, `SettingsIndex+Entries`, `SettingsSearch`, `SettingsTab`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `ccc85ca3` | Settings: General is back, one page of the big choices | Shared decision in CraCore (`SettingsGate`, `SettingsIndex+Entries`, `SettingsTab`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `69c05344` | Merge remote-tracking branch 'origin/main' into hover-card-fit | Merge; see its commits. |
+| `67c7326f` | Merge remote-tracking branch 'origin/main' into little-window-stays-on-space | Merge; see its commits. |
+| `0a37b771` | Merge remote-tracking branch 'origin/main' into favorite-group-icon | Merge; see its commits. |
+| `40fff3ca` | Home page: a window or space with no tab shows Cra's own page, and New tab opens ▸ Home Page makes ⌘T a New Tab | Shared decision in CraCore (`CommandBarClosing`, `FileMenu`, `FrequentSites`, `HomeExtras`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `ecb9f34a` | Sidebar: the hidden sidebar comes out at the window's edge while the Dock is up over it, as in Arc (#1528) | Shared decision in CraCore (`FloatingSidebarCover`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `466ac781` | Merge origin/main into settings-declutter: New tab opens goes on General | Merge; see its commits. |
+| `fd33f11a` | Settings: every Design row has its picture again, the ones that sat as text among pictures too | Mac only; no shared decision for Windows. |
+| `f02f68fa` | Adaptive Dark Mode: engine-level per-WebContents darkening | Shared decision in CraCore (`DarkWebsites`, `SidebarModel`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `aac1ba2d` | Keep toggleDarkWebsite(#1452) behavior intact; add toggleAdaptiveDarkWebsite | Shared decision in CraCore (`DarkWebsites`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `d70a8357` | Make macOS Picture-in-Picture gestures feel more natural | Shared decision in CraCore (`PictureInPictureFront`, `PictureInPicturePinch`, `PictureInPictureThrow`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `19ef5078` | Sidebar: a folder's preview goes with the floating sidebar instead of getting stuck over it (#1527) | Shared decision in CraCore (`FolderPreviewPresence`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `2b70e2dc` | Keep occluded PiP pinches out and fix gesture test fixtures | Mac only; no shared decision for Windows. |
+| `92f00094` | Merge pull request #1523 from tonibiocic: Picture in Picture: a link that opens in Little Cra keeps you on your Space | Merge; see its commits. |
+| `69c4e290` | Merge pull request #1524 from tonibiocic: Sidebar: the tab card is as wide as its name and site, 168 to 198 pt, as in Dia | Merge; see its commits. |
+| `65770a1e` | Merge pull request #1525 from tonibiocic: Sidebar: a ⌘-click group from a favorite or a pinned tab shows its first link's logo | Merge; see its commits. |
+| `64177a7d` | Merge pull request #1515 from tonibiocic: Tabs: one ⇧⌘T brings back all the picked tabs that one ⌘W closed, as in Dia | Merge; see its commits. |
+| `cb8c1c0f` | Merge pull request #1516 from tonibiocic: Sidebar: picked tabs drag as one stack with their count, and 5 or more fold into one row | Merge; see its commits. |
+| `1adfc504` | Little Window: after full-screen video, back over the browser (#277) | Mac only; no shared decision for Windows. |
+| `e99bd480` | Popups: Chrome's device chooser and "Save password?" sit centred on the page at its top, as Arc's chooser (#1513) | Shared decision in CraCore (`ChromeToolbarBubble`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `a7ed9150` | Sidebar: a press on its empty space closes the Site Control Center itself, as Arc's does (#1514) | Mac only; no shared decision for Windows. |
+| `31a913c7` | Copy URL: tests pin that ⇧⌘C leaves a shared link's utm_ keys and click ids out (#1517) | Mac tests, scenarios or docs; no Windows change. |
+| `6e7e0b9f` | Floating sidebar: a confirmation asked for from it (Delete Live Folder, a share warning) hangs on the browser window (#1519) | Shared decision in CraCore (`DialogHost`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `ce0f7b5a` | Tab switcher: the all-spaces scenario is locked to #1526 too | Mac tests, scenarios or docs; no Windows change. |
+| `f9466ca9` | Links: a page that window.open'ed a page from a pinned tab can still drive it, so Lexware's print view gets its PDF (#1530) | Mac only; no shared decision for Windows. |
+| `063e020c` | Tabs: a tab whose page went loads its page from the server when it's shown again, not Chromium's cached copy, on engine -29 (#1533) | Mac only; no shared decision for Windows. |
+| `6c3389ef` | Settings: Design ▸ Address's toolbar-only rows sit flush, as their parent (address bar in the toolbar) moved to General | Mac only; no shared decision for Windows. |
+| `b98938ab` | Crash: a fast double-click on a sidebar button whose spot a row's name had taken no longer crashes Cra (crash-sidebar-button-press-loop) | Mac only; no shared decision for Windows. |
+| `58713f79` | Little Window: back over the browser, keyboard and level kept (#277) | Mac only; no shared decision for Windows. |
+| `8ccabc7b` | Settings: every row lines up, gated rows included, and Archive Little Windows gets its picture | Shared decision in CraCore (`SettingsGate`, `SettingsIndex+Entries`, `SettingsRowLayout`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `db98187a` | Little Window: video scenario checks the Space it lands on (#277) | Mac only; no shared decision for Windows. |
+| `101c4584` | Safari's Engine: YouTube's pages have the switch too, so YouTube can open in Safari's engine (#1540) | Shared decision in CraCore (`ProtectedVideos`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `7a86053f` | Videos: a full-screen video in its own Space leaves no black window behind when it comes home (#1538) | Mac only; no shared decision for Windows. |
+| `b812d7c2` | Little Window: no compiler warnings from the card's fade and the Peek | Mac only; no shared decision for Windows. |
+| `d97793ff` | Merge pull request #1536 from barad1tos: Little Window: a video leaving full screen brings it back over the full-screen browser window, not onto the desktop (#277) | Merge; see its commits. |
+| `d43f0bd7` | Merge pull request #1534 from golfettina: Polish macOS Picture-in-Picture pinch and corner throws | Merge; see its commits. |
+| `931a87b1` | PiP: #1534's locks: #886 stays promised through the new throw rule; #534 and #573 move to the new pinch | Mac tests, scenarios or docs; no Windows change. |
+| `a612582a` | Floating sidebar: a sheet on the window dims it and holds its clicks, as Arc's in-window sidebar is (#1519) | Shared decision in CraCore (`FloatingSidebarKeepOut`, `FloatingSidebarUnderSheet`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `ebbbfc06` | Tab switcher: the ring on a ⌃⌥Tab pick from another space is Arc's keyboard ring, pinned to #1526 | Shared decision in CraCore (`TabSwitcherKeys`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `ac807d2d` | Picture in Picture: each look that finds the window in sight logs what is left of it in sight (#1043) | Shared decision in CraCore (`WindowCoverage`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `9ad7aa05` | Merge pull request #1536 from barad1tos: Little Window: back over the browser window keeps the keyboard where it was and the level it had (#277) | Merge; see its commits. |
+| `eb9185ba` | PiP harness: #1534's checks of what a pinch's spring shows on the way get three tries, so a busy Mac no longer fails test.sh | Mac tests, scenarios or docs; no Windows change. |
+| `4f456162` | Sidebar: a ⌘-click on a long list scrolls the list to its new tab, as in Arc and Dia | Shared decision in CraCore (`SidebarReveal`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `70eb230d` | Drive PiP pinch timing tests with a deterministic clock | Mac only; no shared decision for Windows. |
+| `3a266356` | Tab switcher: the ring goes when another tab is selected, so ⌃Tab or ⌘1 on from a ⌃⌥Tab pick leaves none behind (#1526) | Shared decision in CraCore (`TabSwitcherKeys`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `8186c357` | Peek: a pinned tab's target=_blank link peeks the page Chromium made for it, with its referrer, so Reddit's comment pictures open (#1545) | Shared decision in CraCore (`PeekPage`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `f7dbe0cf` | Tests: fullscreen-video-own-space also locked to #1518, the same black window #1538 fixed | Mac tests, scenarios or docs; no Windows change. |
+| `9ccd11fd` | Hover: a shade follows the resting pointer when the UI moves under it, not only when the pointer moves (#1546) | Shared decision in CraCore (`PointerInside`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `d08d57b8` | Ad blocker: a list argument loses its quotes only when they wrap the whole of it, as in uBlock Origin (#1549) | Shared decision in CraCore (`Scriptlets`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `61e4ef40` | Fix Control-based extension shortcuts on macOS | Shared decision in CraCore (`ExtensionCommands`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `2f9818b1` | Continue the Space dock icon fade after swipe release | Mac only; no shared decision for Windows. |
+| `ec84c1f8` | Page captures: skip uncommitted loads so Chromium's Capturing assertion cannot leak (#1554) | Shared decision in CraCore (`PageCaptureReadiness`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `0f574971` | Traffic lights: a test that the window's and the floating sidebar's three buttons are equal discs (#1548) | Shared decision in CraCore (`TrafficLightLayout`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `a9296f76` | Command bar: "Manage Passwords", Arc's name for it, finds Open Passwords (#1543) | Mac only; no shared decision for Windows. |
+| `6415645b` | Tests: the sidebar comes out at the edge over a video in full screen in the window, as Arc (#1547, #315) | Mac tests, scenarios or docs; no Windows change. |
+| `5598ced2` | Merge pull request #1555 from gwsbhqt: Page captures: skip uncommitted loads so Chromium's Capturing assertion cannot leak (#1554) | Merge; see its commits. |
+| `ccef6ffd` | MCP: page_screenshot still captures a page that showed a document before a download link (#1555 fixup, #1554) | Mac only; no shared decision for Windows. |
+| `8c1a3e85` | Merge remote-tracking branch 'origin/main' into settings-declutter | Merge; see its commits. |
+| `67e727bb` | Merge pull request #1529 from shirishpothi: Adaptive Dark Mode: engine-level per-WebContents darkening | Merge; see its commits. |
+| `38a912e3` | Dark websites: CEF keeps the profile pref, and the View menu uses the setting's names (#1529 fixup) | Mac only; no shared decision for Windows. |
+| `e29b5d70` | Adaptive dark: the bridge sets cra::g_adaptive_dark_web_content (it lives in namespace cra), so the engine compiles | Mac engine only. |
+| `e9577faf` | Settings: agents and docs name Settings ▸ AI ▸ Agents and the other new places; the filter-group harness compiles SettingsRowLayout | Shared decision in CraCore (`AgentMarks`, `KnownNativeHosts`, `LocalAgentsSwitch`, `MCPAgentLaunch`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `c32a9e56` | Tabs: a page without a title names its tab by its address, not the page before's title (#1560) | Shared decision in CraCore (`PageTitleAfterLoad`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `deca1f87` | Engine -30: Dark Websites per page (#1529) and agent tabs that don't keep the Mac awake (#1554) | Mac tests, scenarios or docs; no Windows change. |
+| `c469e826` | Merge remote-tracking branch 'origin/main' into land-1529 | Merge; see its commits. |
+| `297bc8dc` | Sync: a write removes the providers' conflict copies of the bundle's files (#1562) | Shared decision in CraCore (`SettingsSync`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `79a9d3e3` | Merge pull request #1552 from floydnant/fix/mac-extension-control-shortcuts | Merge; see its commits. |
+| `36008b35` | Merge pull request #1541 from barad1tos/fix/little-window-isolation-warnings | Merge; see its commits. |
+| `7d79329d` | Merge pull request #1542 from golfettina/pip-deterministic-timing | Merge; see its commits. |
+| `ead63031` | Tabs: add a no-wait option for the hidden toolbar | Shared decision in CraCore (`SettingsIndex+Entries`, `Sharing`, `SidebarModel`, `ToolbarAutoHide`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `314173b1` | Merge pull request #1553 from Risengan/codex/space-dock-swipe-tint | Merge; see its commits. |
+| `88d814f4` | Home page: only with New tab opens ▸ Home Page; Command Bar is Arc's empty window and ⌘T is Arc's bar there | Shared decision in CraCore (`HomePage`, `SidebarModel`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `4eec87dd` | Extensions: a space opened later doesn't reopen its extensions' welcome pages (#1558) | Shared decision in CraCore (`ExtensionStartUpPages`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `6456a879` | Dark websites: the state readout reports what the engine darkens on engine -30, where Chromium's pref stays off (#1529 fixup) | Mac only; no shared decision for Windows. |
+| `c0095416` | Command bar: Settings ▸ Advanced ▸ Recent tabs can be None, so an empty ⌘T is the field alone, as in Zen (Discussion #1563) | Shared decision in CraCore (`CommandBarRowWindow`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `0305120a` | Dark websites: the state readouts follow the engine's plan (dark and everywhere; pages it keeps light) on engine -30 (#1529 fixup) | Mac only; no shared decision for Windows. |
+| `4b0f0a95` | Merge pull request #1556 from ikoshura/toolbar-reveal-area | Merge; see its commits. |
+| `e058ddc3` | Merge remote-tracking branch 'origin/main' into land-1529 | Merge; see its commits. |
+| `096ef41f` | Sidebar follows the page: the sidebar takes the colour the toolbar takes from the front page, as Safari's bar does | Shared decision in CraCore (`PageTint`, `SettingsIndex+Entries`, `Sharing`, `SidebarModel`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `60f3484f` | Sidebar: a Developer Mode site's title row is Arc's ← → ↻⌄ with the toolbar hidden too, so its refresh menu opens there (#1544) | Mac only; no shared decision for Windows. |
+| `4d648949` | Command bar: Arc's "Replace Pin with Current Page" makes the page in front a pinned tab's page (#1537) | Shared decision in CraCore (`ReplacePinCommand`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `4f262bb6` | Agents: Settings ▸ AI ▸ Agents ▸ Show what agents do brings the pages an agent opens to the front (#1557) | Shared decision in CraCore (`MCPAgents`, `MCPOpenInView`, `MCPProtocol`, `SettingsIndex+Entries`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `1b6c22af` | Dark websites: the kept-light readout lives in the debug handler, so the Browser manager harness compiles without DarkWebsitesSetting (#1529 fixup) | Mac only; no shared decision for Windows. |
+| `e9574357` | Merge remote-tracking branch 'origin/main' into land-1529 | Merge; see its commits. |
+| `65025cf1` | Themes: an opaque theme on Light shows Arc's grey under its gradient, not a pull toward white (#1401) | Shared decision in CraCore (`OpaqueThemeLight`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `2d298dcc` | Player: eliminate 1 px backdrop bleed at top of expanded Arc card | Mac only; no shared decision for Windows. |
+| `7869d924` | Scenarios: blank-window reads the tear-off's page handoff as it logs it since 765b7db63 (#219, #220) | Mac tests, scenarios or docs; no Windows change. |
+| `6cfdf96a` | Split View: the gap follows the page margin and the divider's pill always shows (#1521); the focused pane glows on a dark space (#1522) | Shared decision in CraCore (`PageMargin`, `SplitPaneLook`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `cfc234af` | Tabs: add an opt-out for the tab switcher's keyboard ring (#1526) | Shared decision in CraCore (`SettingsIndex+Entries`, `Sharing`, `SidebarModel`, `TabSwitcherKeys`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `b20df054` | Sync: keep Today tabs in place when merging sidebars | Shared decision in CraCore (`SidebarMerge`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `6de1f391` | Split view: holding ⌥ over an open split's pane draws Arc's Separate from Split View button in place of its ✕ (#1539) | Shared decision in CraCore (`SidebarClose`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `d9e4e3d4` | Sidebar follows the page: a page's colour keeps its own light or dark under View ▸ Appearance's Light or Dark | Shared decision in CraCore (`PageTint`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `50f8b0c4` | PiP: Check flicks on the display they reach (#886) | Mac tests, scenarios or docs; no Windows change. |
+| `3bb6b32f` | Copy URL: Google Ads' gad_ keys, Google Shopping's srsltid and the rest of Arc's analytics keys are left out, as in Arc (#1517) | Shared decision in CraCore (`CleanURL`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `e7b1e38a` | Index MCP page batch results by step and content range | Shared decision in CraCore (`MCPBatch`, `MCPSession`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `f128a4de` | MCP: report diffUnavailable when action changes can't be fully compared | Shared decision in CraCore (`MCPAgentAids`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `bab988b9` | Home page: ⌘S hides the sidebar in a window with no tab (#1569) | Shared decision in CraCore (`HomePage`, `SidebarPresentation`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `f4d7a678` | MCP: report which limit stopped page_snapshot | Shared decision in CraCore (`MCPSnapshot`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `58d1c71c` | MCP: report input dispatch and failure stage to clients | Shared decision in CraCore (`MCPInputOutcome`, `MCPSession`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `ee369ef6` | Tabs: add an opt-out for the tab switcher's keyboard ring (#1526) | Shared decision in CraCore (`SettingsIndex+Entries`, `Sharing`, `SidebarModel`, `TabSwitcherKeys`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `f029d6d8` | Tabs: ⌃Tab lists recent tabs from every space and rings none, as Arc 1.177 does; two switches keep Cra's old rules (#1526) | Shared decision in CraCore (`SettingsIndex+Entries`, `Sharing`, `SidebarModel`, `TabSwitcherKeys`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `45989efb` | Promises: relock tab-switcher-ring-option after its Settings placement check (#1526) | Mac tests, scenarios or docs; no Windows change. |
+| `a952b24c` | Merge PR #1561 from ikoshura: tab switcher ring switch, landed as 45989efb2 (#1526) | Merge; see its commits. |
+| `577a4eb6` | Player: keep Arc card sizes, pin overlay groundFrame with scenario test | Mac only; no shared decision for Windows. |
+| `f74bb868` | Merge PR #1572 from barad1tos: PiP overlay test checks the corner and size on the display a flick reaches (#886) | Merge; see its commits. |
+| `de477996` | PiP overlay test: a flick that stays on its display still pins its exact corner (#886, #1572 fixup) | Mac tests, scenarios or docs; no Windows change. |
+| `676b4da1` | Merge pull request #1568 from floydnant/fix/preserve-today-tab-order | Merge; see its commits. |
+| `1a7135ed` | Merge pull request #1566 from allienna/sidebar-follows-page | Merge; see its commits. |
+| `58d6ffc0` | Sidebar follows the page: a light page's colour is drawn without Arc's grey (#1401), so the sidebar is the toolbar's colour | Shared decision in CraCore (`PageTint`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `b708010e` | Merge pull request #1564 from rocktane/command-bar-no-recent-tabs | Merge; see its commits. |
+| `099f24f8` | MCP: an agent's bridge answers the handshake itself and opens Cra on the first tool call; a Cra it opens stays hidden (#1570) | Shared decision in CraCore (`MCPAgentLaunch`, `MCPOnDemand`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `2bc93a3a` | MCP: Let the CEF build start its bridge in an agent sandbox | Mac tests, scenarios or docs; no Windows change. |
+| `396b1da5` | Merge pull request #1567 from shirishpothi/fix/player-card-top-line | Merge; see its commits. |
+| `6392d490` | MCP: Check the CEF link flags SwiftPM gives each target | Mac tests, scenarios or docs; no Windows change. |
+| `5f63ddbe` | Merge origin/main into land-prs-1451 | Merge; see its commits. |
+| `559cb314` | Merge pull request #1573 from gwsbhqt | Merge; see its commits. |
+| `76db973d` | Merge pull request #1574 from gwsbhqt | Merge; see its commits. |
+| `441637ef` | Merge pull request #1575 from barad1tos | Merge; see its commits. |
+| `218698d4` | Tab switcher: after a launch ⌃Tab lists only tabs shown in this session, as Arc does (#1576) | Shared decision in CraCore (`RecentTabOrder`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `7a075a32` | Merge remote-tracking branch 'origin/main' into cmd-click-scrolls-to-tab | Merge; see its commits. |
+| `eccdea6c` | Page probes: Check the views CEF puts in the tab's card (#469) | Mac only; no shared decision for Windows. |
+| `0bd3a116` | Page probes: Check the click target and the visible input area | Mac only; no shared decision for Windows. |
+| `4c81383a` | Merge pull request #1578 from tonibiocic/cmd-click-scrolls-to-tab | Merge; see its commits. |
+| `7c5e917d` | Merge pull request #1577 from barad1tos/fix/cef-page-drawn | Merge; see its commits. |
+| `c93a2356` | Command bar: Arc's "Extension: <name>" rows run an extension's action, its popup as from its toolbar button (#1580) | Shared decision in CraCore (`ExtensionCommand`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `ab1cf05d` | Capture: the pointer at the edge leaves the hidden sidebar in while Capture is up (#1583) | Shared decision in CraCore (`FloatingSidebarGeometry`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `a1167d38` | Cra menu: Set as Default Browser asks only for the default browser as the menu opens (#1584) | Mac only; no shared decision for Windows. |
+| `b2d12f1b` | MCP: include MCPInputOutcome in the standalone transport test build | Mac tests, scenarios or docs; no Windows change. |
+| `f355353f` | Battery: a see-through window's shadow is drawn once under it, so WindowServer stops redrawing it (#1068, #1402) | Shared decision in CraCore (`WindowShadow`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `c8b3fd78` | Battery: a hidden sidebar in front waits for mouse events, the timer a 4 Hz backstop (#1068) | Mac only; no shared decision for Windows. |
+| `8a956237` | Speed notes: the hidden sidebar's wake-ups measured before and after (#1068) | Mac tests, scenarios or docs; no Windows change. |
+| `fd658ebb` | Tab cards: Keep the scenario's pointer still across a rebuild (#1262) | Mac only; no shared decision for Windows. |
+| `be636148` | Tab cards: Share panel behavior with favorite previews | Mac only; no shared decision for Windows. |
+| `7d13ff96` | Battery notes: measurements stay out of the docs and comments until Victor has seen them (#1068) | Shared decision in CraCore (`WindowShadow`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `2d465323` | Tab cards: Check that Split stays enabled after a rebuild (#1262) | Mac tests, scenarios or docs; no Windows change. |
+| `1c90f8ac` | Themes: the tab switcher's card and the developer bar take the colour of the half macOS shows | Shared decision in CraCore (`SpaceTheme`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `b7a118a1` | Sidebar URL field: the slide clips with a mask, so the field's corners stay smooth (#1492) | Mac only; no shared decision for Windows. |
+| `8553859f` | Exception diagnostics: a crash report macOS refuses for its daily cap skips the report checks, named | Mac tests, scenarios or docs; no Windows change. |
+| `883a40d1` | Scenarios: a copy that never moves the real pointer ignores where it rests, so it can't hover into a snapshot | Mac only; no shared decision for Windows. |
+| `f2146e98` | Usage stats: where links from other apps open is counted by its kind, never a space's id | Shared decision in CraCore (`Sharing`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `3757ddc8` | Merge pull request #1590 from gwsbhqt/mcp/input-outcome | Merge; see its commits. |
+| `8ec6299e` | Merge pull request #1592 from gwsbhqt/mcp/batch-results | Merge; see its commits. |
+| `def90516` | Prefer search after a trailing space in the command bar | Mac only; no shared decision for Windows. |
+| `63fbf85a` | Merge pull request #1587 from barad1tos/fix/tab-hover-card-scenario | Merge; see its commits. |
+| `31ea4907` | Merge origin/main into stats-link-destination | Merge; see its commits. |
+| `d471296a` | MCP bridge test: Resolve the CEF stub path the way SwiftPM does | Mac tests, scenarios or docs; no Windows change. |
+| `6c52797f` | Merge pull request #1593 from golfettina/command-bar-space-search | Merge; see its commits. |
+| `1ef1d662` | Command bar: a trailing space drops the site's completion only when no space leads, so "rndm " keeps the completing tab one row under Focus on RNDM (#911) | Mac only; no shared decision for Windows. |
+| `72c10bce` | Keep the Command Bar URL suffix selected while typing | Mac only; no shared decision for Windows. |
+| `6eff8e4b` | Start the completion scenario by typing into an empty field | Mac tests, scenarios or docs; no Windows change. |
+| `dc306181` | Merge remote-tracking branch 'origin/main' into stats-link-destination | Merge; see its commits. |
+| `9c874339` | Merge pull request #1596 from barad1tos/fix/mcp-bridge-stub-path | Merge; see its commits. |
+| `cc5971c8` | Engine (unbuilt): a page hidden 30 s lets its kept compositor go, so hidden tabs stop holding a window of buffers in the GPU process | Mac engine only. |
+| `534a87df` | Engine: hidden-tabs-give-gpu-back pins the GPU process at 20 hidden tabs, and a tab hidden past the drop still draws (#1068) | Mac only; no shared decision for Windows. |
+| `3ff77f65` | Engine -31: a tab hidden for 30 s lets its kept compositor go, so hidden tabs give their GPU memory back (#1068) | Mac tests, scenarios or docs; no Windows change. |
+| `3f65eb88` | Merge remote-tracking branch 'origin/main' into stats-link-destination | Merge; see its commits. |
+| `da8b9e49` | Merge pull request #1594 from golfettina/command-bar-continuous-completion | Merge; see its commits. |
+| `b3509ddd` | Merge remote-tracking branch 'origin/main' into stats-link-destination | Merge; see its commits. |
+| `16d7da99` | Tab cards: Share the wait for the row to reflect a debug command | Mac only; no shared decision for Windows. |
+| `e7cd7465` | Engine: Chrome's bubbles over a page draw their buttons enabled while Cra's window is in front; Google's "Continue as" had grey text (#1595) | Mac only; no shared decision for Windows. |
+| `90a49824` | Engine -32: Chrome's bubbles draw their buttons enabled while Cra's window is in front (#1595) | Mac tests, scenarios or docs; no Windows change. |
+| `60fe68c2` | Merge remote-tracking branch 'origin/main' into stats-link-destination | Merge; see its commits. |
+| `9402f2ff` | Toolbar: the sidebar toggle's regular weight is a rule of its own, kept beside the medium arrows (#1597) | Shared decision in CraCore (`ToolbarComposition`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
+| `031e6769` | Merge remote-tracking branch 'origin/main' into stats-link-destination | Merge; see its commits. |
+| `01206281` | Merge pull request #1598 from barad1tos/refactor/tab-hover-card-wait | Merge; see its commits. |
+| `c082897b` | Merge pull request #1599 from tonibiocic/stats-link-destination | Merge; see its commits. |
 
 ## Keeping this current
 

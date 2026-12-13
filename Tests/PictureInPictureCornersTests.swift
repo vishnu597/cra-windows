@@ -122,6 +122,7 @@ final class PictureInPictureChrome {
     static let shared = PictureInPictureChrome()
     var actions: PictureInPictureActions?
     var isPlaying = false
+    func backToTab() { actions?.backToTab() }
 }
 
 enum CraLog {
@@ -130,5 +131,7 @@ enum CraLog {
 
 final class ArcTooltipAnchorView: NSView {
     var text = ""
+    var allowsPresentation: () -> Bool = { true }
+    func withdrawTip() {}
     static func attach(to control: NSView, help: String) -> ArcTooltipAnchorView { ArcTooltipAnchorView() }
 }

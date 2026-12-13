@@ -6,9 +6,10 @@ extension OpaqueThemeInactive {
     /// What is added to each channel of `surface`'s colours: an opaque theme in an inactive window shifts; one whose
     /// colours let the material through (an imported Arc theme's vibrant stops, one colour or an editor gradient over
     /// Arc's material, `surface.overMaterial`) changes with that material's inactive grey instead (SidebarMaterialFill),
-    /// as the Mac's SpacePalette shifts only when it isn't vibrant.
-    public static func shift(_ surface: SidebarSurface, vibrant: Bool, windowActive: Bool) -> Double {
-        shift(opaque: !vibrant && !surface.overMaterial, dark: surface.dark, windowActive: windowActive)
+    /// as the Mac's SpacePalette shifts only when it isn't vibrant. `intensity`: the theme's, which sets how far a
+    /// light theme lifts.
+    public static func shift(_ surface: SidebarSurface, vibrant: Bool, windowActive: Bool, intensity: Double = 0.5) -> Double {
+        shift(opaque: !vibrant && !surface.overMaterial, dark: surface.dark, windowActive: windowActive, intensity: intensity)
     }
 
     /// `colors` with `shift` added to every channel, each kept in range.

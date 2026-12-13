@@ -159,7 +159,7 @@ public final class CraApp: SwiftApplication {
         Self.strayPage = { [weak windows, weak store] url, profile in
             guard let windows, let store else { return }
             let isOpen = store.allTabs().contains { $0.tab?.url == url }
-            if startUp.drops(at: Date(), isOpen: isOpen) {
+            if startUp.drops(profile: profile, at: Date(), alreadyOpen: isOpen) {
                 print("Cra: dropped start-up page from an extension: \(url)")
                 return
             }

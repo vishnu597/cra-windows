@@ -16,7 +16,7 @@ final class MediaScanner {
         switch folder {
         case .documents: return fm.urls(for: .documentDirectory, in: .userDomainMask).first
         case .desktop: return fm.urls(for: .desktopDirectory, in: .userDomainMask).first
-        case .downloads: return fm.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        case .downloads: return DownloadsFolder.current
         case .screenshots:
             // macOS's screenshot folder (Screenshot ▸ Options ▸ Save to), the Desktop by default.
             let set = UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location")
@@ -211,8 +211,8 @@ final class MediaTile: NSView, NSDraggingSource {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
+        // From the pointer, also when it is already inside (#1546).
+        trackPointer(options: [.activeInActiveApp, .inVisibleRect])
     }
 
     override func mouseEntered(with event: NSEvent) { hovering = true }
@@ -307,5 +307,14 @@ enum MediaMenu {
             }
         }
         return m
+    }
+}
+
+extension MediaTile: PointerHovering {
+    var pointerHovered: Bool { hovering }
+    var pointerHoverNeedsActiveApp: Bool { true }
+    func pointerHoverChecked(_ inside: Bool) {
+        guard hovering != inside else { return }
+        hovering = inside
     }
 }

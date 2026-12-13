@@ -314,13 +314,13 @@ extension SpaceTheme {
     /// spaces) the dark one sits at OKLab lightness ≈ 0.60 in the theme's hue, close to the
     /// most saturated colour sRGB has there, at 48% opacity; the light one is opaque at ≈ 0.885.
     func switcherHighlight(dark: Bool) -> Color {
-        let c = switcherHighlightRGBA(dark: dark)
+        let c = switcherHighlightRGBA(dark: dark, systemDark: SystemAppearance.shared.isDark)
         return Color(.sRGB, red: c.r, green: c.g, blue: c.b, opacity: c.a)
     }
 
     /// Arc's developer-mode toolbar (CraCore's SpaceTheme.developerBar, which has the measurements).
-    var developerBarColor: NSColor { NSColor(developerBar) }
+    var developerBarColor: NSColor { NSColor(developerBar(systemDark: SystemAppearance.shared.isDark)) }
 
     /// Arc's foregroundSecondary: the developer bar's dividers at 45%, its selected text at 60%.
-    var developerSecondaryColor: NSColor { NSColor(developerSecondary) }
+    var developerSecondaryColor: NSColor { NSColor(developerSecondary(systemDark: SystemAppearance.shared.isDark)) }
 }

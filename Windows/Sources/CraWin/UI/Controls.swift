@@ -128,7 +128,7 @@ struct SidebarPalette {
                                             reduceTransparency: WinAppearance.reduceTransparency)
         // An opaque theme covers the material, so Arc shifts its colours instead while the window isn't in front:
         // up 12.5/255 a channel on a light theme, down 26.7 on a dark one (OpaqueThemeInactive, #1401).
-        let shift = OpaqueThemeInactive.shift(colors, vibrant: theme.vibrant, windowActive: active)
+        let shift = OpaqueThemeInactive.shift(colors, vibrant: theme.vibrant, windowActive: active, intensity: theme.intensity)
         let stops = OpaqueThemeInactive.apply(WindowGradientSlice.colors(colors, over: grey), shift: shift)
         self.colors = stops
         isDark = colors.dark

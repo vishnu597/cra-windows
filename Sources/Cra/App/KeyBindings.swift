@@ -49,9 +49,19 @@ extension KeyBindingRegistry {
     /// to the page and to the other commands.
     func action(for event: NSEvent) -> KeyAction? {
         guard let press = Shortcut.press(event) else { return nil }
-        return KeyChord.first(in: actions, chords: { self.offers($0.id) ? $0.shortcuts : [] }, press: press,
-                              typable: KeyboardLayoutCharacters.types)
+        // Exit's keys are read where it acts (a Peek, the window's full screen), never as a command's (#1512).
+        return KeyChord.first(in: actions, chords: { self.offers($0.id) && ExitShortcut.isLookedUpByKey($0.id) ? $0.shortcuts : [] },
+                              press: press, typable: KeyboardLayoutCharacters.types)
     }
+
+    /// Arc's Exit (#1512): whether `event` is its keys (⎋ unless the user gave it others; none, nothing exits by key).
+    func isExit(_ event: NSEvent) -> Bool {
+        guard let press = Shortcut.press(event) else { return false }
+        return ExitShortcut.matches(press, chords: action(ExitShortcut.id)?.shortcuts ?? [], typable: KeyboardLayoutCharacters.types)
+    }
+
+    /// The keys the full-screen toasts show for Exit, nil when it has none.
+    var exitKeys: String? { ExitShortcut.keys(action(ExitShortcut.id)?.shortcuts ?? []) }
 }
 
 extension NSMenuItem {

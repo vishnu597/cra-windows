@@ -13,7 +13,9 @@ struct OpaqueThemeInactiveSurfaceTests {
         let light = SpaceTheme(colors: ["#DCDBF1", "#E5E0ED"], intensity: 1, noise: 0, appearance: "light")
         let s = Self.surface(light)
         #expect(OpaqueThemeInactive.shift(s, vibrant: light.vibrant, windowActive: true) == 0)
-        #expect(OpaqueThemeInactive.shift(s, vibrant: light.vibrant, windowActive: false) == OpaqueThemeInactive.lightShift)
+        #expect(OpaqueThemeInactive.shift(s, vibrant: light.vibrant, windowActive: false, intensity: light.intensity)
+                == OpaqueThemeInactive.lightShift(intensity: 1))
+        #expect(OpaqueThemeInactive.shift(s, vibrant: light.vibrant, windowActive: false) == OpaqueThemeInactive.lightShift(intensity: 0.5))
         let dark = SpaceTheme(colors: ["#252537", "#2B2537"], intensity: 1, noise: 0, appearance: "dark")
         #expect(OpaqueThemeInactive.shift(Self.surface(dark), vibrant: false, windowActive: false) == OpaqueThemeInactive.darkShift)
     }
@@ -30,7 +32,7 @@ struct OpaqueThemeInactiveSurfaceTests {
     @Test(.bug("https://github.com/VictorKildahl/cra/issues/1401"))
     func theColoursMoveAlikeAndStayInRange() {
         // Arc's Blank Window top colour, 220 219 241 → 232 232 254 on macOS Light.
-        let shifted = OpaqueThemeInactive.apply([RGB(220 / 255, 219 / 255, 241 / 255), RGB(1, 1, 1)], shift: OpaqueThemeInactive.lightShift)
+        let shifted = OpaqueThemeInactive.apply([RGB(220 / 255, 219 / 255, 241 / 255), RGB(1, 1, 1)], shift: OpaqueThemeInactive.lightShift(intensity: 0.5))
         let bytes = shifted.map { [$0.r, $0.g, $0.b].map { Int(($0 * 255).rounded()) } }
         #expect(bytes[0].enumerated().allSatisfy { abs($0.element - [232, 232, 254][$0.offset]) <= 1 })
         #expect(bytes[1] == [255, 255, 255])

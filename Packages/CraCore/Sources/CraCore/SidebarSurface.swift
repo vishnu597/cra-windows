@@ -32,7 +32,9 @@ public struct SidebarSurface: Equatable, Sendable {
     /// The colours of a resolved theme (its appearance is light or dark, or judged by colour).
     /// `glass`: Settings ▸ Tabs ▸ "Translucent sidebar" (Ideas #366), every theme thin over SidebarGlass.
     /// `dark`: the glass's side when it decides the text (`SidebarGlass.isDark`, #1144), else the colours' own.
-    public init(resolved theme: SpaceTheme, lightMaterial: Bool, glass: Bool = false, dark glassDark: Bool? = nil) {
+    /// `arcGround`: Arc's grey under an opaque light theme (OpaqueThemeLight, #1401); a page's colour goes without it.
+    public init(resolved theme: SpaceTheme, lightMaterial: Bool, glass: Bool = false, dark glassDark: Bool? = nil,
+                arcGround: Bool = true) {
         let dark = glassDark ?? theme.isDark
         let base = theme.colors.isEmpty ? ["#DDDDDD"] : theme.colors
         let source = theme.accent ?? base[0]
@@ -41,13 +43,22 @@ public struct SidebarSurface: Equatable, Sendable {
         // blur. Opaque: intensity 1 = the raw colours; lower pulls toward white (light) or black (dark).
         let overMaterial = theme.drawnOverMaterial || glass
         let intensity = theme.intensity
-        let pull = theme.vibrant || theme.solid || glass ? 0 : (1 - intensity) * (dark ? 0.35 : 0.6)
+        let opaque = !(theme.vibrant || theme.solid || glass)
+        let overGrey = opaque && !dark && arcGround
+        let pull = opaque ? (1 - intensity) * (dark ? 0.35 : 0.6) : 0
         let toward = dark ? RGB.black : RGB.white
         func mixed(_ hex: String, _ amount: Double) -> RGB {
             Self.rgb(hex).mixed(with: toward, max(0, min(1, amount)))
         }
-        var stops = base.map { mixed($0, pull) }
-        if stops.count == 1 { stops.append(mixed(base[0], pull + 0.15)) }
+        // Light and opaque: Arc's grey under the gradient (OpaqueThemeLight, #1401), not a pull toward white.
+        func tone(_ hex: String) -> RGB {
+            guard overGrey else { return mixed(hex, pull) }
+            let c = Self.rgb(hex)
+            return RGB(OpaqueThemeLight.channel(c.r, intensity: intensity), OpaqueThemeLight.channel(c.g, intensity: intensity),
+                       OpaqueThemeLight.channel(c.b, intensity: intensity))
+        }
+        var stops = base.map(tone)
+        if stops.count == 1 { stops.append(overGrey ? stops[0].mixed(with: .white, 0.15) : mixed(base[0], pull + 0.15)) }
         let top: Double, bottom: Double
         if glass {
             top = SidebarGlass.alpha(intensity: intensity)

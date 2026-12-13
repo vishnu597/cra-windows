@@ -212,7 +212,7 @@ extension AppDelegate {
         // themeEditorShown=<label>: whether the theme editor (Edit Theme Color…) is open on the front window, and
         // for which space: "yes <title>" or "no".
         if let label = dict["themeEditorShown"] {
-            let panel = main.window?.childWindows?.lazy.compactMap { $0 as? StyleEditorPanel }.first
+            let panel = main.window?.childWindows?.lazy.compactMap { $0 as? StyleEditorPanel }.first(where: { !$0.isClosing })
             CraLog.note("theme editor shown \(label): \(panel.map { "yes \(store.space($0.spaceID ?? UUID())?.title ?? "?")" } ?? "no")")
             return true
         }
@@ -239,6 +239,12 @@ extension AppDelegate {
         }
         if let label = dict["commandBarKeys"] {
             CraLog.note("command bar keys \(label): open=\(main.commandBar.isOpen ? 1 : 0) panelKey=\(main.commandPanel.isKeyWindow ? 1 : 0) craActive=\(NSApp.isActive ? 1 : 0)")
+            return true
+        }
+        // Insert through the live AppKit editor and read it before a queued view update can hide a gap.
+        if let input = dict["commandBarEdit"], let editor = main.commandPanel.firstResponder as? NSTextView {
+            editor.insertText(input, replacementRange: editor.selectedRange())
+            CraLog.note("command bar edit: query=\(main.commandBar.query.debugDescription) field=\(editor.string.debugDescription) suffix=\(editor.selectedRange().length)")
             return true
         }
         if let label = dict["commandBarField"] {
@@ -375,6 +381,12 @@ extension AppDelegate {
             }
             return true
         }
+        // systemLooks=<label> (#1584): how often the default browser, the Dock and the login item were looked up.
+        if let label = dict["systemLooks"] {
+            let looks = SystemIntegration.shared.looks
+            CraLog.note("system looks \(label): browser=\(looks.browser) dock=\(looks.dock) loginItem=\(looks.loginItem)")
+            return true
+        }
         if let title = dict["menuRows"] {
             let menu = NSApp.mainMenu?.items.first { $0.title == title }?.submenu
             if let menu { menu.delegate?.menuNeedsUpdate?(menu) }
@@ -442,6 +454,9 @@ extension AppDelegate {
         // its Settings looked for; hostBrowserViewHidden=1|0 takes it away (and back), as on the Mac where Clear
         // browsing data's Cancel crashed Cra 0.1.50 (crash-clear-browsing-data-cancel).
         if let label = dict["hostBrowserView"] { CraLog.note("host browser view \(label): \(CraCEFRuntime.pageHostBrowserViewReadout)"); return true }
+        // hostPaintsActive=<label>: whether each hidden Browser paints as active, so Chrome's bubbles on it (Google's
+        // "Continue as") draw their buttons enabled while Cra's window is key (#1595).
+        if let label = dict["hostPaintsActive"] { CraLog.note("host paints active \(label): \(CraCEFRuntime.pageHostPaintsActiveReadout)"); return true }
         if let hidden = dict["hostBrowserViewHidden"] { CraCEFRuntime.setPageHostBrowserViewsHidden(hidden == "1"); return true }
         // rendererReuse=1: a renderer process started inside the notice that the one before it ended
         // (crash-extensions-renderer-reused-on-exit); its steps go to Chrome's log.
@@ -482,9 +497,26 @@ extension AppDelegate {
         // pipPinch=<m>,<m>… pinches it, one trackpad magnification per value (#534).
         if let label = dict["pip"] { NSLog("Cra pip %@: %@", label, PictureInPictureChrome.shared.readout()); return true }
         // animations=<label>: every layer in Cra's windows with an animation attached (#1068).
-        // windowShadow=<label>: "window shadow <label>: shadow=… opaque=…" for the front window (#1068).
+        // windowShadow=<label>: "window shadow <label>: shadow=… opaque=…" for the front window (#1068). shadow= is whether
+        // the window casts one, the system's or the drawn one; drawnShadow=<label> tells them apart.
+        // gpuMemory=<label>: "gpu memory <label>: <MB> MB", the GPU process's footprint, where a hidden tab's kept
+        // compositor held a window of buffers for good (cra-page-compositor.patch, #1068).
+        if let label = dict["gpuMemory"] {
+            var sampler = PerfProcessSampler()
+            let gpu = sampler.read().filter { $0.kind == .gpu }.compactMap(\.footprintBytes).reduce(0, +)
+            CraLog.note("gpu memory \(label): \(gpu / 1_048_576) MB")
+            return true
+        }
         if let label = dict["windowShadow"], let w = main.window {
-            CraLog.note("window shadow \(label): shadow=\(w.hasShadow) opaque=\(w.isOpaque)")
+            let casts = w.hasShadow || main.drawnShadow?.isShown == true
+            CraLog.note("window shadow \(label): shadow=\(casts) opaque=\(w.isOpaque)")
+            return true
+        }
+        // drawnShadow=<label>: "drawn shadow <label>: system=… drawn=active|inactive|none visible=… below=… frame=… window=…
+        // shadowWindow=…", the front window's shadow drawn once under it (DrawnWindowShadow, #1068).
+        if let label = dict["drawnShadow"], let w = main.window {
+            CraLog.note("drawn shadow \(label): system=\(w.hasShadow) " + (main.drawnShadow?.readout ?? "drawn=none")
+                        + " window=\(w.windowNumber) shadowWindow=\(main.drawnShadow?.windowNumber ?? 0)")
             return true
         }
         // backdropCutout=<label>: "backdrop cutout <label>: …" with the holes left out of the window's blur under the page
@@ -499,9 +531,11 @@ extension AppDelegate {
         }
         // powerSaving=0|1: Settings ▸ Advanced ▸ Power saving mode, as its switch sets it (#1068).
         if let v = dict["powerSaving"] { store.settings.powerSavingMode = v == "1"; return true }
-        // powerSavingChoice=off|onBattery|always: the picker's choice; onBattery=0|1|mac stands in for the plug.
+        // powerSavingChoice=off|lowBattery|onBattery|always: the picker's choice; onBattery=0|1|mac stands in for the
+        // plug, batteryLevel=<percent>|mac for the charge (#1483).
         if let v = dict["powerSavingChoice"], let choice = PowerSaving(rawValue: v) { store.settings.powerSaving = choice; return true }
         if let v = dict["onBattery"] { PowerSource.shared.force(v == "mac" ? nil : v == "1"); return true }
+        if let v = dict["batteryLevel"] { PowerSource.shared.force(level: Int(v)); return true }
         if let label = dict["animations"] { CraLog.note("animations \(label): \(RunningAnimations.readout())"); return true }
         // docPip=<label>: the Document Picture in Picture windows (Meet's) and whether each is on screen;
         // docPipDrop=left|right|bottom lets the first go half past that edge, as a drag of its top bar does (#702).
@@ -523,6 +557,9 @@ extension AppDelegate {
         if let what = dict["pipPoke"] { PictureInPictureChrome.shared.debugPoke(what); return true }
         if let edge = dict["pipDrop"] { PictureInPictureChrome.shared.debugDrop(edge); return true }
         if let share = dict["pipSize"].flatMap(Double.init) { PictureInPictureChrome.shared.debugSize(CGFloat(share)); return true }
+        if let corner = dict["pipPinchCorner"].flatMap(PictureInPictureThrow.Corner.init(rawValue:)) {
+            PictureInPictureChrome.shared.debugPinchCorner(corner); return true
+        }
         if let steps = dict["pipPinch"] { PictureInPictureChrome.shared.debugPinch(steps.split(separator: ",").compactMap { Double($0) }.map { CGFloat($0) }); return true }
         // peekShown=<label>: the page behind a Peek in each window, faded and drawn back or whole (PR #221).
         if let label = dict["peekShown"] {
@@ -738,6 +775,19 @@ extension AppDelegate {
             let grid = main.selectedTab.flatMap { store.splitContaining($0.id) }?.split?.grid
             func list(_ v: [Double]?) -> String { v.map { $0.isEmpty ? "-" : $0.map { String(format: "%.2f", $0) }.joined(separator: ",") } ?? "-" }
             CraLog.note("pane frames \(label): \(shell.showsGrid ? "grid" : shell.showsStacks ? "stacks" : shell.splitOrientation.rawValue) \(frames.joined(separator: " | ")) columns=\(list(grid?.columns)) rows=\(list(grid?.rows))")
+            return true
+        }
+        // splitLook=<label>[&pillHover=1]: the gap between the first two panes, each divider's pill (its size and white,
+        // as hovered with pillHover=1) and which cards glow, in pane order: "split look <label>: gap=10 pill=2x24 white=0.18
+        // glow=0,1" (#1521, #1522).
+        if let label = dict["splitLook"] {
+            let shell = main.shell!
+            let cards = shell.paneCards
+            let gap = cards.count > 1 ? (shell.splitOrientation == .horizontal ? cards[1].frame.minX - cards[0].frame.maxX
+                                                                                : cards[0].frame.minY - cards[1].frame.maxY) : 0
+            for h in shell.dividerHandles { h.showHover(dict["pillHover"] == "1") }
+            let pills = shell.dividerHandles.map(\.pillReadout).joined(separator: " | ")
+            CraLog.note(String(format: "split look \(label): gap=%.0f ", gap) + "\(pills.isEmpty ? "pill=none" : pills) glow=\(cards.map { $0.glows ? "1" : "0" }.joined(separator: ","))")
             return true
         }
         // paneCards=<label>: each pane card in pane order, its size and whether it shows: "pane cards <label>:

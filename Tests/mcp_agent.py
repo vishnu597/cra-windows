@@ -86,6 +86,29 @@ class Fixture(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b"\x89PNG\r\n\x1a\n\x00\x01\x02\xff")
             return
+        if path == "/changes-reload":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(
+                b'<!doctype html><meta charset="utf-8"><title>Changes reload</title>'
+                b'<button id="noop">Stay</button>'
+                b'<button id="reload" onclick="location.reload()">Reload</button>'
+            )
+            return
+        if path == "/changes-truncated":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            buttons = "".join(f"<button>B{i}</button>" for i in range(1, 651))
+            self.wfile.write(
+                (f'<!doctype html><meta charset="utf-8"><title>Changes truncated</title>'
+                 f'<div id="list"><button id="prepend">Prepend</button>{buttons}</div>'
+                 f'<script>document.getElementById("prepend").addEventListener("click",()=>{{'
+                 f'const b=document.createElement("button");b.textContent="Inserted";'
+                 f'document.getElementById("list").prepend(b);}});</script>').encode("utf-8")
+            )
+            return
         if path == "/mock.html":
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -243,6 +266,14 @@ class Fixture(http.server.BaseHTTPRequestHandler):
                 b'x.putImageData(img,0,0);window.noiseReady=true;'
                 b'</script>'
             )
+            return
+        if path in ("/snapshot-bytes", "/snapshot-elements"):
+            count, label = (300, "Long button label " * 27) if path == "/snapshot-bytes" else (601, "B")
+            buttons = "".join(f"<button>{i} {label}</button>" for i in range(count))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(f"<!doctype html>{buttons}".encode())
             return
         name = path.lstrip("/") or "agent.html"
         page = fixtures / name
@@ -532,6 +563,19 @@ try:
     check("snapshot reaches open shadow roots", any(e["name"] == "Shadow button" for e in elements))
     check("snapshot includes same-site iframe content", snapshot["frames"] >= 1 and any(e["name"] == "Frame button" and e.get("frame") == 1 for e in elements))
     check("snapshot marks the cross-site iframe", any(e.get("crossSite") for e in elements))
+    check("untruncated snapshot omits truncatedBy and hint", snapshot["truncated"] is False and "truncatedBy" not in snapshot and "hint" not in snapshot, snapshot)
+    for limit in ("bytes", "elements"):
+        large = value(client.tool("tab_open", url=url + "/snapshot-" + limit, windowless=True))["tabId"]
+        value(client.tool("page_wait", tabId=large, selector="button"))
+        snap = value(client.tool("page_snapshot", tabId=large, interactive=True))
+        count = len(snap["elements"])
+        check(f"snapshot reports the {limit} cutoff", snap["truncated"] and snap.get("truncatedBy") == limit, snap.get("hint"))
+        if limit == "bytes":
+            check("long names hit the byte limit before the element cap",
+                  0 < count < 300 and f"120,000-byte limit after {count} elements" in snap["hint"], snap["hint"])
+        else:
+            check("short names still reach the element cap", count == 600 and "600 elements" in snap["hint"], snap["hint"])
+        value(client.tool("tab_close", tabId=large))
 
     value(client.tool("page_click", tabId=tab, ref=ref("Shadow button")))
     check("shadow DOM click by ref", "shadow click trusted=true" in events(tab))
@@ -615,7 +659,10 @@ try:
     check("a hidden element is refused in plain words", "isn't shown on the page" in failure(client.tool("page_fill", tabId=tab, selector="#panel input", text="x")))
 
     # Dialogs: the page waits for them; the agent sees them and answers.
-    opened = value(client.tool("page_click", tabId=tab, selector="#alert"))
+    alert = client.tool("page_click", tabId=tab, selector="#alert")
+    opened = value(alert)
+    check("dialog outcome excludes the dialog text", alert["result"]["structuredContent"]["input"] ==
+          {"status": "dialog_opened", "dispatchAttempted": True})
     check("an alert is reported by the click that opened it", opened["status"] == "dialog_opened" and opened["dialog"]["message"] == "Hi from alert")
     blocked = client.tool("page_read", tabId=tab)
     check("other tools say a dialog waits, without hanging", "page_dialog" in failure(blocked) and blocked["seconds"] < 1)
@@ -832,7 +879,10 @@ try:
     check("input is instant unless humanized", fast["seconds"] < 1.5 and paced["seconds"] > fast["seconds"] + 1, [fast["seconds"], paced["seconds"]])
 
     # Each action says what it changed: the panel's new fields with refs, and the form post.
-    opened = value(client.tool("page_click", tabId=tab, selector="#open-panel"))
+    panel = client.tool("page_click", tabId=tab, selector="#open-panel")
+    opened = value(panel)
+    check("the outcome survives adding changes", panel["result"]["structuredContent"]["input"] ==
+          {"status": "completed", "dispatchAttempted": True})
     added = opened["changes"].get("added", [])
     check("a click reports the elements it revealed, with refs", any(line.startswith('textbox "Panel title"') and " e-" in line for line in added), opened["changes"])
     posted = value(client.tool("page_click", tabId=tab, selector="#post"))
@@ -840,6 +890,31 @@ try:
     check("a click reports its form post, token hidden", any(n["method"] == "POST" and "token=…" in n["url"] and "hunter2" not in n["url"] and n.get("status") == "200" for n in network), posted["changes"])
     quiet = value(client.tool("page_click", tabId=tab, selector="#dbl", changes=False))
     check("changes=false skips the report", "changes" not in quiet)
+    reload_tab = value(client.tool("tab_open", url=url + "/changes-reload", windowless=True))["tabId"]
+    value(client.tool("page_wait", tabId=reload_tab, selector="#noop"))
+    value(client.tool("page_click", tabId=reload_tab, selector="#noop"))
+    unchanged = value(client.tool("page_click", tabId=reload_tab, selector="#noop"))
+    check("a genuine no-op click keeps the unchanged message",
+          unchanged.get("changes") == "Nothing on the page changed that an agent can act on.", unchanged)
+    reloaded = value(client.tool("page_click", tabId=reload_tab, selector="#reload"))
+    reload_changes = reloaded.get("changes", {})
+    check("same-URL reload reports a new document without diffUnavailable",
+          isinstance(reload_changes, dict) and reload_changes.get("document") == "new"
+          and "url" not in reload_changes and "diffUnavailable" not in reload_changes
+          and "truncated" not in reload_changes
+          and any('button "Reload"' in line for line in reload_changes.get("added", [])),
+          reloaded)
+    value(client.tool("tab_close", tabId=reload_tab))
+    trunc_tab = value(client.tool("tab_open", url=url + "/changes-truncated", windowless=True))["tabId"]
+    value(client.tool("page_wait", tabId=trunc_tab, selector="#prepend"))
+    trunc_click = value(client.tool("page_click", tabId=trunc_tab, selector="#prepend"))
+    trunc_changes = trunc_click.get("changes")
+    check("truncated interactive snapshots mark diffUnavailable without false adds or removals",
+          isinstance(trunc_changes, dict) and trunc_changes.get("diffUnavailable") is True
+          and trunc_changes.get("truncated") is True
+          and "added" not in trunc_changes and "removed" not in trunc_changes,
+          trunc_click)
+    value(client.tool("tab_close", tabId=trunc_tab))
 
     # A field the page replaces when it's clicked (Wikipedia's search box) is followed.
     swapped = value(client.tool("page_type", tabId=tab, selector="#swap", text="cra"))
@@ -847,14 +922,20 @@ try:
     elements = value(client.tool("page_snapshot", tabId=tab))["elements"]
     old_ref = next(e["ref"] for e in elements if e["name"] == "Redraw me")
     value(client.tool("page_click", tabId=tab, selector="#redraw"))
-    stale = failure(client.tool("page_click", tabId=tab, ref=old_ref))
+    redraw = client.tool("page_click", tabId=tab, ref=old_ref)
+    stale = failure(redraw)
+    check("a redrawn ref is refused before input", redraw["result"]["structuredContent"]["input"]["status"] == "not_dispatched"
+          and redraw["result"]["structuredContent"]["input"]["dispatchAttempted"] is False)
     check("a stale ref names its redrawn element", "redrew it" in stale and "e-" in stale.split("redrew it")[1], stale)
     stale_styles = failure(client.tool("page_styles", tabId=tab, ref=old_ref))
     check("page_styles refuses a detached stale ref and names its redrawn element",
           "Stale" in stale_styles and "redrew it" in stale_styles, stale_styles)
 
     # Date, time, colour and range take their value directly.
-    value(client.tool("page_fill", tabId=tab, selector="#date", text="2026-11-09"))
+    date = client.tool("page_fill", tabId=tab, selector="#date", text="2026-11-09")
+    value(date)
+    check("the outcome omits the field value", date["result"]["structuredContent"]["input"] ==
+          {"status": "completed", "dispatchAttempted": True})
     value(client.tool("page_fill", tabId=tab, selector="#time", text="2:30 PM"))
     value(client.tool("page_fill", tabId=tab, selector="#color", text="#3B82F6"))
     value(client.tool("page_fill", tabId=tab, selector="#range", text="40"))
@@ -874,6 +955,10 @@ try:
         {"tool": "page_click", "arguments": {"selector": "#missing"}},
         {"tool": "page_read", "arguments": {}}])
     texts = [c["text"] for c in batch["result"]["content"] if c["type"] == "text"]
+    rows = batch["result"]["structuredContent"]["steps"]
+    check("page_batch indexes the failure and the skipped step",
+          [(r["step"], r["tool"], r["status"], r["contentStart"], r["contentCount"]) for r in rows] ==
+          [(1, "page_fill", "succeeded", 0, 1), (2, "page_click", "failed", 1, 1), (3, "page_read", "not_run", 2, 1)], rows)
     check("page_batch runs steps in order and stops at a failure", batch["result"]["isError"] and texts[0].startswith("1. page_fill: ")
           and texts[1].startswith("2. page_click failed") and texts[2] == "3. page_read: not run" and js(tab, "document.getElementById('kb').value") == "batched", texts)
 
@@ -882,8 +967,17 @@ try:
         {"tool": "page_read", "arguments": {"tabId": tab}},
         {"tool": "page_fill", "arguments": {"tabId": "00000000-0000-0000-0000-000000000000", "selector": "#kb", "text": "wrong page"}}])
     texts = [c["text"] for c in elsewhere["result"]["content"] if c["type"] == "text"]
+    check("a cross-tab refusal belongs to the step that named it",
+          [r["status"] for r in elsewhere["result"]["structuredContent"]["steps"]] == ["succeeded", "failed"])
     check("page_batch refuses a step that names another tab", elsewhere["result"]["isError"] and texts[0].startswith("1. page_read: ")
           and texts[1].startswith("2. page_fill failed: This step names another tab") and js(tab, "document.getElementById('kb').value") == "batched", texts)
+
+    mixed = client.tool("page_batch", tabId=tab, steps=[{"tool": "page_screenshot"}, {"tool": "page_read"}])["result"]
+    rows = mixed["structuredContent"]["steps"]
+    check("a screenshot and its description belong to one step", not mixed["isError"] and
+          [(r["status"], r["contentStart"], r["contentCount"]) for r in rows] == [("succeeded", 0, 2), ("succeeded", 2, 1)] and
+          [item["type"] for item in mixed["content"]] == ["image", "text", "text"] and
+          mixed["content"][0]["data"] not in json.dumps(rows), rows)
 
     # The network log: writes only, token hidden, monotonic id, detail headers/redirects/timing/bodies, and redaction.
     started = value(client.tool("page_network", tabId=tab))
