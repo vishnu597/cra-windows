@@ -133,7 +133,13 @@ const char kThemeProbe[] =
     "probe();setTimeout(probe,1500);})();";
 
 /// Settings for every page Cra makes. Cra draws its own status bubble.
-void CraPageSettings(CefBrowserSettings &settings) { settings.chrome_status_bubble = STATE_DISABLED; }
+void CraPageSettings(CefBrowserSettings &settings) {
+    settings.chrome_status_bubble = STATE_DISABLED;
+    // A page with no background of its own is white, as in Chrome and on the Mac. Chrome-style browsers otherwise
+    // take the dark theme's web-contents grey (#1F1F1F) under black text while Windows is dark (PC tests, 12 Nov
+    // and 13 Dec 2026: info.cern.ch, a bare file:// page). CefSettings.background_color alone didn't reach them.
+    settings.background_color = CefColorSetARGB(255, 255, 255, 255);
+}
 
 /// Cra shows downloads itself, the way Arc does. Chrome's download bubble ("10Mb.dat · Done")
 /// still pops up at the page's top left when a download finishes: Chrome's "Show downloads
