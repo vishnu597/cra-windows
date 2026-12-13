@@ -230,6 +230,14 @@ extern "C" long long cra_plugin_host_read_line(CraPluginHost *host, char **line,
 
 extern "C" void cra_plugin_host_free_line(char *line) { free(line); }
 
+extern "C" unsigned long cra_plugin_host_exit_code(CraPluginHost *host) {
+    if (!host || !host->process) return 0;
+    WaitForSingleObject(host->process, 2000);
+    DWORD code = STILL_ACTIVE;
+    GetExitCodeProcess(host->process, &code);
+    return code;
+}
+
 extern "C" void cra_plugin_host_kill(CraPluginHost *host) {
     if (host && host->job) TerminateJobObject(host->job, 1);
 }
