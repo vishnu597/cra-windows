@@ -27,6 +27,9 @@ final class CommandBarView {
     /// is no split to make; Return happens instead.
     var onOpenInSplit: (Suggestion?, String) -> Bool = { _, _ in false }
     var onClose: () -> Void = {}
+    /// A Ctrl or Alt chord the field doesn't use: the window's shortcuts (#1428), which the bar's own window would
+    /// otherwise keep from it. True when a shortcut ran.
+    var onKey: (KeyPress) -> Bool = { _ in false }
     /// The search-suggestions notice's Search Settings… and its "here" (the bar closes first).
     var onNoticeSettings: () -> Void = {}
     var onNoticeLearnMore: () -> Void = {}
@@ -309,8 +312,13 @@ final class CommandBarView {
         let vk = Int32(truncatingIfNeeded: args.key.rawValue)
         let control = GetKeyState(0x11) < 0
         let alt = GetKeyState(0x12) < 0
-        let key = KeyPress(keyCode: vk, control: control, shift: GetKeyState(0x10) < 0, alt: alt)
+        let shift = GetKeyState(0x10) < 0
+        let key = KeyPress(keyCode: vk, control: control, shift: shift, alt: alt)
         if case .move = routeSelectionKey(key, visible: true) {
+            args.handled = true
+            return
+        }
+        if CommandBarFieldKeys.passesToWindow(windowsVirtualKey: vk, control: control, shift: shift, alt: alt), onKey(key) {
             args.handled = true
             return
         }
