@@ -1189,6 +1189,8 @@ final class BrowserWindow {
             self?.commandBarHeight = height
             self?.placeCommandBar()
         }
+        // Ctrl+Tab, Ctrl+1, Ctrl+Y and the rest work with the bar open, and close it when they move the tab (#1428).
+        commandBar.onKey = { [weak self] key in self?.handleShortcut(key, editingText: true) ?? false }
         commandBar.onClose = { [weak self] in
             guard let self else { return }
             self.commandWindow?.hide()
