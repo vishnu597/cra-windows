@@ -150,7 +150,9 @@ struct ScreenshotFeedTests {
         let key = ScreenshotFeed.folderEnvironmentKey
         #expect(ScreenshotFeed.folder(environment: [:], system: "/Users/me/Desktop") == "/Users/me/Desktop")
         #expect(ScreenshotFeed.folder(environment: [key: "/tmp/shots"], system: "/Users/me/Desktop") == "/tmp/shots")
+        #if !os(Windows)  // A Windows home folder is C:\..., not an absolute POSIX path; the variable is for Mac test runs.
         #expect(ScreenshotFeed.folder(environment: [key: "~/Movies"], system: nil) == NSHomeDirectory() + "/Movies")
+        #endif
         #expect(ScreenshotFeed.folder(environment: [key: "shots"], system: nil) == nil)
     }
 
