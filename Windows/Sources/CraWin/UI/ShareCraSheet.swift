@@ -163,8 +163,15 @@ final class ShareCraSheet {
         band.fill = Self.brush(ShareCraTicket.green, alpha: 191)
         rim.stroke = Self.brush(ShareCraTicket.green)
         rim.strokeThickness = 1.5
-        grid.children.append(shape)
-        grid.children.append(band)
+        // The outline lives on canvases, which take no room: Paths sized by their geometry fed the grid's height back
+        // into the sizeChanged that draws them, and WinUI stopped Cra with a layout cycle (PC test, 13 Dec 2026).
+        let ground = Canvas(), outline = Canvas()
+        ground.isHitTestVisible = false
+        outline.isHitTestVisible = false
+        ground.children.append(shape)
+        ground.children.append(band)
+        outline.children.append(rim)
+        grid.children.append(ground)
 
         let content = StackPanel()
         content.orientation = .vertical
@@ -191,7 +198,7 @@ final class ShareCraSheet {
         content.children.append(copy)
         copyButton = copy
         grid.children.append(content)
-        grid.children.append(rim)
+        grid.children.append(outline)
 
         // The outline follows the ticket's height, which its wrapped lines decide.
         grid.sizeChanged.addHandler { [weak self] _, _ in
