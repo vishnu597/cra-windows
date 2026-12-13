@@ -257,7 +257,7 @@ final class LittleStripView {
     private func brush(_ c: (UInt8, UInt8, UInt8)) -> SolidColorBrush { UI.brush(c.0, c.1, c.2) }
 
     private func brush(_ c: RGB) -> SolidColorBrush {
-        UI.brush(UInt8((c.r * 255).rounded()), UInt8((c.g * 255).rounded()), UInt8((c.b * 255).rounded()))
+        UI.brush(UI.byte(c.r), UI.byte(c.g), UI.byte(c.b))
     }
 
     private func round(_ b: Button, _ r: Double) {

@@ -120,7 +120,7 @@ final class UpdateBannerView {
         brush.endPoint = WindowsFoundation.Point(x: Float(to.x), y: Float(to.y))
         for (alpha, offset) in [(start, 0.0), (end, 1.0)] {
             let stop = GradientStop()
-            stop.color = UI.color(.white, alpha: UInt8((alpha * 255).rounded()))
+            stop.color = UI.color(.white, alpha: UI.byte(alpha))
             stop.offset = offset
             brush.gradientStops.append(stop)
         }

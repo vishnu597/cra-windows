@@ -70,8 +70,12 @@ enum UI {
 
     static func brush(_ hex: String, alpha: UInt8 = 255) -> SolidColorBrush {
         let c = HexColor.components(hex) ?? (r: 0.5, g: 0.5, b: 0.5)
-        return brush(UInt8(c.r * 255), UInt8(c.g * 255), UInt8(c.b * 255), alpha: alpha)
+        return brush(UI.byte(c.r), UI.byte(c.g), UI.byte(c.b), alpha: alpha)
     }
+
+    /// A 0...1 channel or opacity as a byte. CraCore's colour maths can step just past 0...1 on a saturated theme
+    /// (a pure red space's palette), and UInt8 traps on 256 or -1, which crashed the command bar (PC test, 13 Dec 2026).
+    static func byte(_ v: Double) -> UInt8 { v.isNaN ? 0 : UInt8((min(max(v, 0), 1) * 255).rounded()) }
 
     static func brush(_ r: UInt8, _ g: UInt8, _ b: UInt8, alpha: UInt8 = 255) -> SolidColorBrush {
         SolidColorBrush(UWP.Color(a: alpha, r: r, g: g, b: b))
@@ -81,7 +85,6 @@ enum UI {
 
     /// A CraCore colour, 0...1 a channel.
     static func color(_ c: RGB, alpha: UInt8 = 255) -> UWP.Color {
-        func byte(_ v: Double) -> UInt8 { UInt8((min(max(v, 0), 1) * 255).rounded()) }
         return UWP.Color(a: alpha, r: byte(c.r), g: byte(c.g), b: byte(c.b))
     }
 

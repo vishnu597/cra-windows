@@ -106,7 +106,7 @@ final class ToolbarView {
         let colors = PeekLayout.BarColors(reported: state.themeColor)
         let ink = brush(colors.ink, alpha: colors.inkAlpha), dim = brush(colors.dimInk, alpha: colors.dimInkAlpha)
         // On a white bar white at 10 % shows nothing: a dark wash instead (Arc's hover reads on both).
-        let hot = colors.light ? UI.brush(0, 0, 0, alpha: 20) : UI.brush(255, 255, 255, alpha: UInt8((PeekLayout.BarColors.hoverAlpha * 255).rounded()))
+        let hot = colors.light ? UI.brush(0, 0, 0, alpha: 20) : UI.brush(255, 255, 255, alpha: UI.byte(PeekLayout.BarColors.hoverAlpha))
         root.background = brush(colors.fill)
         root.requestedTheme = colors.light ? .light : .dark
         hairline.background = colors.light ? UI.brush(0, 0, 0, alpha: 18) : UI.brush(255, 255, 255, alpha: 18)
@@ -364,7 +364,7 @@ final class ToolbarView {
     }
 
     private func brush(_ c: RGB, alpha: Double = 1) -> SolidColorBrush {
-        UI.brush(UInt8((c.r * 255).rounded()), UInt8((c.g * 255).rounded()), UInt8((c.b * 255).rounded()),
-                 alpha: UInt8((alpha * 255).rounded()))
+        UI.brush(UI.byte(c.r), UI.byte(c.g), UI.byte(c.b),
+                 alpha: UI.byte(alpha))
     }
 }
