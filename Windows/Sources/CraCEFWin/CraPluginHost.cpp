@@ -144,8 +144,12 @@ extern "C" CraPluginHost *cra_plugin_host_start(const char *exe_path, char *erro
     startup.lpAttributeList = attributes;
     PROCESS_INFORMATION info = {};
     std::wstring command = L"\"" + exe + L"\"";
+    // DETACHED_PROCESS: no console at all. With CREATE_NO_WINDOW Windows still starts a hidden console host for the
+    // console-subsystem host, which the restricted child-process policy and the container refuse, and the host died
+    // in its DLLs' start-up with 0xC0000142 before it ran a line (PC test, 13 Dec 2026). Its stdin and stdout are the
+    // pipes in STARTUPINFO, which the C runtime takes without a console.
     bool started = ready && CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, TRUE,
-                                           EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | CREATE_SUSPENDED,
+                                           EXTENDED_STARTUPINFO_PRESENT | DETACHED_PROCESS | CREATE_SUSPENDED,
                                            nullptr, folder.c_str(), &startup.StartupInfo, &info);
     DWORD startError = GetLastError();
     if (attributes) {

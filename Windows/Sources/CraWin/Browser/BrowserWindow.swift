@@ -1422,6 +1422,9 @@ final class BrowserWindow {
         // A shortcut that moves the window to another tab closes the command bar over it, as Arc's does when the
         // focus moves (#1428): Ctrl+Y, Ctrl+1, Ctrl+Tab. One that works in the bar keeps it, and so do a space
         // switch, which the bar follows (#721), and a command that opens the bar itself (CommandBarShortcut).
+        // Ctrl+Tab's switcher reads the release of Ctrl in this window: the bar gives the keys back first (PC test,
+        // 13 Dec 2026: Ctrl+Tab did nothing with the bar open), as Arc's bar goes when the switcher comes.
+        if commandBar.isOpen, id.hasPrefix("recentTab") { commandBar.close() }
         let barOpen = commandBar.isOpen, tabBefore = store.selectedTabID(window: windowID)
         let spaceBefore = store.focusedSpaceID(window: windowID), openingsBefore = commandBarOpenings
         let done = performAction(id)
