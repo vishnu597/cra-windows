@@ -77,7 +77,7 @@ enum KeyBindingsTests {
         expect(registry.isExit(esc), "⎋ is Exit by default")
         expect(registry.exitKeys == "⎋", "the toasts show ⎋ (\(registry.exitKeys ?? "nil"))")
         expect(registry.action(for: esc)?.id != ExitShortcut.id, "⎋ never finds Exit as a command")
-        registry.setShortcuts([Shortcut("e", [.control])], for: ExitShortcut.id)
+        registry.setShortcuts([Shortcut("e", [NSEvent.ModifierFlags.control])], for: ExitShortcut.id)
         expect(registry.isExit(controlE) && !registry.isExit(esc), "given ⌃E, ⌃E is Exit and ⎋ is not")
         expect(registry.exitKeys == "⌃E", "the toasts show ⌃E (\(registry.exitKeys ?? "nil"))")
         registry.setShortcuts([], for: ExitShortcut.id)
