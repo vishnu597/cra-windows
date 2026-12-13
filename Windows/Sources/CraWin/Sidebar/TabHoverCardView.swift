@@ -152,7 +152,7 @@ final class TabHoverCardView {
         func brush(_ ink: TabHoverCardTones.Ink) -> SolidColorBrush {
             UI.brush(ink.rgb, alpha: UInt8((min(max(ink.alpha, 0), 1) * 255).rounded()))
         }
-        let width = Double(TabHoverCardMetrics.width), inset = Double(TabHoverCardMetrics.titleInset)
+        let width = Double(TabHoverCardMetrics.maxWidth), inset = Double(TabHoverCardMetrics.titleInset)
         root.requestedTheme = WinAppearance.isDark ? .dark : .light
         root.background = brush(tones.fill)
         root.borderBrush = brush(tones.ring)
@@ -227,7 +227,7 @@ final class TabHoverCardView {
         let originX = Double(client.x + column.x) / scale, originY = Double(client.y + column.y) / scale
         let rowMid = originY + Double(rowAt.y) + row.actualHeight / 2
         let sideLeft = originX + Double(sideAt.x), sideRight = sideLeft + sidebar.root.actualWidth
-        let width = Double(TabHoverCardMetrics.width)
+        let width = Double(TabHoverCardMetrics.maxWidth)
         let gap = Double(FolderPreviewList.gapFromSidebar)
         let x = host.sidebarSide == .right ? sideLeft - gap - width : sideRight + gap
         let windowTop = Double(client.y) / scale
