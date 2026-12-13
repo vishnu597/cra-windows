@@ -311,7 +311,7 @@ final class SpaceStyleEditorView {
     /// The field in the card's ink: 0.55 at rest and 0.85 while typed in, on a 0.06 tile (0.12 while typed in).
     private func paintHex() {
         let v: UInt8 = hexLight ? 0 : 255
-        func ink(_ alpha: Double) -> Brush { UI.brush(v, v, v, alpha: UInt8((alpha * 255).rounded())) }
+        func ink(_ alpha: Double) -> Brush { UI.brush(v, v, v, alpha: UI.byte(alpha)) }
         let text = ink(hexFocused ? 0.85 : 0.55)
         hexField.foreground = text
         for key in ["TextControlForeground", "TextControlForegroundFocused", "TextControlForegroundPointerOver"] {
@@ -403,7 +403,7 @@ final class SpaceStyleEditorView {
         let (to, t) = light ? (1.0, 0.92) : (0.0, 0.58)
         card.background = UI.brush(mix(base.r, to, t), mix(base.g, to, t), mix(base.b, to, t))
         let rgb: UInt8 = light ? 0 : 255
-        func ink(_ alpha: Double) -> Brush { UI.brush(rgb, rgb, rgb, alpha: UInt8(alpha * 255)) }
+        func ink(_ alpha: Double) -> Brush { UI.brush(rgb, rgb, rgb, alpha: UI.byte(alpha)) }
         padFill.background = ink(0.04)
         drawDots(light: light)
         hint.foreground = ink(0.85)
@@ -474,7 +474,7 @@ final class SpaceStyleEditorView {
             for x in 0..<px {
                 let dx = (Double(x) + 0.5) / scale - box / 2, dy = (Double(y) + 0.5) / scale - box / 2
                 let a = SpaceStyleControls.knobShadow(distance: (dx * dx + dy * dy).squareRoot(), radius: side / 2)
-                bgra[(y * px + x) * 4 + 3] = UInt8((a * 255).rounded())
+                bgra[(y * px + x) * 4 + 3] = UI.byte(a)
             }
         }
         let made = Pixels(width: px, height: px, bgra: bgra).bitmap()

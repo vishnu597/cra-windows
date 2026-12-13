@@ -482,8 +482,8 @@ final class CommandBarView {
     private var tones: CommandBarTones { CommandBarTones(theme: space, dark: dark) }
 
     private static func brush(_ c: RGB, alpha: Double = 1) -> Brush {
-        UI.brush(UInt8((c.r * 255).rounded()), UInt8((c.g * 255).rounded()), UInt8((c.b * 255).rounded()),
-                 alpha: UInt8((alpha * 255).rounded()))
+        UI.brush(UI.byte(c.r), UI.byte(c.g), UI.byte(c.b),
+                 alpha: UI.byte(alpha))
     }
 
     /// The selected row's tint: a site's brand colour in its scope, else the palette's `focus` colour
@@ -732,7 +732,7 @@ final class CommandBarView {
         if case .site(let site)? = scope {
             let spaceRGB = HexColor.components(space.accent ?? space.colors.first ?? "#5C6BC0").map { RGB($0.r, $0.g, $0.b) } ?? RGB(0.36, 0.42, 0.75)
             if let fill = ScopedSearchFill.fill(enabled: store.settings.commandBarSiteColor, siteColor: site.color, space: spaceRGB, dark: dark) {
-                return UI.brush(UInt8((fill.r * 255).rounded()), UInt8((fill.g * 255).rounded()), UInt8((fill.b * 255).rounded()))
+                return UI.brush(UI.byte(fill.r), UI.byte(fill.g), UI.byte(fill.b))
             }
         }
         return dark ? UI.brush(32, 32, 36) : UI.brush(249, 249, 251)
@@ -959,7 +959,7 @@ final class CommandBarView {
             pill.visibility = pillName == nil ? .collapsed : .visible
             if let pillName {
                 // White at 13 % on the selected row (measured on Arc); unselected, a faint fill of the ink.
-                pill.background = selected ? UI.brush(255, 255, 255, alpha: UInt8((CommandBarSpaceRow.selectedPillWhite * 255).rounded()))
+                pill.background = selected ? UI.brush(255, 255, 255, alpha: UI.byte(CommandBarSpaceRow.selectedPillWhite))
                     : UI.brush(128, 128, 128, alpha: 18)
                 self.pillName.text = pillName
                 self.pillName.foreground = ink

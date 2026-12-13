@@ -207,7 +207,7 @@ final class DeveloperBarView {
         root.requestedTheme = .dark
         let fill = theme.developerBar, ink = theme.developerInk, secondary = theme.developerSecondary
         func brush(_ c: RGB, alpha: UInt8 = 255) -> SolidColorBrush {
-            UI.brush(UInt8((c.r * 255).rounded()), UInt8((c.g * 255).rounded()), UInt8((c.b * 255).rounded()), alpha: alpha)
+            UI.brush(UI.byte(c.r), UI.byte(c.g), UI.byte(c.b), alpha: alpha)
         }
         root.background = brush(fill)
         let inkBrush = brush(ink)
@@ -231,7 +231,7 @@ final class DeveloperBarView {
         guard size != stripeSize else { return }
         stripeSize = size
         stripes.children.clear()
-        let fill = UI.brush(255, 255, 255, alpha: UInt8((DeveloperStripes.whiteAlpha * 255).rounded()))
+        let fill = UI.brush(255, 255, 255, alpha: UI.byte(DeveloperStripes.whiteAlpha))
         // One path, a closed figure per band (the projection has Path, not Polygon).
         let figures = PathFigureCollection()
         for band in DeveloperStripes.bands(width: size.width, height: size.height) {

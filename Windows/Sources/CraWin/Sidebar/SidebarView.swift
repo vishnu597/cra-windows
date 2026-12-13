@@ -895,7 +895,7 @@ final class SidebarView {
                   title: folder.displayTitle, depth: depth, selected: false, unread: false, closable: nil,
                   menu: menu, renames: folder.isLiveFolder ? nil : id,
                   header: cards ? (semibold: header.semibold, chevron: header.chevron, color: tones.title.map { UI.brush($0) }) : nil,
-                  restFill: header.showsBox(color: color, hovered: false) ? UI.brush(tones.box, alpha: UInt8((tones.boxAlpha * 255).rounded())) : nil) { [weak self] in
+                  restFill: header.showsBox(color: color, hovered: false) ? UI.brush(tones.box, alpha: UI.byte(tones.boxAlpha)) : nil) { [weak self] in
             // A drag that starts here leaves the folder as it was.
             self?.dragPressed(.item(id)) { [weak self] in self?.store.setExpanded(id, open) }
             self?.store.setExpanded(id, FolderPeek.clickOpens(expanded: open))
@@ -930,7 +930,7 @@ final class SidebarView {
         let pad = Double(SidebarFolderCards.pad)
         let tones = color.tones(dark: palette.isDark)
         let card = Border()
-        card.background = UI.brush(tones.box, alpha: UInt8((tones.boxAlpha * 255).rounded()))
+        card.background = UI.brush(tones.box, alpha: UI.byte(tones.boxAlpha))
         let edge: UInt8 = palette.isDark ? 255 : 0
         card.borderBrush = UI.brush(edge, edge, edge, alpha: 26)
         card.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
@@ -1771,7 +1771,7 @@ final class SidebarView {
     private func addDeveloperRing(to row: Grid) {
         let yellow = WinUI.Rectangle(), dashes = WinUI.Rectangle()  // not GDI's Rectangle
         yellow.stroke = UI.brush(255, 204, 0)
-        dashes.stroke = UI.brush(0, 0, 0, alpha: UInt8((DeveloperTabRing.dashAlpha * 255).rounded()))
+        dashes.stroke = UI.brush(0, 0, 0, alpha: UI.byte(DeveloperTabRing.dashAlpha))
         kept += [yellow, dashes]
         for ring in [yellow, dashes] {
             ring.strokeThickness = DeveloperTabRing.lineWidth

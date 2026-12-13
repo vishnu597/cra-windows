@@ -70,7 +70,7 @@ final class ToastView {
         shown = (text, theme)
         let colors = ToastStyle.colors(theme)
         func brush(_ c: RGB, alpha: UInt8 = 255) -> SolidColorBrush {
-            UI.brush(UInt8((c.r * 255).rounded()), UInt8((c.g * 255).rounded()), UInt8((c.b * 255).rounded()), alpha: alpha)
+            UI.brush(UI.byte(c.r), UI.byte(c.g), UI.byte(c.b), alpha: alpha)
         }
         // The Mac's vertical gradient, as its middle.
         root.background = brush(colors.top.mixed(with: colors.bottom, 0.5))
