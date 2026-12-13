@@ -419,7 +419,7 @@ extension CommandBarController {
     /// The row Return runs and the text it takes, nil when it runs nothing.
     private var target: (Suggestion?, String)? {
         if quiet { return nil }
-        result.commit(at: selectedIndex, typed: query, scope: scope).map { ($0.row, $0.typed) }
+        return result.commit(at: selectedIndex, typed: query, scope: scope).map { ($0.row, $0.typed) }
     }
 
     /// cra://debug?commandBarTarget: what Return would run, without running it: the selected row's id and the text
