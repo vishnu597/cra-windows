@@ -79,6 +79,11 @@ public enum KeyBindingDefaults {
                       triggers: ["switch light mode", "light mode", "light websites"], symbol: "sun.max"),
             KeyAction(id: "appearanceDark", name: "Switch to Dark Mode", section: .none, shortcuts: [],
                       triggers: ["switch dark mode", "dark mode", "night mode", "dark websites"], symbol: "moon.stars.fill"),
+            // Settings ▸ General ▸ Pages ▸ Dark websites and the Site Control Center's Dark Website row (#1529), by their names.
+            KeyAction(id: "toggleDarkWebsites", name: "Dark Websites", section: .view, shortcuts: [],
+                      triggers: ["dark websites", "adaptive dark mode", "darken websites", "force dark"], symbol: "moon.fill"),
+            KeyAction(id: "toggleDarkWebsiteForSite", name: "Dark Website for This Site", section: .view, shortcuts: [],
+                      triggers: ["dark website for this site", "adaptive dark mode for this site", "keep site light"], symbol: "moon.circle"),
             // Arc: View ▸ Collapse Pinned Tabs / Expand Pinned Tabs.
             KeyAction(id: "collapsePinned", name: "Collapse Pinned Tabs", section: .view, shortcuts: [], triggers: ["collapse pinned", "expand pinned"]),
             // Not in Arc (#1202, Victor's call; Arc Search's Reader on the iPhone): the page's article alone, over the page.
@@ -86,6 +91,10 @@ public enum KeyBindingDefaults {
             KeyAction(id: "readerMode", name: "Show Reader", section: .view, shortcuts: [KeyChord("r", cmdOpt)],
                       triggers: ["reader", "reader mode", "reading mode", "reader view", "article", "read"], symbol: "doc.plaintext"),
             KeyAction(id: "stop", name: "Stop Loading", section: .view, shortcuts: [KeyChord(".", cmd)], inCommandBar: false),
+            // Arc's View ▸ Exit (#1512): no menu row here, whose ⎋ would come before the page's; a Peek and the window's
+            // full screen read its keys (ExitShortcut).
+            KeyAction(id: ExitShortcut.id, name: ExitShortcut.name, section: .none, shortcuts: [ExitShortcut.defaultChord],
+                      triggers: ExitShortcut.triggers, inCommandBar: false),
             KeyAction(id: "reload", name: "Refresh the Page", section: .view, shortcuts: [KeyChord("r", cmd)], triggers: ["refresh", "reload"]),
             KeyAction(id: "hardReload", name: "Force Refresh the Page", section: .view, shortcuts: [KeyChord("r", cmdShift)]),
             // Arc's command bar (1.171): "clear" lists both, cache first, with a trash glyph.
@@ -97,8 +106,10 @@ public enum KeyBindingDefaults {
                       triggers: ["clear storage", "clear local storage", "reset site", "site data"], symbol: "trash"),
             // The profile's saved passwords, on the site the window shows (#905): ⌥⌘P, P for Passwords (free in Cra and
             // in Chrome; Victor chose a key of its own, 28 Nov).
+            // Arc 1.177 calls it Manage Passwords and finds it by "manage passwords" (#1543).
             KeyAction(id: "openPasswords", name: "Open Passwords", section: .none, shortcuts: [KeyChord("p", cmdOpt)],
-                      triggers: ["passwords", "password manager", "saved passwords", "logins", "keychain"], symbol: "key.fill"),
+                      triggers: ["passwords", "manage passwords", "password manager", "saved passwords", "logins", "keychain"],
+                      symbol: "key.fill"),
             // Arc: View ▸ Developer ▸ "Turn on/off Developer Mode for this site" (⌃D).
             KeyAction(id: "toggleDeveloperMode", name: "Toggle Developer Mode for this Site", section: .view, shortcuts: [KeyChord("d", KeyChord.Modifiers.control)], triggers: ["developer mode", "dev mode"]),
             KeyAction(id: "resetZoom", name: "Zoom to Actual Size", section: .view, shortcuts: [KeyChord("0", cmd)], triggers: ["reset zoom"]),
@@ -556,6 +567,8 @@ public enum ShortcutDescriptions {
         "installApp": "Make the page an app of its own, with its own window and Dock icon.",
         "notifyMe": "Have Cra check the page now and then, and tell you when what you described shows up.",
         "readerMode": "Show the page’s article alone as clean text, or go back to the page.",
+        "toggleDarkWebsites": "Turn Dark websites on or off: light sites drawn dark while websites are in dark mode.",
+        "toggleDarkWebsiteForSite": "Draw the current site dark, or keep it light as it draws itself.",
         "unloadTab": "Close the open tab’s page to free memory. The tab stays, and loads again when you open it.",
         "newGroupWithTab": "Put the current tab in a new group in its place, with the group’s name ready to type.",
         "newTabInGroup": "Open a new tab at the end of the current tab’s group.",
@@ -568,6 +581,7 @@ public enum ShortcutDescriptions {
         "toggleSidebar": "Show or hide the sidebar.",
         "toggleToolbar": "Show or hide the toolbar above the page.",
         "stop": "Stop loading the page.",
+        ExitShortcut.id: ExitShortcut.summary,
         "reload": "Reload the page.",
         "hardReload": "Reload the page, ignoring cached content.",
         "clearCache": "Clear the browser cache and reload the page.",

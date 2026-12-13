@@ -22,6 +22,7 @@ extension MainWindowController {
             _ = SystemAppearance.shared.isDark
             _ = TidyTabsService.shared.modelAvailable
             _ = PowerSource.shared.onBattery
+            _ = PowerSource.shared.lowBattery
         } onChange: { [weak self] in
             Task { @MainActor in
                 self?.refresh()
@@ -30,13 +31,29 @@ extension MainWindowController {
         }
     }
 
-    /// Advanced ▸ Power saving mode: a see-through window without the system shadow, always or on battery (#1068).
+    /// Advanced ▸ Power saving mode: a see-through window without the system shadow, always, on battery (#1068) or on a
+    /// battery at 20% or lower (#1483).
     /// See-through is the window's own opacity, which also follows the window going inactive (ShellView.onOpacityChange).
+    /// A see-through window's shadow is drawn once under it (DrawnWindowShadow) instead of by macOS, which redraws it on
+    /// every change on screen; during a live resize and in full screen it is the system's, which follows every frame.
     func refreshShadow() {
         guard let w = window else { return }
-        let saving = store.settings.powerSaving.isActive(onBattery: PowerSource.shared.onBattery)
-        let shadow = WindowShadow.casts(seeThrough: !w.isOpaque, powerSaving: saving)
-        if w.hasShadow != shadow { w.hasShadow = shadow }
+        let saving = store.settings.powerSaving.isActive(onBattery: PowerSource.shared.onBattery,
+                                                         batteryLevel: PowerSource.shared.batteryLevel)
+        let kind = WindowShadow.kind(seeThrough: !w.isOpaque, powerSaving: saving,
+                                     fullScreen: w.styleMask.contains(.fullScreen) || fullScreenTransitioning, liveResize: w.inLiveResize)
+        // A closed window's children are gone (teardown); a late call doesn't hang a shadow on it again.
+        if isTornDown { drawnShadow?.hide(); return }
+        // The new shadow goes on before the old one comes off, so no frame shows the window without one.
+        if kind == .system, !w.hasShadow { w.hasShadow = true }
+        if kind == .drawn {
+            let drawn = drawnShadow ?? DrawnWindowShadow(owner: w)
+            drawnShadow = drawn
+            drawn.show(active: shell.windowActive)
+        } else {
+            drawnShadow?.hide()
+        }
+        if kind != .system, w.hasShadow { w.hasShadow = false }
         // The loading bar holds still in a window behind while power saving is active (LoadingIndicator.animates).
         shell.loadingIndicator.powerSaving = saving
     }
@@ -45,6 +62,12 @@ extension MainWindowController {
         LinkSummaryPreviewController.shared.validate(windowID: windowID)
         guard !isTornDown, !isPutAway else { return }
         let space = focusedSpace
+        if let editor = window?.childWindows?.lazy.compactMap({ $0 as? StyleEditorPanel }).first(where: { !$0.isClosing }),
+           let origin = editor.openedFromSpaceID, origin != space.id {
+            // A horizontal gesture can still return to its starting Space. Only
+            // a real selection commits and closes that Space's editor, as in Arc.
+            editor.close()
+        }
         shell.syncEmptyCardAfterSwipe(to: space.theme)
         // Every palette reads the setting; the store's change reaches the windows here (SidebarGlassSetting).
         if SidebarGlassSetting.shared.isOn != store.settings.translucentSidebar { SidebarGlassSetting.shared.isOn = store.settings.translucentSidebar }
@@ -62,36 +85,13 @@ extension MainWindowController {
             SpaceDockView.densityChanged()
             NowPlayingIslandCardView.densityChanged()
         }
-        let palette = space.theme.palette
         // Its extensions belong to the space's profile.
         if siteControlCenter.isShown, siteControlCenterSpaceID != space.id { siteControlCenter.close() }
         // A space change under an open ⌘T bar lists that space's tabs, as Arc's bar does (#721).
         commandBar.follow(space: space.id)
-        // refresh runs on every store change (each page title, each window move). A new root
-        // view rebuilds its whole SwiftUI tree, and a new window appearance or background redraws
-        // every view, so all of these follow the theme only when it changes. What the root
-        // views show beyond the palette they observe themselves.
-        // The material too: View ▸ Appearance picks it for every space without changing the theme (#700).
-        if shownTheme != space.theme.shown || shownGlass != palette.glass || shownLightMaterial != palette.lightMaterial
-            || shownMacOSDark != palette.macOSDark {
-            shownTheme = space.theme.shown
-            shownGlass = palette.glass
-            shownLightMaterial = palette.lightMaterial
-            shownMacOSDark = palette.macOSDark
-            // A swipe in the floating sidebar changes space under it (issue #12).
-            floatingSidebar?.refreshBackdrop()
-            shell.isDarkTheme = palette.isDark
-            shell.cardGround = space.theme.emptyCardGround
-            // The space's light or dark goes to the window's content (sidebar, toolbar, pages'
-            // frame), not to the window: AppKit hands a window's appearance to every menu, sheet,
-            // alert and popover it presents, and those follow macOS as Arc's do, whatever the
-            // space colour (#171).
-            shell.appearance = NSAppearance(named: palette.isDark ? .darkAqua : .aqua)
-            // The command bar follows macOS (#187); only its selected row and info badge take the
-            // space's palette, also when the space changes under an open bar.
-            commandBar.theme = space.theme.shown
-            shell.setSpaceTheme(palette)
-        }
+        // Before the theme: a switch to another tab shows its colour in the same frame, not the last tab's (#84).
+        syncPageTint()
+        refreshSpaceAppearance(for: space)
 
         refreshShadow()
 
@@ -99,6 +99,11 @@ extension MainWindowController {
         if shell.focusRingColor != ring { shell.focusRingColor = ring }
         browsers.pruneMissingTabs()
         let selected = selectedTabID
+        // The switcher's ring goes once another tab is selected (#1526).
+        if let ringed = sidebarUI.keyboardFocusID,
+           !TabSwitcherRing.stays(on: ringed, isTab: store.item(ringed)?.isTab == true, selected: selected) {
+            sidebarUI.keyboardFocusID = nil
+        }
         // Split view: the selected tab's split decides which panes are on screen.
         let panes = store.visiblePaneTabIDs(in: focusedSpaceID, window: windowID)
         let split = selected.flatMap { store.splitContaining($0) }
@@ -110,6 +115,7 @@ extension MainWindowController {
         // That bar floats over the page when the setting says so (ToolbarAutoHide); a split's bars never do.
         let hidesBar = store.settings.hidesToolbar(above: panes.count == 1 ? store.item(panes[0])?.tab?.url : nil)
         if shell.autoHideToolbar != hidesBar { shell.autoHideToolbar = hidesBar }
+        shell.revealToolbarAtOnce = store.settings.revealToolbarAtOnce
         if shell.edgeToEdge != store.settings.edgeToEdgeContent { shell.edgeToEdge = store.settings.edgeToEdgeContent }
         shell.edgeToEdgeRoundedCorners = store.settings.edgeToEdgeRoundedCorners
         shell.pageMargin = store.settings.pageMargin
@@ -127,6 +133,7 @@ extension MainWindowController {
         shell.splitGrid = store.settings.splitGrid
         shell.setPanes(panes, factors: factors, orientation: split?.split?.orientation ?? .horizontal, grid: split?.split?.grid,
                        stacks: store.settings.splitStacks ? split?.split?.stacks : nil, focused: selected, empty: empty, animated: true)
+        syncHomePage(panes: panes, inSplit: split != nil)
         // A page is on screen in one window at a time. Arc keeps the tab selected in every window
         // that has it open: the window in use holds the page, the others show a blurred snapshot
         // until they are used again (windowDidBecomeKey takes the page back).
@@ -207,6 +214,53 @@ extension MainWindowController {
             lastSidebarWidth = CGFloat(store.prefs.sidebarWidth)
             shell.sidebarWidth = sidebarUI.libraryPage.map { libraryWidth($0) } ?? lastSidebarWidth
         }
+    }
+
+    /// Apply the current Space material without rebuilding panes or waiting for the website repaint.
+    func refreshSpaceAppearance(for space: Space) {
+        // The sidebar's theme: the space's, or its front page's colour (Settings ▸ Tabs ▸ Sidebar follows the page).
+        let theme = sidebarUI.shownTheme(of: space)
+        let palette = sidebarUI.shownPalette(of: space)
+        // refresh runs on every store change (each page title, each window move). A new root
+        // view rebuilds its whole SwiftUI tree, and a new window appearance or background redraws
+        // every view, so all of these follow the theme only when it changes. What the root
+        // views show beyond the palette they observe themselves.
+        // The material too: View ▸ Appearance picks it for every space without changing the theme (#700).
+        if shownTheme != theme.shown || shownGlass != palette.glass || shownLightMaterial != palette.lightMaterial
+            || shownMacOSDark != palette.macOSDark {
+            shownTheme = theme.shown
+            shownGlass = palette.glass
+            shownLightMaterial = palette.lightMaterial
+            shownMacOSDark = palette.macOSDark
+            // A swipe in the floating sidebar changes space under it (issue #12).
+            floatingSidebar?.refreshBackdrop()
+            shell.isDarkTheme = palette.isDark
+            shell.cardGround = theme.emptyCardGround
+            // The space's light or dark goes to the window's content (sidebar, toolbar, pages'
+            // frame), not to the window: AppKit hands a window's appearance to every menu, sheet,
+            // alert and popover it presents, and those follow macOS as Arc's do, whatever the
+            // space colour (#171).
+            shell.appearance = NSAppearance(named: palette.isDark ? .darkAqua : .aqua)
+            // The command bar follows macOS (#187); only its selected row and info badge take the
+            // space's palette, also when the space changes under an open bar.
+            commandBar.theme = space.theme.shown
+            shell.setSpaceTheme(palette)
+        }
+    }
+
+    /// Settings ▸ Tabs ▸ "Sidebar follows the page" (PageTint): the selected tab's toolbar colour (the focused pane in a
+    /// split), as ToolbarColor reads it but with no canvas stand-in, so a page whose colour isn't known yet leaves the
+    /// space's own. Returns whether it changed.
+    @discardableResult
+    func syncPageTint() -> Bool {
+        var tint: SidebarUIState.PageTintState?
+        if store.settings.sidebarFollowsPage, let tab = selectedTabID,
+           let hex = ToolbarColor.hex(reported: browsers.runtime(for: tab)?.themeColor, remembered: store.item(tab)?.tab?.themeColor) {
+            tint = .init(spaceID: focusedSpaceID, color: hex)
+        }
+        guard sidebarUI.pageTint != tint else { return false }
+        sidebarUI.pageTint = tint
+        return true
     }
 
     /// The browser window the user is in (AppDelegate follows the key window).
@@ -495,6 +549,35 @@ extension MainWindowController {
         CraLog.note("space menu \(label): \(Self.menuReadout(menu))")
     }
 
+    /// Reproduce the AppKit tracking / row-delivery handoff without moving the real pointer.
+    func testFloatingSpaceMenu(step: String) {
+        guard let side = floatingSidebar else { return }
+        if step == "away" {
+            side.requestAutomaticHide()
+            CraLog.note("floating space menu dismissed: sidebar=\(side.isShown ? 1 : 0)")
+            return
+        }
+        let anchor = shell.sidebarHost
+        guard let panel = side.panelWindow, anchor.window === panel,
+              let menu = SpaceMenu.make(spaceID: focusedSpaceID, store: store, ui: sidebarUI,
+                                        actions: sidebarActions, anchor: anchor),
+              let row = menu.items.firstIndex(where: { $0.title == "Edit Theme Color…" }) else {
+            CraLog.note("floating space menu: missing anchor or menu")
+            return
+        }
+        menu.delegate?.menuWillOpen?(menu)
+        side.heldOut = false
+        side.requestAutomaticHide()
+        let tracking = side.isShown
+        menu.delegate?.menuDidClose?(menu)
+        side.requestAutomaticHide()
+        let handoff = side.isShown
+        if step == "select" { menu.performActionForItem(at: row) }
+        let editor = window?.childWindows?.contains { $0 is StyleEditorPanel && $0.isVisible } == true
+        side.requestAutomaticHide()
+        CraLog.note("floating space menu \(step): tracking=\(tracking ? 1 : 0) handoff=\(handoff ? 1 : 0) editor=\(editor ? 1 : 0) sidebar=\(side.isShown ? 1 : 0)")
+    }
+
     /// `cra://debug?listMenu=<label>`: logs the menu a right-click on the open space's list opens under its rows,
     /// rows as menuReadout writes them. `run` picks the row with that title (Rename Space… opens its dialog).
     func testListMenu(label: String, run: String?) {
@@ -504,6 +587,8 @@ extension MainWindowController {
             v.subviews.forEach(collect)
         }
         window?.contentView.map(collect)
+        // The floating sidebar's list is in its own panel (#1487).
+        floatingSidebar?.panelWindow?.contentView.map(collect)
         guard let menu = lists.first?.listMenu() else { CraLog.note("list menu \(label): no list"); return }
         CraLog.note("list menu \(label): \(Self.menuReadout(menu))")
         guard let run, let index = menu.items.firstIndex(where: { $0.title == run }) else { return }
@@ -609,13 +694,23 @@ extension MainWindowController {
     /// The tab's page belongs to another window that has it open: the window in use takes it,
     /// others keep it where it is. Windows restored at launch (none has the page yet, and
     /// `app.mainWindows` is still empty) leave it to the window in use, else the first one.
+    /// Scenarios (#1499): "live=<pages> blurred=<pages>", each page by its address's query, "-" for none.
+    var debugPagesElsewhere: String {
+        let name = { (id: UUID) in URL(string: self.store.item(id)?.tab?.url ?? "")?.query ?? id.uuidString.prefix(8).description }
+        let live = browsers.visibleTabIDs.map(name).joined(separator: ",")
+        let blurred = shell.paneCards.filter(\.showsElsewhere).map { name($0.tabID) }.joined(separator: ",")
+        return "live=\(live.isEmpty ? "-" : live) blurred=\(blurred.isEmpty ? "-" : blurred)"
+    }
+
+    /// PageElsewhere (#1499): a window that holds the page but has switched away gives it back, so the blur goes.
     private func showsElsewhere(_ id: UUID) -> Bool {
         if isActiveWindow || browsers.runtime(for: id) != nil { return false }
-        if app.mainWindows.contains(where: { $0 !== self && $0.browsers.runtime(for: id) != nil }) { return true }
-        let windows = store.prefs.windows
-        let showing = windows.filter { store.visiblePaneTabIDs(in: store.focusedSpaceID(window: $0.id), window: $0.id).contains(id) }
-        if showing.contains(where: { $0.id == store.activeWindowID }) { return true }
-        return showing.first.map { $0.id != windowID } ?? false
+        let windows = store.prefs.windows.map { w in
+            PageElsewhere.Window(id: w.id,
+                                 shows: store.visiblePaneTabIDs(in: store.focusedSpaceID(window: w.id), window: w.id).contains(id),
+                                 holdsPage: app.mainWindows.contains { $0.windowID == w.id && $0.browsers.runtime(for: id) != nil })
+        }
+        return PageElsewhere.blurs(in: windowID, windows: windows, activeWindow: store.activeWindowID)
     }
 
     /// Runs on every page event (progress, title, favicon). An @Observable property notifies
@@ -649,6 +744,8 @@ extension MainWindowController {
                          tab: browsers.visibleTabID)
         let themeColor = browsers.visibleRuntime?.themeColor ?? ""
         if sidebarUI.pageThemeColor != themeColor { sidebarUI.pageThemeColor = themeColor }
+        // A colour read while the page is up (its load ended, a reload) reaches the sidebar too.
+        if syncPageTint() { refreshSpaceAppearance(for: focusedSpace) }
         for (id, rt) in browsers.runtimes where sidebarUI.progress[id] != rt.progress { sidebarUI.progress[id] = rt.progress }
         syncNavStates(browsers.visibleTabIDs)
         syncSlowResponse()

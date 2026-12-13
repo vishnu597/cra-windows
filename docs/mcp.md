@@ -5,7 +5,7 @@ your tabs, spaces and signed-in sessions, through the
 [Model Context Protocol](https://modelcontextprotocol.io). Cra runs no model and calls no AI
 service itself. The agent you connect reads what it opens, under that agent's own data rules.
 
-Open **Settings ▸ Agents** (or **Cra ▸ Connect an Agent…**, also in the command bar) and click
+Open **Settings ▸ AI ▸ Agents** (or **Cra ▸ Connect an Agent…**, also in the command bar) and click
 your agent under **Add Cra to an agent**. Cra writes itself into that agent's own MCP settings,
 the way the agent's `mcp add` command would, and turns on **Allow local agents to control Cra**,
 which is off until then:
@@ -40,7 +40,7 @@ stays.
 
 ### Profiles agents can access
 
-**Settings ▸ Agents ▸ Profiles agents can access** keeps agents to some of your profiles, say Work
+**Settings ▸ AI ▸ Agents ▸ Profiles agents can access** keeps agents to some of your profiles, say Work
 and not your personal one (Discussion #1183). It is the **Profiles** line in the **Agents can use
 Cra** card, a menu with **All Profiles** and one item per profile. **All Profiles** is checked by
 default and covers profiles you add later. Uncheck it, or uncheck one profile, and only the checked
@@ -64,8 +64,12 @@ profiles are checked, Cra pauses it as if **Allow local agents to control Cra** 
 connection it has ends too). Agents connected to Cra itself keep working, and **All profiles**
 brings Claude in Chrome back.
 
-Cra doesn't have to be open. When an agent starts and no Cra is listening, its bridge opens Cra
-in the background with its windows hidden and connects once Cra is ready (up to 45 seconds). That
+Cra doesn't have to be open. When an agent starts and no Cra is listening, its bridge answers the
+agent's handshake (initialize, ping and the tool list, without the tools turned off in that Cra's
+settings) by itself, so an agent session that never uses Cra doesn't open it: Claude Code starts
+every MCP server with each session (`MCPOnDemand`, #1570). On the agent's first tool call the bridge
+opens Cra in the background with its windows hidden, and the call goes through once Cra is ready (up
+to 45 seconds); if Cra can't be reached, that call fails with the reason and the next one tries again. That
 Cra quits by itself 15 seconds after the last agent disconnects (90 seconds if no agent ever
 connected, so you have time to allow a new one), without asking, unless you have clicked or typed
 in one of its windows or taken over from an agent, in which case it stays like any Cra you opened.
@@ -74,20 +78,21 @@ another one quits. A download or an open dialog holds the quit back. A Cra that 
 on that data folder isn't opened again: an agent that starts while another agent's Cra is still
 starting waits for that one. A copy on another data folder (`CRA_DATA_DIR`) doesn't count: the
 bridge opens its own beside it. **Allow local agents to control Cra** still decides: with it off, the bridge opens
-nothing and fails at once with "Agents are turned off in Cra ▸ Settings ▸ Agents"
-(`MCPAgentLaunch`, `MCPAutoQuit`). After moving the app or changing profiles, the tiles
+nothing and fails at once with "Agents are turned off in Cra ▸ Settings ▸ AI ▸ Agents"
+(`MCPAgentLaunch`, `MCPAutoQuit`). A Cra opened that way doesn't bring itself to the front when it has
+started (`MCPAgentLaunch.activatesAtLaunch`). After moving the app or changing profiles, the tiles
 say **Update**.
 CraDev has its own profile and socket.
 
 The first time an agent connects, Cra asks: **Let "Claude Code" use Cra?** with the app it runs
 in. Until you answer, its calls are refused with a message to wait. Cra remembers the answer per
 agent (its name and the code-signing team of the program that started it, so an update doesn't
-ask again) in `mcp.json` in the data folder. Settings ▸ Agents lists the agents you answered along with each launcher's path or signing identity (hover for the full path, or right-click to copy or show it in Finder);
+ask again) in `mcp.json` in the data folder. Settings ▸ AI ▸ Agents lists the agents you answered along with each launcher's path or signing identity (hover for the full path, or right-click to copy or show it in Finder);
 **Forget** clears the saved answer and closes the agent's open connections; the agent asks again
 next time, or connects right away while auto-approval is on.
 
 If you run unsigned local tools or version-managed runtimes whose path changes on every update,
-**Settings ▸ Agents ▸ Approve local agents without asking** (`approvesAgents` in `mcp.json`, off by
+**Settings ▸ AI ▸ Agents ▸ Approve local agents without asking** (`approvesAgents` in `mcp.json`, off by
 default) lets any agent you haven't answered connect without the prompt. An agent you refused is
 still refused under the same name and launcher, but a program chooses the name it sends, so with
 this on, any program on the Mac can use Cra.
@@ -109,7 +114,7 @@ pill stays (below). On hover the whole pill shows a ×,
 which puts it away until that agent's session ends without stopping the agent; ⌘. still takes
 over while it acts in the window.
 
-Settings ▸ Agents has three more choices from Discussion #1123, each off until you turn it on:
+Settings ▸ AI ▸ Agents has three more choices from Discussion #1123, each off until you turn it on:
 
 - **Show the pill only on pages the agent works in.** Each tab an agent works in has a pill of its
   own, with that tab's last step, drawn only while that tab is on screen (in a split, over the
@@ -127,7 +132,7 @@ Settings ▸ Agents has three more choices from Discussion #1123, each off until
 
 The same face sits at the end of the sidebar row of every tab an agent works in, reading too.
 The pill, the row's face and the cursor stay 10 seconds after the agent's last step, so they don't
-come and go while it thinks; Settings ▸ Agents ▸ Keep an agent on screen for picks 5,
+come and go while it thinks; Settings ▸ AI ▸ Agents ▸ Keep an agent on screen for picks 5,
 10 or 30 seconds or a minute (`lingerSeconds` in `mcp.json`). When you are looking at the tab the agent acts in,
 the face is its cursor: it glides to what the agent points at, slowly enough to follow, rests on it
 for a moment and squishes when it clicks, so a page never changes without you seeing what was
@@ -137,7 +142,7 @@ somewhere you didn't see it go. Steps a few milliseconds apart change the pill's
 every 0.7 s, the latest winning. On a tab you aren't looking at there is no cursor and the agent
 works at full speed.
 
-Settings ▸ Agents ▸ Glow on the page an agent controls (off until you turn it on, `pageGlow` in
+Settings ▸ AI ▸ Agents ▸ Glow on the page an agent controls (off until you turn it on, `pageGlow` in
 `mcp.json`) adds a soft glow from the edges of that page, in Dia's theme gradient, while the pill is up
 over it. It brightens a little at each step and stays still between steps (one strength throughout
 with Reduce Motion on), goes when another tab comes to the front and comes back with the agent's
@@ -225,8 +230,10 @@ a target: ref, selector or x/y.`).
 
 `page_snapshot` returns the page's elements with refs. A ref points at one node and never moves
 to another: if the page replaces the node, the ref is stale and the tool says so; take a new
-snapshot. Big pages are cut off at 600 elements; `interactive=true` keeps only controls and
-headings, and `query` keeps elements whose name has those words (or whose role is that word).
+snapshot. Big pages are cut off at 600 elements or 120,000 serialized bytes (`truncated: true`
+with `truncatedBy: "elements"` or `"bytes"` and a matching `hint`); `interactive=true` keeps only
+controls and headings, and `query` keeps elements whose name has those words (or whose role is
+that word).
 Refs work for nodes in open shadow roots and in iframes from the same site as the page.
 
 Anything else (a cross-site iframe, a canvas, a custom widget without a name) is reached by
@@ -307,6 +314,23 @@ Read the page before trying again; never replay blindly. If the page navigates d
 the result is `navigation_observed`. A stale ref whose element the page redrew (one element with
 the same role and name) is named in the error.
 
+For `page_click`, `page_hover`, `page_scroll`, `page_type`, `page_fill`, `page_press`,
+`page_select`, `page_drag` and `page_upload`, look for `structuredContent.input` alongside
+`content` and `isError`. Its `status` is `completed`, `navigation_observed` or `dialog_opened`
+when Cra observed that result. On failure, `not_dispatched` means Cra never started sending
+input, while `unknown` means some or all of it may have reached the page. `dispatchAttempted`
+counts even the first pointer move. It can be false on success, as when the requested option
+was already selected. Preparation can still scroll the page. No status guarantees a site
+accepted an action or that repeating it is safe. A missing result (including a connection
+timeout) gives no dispatch information.
+
+On tool errors, `input.code` identifies the stage that refused or failed the request.
+`tool_disabled` and `authorization` cover access checks. `tab_unavailable` covers both
+closed and inaccessible tabs, and `tab_busy` means another action holds the tab.
+`page_unavailable` means the page could not run the tool. `reference_unavailable` means
+Cra could not resolve a ref before starting input. `input_failed` covers failures inside
+the input operation itself. JSON-RPC errors, including invalid arguments, are unchanged.
+
 ### What an action changed
 
 `page_click`, `page_type`, `page_fill`, `page_press`, `page_select`, `page_drag` and `page_upload`
@@ -316,13 +340,27 @@ and removed, and the writes the action sent (POST, PUT, PATCH, DELETE: method, U
 credentials and token-like values shown as `…`, status). Cra compares the interactive snapshot
 from before the action with one taken after the requests it started are answered and a new page
 has loaded, at most 1.5 s. A long run of one role (a menu's 48 options) is one line. A new page
-lists its controls, and the site's notes when it's another site. `changes=false` skips it.
+lists its controls, and the site's notes when it's another site. If the before or after snapshot
+couldn't be read, the action still succeeds and `changes` reports `diffUnavailable: true` with an
+`error` instead of claiming nothing changed; when either interactive snapshot was truncated,
+`changes` sets `diffUnavailable: true` and `truncated: true` and omits additions or removals that
+could have crossed the other snapshot's cutoff. `changes=false` skips it.
 
 ### Batches, network, notes and history
 
 - `page_batch` runs up to 50 page tool calls on one tab in order, each checked and run as if
   alone; the first failure stops the rest, which are reported as not run. A step that names
   another tab is refused, not run on the batch's tab.
+  `structuredContent.steps` indexes the original `content` in request order. Each entry gives
+  the one-based `step`, `tool`, `status`, zero-based `contentStart` and `contentCount`. A
+  screenshot and its description occupy two items. A skipped step points to its “not run”
+  line. The entry includes the tool's own `structuredContent` when present.
+  `succeeded` and `failed` describe the tool reply. `unknown` marks a failed call interrupted
+  in flight or an input error that explicitly reports an uncertain outcome. Both error
+  statuses stop the batch. `not_run` marks steps skipped after a failure or cancellation.
+  A failure alone says nothing about side effects. Inspect the page before repeating an
+  action. The index is absent if the whole request is refused before the batch starts or
+  adding it would take the response over the 1 MB message limit.
 - `page_network` starts capturing on its first list call — or before navigation when you pass
   `captureNetwork=true` to `tab_open` or `page_navigate` (Cra's own DevTools session; pages can't
   see it) — and returns the last 100 of up to 1,000 requests: monotonic `id`, method, redacted
@@ -337,7 +375,7 @@ lists its controls, and the site's notes when it's another site. `changes=false`
   headers keep their lowercase name with value `…`; URL-bearing headers and credentials are
   scrubbed), redirect chain, timing (`durationMs`, `ttfbMs`), and redacted initiator; opt in with
   `body=true` for bounded (16 KB), credential-redacted UTF-8 text request/response bodies, only
-  while Settings ▸ Agents ▸ Let agents run JavaScript in pages is on: redaction goes by field name and
+  while Settings ▸ AI ▸ Agents ▸ Let agents run JavaScript in pages is on: redaction goes by field name and
   can't know every field that holds something private, so with it off `body=true` is refused.
   Binary, XML, streaming `text/event-stream`, in-progress, `204`/`304`/`HEAD`/`WebSocket`,
   `multipart/form-data` and over-1 MiB bodies are skipped, and passing `id` before capture starts
@@ -528,7 +566,7 @@ Cra doesn't have to be open either: like the bridge, `cra` opens it hidden and i
     cra skill                                  # how an agent uses cra, as a skill
     cra --version
 
-**Installing it.** Settings ▸ Agents ▸ Command line ▸ Install (or `Cra --cli install`, `Cra` being
+**Installing it.** Settings ▸ AI ▸ Agents ▸ Command line ▸ Install (or `Cra --cli install`, `Cra` being
 `/Applications/Cra.app/Contents/MacOS/Cra`) writes `~/.local/bin/cra`, a two-line script that runs this Cra with
 `--cli`, and the skill (`cra skill`) into the skills folder of each agent on the Mac: `~/.claude/skills/cra`,
 `~/.cursor/skills/cra`, and `~/.agents/skills/cra` for Codex and other agents of the open skills format. An alias

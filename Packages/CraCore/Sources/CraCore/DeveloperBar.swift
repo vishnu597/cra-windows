@@ -67,8 +67,13 @@ extension SpaceTheme {
     /// after undoing the display's P3. Focus sits a little darker than hover at the sRGB gamut edge
     /// in the theme's hue; fitted on JYSK as OKLab L 0.552 at full chroma. Arc's palette hue drifts
     /// ~5° from its base colour's, so JYSK lands at 44/72/206 (one space measured so far).
-    public var developerBar: RGB {
-        let edge = OKLab.edge(of: developerSource, L: 0.552)
+    public var developerBar: RGB { developerBar(source: developerSource) }
+
+    /// The bar from the half of an Auto theme the system shows (accentSource), as the Mac draws it.
+    public func developerBar(systemDark: Bool) -> RGB { developerBar(source: accentSource(systemDark: systemDark)) }
+
+    private func developerBar(source: String) -> RGB {
+        let edge = OKLab.edge(of: source, L: 0.552)
         let k = 0.8075
         return RGB(edge.r * k, edge.g * k, edge.b * k)
     }
@@ -76,6 +81,9 @@ extension SpaceTheme {
     /// Arc's foregroundSecondary (JYSK 131/137/255, OKLab L 0.68): the bar's dividers at 45 %,
     /// its selected text at 60 %.
     public var developerSecondary: RGB { OKLab.edge(of: developerSource, L: 0.68) }
+
+    /// Its secondary from the half of an Auto theme the system shows (accentSource).
+    public func developerSecondary(systemDark: Bool) -> RGB { OKLab.edge(of: accentSource(systemDark: systemDark), L: 0.68) }
 
     /// The bar's ink: near white (Arc's foregroundPrimary, JYSK 236/237/254), white with 7 % of
     /// the bar in it.

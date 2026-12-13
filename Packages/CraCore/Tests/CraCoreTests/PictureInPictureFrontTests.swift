@@ -52,6 +52,29 @@ struct PictureInPictureFrontTests {
         #expect(front.pressed(craActive: false, browserWindowElsewhere: false) == .comeForward)
     }
 
+    @Test
+    func regularDesktopPiPActivationRequiresAnExplicitLeftClickAndNoAutomaticSpaceSwitch() {
+        for prefersSwitch in [nil, true, false] as [Bool?] {
+            for fullscreen in [false, true] {
+                for left in [false, true] {
+                    let blocked = PictureInPictureFront.preventsPiPActivation(
+                        hasWindowOnAnotherSpace: true, hasFullscreenWindowOnAnotherSpace: fullscreen,
+                        switchesSpaceOnActivation: prefersSwitch, leftButton: left)
+                    #expect(blocked == (!left || fullscreen || prefersSwitch != false))
+                    var front = PictureInPictureFront()
+                    #expect(front.pressed(craActive: false, browserWindowElsewhere: blocked)
+                            == (blocked ? .stayBehind : .comeForward))
+                    #expect(!front.raisesBrowserWindowComingForward(videoOut: true, pointerDown: false,
+                                                                     craWindowOnScreen: false, browserWindowElsewhere: true)
+                            || blocked)
+                }
+            }
+        }
+        #expect(!PictureInPictureFront.preventsPiPActivation(hasWindowOnAnotherSpace: false,
+                                                             hasFullscreenWindowOnAnotherSpace: false,
+                                                             switchesSpaceOnActivation: nil, leftButton: true))
+    }
+
     /// ⌘⇥ back to Cra in full screen on another Space with its video in Picture in Picture: the browser window comes
     /// forward (macOS took the window on every Space for Cra's and left the desktop on screen). A press on the Picture
     /// in Picture window, another Cra window on screen, no video out or no window elsewhere: macOS decides, as before.
@@ -76,6 +99,33 @@ struct PictureInPictureFrontTests {
         front.craLeft()
         #expect(front.raisesBrowserWindowComingForward(videoOut: true, pointerDown: false, craWindowOnScreen: false,
                                                        browserWindowElsewhere: true))
+    }
+
+    /// A link from another app opens in Little Cra on that app's Space, with a video in Picture in Picture and the browser
+    /// window in full screen on another Space: the Little Window is Cra's window on screen, so the browser window stays
+    /// where it is, and so does the user. Other panels still don't count, nor a Little Window macOS doesn't show here.
+    @Test func aLittleWindowOnScreenKeepsTheBrowserWindowOnItsSpace() {
+        let little = PictureInPictureFront.isCraWindowOnScreen(shown: true, onActiveSpace: true, takesMain: true, panel: true,
+                                                               littleWindow: true, pictureInPicture: false)
+        #expect(little)
+        #expect(!PictureInPictureFront().raisesBrowserWindowComingForward(videoOut: true, pointerDown: false,
+                                                                          craWindowOnScreen: little, browserWindowElsewhere: true))
+        // A browser window or Settings, as before.
+        #expect(PictureInPictureFront.isCraWindowOnScreen(shown: true, onActiveSpace: true, takesMain: true, panel: false,
+                                                          littleWindow: false, pictureInPicture: false))
+        // A command bar or a menu, the Picture in Picture window (on every Space).
+        #expect(!PictureInPictureFront.isCraWindowOnScreen(shown: true, onActiveSpace: true, takesMain: true, panel: true,
+                                                           littleWindow: false, pictureInPicture: false))
+        #expect(!PictureInPictureFront.isCraWindowOnScreen(shown: true, onActiveSpace: true, takesMain: true, panel: true,
+                                                           littleWindow: false, pictureInPicture: true))
+        // A Little Window on another Space, or not shown.
+        #expect(!PictureInPictureFront.isCraWindowOnScreen(shown: true, onActiveSpace: false, takesMain: true, panel: true,
+                                                           littleWindow: true, pictureInPicture: false))
+        #expect(!PictureInPictureFront.isCraWindowOnScreen(shown: false, onActiveSpace: true, takesMain: true, panel: true,
+                                                           littleWindow: true, pictureInPicture: false))
+        // A Peek never becomes main: it is part of its browser window, which counts on its own.
+        #expect(!PictureInPictureFront.isCraWindowOnScreen(shown: true, onActiveSpace: true, takesMain: false, panel: true,
+                                                           littleWindow: true, pictureInPicture: false))
     }
 
     /// Settings open and another app in front: the press brought Cra forward with only its browser windows put behind
@@ -125,6 +175,52 @@ struct PictureInPictureFrontTests {
         let stack = [onScreen(100, app: 9, at: -400), onScreen(101, app: 8, at: 600), onScreen(2, at: 200), onScreen(1)]
         #expect(PictureInPictureFront.putBehind([own(1), own(2)], stack: stack, pid: 7)
             == [.init(window: 1, anchor: 101), .init(window: 2, anchor: 101)])
+    }
+
+    /// AeroSpace parks the windows of a workspace left in a corner of the display, 1 pt of them showing, where the other
+    /// apps' parked windows lie over them. Ordered out, AeroSpace counted Cra's browser window as closed, and ordered back
+    /// in it took it for a new window and put it on the workspace in use: a press on the window moved Cra's browser
+    /// window there. A window off every display but a sliver can't come up over the app in use, so it stays where it is.
+    @Test func aWindowParkedOffTheDisplaysStaysWhereItIs() {
+        let display = CGRect(x: 0, y: 0, width: 2064, height: 1347)
+        // Measured with AeroSpace 0.21.3 (#1300): Cra's parked window, and another app's parked over it.
+        let parked = StackedWindow(number: 1, pid: 7, bounds: CGRect(x: 2063, y: 1315, width: 1532, height: 1292))
+        let otherParked = StackedWindow(number: 100, pid: 9, bounds: CGRect(x: 2063, y: 1315, width: 1200, height: 900))
+        let inUse = StackedWindow(number: 101, pid: 8, bounds: display)
+        #expect(PictureInPictureFront.putBehind([own(1)], stack: [inUse, otherParked, parked], pid: 7, displays: [display]).isEmpty)
+        // Without the displays, all of it counts, as before.
+        #expect(PictureInPictureFront.putBehind([own(1)], stack: [inUse, otherParked, parked], pid: 7)
+            == [.init(window: 1, anchor: 100)])
+        // On the display and covered, a window still goes behind, with the parked one left where it is.
+        let covered = StackedWindow(number: 2, pid: 7, bounds: CGRect(x: 100, y: 100, width: 800, height: 600))
+        #expect(PictureInPictureFront.putBehind([own(1), own(2)], stack: [inUse, otherParked, covered, parked], pid: 7,
+                                                displays: [display]) == [.init(window: 2, anchor: 101)])
+    }
+
+    /// AeroSpace follows the focused window of the app that comes forward: on a press, that was the browser window on
+    /// another workspace, and the user was taken there. While Cra comes forward for the window, the window is the
+    /// focused one; once the activation has landed, the user is in Cra, or Cra went behind, AppKit's answer holds again,
+    /// so a browser window focused after that (by a window manager's command) is the focused one.
+    @Test func whileComingForwardForTheWindowItIsTheFocusedWindow() {
+        var front = PictureInPictureFront()
+        #expect(!front.reportsWindowAsFocused)
+        #expect(front.pressed(craActive: false) == .comeForward)
+        #expect(front.reportsWindowAsFocused)
+        front.landed()
+        #expect(!front.reportsWindowAsFocused)
+        #expect(front.inFrontForWindow)
+        front.craUsed()
+        _ = front.pressed(craActive: false)
+        front.craUsed()
+        #expect(!front.reportsWindowAsFocused)
+        _ = front.pressed(craActive: false)
+        front.craLeft()
+        #expect(!front.reportsWindowAsFocused)
+        // Cra stays behind (#1275) or is in front already (#886): AppKit's answer.
+        #expect(front.pressed(craActive: false, browserWindowElsewhere: true) == .stayBehind)
+        #expect(!front.reportsWindowAsFocused)
+        #expect(front.pressed(craActive: true) == .none)
+        #expect(!front.reportsWindowAsFocused)
     }
 
     private func own(_ number: Int, shown: Bool = true, attached: Bool = false, takesKeys: Bool = true) -> PictureInPictureFront.OwnWindow {

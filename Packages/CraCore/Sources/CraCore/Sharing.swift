@@ -186,14 +186,14 @@ public struct UsageStats: Codable, Equatable, Sendable {
         "folderPreviews", "fullscreenVideosOwnSpace", "hapticFeedbackOnReorder", "hapticFeedbackOnSpaceSwipe", "httpsOnly", "instantLinks", "keepInMenuBar", "littleWindowArchiveAfter",
         "littleWindowOnOptionCommandClick", "notifyMe", "notionCalendarPreviews", "outlookCalendarPreviews", "outlookMailPreviews", "littleWindowShortcutEverywhere", "liveCalendar", "mediaLibraryEnabled", "newTabButtonAtTop", "newTabsAtTop",
         "openLinksInForeground", "pageTopWindowDrag", "peekExpandInSourceTab", "peekInEveryTab", "peekLinksToOtherSites", "peekOnShiftClick",
-        "perfRecording", "powerSavingMode", "powerSavingOnBatteryOnly", "pullRequestPreviews", "recentPagesPreviews", "reopenClosedTabCurrentSpaceOnly", "reopenClosedTabKeepsSelection", "restoreWindows", "searchEngine", "searchSuggestions", "shareThemeWithWebsites",
+        "perfRecording", "powerSavingMode", "powerSavingOnBatteryOnly", "powerSavingLowBatteryOnly", "pullRequestPreviews", "recentPagesPreviews", "reopenClosedTabCurrentSpaceOnly", "reopenClosedTabKeepsSelection", "restoreWindows", "searchEngine", "searchSuggestions", "shareThemeWithWebsites",
         "sharedFavorites", "showSpaceHeaderOnSingleSpace", "showStatusBar", "showToolbar", "soundEffects", "splitMiddleClickAddsPane", "splitMorePanes", "splitGrid", "splitStacks",
         "startOnNewTab", "tabSleepAfter", "tabSleepOnMemoryPressure", "tabSleepTimerEnabled", "translateWithGoogle", "tidyDownloads",
         "tidyGroupNames", "groupAutoColor", "groupEmoji", "tidyTabTitles", "tidyTabs", "toolbarShowsFullURL", "warnBeforeQuitting", "websiteAppearance",
         "allowAppleEventsJavaScript", "perfHidesSiteNames",
-        "autoHideToolbar", "autoHideLittleWindowToolbar", "autoHidePeekToolbar", "commandBarSiteColor", "sidebarSide", "edgeToEdgeRoundedCorners", "pageMargin", "darkenWebsites", "translucentSidebar", "floatingSidebarOutline", "nowPlayingTint", "nowPlayingStyle", "sidebarPlayer", "commandBarRecentRows", "commandBarRows",
-        "sidebarDensity", "tabHeight", "tabTextSize", "showSpaceHeader", "folderCards", "siteIconsOnFolders", "moreFolderIcons", "groupCommandClickedLinks", "switchTabsFromBehind", "fadeUnloadedPinnedTabs", "fadeUnloadedTodayTabs", "resetPinnedTabsOnLaunch", "loadPinnedTabsOnLaunch", "suggestionsUnderToolbarAddress", "showReaderButton", "showLoadedTabsInClosedFolders", "swipeBetweenSpaces", "autoPictureInPictureOnSpaceSwitch", "narrowSidebar", "favoritesPerRow", "stretchLastFavoritesRow", "revealHiddenSidebarAtOnce", "tabHoverCard",
-        "sidePanelHeaderAbove", "extensionPopupsAttachedToIcon", "appLinks", "libraryClickBesideCloses", "optionShiftClickOpensTabInGroup",
+        "autoHideToolbar", "revealToolbarAtOnce", "autoHideLittleWindowToolbar", "autoHidePeekToolbar", "commandBarSiteColor", "sidebarSide", "edgeToEdgeRoundedCorners", "pageMargin", "darkenWebsites", "translucentSidebar", "sidebarFollowsPage", "floatingSidebarOutline", "nowPlayingTint", "nowPlayingStyle", "sidebarPlayer", "commandBarRecentRows", "commandBarRows",
+        "sidebarDensity", "tabHeight", "tabTextSize", "showSpaceHeader", "folderCards", "siteIconsOnFolders", "moreFolderIcons", "groupCommandClickedLinks", "switchTabsFromBehind", "recentTabsInCurrentSpace", "tabSwitcherRingsAcrossSpaces", "fadeUnloadedPinnedTabs", "fadeUnloadedTodayTabs", "resetPinnedTabsOnLaunch", "loadPinnedTabsOnLaunch", "suggestionsUnderToolbarAddress", "showReaderButton", "showLoadedTabsInClosedFolders", "swipeBetweenSpaces", "autoPictureInPictureOnSpaceSwitch", "narrowSidebar", "favoritesPerRow", "stretchLastFavoritesRow", "revealHiddenSidebarAtOnce", "tabHoverCard",
+        "sidePanelHeaderAbove", "extensionPopupsAttachedToIcon", "appLinks", "libraryClickBesideCloses", "optionShiftClickOpensTabInGroup", "newTabOpens",
         "readerFont", "readerTextSize", "readerWidth", "readerTheme",
     ]
 
@@ -204,7 +204,8 @@ public struct UsageStats: Codable, Equatable, Sendable {
         "developerHosts", "disabledDefaultDeveloperHosts", "ignoreCacheHosts", "autoPictureInPictureSites", "keepActiveSites", "linkRoutes", "mediaFolders", "mediaHidden",
         "downloadLocations", "newDocumentApps", "profileAutoArchive", "hasSeenImportPrompt", "toolbarDefaultMigrated", "newTabButtonDefaultMigrated", "commandBarScopeMigrated", "splitStacksDefaultMigrated",
         "autoArchiveDays", "sendAnonymousData", "shareUsageStats", "askedToShare", "askedToStar", "customBlocklists", "disabledCustomBlocklists", "strictListsVersion",
-        "recentGroupColors",
+        "recentGroupColors", "homeHiddenSites", "homePage",
+        "adaptiveDarkSites", "favoriteBadgeOffHosts", "lightWebsites", "pausedFilterHosts", "personalBlockFilters",
     ]
 
     public static func changedSettings(_ settings: AppSettings) -> [String: String] {
@@ -228,6 +229,12 @@ public struct UsageStats: Codable, Equatable, Sendable {
             } else if let s = value as? String, s.count <= 40, !s.contains("/"), !s.contains(".") {
                 out[key] = s
             }
+        }
+        // Where links from other apps open is written as an object, as it can hold a space's id: only its kind goes.
+        out["defaultLinkDestination"] = switch settings.defaultLinkDestination {
+        case .mostRecentSpace: "mostRecentSpace"
+        case .space: "space"
+        case .littleWindow: "littleWindow"
         }
         return out
     }

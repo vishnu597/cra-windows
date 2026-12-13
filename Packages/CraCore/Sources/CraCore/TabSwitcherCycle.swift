@@ -102,8 +102,10 @@ public extension SpaceTheme {
     /// The selected card: Arc's semantic "hover" colour. In Arc's own data (JYSK and Victor
     /// spaces) the dark one sits at OKLab lightness ≈ 0.60 in the theme's hue, close to the
     /// most saturated colour sRGB has there, at 48% opacity; the light one is opaque at ≈ 0.885.
-    func switcherHighlightRGBA(dark: Bool) -> (r: Double, g: Double, b: Double, a: Double) {
-        let hex = accent ?? colors.first ?? "#808080"
+    /// `systemDark`: the system's appearance, where an Auto theme's half decides the hue (accentSource); nil reads the
+    /// accent, else the first colour.
+    func switcherHighlightRGBA(dark: Bool, systemDark: Bool? = nil) -> (r: Double, g: Double, b: Double, a: Double) {
+        let hex = systemDark.map { accentSource(systemDark: $0) } ?? accent ?? colors.first ?? "#808080"
         let c = HexColor.components(hex) ?? (0.5, 0.5, 0.5)
         let lab = OKLab.from(r: c.r, g: c.g, b: c.b)
         let chroma = (lab.a * lab.a + lab.b * lab.b).squareRoot()

@@ -14,6 +14,8 @@ enum ShinyToastTests {
         NSApp.setActivationPolicy(.prohibited)
         aCutToastsTextEndsInAnEllipsisBeforeItsButtons()
         theWordsAfterAKeyCapEndInAnEllipsisFirst()
+        aTimedToastGoesAtOnceAsTheWindowLeavesFullScreen()
+        theHintsAccessoryHangsUnderItAndRunsItsAction()
         print("Shiny toast: \(checks) checks passed")
     }
 
@@ -61,6 +63,65 @@ enum ShinyToastTests {
         words = layer(pill, after)
         expect(words.truncationMode == .none, "in a 1280 pt window, the words after the cap are drawn as before, without \"…\"")
         expect(words.frame.width == width(after), "in a 1280 pt window, the words after the cap have their full width back")
+        window.close()
+    }
+
+    // promise: #1398
+    /// "[⎋] again to exit fullscreen" as the second Esc leaves full screen: it is off the window before macOS draws the
+    /// way out, not still fading as a child window there (a small dark square where the hint was, Victor 10 Dec 2026).
+    /// A toast that stays until its ✕ (onClose) stays.
+    @MainActor
+    private static func aTimedToastGoesAtOnceAsTheWindowLeavesFullScreen() {
+        let window = offscreenWindow(width: 1280)
+        let toast = ShinyToast()
+        toast.show("", keyCap: ("⎋", "again to exit fullscreen"), page: page(window), in: window, colors: colors)
+        expect(toast.isShown, "the hint is up on its window")
+        toast.windowWillLeaveFullScreen()
+        expect(!toast.isShown, "the hint is off the window as soon as it starts out of full screen")
+        expect(window.childWindows?.isEmpty ?? true, "no toast panel is left a child of the window")
+        let stays = ShinyToast()
+        stays.show("Slow to respond", action: .init(title: "Stop Loading", run: {}), page: page(window), in: window, colors: colors, onClose: {})
+        stays.windowWillLeaveFullScreen()
+        expect(stays.isShown, "a toast that stays until its ✕ stays")
+        stays.dismiss()
+        window.close()
+    }
+
+    // promise: #1512
+    /// Arc's "Edit the shortcut ↗" under "[⎋] again to exit fullscreen": a capsule under the pill, its right edge 12 pt in
+    /// from the pill's, 2 pt below it; the toast's frame is still the pill's; a press runs its action and the toast goes.
+    /// A toast without one has no room under it.
+    @MainActor
+    private static func theHintsAccessoryHangsUnderItAndRunsItsAction() {
+        let window = offscreenWindow(width: 1280)
+        let plain = ShinyToast()
+        plain.show("", keyCap: ("⎋", "again to exit fullscreen"), page: page(window), in: window, colors: colors)
+        let plainFrame = plain.frame
+        expect(!plain.debugButtons.contains("↗"), "without an accessory the hint has no button")
+        plain.dismiss()
+
+        var ran = 0
+        let toast = ShinyToast()
+        toast.show("", keyCap: ("⎋", "again to exit fullscreen"), accessory: .init(title: "Edit the shortcut", run: { ran += 1 }),
+                   page: page(window), in: window, colors: colors)
+        let pill = (window.childWindows ?? []).compactMap { $0.contentView?.layer?.sublayers?.first(where: { $0 is CAGradientLayer }) }
+            .first { !($0.sublayers ?? []).filter { $0 is CAGradientLayer && !$0.isHidden }.isEmpty }
+        guard let pill, let accessory = pill.sublayers?.first(where: { $0 is CAGradientLayer && !$0.isHidden }) else {
+            return expect(false, "the accessory shows in the pill's layer")
+        }
+        expect(accessory.frame.maxY == -ShinyToast.accessoryGap, "the accessory is 2 pt under the pill (top at \(accessory.frame.maxY))")
+        expect(accessory.frame.height == ShinyToast.accessoryHeight, "18 pt tall")
+        expect(pill.bounds.width - accessory.frame.maxX == ShinyToast.accessoryInset, "its right edge 12 pt in from the pill's")
+        expect(accessory.cornerRadius == ShinyToast.accessoryHeight / 2, "a capsule")
+        let words = accessory.sublayers?.compactMap { $0 as? CATextLayer }.first
+        expect(words?.string as? String == "Edit the shortcut", "it says Edit the shortcut")
+        expect(toast.frame == plainFrame, "the toast's frame is the pill's, as without one (\(toast.frame) vs \(plainFrame))")
+        expect(toast.debugButtons == "Edit the shortcut ↗", "its button reads \"Edit the shortcut ↗\" (\(toast.debugButtons))")
+        expect(!toast.debugPress("Something else"), "another title presses nothing")
+        expect(toast.debugPress("Edit the shortcut"), "the accessory is pressed")
+        expect(ran == 1, "its action ran once (\(ran))")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        expect(!toast.isShown, "and the toast went (after its 0.08 s fade)")
         window.close()
     }
 

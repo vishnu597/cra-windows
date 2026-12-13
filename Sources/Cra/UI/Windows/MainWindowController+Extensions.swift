@@ -163,6 +163,7 @@ extension MainWindowController {
     /// (screen x of the clicked button; nil = the extension's toolbar button or the card's right end),
     /// its top at `buttonBottomY` (nil = under the URL bar).
     func runExtensionAction(_ id: String, buttonRightX: CGFloat? = nil, buttonBottomY: CGFloat? = nil) {
+        (NSApp.delegate as? AppDelegate)?.noteExtensionUse(profile: profileDirectoryName)
         let bar = toolbarBottomOnScreen()
         let browser = currentBrowser
         let anchor = bar.map { bar in
@@ -183,6 +184,17 @@ extension MainWindowController {
                 }
             }
         case let fallback: perform(fallback, anchor: anchor)
+        }
+    }
+
+    /// The command bar's "Extension: <name>" rows (ExtensionCommand, #1580): every extension installed in the focused page's
+    /// profile, with whether it is turned on there; each one's toolbar icon is kept for its row.
+    var extensionCommandItems: [ExtensionCommand.Item] {
+        let profile = profileDirectoryName, incognito = pageIsIncognito
+        return ExtensionStore.shared.entries.filter { $0.isInstalled(inProfile: profile) }.map { e in
+            let key = ExtensionCommand.iconKey(e.extensionID)
+            if let icon = e.icon, app.favicons.storedImage(key) == nil { app.favicons.store(icon, forKey: key, persist: false) }
+            return ExtensionCommand.Item(extensionID: e.extensionID, name: e.name, enabled: e.isEnabled(inProfile: profile, incognito: incognito))
         }
     }
 
@@ -283,14 +295,16 @@ extension MainWindowController {
         CraLog.note("command bar key: sent")
     }
 
-    /// `cra://debug?switcher` (`=all`: ⌃⌥Tab's, #467).
-    func debugTabSwitcher(allSpaces: Bool = false, held: NSEvent.ModifierFlags = []) {
+    /// `cra://debug?switcher`: ⌃Tab's cards (every space's unless "⌃Tab stays in the current Space", #1526);
+    /// `=all`: ⌃⌥Tab's, #467.
+    func debugTabSwitcher(action: String = "recentTab", held: NSEvent.ModifierFlags = []) {
+        let allSpaces = TabSwitcherScope.allSpaces(action: action, inCurrentSpace: store.settings.recentTabsInCurrentSpace)
         let theme = focusedSpace.theme
         let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         tabSwitcher.isDark = dark
         tabSwitcher.highlight = theme.switcherHighlight(dark: dark)
         tabSwitcher.palette = theme.palette
-        let items = tabSwitcherItems(allSpaces: allSpaces)
+        let items = tabSwitcherItems(allSpaces: allSpaces, labelsSpaces: TabSwitcherScope.labelsSpaces(action: action))
         // The cards, for a scenario: a tab by its title, a split as its panes' titles (#554).
         let cards = items.map { $0.panes.isEmpty ? $0.title : "split(" + $0.panes.map(\.title).joined(separator: " | ") + ")" }
         CraLog.note("tab switcher: \(items.count) cards: \(cards.joined(separator: ", "))")
@@ -550,6 +564,8 @@ extension MainWindowController {
         // The window's saved choice and what Toggle Sidebar's row says it does next (#1171).
         CraLog.note("floating sidebar \(step) saved: \(sidebarVisible ? "docked" : "hidden"), "
                     + "page fullscreen=\(shell.contentFullscreen ? 1 : 0), menu: \(sidebarToggle.shows ? "Show" : "Hide") Sidebar")
+        // Under a sheet on the window: dimmed, and a click on it reaches the cover, not a row (#1519).
+        CraLog.note("floating sidebar \(step) sheet: \(floatingSidebar?.sheetCoverReadout ?? "no controller")")
     }
 
     func debugSiteControlsRead(label: String = "1") { siteControlCenter.debugRead(label: label) }
@@ -632,6 +648,16 @@ extension MainWindowController {
         }
         if step == "shows" {
             CraLog.note("url field shows: " + (sidebar?.debugURLFieldShows ?? "none"))
+            return
+        }
+        if step == "fade" {
+            // #1489: "fade=<start>-<end> room=<room>" from the text's left edge, or "fade=none".
+            CraLog.note("url field fade: " + (sidebar?.debugURLFieldFade ?? "none"))
+            return
+        }
+        if step == "slides" {
+            // #1492: "<start offset>/<seconds>" per slide since the last readout, or "none".
+            CraLog.note("url field slides: " + (sidebar?.debugTakeURLFieldSlides() ?? "none"))
             return
         }
         if step == "look" {
