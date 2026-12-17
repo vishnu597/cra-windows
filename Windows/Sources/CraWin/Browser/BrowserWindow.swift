@@ -254,6 +254,9 @@ final class BrowserWindow {
     private var siteControlClosed = Date.distantPast
     /// An extension's popup page (ExtensionLaunch.popupWindow), under the sliders.
     private var extensionPopup: ExtensionPopup?
+    /// The popup that last started closing, and when: a click on its extension's button takes
+    /// the popup's activation and closes it before the click itself runs (ExtensionPopupToggle).
+    private var closedExtensionPopup: (id: String, profile: String?, at: Date)?
     private var toast: ToastView!
     /// Tab sleeping: when each page went out of sight, when a page that refused may be asked
     /// again, and the minute's pass (BrowserManager.sleepIdleTabs on the Mac).
@@ -3509,6 +3512,20 @@ final class BrowserWindow {
         return corner(under: onToolbar ?? sliders, onToolbar: onToolbar != nil, host: host, scale: scale)
     }
 
+    /// Where a popup run without a button hangs from, on screen: ExtensionPopupCorner's inset from
+    /// the window's top left (CraCore works in AppKit's terms, y up: Windows' y flipped, in DIPs).
+    private func windowCorner(host: HWND, scale: Double) -> POINT {
+        // The client area: the window's own edges (its resize border is outside them).
+        var client = RECT(), origin = POINT(x: 0, y: 0)
+        _ = GetClientRect(host, &client)
+        _ = ClientToScreen(host, &origin)
+        let outer = RECT(left: origin.x, top: origin.y, right: origin.x + client.right, bottom: origin.y + client.bottom)
+        let frame = CGRect(x: CGFloat(Double(outer.left) / scale), y: CGFloat(-Double(outer.bottom) / scale),
+                           width: CGFloat(Double(outer.right - outer.left) / scale), height: CGFloat(Double(outer.bottom - outer.top) / scale))
+        let anchor = ExtensionPopupCorner.anchor(inWindow: frame)
+        return POINT(x: Int32((Double(anchor.x) * scale).rounded()), y: Int32((-Double(anchor.y) * scale).rounded()))
+    }
+
     /// Under `button`, on screen: its right edge, 4 DIPs below it. `onToolbar`: it is in the
     /// toolbar's strip, which starts at the page area's left edge, else in the sidebar column.
     private func corner(under button: Button, onToolbar: Bool, host: HWND, scale: Double) -> POINT {
@@ -3562,29 +3579,68 @@ final class BrowserWindow {
     /// so the popup page opens in a card of its own, else its options page (ExtensionLaunch).
     /// `anchor`: the pin that was clicked (in the toolbar or not), which the popup hangs from;
     /// else it hangs from the sliders.
-    private func runExtension(_ id: String, anchor: (button: Button, onToolbar: Bool)? = nil) {
+    /// `withoutButton`: its keyboard shortcut or its command bar row ran it, so its popup opens at
+    /// the window's top left, as Arc's does (ExtensionPopupCorner, #1703). `shownBefore`: the
+    /// extension whose popup was open as the command bar came up and took its focus
+    /// (`shownExtensionPopup`, read then), so running it from the bar closes it (#1654).
+    func runExtension(_ id: String, anchor: (button: Button, onToolbar: Bool)? = nil, withoutButton: Bool = false,
+                      shownBefore: (id: String, profile: String?)? = nil) {
         hideSiteControlCenter()
         guard !isIncognito else { return }
         let profile = shownProfilePath
+        // Its popup is open: running it again closes it, as Chrome's button does, however it was
+        // opened (#1654). A shared extension's popup run in another profile gives way to this
+        // profile's instead (#1430).
+        if let shown = shownExtensionPopup ?? shownBefore,
+           ExtensionPopupToggle.closes(requested: id, shown: shown.id, requestedProfile: Self.profileKey(profile),
+                                       shownProfile: Self.profileKey(shown.profile)) {
+            extensionPopup?.close()
+            closedExtensionPopup = nil
+            return
+        }
         let available = ExtensionList.shared.entries(profilePath: profile, chromiumCache: store.chromiumCache).map(\.launch)
         switch ExtensionLaunch.decide(id, available: available, hasPage: false) {
-        case .popupWindow(let url): openExtensionPopup(url, profilePath: profile, anchor: anchor)
+        case .popupWindow(let url): openExtensionPopup(id, url: url, profilePath: profile, anchor: anchor, withoutButton: withoutButton)
         case .openTab(let url): store.createTab(url: url, window: windowID)
         case .nothing, .runAction: break
         }
     }
 
-    private func openExtensionPopup(_ url: String, profilePath: String?, anchor: (button: Button, onToolbar: Bool)? = nil) {
+    /// The extension whose popup is open in this window, with its profile: the one on screen, or
+    /// the one the click being handled just closed by taking its activation.
+    var shownExtensionPopup: (id: String, profile: String?)? {
+        if let popup = extensionPopup, popup.isOpen { return (popup.extensionID, popup.profilePath) }
+        guard let closed = closedExtensionPopup, Date().timeIntervalSince(closed.at) < Self.popupClosingClick else { return nil }
+        return (closed.id, closed.profile)
+    }
+
+    /// How long after a popup starts closing a run of its extension is the click that closed it.
+    private static let popupClosingClick: TimeInterval = 0.6
+
+    /// A profile as ExtensionPopupToggle compares them: Default's path is nil here.
+    private static func profileKey(_ path: String?) -> String { path ?? "Default" }
+
+    private func openExtensionPopup(_ id: String, url: String, profilePath: String?, anchor: (button: Button, onToolbar: Bool)? = nil,
+                                    withoutButton: Bool = false) {
         extensionPopup?.close()
         guard !closing, let window, let host = HWND(bitPattern: hwnd) else { return }
         do {
             // Settings ▸ Extensions ▸ Popups ▸ Attach popups to their icon (#1379): a popover with an
             // arrow at the extension's button; from the Site Control Center's sliders, Arc's window.
-            let popup = try ExtensionPopup(url: url, profilePath: profilePath, owner: window,
-                                           corner: anchor.map { corner(under: $0.button, onToolbar: $0.onToolbar, host: host, scale: window.scale) }
-                                               ?? slidersCorner(host: host, scale: window.scale),
-                                           attached: anchor != nil
-                                               && ExtensionPopupStyle(attachedToIcon: store.settings.extensionPopupsAttachedToIcon) == .popover)
+            let popover = ExtensionPopupStyle(attachedToIcon: store.settings.extensionPopupsAttachedToIcon) == .popover
+            // Run without a button (its shortcut, the command bar), Arc's window opens at the
+            // browser window's top left (#1703); the popover keeps pointing at the sliders.
+            let atCorner = ExtensionPopupCorner.hangsFromWindowCorner(pressedButton: !withoutButton, popover: popover)
+            let corner = atCorner ? windowCorner(host: host, scale: window.scale)
+                : anchor.map { corner(under: $0.button, onToolbar: $0.onToolbar, host: host, scale: window.scale) }
+                    ?? slidersCorner(host: host, scale: window.scale)
+            let popup = try ExtensionPopup(extensionID: id, url: url, profilePath: profilePath, owner: window, corner: corner,
+                                           edge: atCorner ? .topLeft : .topRight,
+                                           attached: !atCorner && (anchor != nil || withoutButton) && popover)
+            popup.onCloseStarted = { [weak self, weak popup] in
+                guard let self, let popup else { return }
+                self.closedExtensionPopup = (popup.extensionID, popup.profilePath, Date())
+            }
             popup.onClose = { [weak self, weak popup] in
                 if self?.extensionPopup === popup { self?.extensionPopup = nil }
             }

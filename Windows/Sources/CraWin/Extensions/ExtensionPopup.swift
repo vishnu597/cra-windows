@@ -28,13 +28,28 @@ final class ExtensionPopup {
     var onClose: (() -> Void)?
     /// A link the popup opens in a tab (target=_blank, Ctrl-click): its owner's tab.
     var openTab: ((String) -> Void)?
+    /// As it starts closing, however it closes (Escape, a click elsewhere, its page, its owner):
+    /// the click on its extension's button that took its activation runs after this, and closes
+    /// it rather than opening it again (ExtensionPopupToggle, #1654).
+    var onCloseStarted: (() -> Void)?
+    /// The extension it is the popup of, and the profile it runs in (nil: Default), which
+    /// ExtensionPopupToggle compares with the next run's.
+    let extensionID: String
+    let profilePath: String?
+    /// Whether it is open and not on its way out.
+    var isOpen: Bool { !closing }
 
     /// The arrow's height in pixels above the page: 0 for Arc's window.
     private var arrow: Int32 = 0
 
-    /// Opens `url` in `profilePath`'s profile, its top right corner at `corner` (screen pixels).
+    /// Opens `extensionID`'s popup page `url` in `profilePath`'s profile, hanging from `corner`
+    /// (screen pixels) by `edge`: its top right under a button, its top left at the window's
+    /// corner for a popup run without one (ExtensionPopupCorner, #1703).
     /// `attached`: a popover whose arrow points at the button `corner` hangs under.
-    init(url: String, profilePath: String?, owner: HostWindow, corner: POINT, attached: Bool = false) throws {
+    init(extensionID: String, url: String, profilePath: String?, owner: HostWindow, corner: POINT,
+         edge: ExtensionPopupCorner.Edge = .topRight, attached: Bool = false) throws {
+        self.extensionID = extensionID
+        self.profilePath = profilePath
         window = try HostWindow(content: Grid(), sidebarWidth: 0, owner: owner)
         window.background = HostColor(r: 255, g: 255, b: 255)
         let scale = owner.scale
@@ -52,7 +67,10 @@ final class ExtensionPopup {
             window.placeClient(x: x, y: y, width: width, height: height + arrow)
             shape(width: width, height: height, arrowX: Int32((Double(layout.arrowX) * scale).rounded()), scale: scale)
         } else {
-            window.placeClient(x: max(0, corner.x - width), y: corner.y, width: width, height: height)
+            // CraCore places it in AppKit's terms (y up): Windows' y flipped.
+            let topLeft = ExtensionPopupCorner.topLeft(anchor: CGPoint(x: CGFloat(corner.x), y: CGFloat(-corner.y)), edge: edge,
+                                                       width: CGFloat(width), offset: .zero)
+            window.placeClient(x: max(0, Int32(topLeft.x.rounded())), y: Int32((-topLeft.y).rounded()), width: width, height: height)
         }
         // The click that opened it ends in its owner, which takes the activation back at once
         // (PC test, 24 Nov 2026: the popup closed as it opened). Then the popup takes it back,
@@ -119,6 +137,7 @@ final class ExtensionPopup {
     func close() {
         guard !closing else { return }
         closing = true
+        onCloseStarted?()
         _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue { self.finish() }
     }
 
@@ -169,7 +188,7 @@ extension ExtensionPopup: WebPageDelegate {
         // destroying the window Chromium's browser lives in from there left its close task with
         // a freed Browser, which crashed in Browser::TabStripEmpty (PC test, 24 Nov 2026).
         _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue {
-            if self.closing { self.destroyWindow() } else { self.closing = true; self.finish() }
+            if self.closing { self.destroyWindow() } else { self.closing = true; self.onCloseStarted?(); self.finish() }
         }
     }
 }
