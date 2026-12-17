@@ -40,4 +40,19 @@ struct DownloadOnlyTabsTests {
         #expect(tabs.held.isEmpty)
         #expect(tabs.report(7, from: 1, first: false, pageHasDocument: false, running: false) == .none)
     }
+
+    /// A blank Peek that closes for its download hands its page to the window under it, which keeps it out of sight
+    /// until the download ends, as a tab's (#1756).
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1756"))
+    func aPeeksPageHandedOverWaitsForItsDownload() {
+        var tabs = DownloadOnlyTabs<Int>()
+        #expect(tabs.hold(3, download: 9, running: true) == .none)
+        #expect(tabs.held == [3: [9]])
+        #expect(tabs.report(9, from: 3, first: true, pageHasDocument: false, running: true) == .none)
+        #expect(tabs.report(9, from: 3, first: false, pageHasDocument: false, running: false) == .closePage)
+        #expect(tabs.held.isEmpty)
+        // A download that ended at once (refused, Save As cancelled): the page closes now.
+        #expect(tabs.hold(4, download: 10, running: false) == .closePage)
+        #expect(tabs.held.isEmpty)
+    }
 }

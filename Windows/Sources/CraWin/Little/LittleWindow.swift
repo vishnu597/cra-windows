@@ -900,11 +900,17 @@ extension LittleWindow: WebPageDelegate {
         Favicons.shared.store(png: png, forKey: key, persist: true)
     }
 
-    /// A Shift-clicked link opens in this window: Arc's Little Arc has no Peek of its own, so its
-    /// Shift-click is a plain click (1.171, 3 Nov 2026). In a Peek, a target=_blank link leaves it
-    /// for a tab (PeekTrigger.leavesPeek, #202).
+    /// A Shift-clicked link opens a new window from a Peek or a Little Window, as in Arc 1.178, and so does a Ctrl+Shift- or
+    /// Ctrl+Alt-clicked one where its keys ask (WindowLinkClick, #1771); it loaded in the window. In a Peek, a
+    /// target=_blank link leaves it for a tab (PeekTrigger.leavesPeek, #202).
     func page(_ page: WebPage, opensPeekForURL url: String, shiftClick: Bool, newTab: Bool) -> Bool {
         guard page === self.page, !url.lowercased().hasPrefix("cra:") else { return false }
+        let click = page.lastClick
+        if let outcome = WindowLinkClick.newTabOrWindow(url, shiftClick: shiftClick, newTab: newTab, clickModifiers: click.modifiers,
+                                                        clickAge: click.age, in: linkPlace, littleWindowSwitch: littleWindowSwitch) {
+            follow(outcome, to: url, from: page)
+            return true
+        }
         if isPeek, PeekTrigger.leavesPeek(url, shiftClick: shiftClick, newTab: newTab) {
             openTabFromPeek(url, inBackground: false)
             return true
@@ -918,19 +924,30 @@ extension LittleWindow: WebPageDelegate {
         return true
     }
 
-    /// Links that want a new tab open another Little Window (Arc does the same); a Peek's open
-    /// as tabs in its window's space.
+    /// Links that want a new tab open another Little Window (Arc does the same); a Peek's open as tabs in its window's
+    /// space. A click's tab goes where its keys say first: a Ctrl-click or a middle click in a Little Window loads in
+    /// it, a Ctrl+Alt-click opens a Little Window or the Peek's Split View (WindowLinkClick.windowsNewTab, #1771).
     func page(_ page: WebPage, requestsNewTabWithURL url: String, inBackground background: Bool) {
         // cra:// is Cra's scripting scheme; a page must not drive it.
         guard !url.lowercased().hasPrefix("cra:") else { return }
+        let click = page.lastClick
+        if let outcome = WindowLinkClick.windowsNewTab(url, inBackground: background, clickModifiers: click.modifiers, clickAge: click.age,
+                                                       in: linkPlace, littleWindowSwitch: littleWindowSwitch) {
+            return follow(outcome, to: url, from: page)
+        }
         if isPeek { return openTabFromPeek(url, inBackground: background) }
         list?.openLittleWindow(url: url, opener: page, activate: !background)
         if background { window.activate() }
     }
 
     /// A popup that needs its opener (a sign-in window) stays a Little Window, over a Peek too:
-    /// closing the Peek for a tab would close the page waiting on it.
+    /// closing the Peek for a tab would close the page waiting on it. A target=_blank link a Little Window's page opens
+    /// behind it (a Ctrl-click, a middle click) loads in it, as in Arc 1.178 (WindowLinkClick.tabBehind, #1771).
     func page(_ page: WebPage, popupHostForURL url: String, inBackground background: Bool) -> WebPage? {
+        if background, !url.lowercased().hasPrefix("cra:"), let outcome = WindowLinkClick.tabBehind(url, in: linkPlace) {
+            follow(outcome, to: url, from: page)
+            return nil
+        }
         if isPeek, background, !url.lowercased().hasPrefix("cra:") {
             openTabFromPeek(url, inBackground: true)
             return nil
@@ -938,6 +955,53 @@ extension LittleWindow: WebPageDelegate {
         guard !url.lowercased().hasPrefix("cra:"), let host = list?.openLittleWindow(url: nil, opener: page, activate: !background) else { return nil }
         if background { window.activate() }
         return host.page
+    }
+
+    /// An Alt-clicked link, which Chromium downloads: a Peek closes into Split View with its tab, a Little Window loads
+    /// it (WindowLinkClick, #1771). A page's own download stays one (LinkSplitClick.opensSplit(downloadOf:)).
+    func page(_ page: WebPage, takesClickedDownloadOf url: String, windowsKeys: Int, clickAge: Double) -> Bool {
+        guard page === self.page, !url.lowercased().hasPrefix("cra:") else { return false }
+        let keys = WindowLinkClick.modifiers(windowsKeys: windowsKeys)
+        guard LinkSplitClick.opensSplit(downloadOf: url, clickModifiers: keys, clickAge: clickAge),
+              let outcome = WindowLinkClick.outcome(of: url, clickModifiers: keys, clickAge: clickAge, in: linkPlace,
+                                                    littleWindowSwitch: littleWindowSwitch)
+        else { return false }
+        follow(outcome, to: url, from: page)
+        return true
+    }
+
+    /// Where this window's links are, for WindowLinkClick.
+    private var linkPlace: WindowLinkClick.Place { isPeek ? .peek : .littleWindow }
+
+    /// Settings ▸ Tabs ▸ "Open Little Window when clicking on links with Ctrl+Alt held" takes a Ctrl+Alt-click here: not
+    /// from a private page, as from its tabs.
+    private var littleWindowSwitch: Bool { store.settings.littleWindowOnOptionCommandClick && page?.isIncognito != true }
+
+    /// Opens a link where its click's keys asked (WindowLinkClick, #1771), a turn later (not inside Chromium's callback).
+    /// The click is used up.
+    private func follow(_ outcome: WindowLinkClick.Outcome, to url: String, from page: WebPage) {
+        page.takeClick()
+        let incognito = page.isIncognito, space = targetSpaceID
+        _ = try? dispatcher.tryEnqueue { [weak self, weak page] in
+            guard let self, !self.closing else { return }
+            switch outcome {
+            case .loadsHere:
+                if let page, page === self.page { self.navigate(url) }
+            case .newWindow: self.list?.openLinkInNewWindow(url, space: space, incognito: incognito)
+            case .splitWithTab: self.closeIntoSplit(url)
+            case .littleWindow: self.list?.openLittleWindow(url: url, opener: nil, activate: true, space: space)
+            }
+        }
+    }
+
+    /// A Peek's Alt-clicked link: the Peek closes, and the tab under it and the link open in Split View, the link
+    /// focused (the Mac's closeIntoSplit); "Cannot Add New Pane" when the split is full.
+    private func closeIntoSplit(_ url: String) {
+        guard isPeek, let parent = peekParent,
+              let source = peekSourceTab.flatMap({ store.item($0) != nil ? $0 : nil }) ?? store.selectedTabID(window: parent.windowID)
+        else { return }
+        requestClose()
+        parent.openLinkInSplit(url, fromTab: source)
     }
 
     /// Before the page: the shortcuts that prefer Cra, as in a browser window (WinShortcutRouting, #374).
@@ -1021,9 +1085,25 @@ extension LittleWindow: WebPageDelegate {
         return true
     }
 
-    /// Recorded by a browser window, whose downloads list shows it (the Mac's goes to app.main).
+    /// Recorded by a browser window, whose downloads list shows it (the Mac's goes to app.main). A link that only
+    /// downloads closes its blank Peek as the download starts, as Arc's does (PeekDownload, #1756): the page goes to the
+    /// window under the Peek, out of sight, as a tab's that only downloaded does (DownloadOnlyTabs), because Chromium
+    /// reports a download only to the page it came from.
     func page(_ page: WebPage, didUpdateDownload download: DownloadInfo) {
-        list?.recordDownload(download, from: page)
+        guard page === self.page, let parent = peekParent,
+              PeekDownload.closesPeek(isPeek: isPeek, closing: closing, pageCommitted: page.hasDocument)
+        else {
+            list?.recordDownload(download, from: page)
+            return
+        }
+        promoted = true
+        self.page = nil
+        livePages.remove(ObjectIdentifier(page))
+        for request in permissionQueue where request.page.page === page { request.answer(false) }
+        permissionQueue.removeAll { $0.page.page === page }
+        parent.holdForDownload(page, download: download)
+        parent.activate()
+        requestClose()
     }
 
     func page(_ page: WebPage, requestsPermissionForOrigin origin: String, kinds: PermissionKinds,
