@@ -133,6 +133,7 @@ final class CommandBarView {
         allowCompletion = false
         selectedIndex = 0
         previewing = false
+        caretOnFocus = nil
         pendingCompletion = nil
         pendingSets = 0
         lastTyped = query
@@ -144,18 +145,32 @@ final class CommandBarView {
         render()
     }
 
-    /// cra://commandbar?query=: `text` in the field as if typed, the caret after it.
-    func setQuery(_ text: String) {
+    /// cra://commandbar?query=: `text` in the field as if typed, the caret after it, or at `caret`
+    /// (UTF-16 offset) where an edit begun elsewhere had it (the developer bar's address, #1736).
+    func setQuery(_ text: String, caret: Int? = nil) {
         guard isOpen else { return }
         lastTyped = text
         update(query: text, allowCompletion: false)
         showText(text, selected: false)
+        if let caret {
+            let at = min(max(0, caret), text.utf16.count)
+            try? field.select(Int32(at), 0)
+            caretOnFocus = at
+        }
     }
+
+    /// Where focusField leaves the caret instead of selecting the text, once.
+    private var caretOnFocus: Int?
 
     /// Gives the field the keyboard (after the window is in front).
     func focusField() {
         _ = try? field.focus(.programmatic)
-        if !previewing { try? field.selectAll() }
+        if let caret = caretOnFocus {
+            caretOnFocus = nil
+            try? field.select(Int32(min(caret, field.text.utf16.count)), 0)
+        } else if !previewing {
+            try? field.selectAll()
+        }
     }
 
     func close() {
