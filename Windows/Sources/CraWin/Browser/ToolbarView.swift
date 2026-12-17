@@ -256,7 +256,7 @@ final class ToolbarView {
         case .reload(let loading, let on):
             let state = ReloadControl(isLoading: loading, ignoresCache: shown?.ignoresCache ?? false)
             (symbol, name, action, enabled) = (loading ? "xmark" : "arrow.clockwise", state.name, loading ? "stop" : "reload", on)
-        case .extensions: (symbol, name, action, enabled) = ("slider.horizontal.3", "Site Controls", "siteControls", true)
+        case .extensions: (symbol, name, action, enabled) = ("slider.horizontal.3", "Site Control Center", "siteControls", true)
         case .translate: (symbol, name, action, enabled) = ("character.bubble", "Translation Options", "translate", true)
         case .addSplit: (symbol, name, action, enabled) = ("square.split.2x1", "Add Split View", "addSplitView", shown?.kind == .normal)
         case .splitOptions: (symbol, name, action, enabled) = ("rectangle.split.2x1", "Split View Options", "splitOptions", true)
@@ -273,6 +273,11 @@ final class ToolbarView {
         if case .reload(let loading, _) = item {
             let icon = ReloadIconView(size: 15)
             icon.show(ReloadControl(isLoading: loading, ignoresCache: shown?.ignoresCache ?? false), ink: dim)
+            content = icon.root
+        } else if case .extensions = item {
+            // Arc's squircle sliders, as on the address field (#1742).
+            let icon = SiteControlsGlyphView(side: 17)
+            icon.ink = dim
             content = icon.root
         } else {
             content = glyph

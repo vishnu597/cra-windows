@@ -1,6 +1,7 @@
 import CraCore
 import Foundation
 import UWP
+import WindowsFoundation
 import WinUI
 
 /// Arc's Site Control Center (the Mac's SiteControlCenterView), in a window of its own under
@@ -23,6 +24,10 @@ final class SiteControlCenterView {
         var addExtension: () -> Void = {}
         /// A tile's badge: pins the extension to the toolbar, or unpins it.
         var togglePin: (String) -> Void = { _ in }
+        /// A section header's hover word: Manage (Extensions) or More (Settings, #1815).
+        var header: (SiteControlCenterHeaders.Section) -> Void = { _ in }
+        /// A row of a tile's right-click menu (ExtensionActionMenu, #1769).
+        var extensionMenu: (String, ExtensionActionMenu.Row) -> Void = { _, _ in }
         /// The connection pill: the page's certificate. nil without one.
         var showCertificate: (() -> Void)?
     }
@@ -58,6 +63,9 @@ final class SiteControlCenterView {
         let name: String
         let icon: WriteableBitmap?
         var pinned = false
+        /// For its right-click menu: an options page, and whether the Chrome Web Store has its page.
+        var hasOptions = false
+        var fromWebStore = false
     }
 
     /// Builds the contents for the page at `url`. `dark` is Windows' own light or dark mode, as
@@ -119,10 +127,7 @@ final class SiteControlCenterView {
     private func extensionsSection(_ tiles: [ExtensionTile], _ colors: Colors) -> FrameworkElement {
         let section = StackPanel()
         section.margin = Thickness(left: 0, top: 0, right: 0, bottom: Double(M.afterExtensions))
-        let title = UI.text("Extensions", size: 12, color: colors.header)
-        title.fontWeight = UWP.FontWeight(weight: 600)
-        title.height = Double(M.sectionHeader)
-        section.children.append(title)
+        section.children.append(header(.extensions, height: Double(M.sectionHeader), in: section, colors))
         let grid = Grid()
         grid.rowSpacing = Double(M.gap)
         grid.columnSpacing = Double(M.gap)
@@ -146,6 +151,11 @@ final class SiteControlCenterView {
             }
             ArcTip.set(b, tile.name)
             try? AutomationProperties.setName(b, tile.name)
+            // A right-click opens the extension's menu, as in Arc (#1769).
+            b.contextRequested.addHandler { [weak self] _, args in
+                args?.handled = true
+                self?.showExtensionMenu(tile)
+            }
             badges[cells.count] = pinBadge(tile, tile: b, colors)
             cells.append(b)
         }
@@ -222,10 +232,7 @@ final class SiteControlCenterView {
         let section = StackPanel()
         section.spacing = Double(M.settingRowGap)
         section.margin = Thickness(left: 0, top: 0, right: 0, bottom: Double(M.afterSettings))
-        let title = UI.text("Settings", size: 12, color: colors.header)
-        title.fontWeight = UWP.FontWeight(weight: 600)
-        title.height = Double(M.sectionHeader - M.settingRowGap)
-        section.children.append(title)
+        section.children.append(header(.settings, height: Double(M.sectionHeader - M.settingRowGap), in: section, colors))
         for r in rows {
             let circle = Border()
             circle.width = 26
@@ -254,6 +261,41 @@ final class SiteControlCenterView {
             section.children.append(b)
         }
         return section
+    }
+
+    /// A section's title, and the word a hover on the section shows at its right end, fading in
+    /// and out over Arc's 0.1 s (SiteControlCenterHeaders, #1815); a click on the word opens its page.
+    private func header(_ kind: SiteControlCenterHeaders.Section, height: Double, in section: Panel, _ colors: Colors) -> FrameworkElement {
+        let row = Grid()
+        row.height = height
+        row.columnDefinitions.append(UI.column(UI.star))
+        row.columnDefinitions.append(UI.column(UI.auto))
+        let title = UI.text(SiteControlCenterHeaders.title(kind), size: 12, color: colors.header)
+        title.fontWeight = UWP.FontWeight(weight: 600)
+        row.children.append(title)
+        try? Grid.setColumn(title, 0)
+        let word = UI.text(SiteControlCenterHeaders.hoverText(kind), size: 12, color: colors.secondary)
+        word.fontWeight = UWP.FontWeight(weight: 600)
+        word.opacity = 0
+        let fade = ScalarTransition()
+        fade.duration = TimeSpan(duration: Int64(SiteControlCenterHeaders.fadeDuration * 10_000_000))
+        word.opacityTransition = fade
+        // Shared by the handlers: a click counts only while the word shows.
+        var hovered = false
+        word.tapped.addHandler { [weak self] _, args in
+            guard hovered else { return }
+            args?.handled = true
+            self?.actions.header(kind)
+        }
+        try? AutomationProperties.setName(word, SiteControlCenterHeaders.hoverText(kind))
+        row.children.append(word)
+        try? Grid.setColumn(word, 1)
+        // Hit-testable over its gaps, so the hover holds across them. The section's handlers hold
+        // the word's wrapper (one made from Swift is freed with its last Swift reference).
+        section.background = UI.clear
+        section.pointerEntered.addHandler { _, _ in hovered = true; word.opacity = 1 }
+        section.pointerExited.addHandler { _, _ in hovered = false; word.opacity = 0 }
+        return row
     }
 
     private func divider(_ colors: Colors) -> FrameworkElement {
@@ -327,6 +369,23 @@ final class SiteControlCenterView {
         actions.more(item)
     }
 
+    /// An extension tile's menu: Arc's (ExtensionActionMenu), Pin where a pinned one's says Unpin,
+    /// as a native menu like "…". The rows only Chrome's own action fills (the extension's items,
+    /// site access) and the Mac's Icon choices are left out on Windows.
+    private func showExtensionMenu(_ tile: ExtensionTile) {
+        var rows = ExtensionActionMenu.rows(name: tile.name, hasOptions: tile.hasOptions, fromWebStore: tile.fromWebStore,
+                                            pinned: tile.pinned)
+            .filter { ![.ownItems, .siteAccess, .icon].contains($0) }
+        // No separator first, last or twice.
+        rows = rows.enumerated().filter { i, row in
+            row != .separator || (i > 0 && i < rows.count - 1 && rows[i - 1] != .separator)
+        }.map(\.element)
+        guard let chosen = WinShell.popupMenu(owner: ownerWindow(), rows.map { $0 == .separator ? nil : $0.title }) else { return }
+        let row = rows[chosen]
+        if case .name(_, let opens) = row, !opens { return }
+        actions.extensionMenu(tile.id, row)
+    }
+
     /// A WinUI button paints its own hover and press fills over `background`; these keep the
     /// tile's own colours (as the Mac's tiles brighten a little on hover).
     private static func keepFill(_ b: Button, _ fill: Brush, hover: Brush) {
@@ -352,10 +411,13 @@ final class SiteControlCenterView {
                 header = UI.brush("#D4D4D5")
                 secondary = UI.brush("#979798")
                 divider = UI.brush(255, 255, 255, alpha: 26)
-                footerFill = UI.brush("#363536")
-                footerHover = UI.brush("#403F40")
-                moreFill = UI.brush("#403F40")
-                moreHover = UI.brush("#4A494A")
+                // Arc lays 4 % white over the popover for the Secure pill and "…" alike, 8 % on
+                // hover (SiteControlCenterTones, #1769); they were opaque greys.
+                let fill = UI.byte(SiteControlCenterTones.darkFooterWhite), hover = UI.byte(SiteControlCenterTones.darkFooterHoverWhite)
+                footerFill = UI.brush(255, 255, 255, alpha: fill)
+                footerHover = UI.brush(255, 255, 255, alpha: hover)
+                moreFill = UI.brush(255, 255, 255, alpha: fill)
+                moreHover = UI.brush(255, 255, 255, alpha: hover)
                 accent = UI.brush("#F0F1FE")
                 inactive = UI.brush("#6A6A6F")
                 glyphOnAccent = UI.brush("#232325")

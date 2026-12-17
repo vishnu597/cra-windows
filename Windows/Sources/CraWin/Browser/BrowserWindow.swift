@@ -229,7 +229,8 @@ final class BrowserWindow {
     private var onboardingWindow: FloatingWindow?
     /// The sliders button at the end of the address pill, and the Site Control Center it opens.
     private var sliders: Button!
-    private let slidersGlyph = FontIcon()
+    /// Arc's squircle sliders (#1742).
+    private let slidersGlyph = SiteControlsGlyphView(side: 16)
     /// Page translation through Google Translate's website (#310, WebTranslate): each tab's
     /// state, the language its original page is in, and the toast its next load owes.
     private var translations: [UUID: PageTranslation] = [:]
@@ -886,11 +887,10 @@ final class BrowserWindow {
         addressButton.horizontalContentAlignment = .stretch
 
         // Arc's URL pill: the address, then the sliders that open the Site Control Center.
-        slidersGlyph.glyph = WinGlyph.code("slider.horizontal.3")
-        slidersGlyph.fontSize = 13
-        sliders = UI.button(slidersGlyph) { [weak self] in self?.toggleSiteControlCenter() }
-        ArcTip.set(sliders, "Site Controls")
-        try? AutomationProperties.setName(sliders, "Site Controls")
+        sliders = UI.button(slidersGlyph.root) { [weak self] in self?.toggleSiteControlCenter() }
+        // Arc's tooltip names the popover (#1769).
+        ArcTip.set(sliders, "Site Control Center")
+        try? AutomationProperties.setName(sliders, "Site Control Center")
         let pill = Grid()
         pill.columnDefinitions.append(UI.column(UI.star))
         pill.columnDefinitions.append(UI.column(UI.auto))
@@ -1001,7 +1001,7 @@ final class BrowserWindow {
         // A page's address is dim on a dark space, as Arc's (#1397); "Search..." dimmer still.
         address.foreground = reads.showsGlass ? UI.brush(SidebarTones.addressPlaceholder(dark: dark))
             : SidebarTones.address(dark: dark).map { UI.brush($0) } ?? sidebar.textColor
-        slidersGlyph.foreground = sidebar.secondaryTextColor
+        slidersGlyph.ink = sidebar.secondaryTextColor
         syncPillPins()
         syncTranslateLine()
     }
@@ -3470,6 +3470,11 @@ final class BrowserWindow {
             ExtensionPins.shared.togglePin(id, profilePath: self.shownProfilePath)
         }
         actions.addExtension = { [weak self] in self?.siteControlMore(.addExtension, url: url) }
+        actions.extensionMenu = { [weak self] id, row in self?.extensionMenuRow(row, id: id) }
+        // The headers' Manage and More (#1815) open what the "…" menu's rows do.
+        actions.header = { [weak self] section in
+            self?.siteControlMore(section == .extensions ? .manageExtensions : .siteSettings, url: url)
+        }
         if ssl?.hasCertificate == true {
             actions.showCertificate = { [weak self] in
                 guard let self else { return }
@@ -3559,7 +3564,10 @@ final class BrowserWindow {
                                           inProfile: ExtensionPins.profile(path), id: \.id, name: \.name)
         return ordered.map {
             SiteControlCenterView.ExtensionTile(id: $0.id, name: $0.name, icon: list.icon($0, points: 16, scale: scale),
-                                                pinned: pins.isPinned($0.id, profilePath: path))
+                                                pinned: pins.isPinned($0.id, profilePath: path),
+                                                hasOptions: $0.manifest.optionsPath != nil,
+                                                // A Web Store install lives in the profile's Extensions/<id>/<version>.
+                                                fromWebStore: $0.folder.deletingLastPathComponent().lastPathComponent == $0.id)
         }
     }
 
@@ -3675,6 +3683,25 @@ final class BrowserWindow {
         case .copyURL: copyURL(markdown: false)
         case .capture: capture(fullPage: false)
         case .captureFullPage: capture(fullPage: true)
+        }
+    }
+
+    /// A row of an extension tile's right-click menu (ExtensionActionMenu, #1769). Remove from Cra
+    /// opens Chrome's page for the extension, whose Remove asks first: Windows has no engine hook
+    /// for Chrome's own uninstall dialog.
+    private func extensionMenuRow(_ row: ExtensionActionMenu.Row, id: String) {
+        hideSiteControlCenter(refocus: true)
+        let path = shownProfilePath
+        switch row {
+        case .name(_, let opensWebStore):
+            if opensWebStore { store.createTab(url: ExtensionActionMenu.webStorePage(id: id), window: windowID) }
+        case .options:
+            let entry = ExtensionList.shared.entries(profilePath: path, chromiumCache: store.chromiumCache).first { $0.id == id }
+            if let page = entry?.manifest.optionsPath { store.createTab(url: ExtensionActionMenu.optionsPage(id: id, path: page), window: windowID) }
+        case .remove, .manage: store.createTab(url: ExtensionActionMenu.managePage(id: id), window: windowID)
+        case .pin, .unpin: ExtensionPins.shared.togglePin(id, profilePath: path)
+        case .webPermissions: store.createTab(url: ExtensionActionMenu.webPermissionsPage(id: id), window: windowID)
+        case .separator, .ownItems, .siteAccess, .icon: break
         }
     }
 

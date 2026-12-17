@@ -35,12 +35,12 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Media and capture | 1 | 4 | 0 | 1 | 2 |
 | Profiles, privacy and site data | 8 | 3 | 0 | 4 | 0 |
 | DevTools and Developer Mode | 2 | 0 | 0 | 2 | 0 |
-| Extensions | 1 | 5 | 0 | 2 | 0 |
+| Extensions | 1 | 6 | 0 | 1 | 0 |
 | Settings | 4 | 10 | 0 | 1 | 0 |
 | Import and onboarding | 0 | 7 | 0 | 0 | 1 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 7 |
 | System integration and release | 7 | 8 | 0 | 5 | 13 |
-| **All** | 67 | 107 | 0 | 35 | 27 |
+| **All** | 67 | 108 | 0 | 34 | 27 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -263,7 +263,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Settings ▸ Extensions | 🟡 | `ExtensionsPane.swift` | `ExtensionFolders` | See the Settings section's Extensions row. Sync #37: `ExtensionsLayout`, `ShareAcrossProfilesSheet.swift`, `SharedExtensions` add opt-in profiles, a home profile, shared storage and a single enable switch. Windows stock CEF lacks the engine integration. Final snapshot: Mac manifest-logo presentation now uses ExtensionIcons.logo/settingsPoints. Windows rows still show text/Remove only; logo adoption remains. |
 | Settings ▸ Extensions ▸ Popups ▸ Attach popups to their icon: a popover with an arrow at the button (#1379) | ✅ [#211] | `ExtensionsPane.swift` | `ExtensionPopover` | Upstream cd7e65ad (sync #44). Windows [#211]: the switch in Settings ▸ Extensions; a popup opened from its toolbar or pinned button is a popover placed by `ExtensionPopover.layout` (Windows' y flipped, in DIPs) and drawn with a window region (the body's rounded rect plus the arrow), the page under the arrow. From the Site Control Center's sliders it stays Arc's window. |
 | Extension popups: placed from a shortcut at the window's top left, toggled by their action, their page and #route kept (#1703, #1654) | 🟡 | `ExtensionPopover.swift` | `ExtensionPopupCorner`, `ExtensionPopupPage`, `ExtensionPopupToggle` | Sync #47. Windows (`ExtensionPopup`, `BrowserWindow.runExtension`): a press on a pin or a tile while that extension's popup is open closes it, the click that took the popup's activation included (`shownExtensionPopup`, 0.6 s); a shared extension's popup in another profile gives way to this profile's (#1430). Run with `withoutButton` (its shortcut or the command bar's "Extension: <name>" row) it opens at the window's top left, 40 × 10 DIPs in (`ExtensionPopupCorner`, `.topLeft`); the popover style keeps hanging from the sliders. Windows opens the manifest's popup address itself, `#route` included, so `ExtensionPopupPage`'s watch isn't needed. Left: nothing on Windows runs an extension without a button yet (the command bar's "Extension: <name>" rows, see the Command bar section, and extension shortcuts). |
-| Site Control Center in Arc's look: the squircle glyph, a Boost's sparks, tile menus, site settings in a Peek (#1742, #1769, #1815) | ❌ | `SiteControlCenter.swift` | `SiteControlsGlyph`, `BoostSparks`, `SiteSettingsPage` | Sync #47. Windows opens site settings in a tab. Buildable on CEF. |
+| Site Control Center in Arc's look: the squircle glyph, a Boost's sparks, tile menus, site settings in a Peek (#1742, #1769, #1815) | 🟡 | `SiteControlCenter.swift` | `SiteControlsGlyph`, `BoostSparks`, `SiteSettingsPage`, `SiteControlCenterHeaders`, `ExtensionActionMenu`, `SiteControlCenterTones` | Sync #47. Windows: the address field's sliders and the toolbar's are Arc's squircle (`SiteControlsGlyphView` strokes CraCore's `SiteControlsGlyph.framePoints` and `sliders`), their tooltip reads "Site Control Center"; a right-click on an extension's tile opens its menu (`ExtensionActionMenu.rows(pinned:)`: name, Options, Remove from Cra, Pin or Unpin, Manage Extension, View Web Permissions; Remove opens Chrome's page for the extension, and the extension's own items and site access need Chrome's action, so they're left out); the Secure pill and "…" are 4 % white on the dark popover (`darkFooterWhite`); hovering Extensions or Settings fades in Manage or More over 0.1 s (`SiteControlCenterHeaders`), which open the extensions page and the site's settings. Left: site settings in a Peek (the Peek thread), and a Boost's filled glyph and sparks, which wait for Boosts on Windows. |
 
 ## Settings
 
