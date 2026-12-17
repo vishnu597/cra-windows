@@ -27,7 +27,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Area | ✅ | 🟡 | 🔜 | ❌ | ➖ |
 |---|--:|--:|--:|--:|--:|
 | Window, pages and toolbar | 15 | 20 | 0 | 7 | 3 |
-| Sidebar | 13 | 27 | 0 | 3 | 1 |
+| Sidebar | 14 | 28 | 0 | 1 | 1 |
 | Command bar and shortcuts | 5 | 7 | 0 | 4 | 0 |
 | Split view | 5 | 3 | 0 | 1 | 0 |
 | Little Windows, Peek and the Library | 1 | 7 | 0 | 3 | 0 |
@@ -40,7 +40,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Import and onboarding | 0 | 7 | 0 | 0 | 1 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 7 |
 | System integration and release | 7 | 8 | 0 | 5 | 13 |
-| **All** | 67 | 107 | 0 | 35 | 27 |
+| **All** | 68 | 108 | 0 | 33 | 27 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -138,8 +138,8 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Jump back to the open tab: Arc's round button | 🟡 [#101] | `SidebarJumpPill.swift` | `SidebarJumpButton`, `JumpPillLayout` | Sync #47: the Mac's pill became a round button (`SidebarJumpButton`); Windows still draws Dia's pill from `JumpPillLayout`. Buildable on CEF. |
 | Folders open and close per window, as in Arc (#1664) | 🟡 | `SidebarView.swift` | `WindowFolders` | Sync #47: `SidebarStore.isExpanded`/`setExpanded` take a window; Windows calls them for the window in use, so each browser window should pass its own id. |
 | Favorites: the Peek badge springs out of the tile, icons on whole pixels (#1763) | ❌ | `SpaceColumnView.swift` | `FavoritePeekBadgeMotion` | Sync #47. Buildable on CEF. |
-| Three-colour themes: Arc's two-colour gradient with the third laid over it from the top down (#1581) | ❌ | `Theme.swift` | `SpaceGradient`, `SidebarSurface` | Sync #47: `SidebarSurface.overlay` carries the third colour; Windows' sidebar paints only the stops. Buildable on CEF. |
-| A space's one-colour picture takes the theme's ink (#1847) | ❌ | `MainWindowController+Library.swift` | `SpaceIconTint` | Sync #47: `SidebarStore.createSpace(tintsIconImage:)`, `finishSpaceCreation(tintsIconImage:)`. Buildable on CEF. |
+| Three-colour themes: Arc's two-colour gradient with the third laid over it from the top down (#1581) | ✅ [#THEME] | `Theme.swift` | `SpaceGradient`, `SidebarSurface`, `WindowGradientSlice` | Sync #47: `SidebarSurface.overlay` carries the third colour. Windows [#THEME]: the sidebar column lays the third colour over its slice of the gradient from the window's top (clear) to its bottom (`WindowGradientSlice.overlay`: the Mac's `overlaySamples`, shifted with the gradient in an inactive window), under the grain; on a space switch it fades in with the new gradient. The Spaces page's cards still show the two-colour diagonal. |
+| A space's one-colour picture takes the theme's ink (#1847) | 🟡 [#THEME] | `MainWindowController+Library.swift` | `SpaceIconTint` | Sync #47: `SidebarStore.createSpace(tintsIconImage:)`, `finishSpaceCreation(tintsIconImage:)`. Windows [#THEME]: a space whose picture is tinted (`Space.tintsIconImage`, set on the Mac or synced) shows it in the dock in the theme's ink, white on a dark theme (`SpaceIconTint.tinted`). Left: Windows' icon picker has no Image tab yet, so it can't pick a picture or switch its tint. |
 | Liquid Glass favorites, selected tab glow and Clear glass | ➖ | `ClearTileIconArt.swift`, `SidebarControlGlass.swift` | `ClearGlass` | Sync #47: macOS 26 Liquid Glass. Windows has no Liquid Glass; Mica/acrylic is its own design question. |
 
 ## Command bar and shortcuts

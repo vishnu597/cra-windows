@@ -3606,6 +3606,7 @@
 #1581  Packages/CraCore/Tests/CraCoreTests/ArcThreeColourTests.swift::theOverlayFitsArcsPixels  1fe427c58237
 #1581  Packages/CraCore/Tests/CraCoreTests/ArcThreeColourTests.swift::theOverlayIsClearAtTheTopAndStrongestAtTheBottom  aa3f586b0ee1
 #1581  Packages/CraCore/Tests/CraCoreTests/ArcThreeColourTests.swift::threeColoursAreABaseAndAnOverlay  dd155cf5ff95
+#1581  Packages/CraCore/Tests/CraCoreTests/WindowGradientSliceTests.swift::aThirdColourIsTheOverlayFromTheTopDown  e4ade4157573
 #1581  Tests/Scenarios/space-three-colours-overlay.scenario  712bd4b99a1f
 #1582  Packages/CraCore/Tests/CraCoreTests/ExtensionPopupPlacementTests.swift::aWindowHoldsAnAnchorOnItsEdge  0ae90e29e3bc
 #1582  Tests/Scenarios/extension-popup-slow-page.scenario  2a64d710f377
@@ -4090,6 +4091,7 @@
 #1841  Tests/FloatingSidebarTests.swift::aSheetSendsTheSidebarAway  5105cc1865f9
 #1841  Tests/Scenarios/floating-sidebar-quit-sheet-hides.scenario  44c6467717bd
 #1841  Tests/Scenarios/floating-sidebar-sheet-dims.scenario  44f69679d285
+#1847  Packages/CraCore/Tests/CraCoreTests/SpaceIconTintTests.swift::aTintedPictureTakesTheInkAtItsCoverage  a6034f74a0ae
 #1850  Packages/CraCore/Tests/CraCoreTests/PageTintTests.swift::everyPagedSpaceTakesItsFrontPagesColour  8866ef85f37c
 #1850  Tests/Scenarios/sidebar-follows-page-space-swipe.scenario  ff80b2e067a5
 #1853  Tests/Scenarios/zen-import-workspaces.scenario  49422edd9c26
