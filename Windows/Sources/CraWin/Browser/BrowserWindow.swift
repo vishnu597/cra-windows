@@ -2505,7 +2505,7 @@ final class BrowserWindow {
               !commandBar.isOpen else { return revealSelectedTab() }
         closeLibrary()
         let open = store.selectedTabID(window: windowID).map { store.splitContaining($0)?.id ?? $0 }
-        if let open { store.revealInSidebar(open) }
+        if let open { store.revealInSidebar(open, window: windowID) }
         // After the key or command that asked: the command bar gives the page the keys as it goes.
         _ = try? dispatcher.tryEnqueue { [weak self] in
             guard let self, !self.closing else { return }
@@ -2550,7 +2550,7 @@ final class BrowserWindow {
         }
         guard let item = store.item(id) else { return endKeyRing(focusPage: true) }
         if item.isFolder {
-            store.setExpanded(id, !store.isExpanded(id))
+            store.setExpanded(id, !store.isExpanded(id, window: windowID), window: windowID)
             return
         }
         let tab = item.isSplit
@@ -2572,7 +2572,7 @@ final class BrowserWindow {
 
     private func revealSelectedTab() {
         guard let id = store.selectedTabID(window: windowID) else { return }
-        store.revealInSidebar(store.splitContaining(id)?.id ?? id)
+        store.revealInSidebar(store.splitContaining(id)?.id ?? id, window: windowID)
         closeLibrary()
     }
 
@@ -4139,7 +4139,7 @@ extension BrowserWindow: SidebarActions {
     /// default filters and its sign-in text, opened, and fetched at once.
     func addLiveFolder(plugin pluginID: String, space: UUID) {
         guard !closing, !store.isStandalone(space: space), let entry = LiveFolderPluginStore.shared.entries[pluginID] else { return }
-        let store = store
+        let store = store, windowID = windowID
         let create: @MainActor ([String: String]) -> Void = { [weak self] settings in
             Task { @MainActor in
                 do {
@@ -4151,7 +4151,7 @@ extension BrowserWindow: SidebarActions {
                     if let interval = entry.presentation.defaultRefreshInterval {
                         store.updateLiveFolder(folder.id) { $0.refreshInterval = interval }
                     }
-                    store.setExpanded(folder.id, true)
+                    store.setExpanded(folder.id, true, window: windowID)
                     LiveFolderManager.shared.refresh(folder.id, force: true)
                 } catch {
                     self?.showMessage("Could not add live folder", error.localizedDescription)
