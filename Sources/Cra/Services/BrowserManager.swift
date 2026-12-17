@@ -29,16 +29,26 @@ extension CraBrowser {
 final class TabRuntime {
     let tabID: UUID
     let browser: CraBrowser
+    /// The saved referrer ID survives closing and restoring a tab. Only the original pair of pages counts for MCP.
+    fileprivate weak var opener: TabRuntime? {
+        didSet { openerGeneration = opener?.pageGeneration }
+    }
+    private var openerGeneration: Int?
+    private var pageGeneration = 0
+
+    func liveOpener(in store: SidebarStore, runtime: (UUID) -> TabRuntime?) -> UUID? {
+        guard let opener, runtime(opener.tabID) === opener, opener.pageGeneration == openerGeneration,
+              !discarded, !opener.discarded, !browser.isClosed, !opener.browser.isClosed,
+              !browser.isIncognito, !opener.browser.isIncognito,
+              browser.profilePath == opener.browser.profilePath,
+              browser.profilePath == store.profilePath(item: tabID),
+              opener.browser.profilePath == store.profilePath(item: opener.tabID) else { return nil }
+        return opener.tabID
+    }
+
     var closeQuestion: PageCloseAsk?
-    var hasElementHidingStyle = false
-    var recoveryOptions = 0
-    /// The site (host) the committed page was styled for (list filters, boost), nil until it commits.
-    /// Chromium reports a link's or redirect's page committing before its address (#869).
-    var styledSite: String?
-    /// The page's document runs the filter lists' procedural hiding (#845).
-    var hasProceduralHiding = false
-    /// The page's document has the kept-light stylesheet: its site is on Dark websites' list (#1452).
-    var keptLight = false
+    /// What Cra put on the page's document (PageStyle); a page from a Little Window brings its own.
+    var style = PageStyle()
     var progress: Double = 0
     /// Whether a title the page sets now goes in its history entry (HistoryTitle).
     var historyTitle = HistoryTitle()
@@ -58,18 +68,10 @@ final class TabRuntime {
     /// that color can be a site the tab has left (GroupAutoColor.swatch). 0 before the first, as navigationStarts is,
     /// while the color is the one the tab saved with its page.
     var toolbarReadLoad = 0
-    /// Chrome's bars over the page (the Chromium engine's; CEF draws its own): Cra's card draws them.
+    /// Chrome's bars over the page: Cra's card draws them.
     var infoBars: [PageInfoBar] = []
     /// What the page paints behind its content ("#RRGGBB", "" until reported).
     var backgroundColor: String = ""
-    /// Whether this document needs Cra's fallback Canvas background, nil until probed (#846).
-    var boostCanvasNeedsFallback: Bool?
-    /// Whether the fallback stylesheet is currently on this page.
-    var boostCanvasFallbackOn = false
-    /// Counts this tab's documents, so a probe answered after the next page committed is dropped.
-    var boostCanvasDocument = 0
-    /// The stylesheet last adopted for this page's Boost, so live edits with unchanged CSS don't repaint.
-    var boostCSS = ""
     /// Cra popped this tab's video out because the user left the tab (Arc's
     /// auto Picture in Picture); coming back brings the video home.
     var autoPictureInPicture = false
@@ -120,7 +122,15 @@ final class TabRuntime {
     var callCard = false
     /// Tab sleeping discarded the page in place (Cra.discard): Chromium keeps its history and
     /// scroll position and loads it again when the tab is shown.
-    var discarded = false
+    var discarded = false {
+        didSet {
+            // Chromium reuses the runtime when a sleeping tab wakes.
+            if discarded {
+                opener = nil
+                pageGeneration += 1
+            }
+        }
+    }
     /// Invalidates a pending sleep probe even when navigation returns to the same URL.
     var navigationRevision: UInt = 0
     /// A page that refused to sleep isn't asked again before this (nil: ask on the next pass).
@@ -191,6 +201,7 @@ protocol BrowserManagerDelegate: AnyObject {
     func browserManager(findState state: AskOnPage.FindState)
     /// The page `tabID` loaded after its load ended the find bar's search there (FindAfterLoad): the bar may search it again.
     func browserManager(findPageLoaded tabID: UUID)
+    func browserManagerDidLoadFormPage(_ browser: CraBrowser)
     func browserManager(findAction action: CraFindAction)
     func browserManager(download: CraDownloadInfo)
     func browserManager(fullscreen: Bool, tabID: UUID)
@@ -254,6 +265,7 @@ protocol BrowserManagerDelegate: AnyObject {
 
 extension BrowserManagerDelegate {
     func browserManager(findPageLoaded tabID: UUID) {}
+    func browserManagerDidLoadFormPage(_ browser: CraBrowser) {}
     func browserManagerProtectedVideoPromptChanged(_ tabID: UUID) {}
     func browserManagerAsksExtensionInstall(_ prompt: [String: Any], icon: NSImage?, acceptDelay: TimeInterval,
                                             answer: @escaping (Bool) -> Void) -> (() -> Void)? { nil }
@@ -267,6 +279,7 @@ private struct PermissionRequest {
     /// What cra.log calls the site: its host, or "(incognito)".
     let logName: String
     let kinds: UInt
+    let blockerToken: UUID
     let completion: (Bool) -> Void
 }
 
@@ -288,6 +301,8 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     private var findOwner: AskOnPageContext?
     /// The tab whose page load ended the find bar's search, until that load ends.
     private var findAfterLoad = FindAfterLoad()
+    /// The main-frame navigation of the tab the bar searched, when it searched: a later one is another page (FindAfterLoad).
+    private var findNavigation: Int?
     /// One current document's type probe, never page text or a URL-wide cache.
     var askOnPageDocument: AskOnPageDocumentSnapshot?
     var askOnPageQuoteOperation: AskOnPageQuoteOperation?
@@ -485,14 +500,19 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     }
 
     /// Take over a live browser from elsewhere (a Little Window being promoted
-    /// to a tab): it keeps its history, scroll position and page state.
+    /// to a tab): it keeps its history, scroll position and page state. `style`: what the Little Window put on the
+    /// page, kept so its boost's script doesn't run again; the theme data becomes the tab's space's.
     @discardableResult
-    func adopt(_ browser: CraBrowser, for tabID: UUID, from origin: String = "a Little Window's") -> TabRuntime {
+    func adopt(_ browser: CraBrowser, for tabID: UUID, from origin: String = "a Little Window's", style: PageStyle? = nil) -> TabRuntime {
         transferDownloadSource(browser, tab: tabID)
         if let host = browser.hostWindow, let parent = host.parent { parent.removeChildWindow(host) }
         browser.containerView.removeFromSuperview()
         browser.delegate = self
         let rt = register(browser: browser, tabID: tabID)
+        if let style {
+            rt.style = style
+            style.applyTheme(to: browser, settings: styleSettings(tabID))
+        }
         rt.videoDocumentReady = browser.isCreated
         log(tabID, "takes over \(origin) page")
         store.updateTab(tabID, url: browser.currentURL, title: browser.currentTitle)
@@ -510,7 +530,8 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     func makePopupHost(for tabID: UUID, opener: CraBrowser?) -> CraBrowser {
         let browser = PageEngines.makeBrowser(frame: container.bounds, url: nil, delegate: self, incognito: store.isIncognito(item: tabID),
                                               profilePath: store.profilePath(item: tabID), opener: opener)
-        register(browser: browser, tabID: tabID)
+        let page = register(browser: browser, tabID: tabID)
+        if let opener, let source = self.tabID(of: opener) { page.opener = runtimes[source] }
         return browser
     }
 
@@ -923,6 +944,10 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     func unload(_ tabID: UUID) {
         // CEF closes asynchronously. Retire ownership first so reopening the tab
         // creates a new browser, and late callbacks cannot mutate its replacement.
+        if let dyingBrowser = runtimes[tabID]?.browser {
+            dropPermissions(.tabGone) { $0.browser === dyingBrowser }
+            MCPPage.removeBlocker(for: dyingBrowser)
+        }
         guard let rt = release(tabID) else { return }
         clearClosedPageState(tabID)
         log(tabID, "closes its page")
@@ -967,7 +992,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     private var memoryReclaimWork: ScheduledWork?
     /// Chromium's browser process returns what closed pages freed, once closing has settled and
     /// nobody is typing (MemoryReclaim). Any page can carry the call: it acts on the whole process.
-    private func scheduleMemoryReclaim(after delay: TimeInterval = MemoryReclaim.settle) {
+    func scheduleMemoryReclaim(after delay: TimeInterval = MemoryReclaim.settle) {
         memoryReclaimWork?.cancel()
         memoryReclaimWork = clock.after(delay) { [weak self] in
             guard let self else { return }
@@ -1169,8 +1194,8 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     /// voting for it in Chromium's freezing policy (its freeze token). The policy freezes it only
     /// while nothing it knows forbids that: sound now or lately, capture, a Web Lock or IndexedDB
     /// lock, a device, a WebRTC connection, notification permission. Showing the tab drops the
-    /// vote. Needs the CEF patch behind "Cra.setFreezingVote" (cef-patches/freezing-vote.patch);
-    /// an older CEF answers that the method doesn't exist and nothing freezes (GitHub #136).
+    /// vote. Needs "Cra.setFreezingVote" (engine/chromium/cra/page_protocol.mm); an engine without it
+    /// answers that the method doesn't exist and nothing freezes (GitHub #136).
     func freezeIdleTabs(hiddenLongerThan seconds: TimeInterval) {
         let cutoff = clock.now.addingTimeInterval(-seconds)
         let recent = recentlyShown
@@ -1322,7 +1347,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     /// area stayed under the toolbar through resizes and tab switches until Cra quit (GitHub #1037). Said in cra.log,
     /// with where it was, when it had to move.
     func fitPageView(_ rt: TabRuntime) {
-        guard rt.hostWindow == nil, EngineFramework.isChromiumEngine else { return }
+        guard rt.hostWindow == nil else { return }
         let container = rt.browser.containerView
         for page in container.subviews where NSStringFromClass(type(of: page)) == "WebContentsViewCocoa" {
             guard let misfit = PageViewFit.misfit(frame: page.frame, container: container.bounds) else { continue }
@@ -1366,11 +1391,17 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     /// bar's history is Cra's. Hear the dialog's "Delete data" and clear the same history here.
     /// One wait per page (a second load finds the first); the page answers once, then it waits
     /// again.
-    private func watchClearBrowsingData(_ browser: CraBrowser) {
+    private func watchClearBrowsingData(_ browser: CraBrowser, item id: UUID) {
         browser.sendDevToolsMethod("Runtime.evaluate", params: BrowsingDataClear.watchParams, completion: Self.replyOnMain { [weak self, weak browser] result, _ in
             guard let self, let browser, let message = Self.stringResult(result) else { return }
-            if let range = BrowsingDataClear.historyRange(messageJSON: message, now: self.clock.now) { self.store.clearHistory(range) }
-            if browser.currentURL.hasPrefix("chrome://settings") { self.watchClearBrowsingData(browser) }
+            // In a container's tab (Settings ▸ Containers ▸ Clear Data…, #1535) it deletes the container's own history only.
+            if let range = BrowsingDataClear.historyRange(messageJSON: message, now: self.clock.now),
+               TabContainerRule.clearsCommandBarHistory(inContainer: self.store.container(ofItem: id)) { self.store.clearHistory(range) }
+            // And from the same folder's WebKit store, where the sites that open in Safari's engine keep theirs (#1753).
+            if !browser.isIncognito, let clear = BrowsingDataClear.webKitClear(messageJSON: message, now: self.clock.now) {
+                WebKitStores.clear(clear, profilePath: browser.profilePath)
+            }
+            if browser.currentURL.hasPrefix("chrome://settings") { self.watchClearBrowsingData(browser, item: id) }
         })
     }
 
@@ -1647,6 +1678,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
             } else {
                 np.entries.append(.init(id: id, playing: rt.browser.isPictureInPicturePlaying, hasVideo: true))
             }
+            np.earnCard(id)
         }
         rt.browser.exitPictureInPicture()
     }
@@ -2157,7 +2189,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         }
     }
 
-    private static func jsonObjectString(_ object: [String: Any]) -> String {
+    static func jsonObjectString(_ object: [String: Any]) -> String {
         String(data: try! JSONSerialization.data(withJSONObject: object), encoding: .utf8)!
     }
 
@@ -2166,11 +2198,11 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         return String(data: try! JSONSerialization.data(withJSONObject: params), encoding: .utf8)!
     }
 
-    private static func jsonString(_ s: String) -> String {
+    static func jsonString(_ s: String) -> String {
         String(data: try! JSONSerialization.data(withJSONObject: [s]), encoding: .utf8)!.dropFirst().dropLast().description
     }
 
-    private static func stringResult(_ result: String?) -> String? {
+    static func stringResult(_ result: String?) -> String? {
         guard let data = result?.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any], json["exceptionDetails"] == nil else { return nil }
         return (json["result"] as? [String: Any])?["value"] as? String
@@ -2185,7 +2217,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         if runtimes[id]?.isAudible != true { nowPlaying?.remove(id) }
         // Our own error page is a data: URL; keep the real address in the model.
         if url.hasPrefix("data:text/html;base64,") { return }
-        if let runtime = runtimes[id] { restyleCommittedPage(runtime, url: url) }
+        runtimes[id]?.style.addressChanged(to: url, in: browser, settings: styleSettings(id))
         // A restored page has no address yet when it is shown.
         if id == visibleTabID { Perf.visibleSite(browser.isIncognito ? nil : SiteNames.siteHost(of: url)) }
         if !url.isEmpty, url != "about:blank" { store.updateTab(id, url: url) }
@@ -2199,12 +2231,23 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
 
     func browser(_ browser: CraBrowser, didChangeLoading loading: Bool, canGoBack: Bool, canGoForward: Bool) {
         guard let id = tabID(of: browser) else { return }
-        if loading, findOwner?.tabID == id { stopFinding(false); findAfterLoad.loadStopped(id) }
+        // Another page in the bar's tab ends its search; a frame's load, which turns loading too, doesn't (FindAfterLoad).
+        if findOwner?.tabID == id, FindAfterLoad.loadEndsSearch(navigationNow: browser.navigationStarts, searchedOn: findNavigation) {
+            stopFinding(false)
+            findAfterLoad.loadStopped(id)
+        }
         // Any frame's load, as WebContents::IsLoading() reads it; the history title's window ends with it too.
         if loading { runtimes[id]?.historyTitle.started() } else { runtimes[id]?.historyTitle.stopped() }
-        if loading {
-            runtimes[id]?.navigationRevision &+= 1
+        if loading, let rt = runtimes[id] {
+            let before = rt.navigationRevision
+            rt.navigationRevision &+= 1
             invalidateAskOnPageDocument(for: id)
+            // A load that left the bar's search above (a frame's, or a link's until its new address shows) leaves it the
+            // bar's: the page's answers still count, and the new address ends it and has the new page searched once it
+            // has loaded. Before, the new revision alone made the next answer end it unmarked, so the page wasn't searched.
+            if let owner = findOwner, owner.tabID == id, owner.navigationRevision == before {
+                findOwner = owner.at(navigationRevision: rt.navigationRevision)
+            }
         }
         HitchMonitor.mark(loading ? "load-start" : "load-end")
         if loading { Perf.begin(.pageLoad, id.uuidString) } else {
@@ -2263,6 +2306,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     func browser(_ browser: CraBrowser, didChangeCommittedLoad committed: Bool) {
         if committed {
             browser.mainDocumentCommitted()
+            MCPPage.didNavigateMainFrame(for: browser)
             AppLinkPrompt.pageLoaded(browser)
         }
         guard let id = tabID(of: browser) else { return }
@@ -2289,219 +2333,52 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
                 runtime.videoDocumentReady = true
                 watchVideoPlayback(runtime)
                 reportVideoChange(since: wasPlayingVideo)
-                runtime.hasElementHidingStyle = false
-                runtime.recoveryOptions = 0
-                runtime.styledSite = Self.styledSite(of: browser.currentURL)
-                runtime.boostCanvasNeedsFallback = nil
-                runtime.boostCanvasDocument += 1
-                runtime.boostCanvasFallbackOn = false
-                runtime.boostCSS = ""
-                runtime.hasProceduralHiding = false
-                runtime.keptLight = false
-                applyElementHiding(to: runtime)
-                applyKeptLight(to: runtime)
             }
-            shareTheme(id, with: browser)
-            applyBoost(to: browser, clearing: false)
-            if !BlockLists.shared.isPaused(url: browser.currentURL), let css = store.cookieBannerCSS(item: id) { adopt(css, as: "__craCookieBanners", in: browser) }
+            (runtimes[id]?.style ?? PageStyle()).committed(browser, settings: styleSettings(id))
         } else {
-            runtimes[id]?.styledSite = nil
+            runtimes[id]?.style.loadStarted()
         }
         delegate?.browserManagerDidUpdate(id)
     }
 
-    private static func styledSite(of url: String) -> String { URL(string: url)?.host?.lowercased() ?? "" }
-
-    /// A committed page whose address names another site than the one it was styled for: a link's popup (no
-    /// address yet) or a page reached through a redirect (google.com/url?q=…), whose address Chromium reports
-    /// just after the commit. It gets that site's list filters and boost, replacing what the first guess put on
-    /// it (#869). A page's own address change (pushState) stays on its site and styles nothing again.
-    private func restyleCommittedPage(_ runtime: TabRuntime, url: String) {
-        guard let styled = runtime.styledSite else { return }
-        let site = Self.styledSite(of: url)
-        guard site != styled, !site.isEmpty else { return }
-        runtime.styledSite = site
-        applyElementHiding(to: runtime)
-        applyKeptLight(to: runtime)
-        applyBoost(to: runtime.browser)
+    /// What the page's settings say, for its PageStyle.
+    private func styleSettings(_ id: UUID) -> PageStyle.Settings {
+        PageStyle.Settings(blockCookieBanners: store.settings.blockCookieBanners, removesAdblockWarnings: store.settings.removesAdblockWarnings,
+                           keptLightCSS: { [store, engineHandlesAdaptiveDark] in engineHandlesAdaptiveDark ? "" : store.settings.keptLightCSS(url: $0) },
+                           cookieBannerCSS: { [store] in store.cookieBannerCSS(item: id) },
+                           themeCSS: { [store] in
+                               // Arc's "Allow websites to get your theme data": the space's palette, in the scheme its pages see.
+                               store.themeDataCSS(item: id, systemDark: NSApp?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
+                           })
     }
 
     func refreshElementHiding() {
-        for runtime in runtimes.values { applyElementHiding(to: runtime) }
+        for runtime in runtimes.values { runtime.style.applyElementHiding(to: runtime.browser, settings: styleSettings(runtime.tabID)) }
     }
 
-    /// When the Chromium engine has the per-WebContents Adaptive Dark Mode hook, per-site light overrides
-    /// happen inside Blink at paint time with zero DOM/CSS injection (fingerprint-safe). Older prebuilt engines
-    /// fall back to `KeptLightPage.css`.
-    var engineHandlesAdaptiveDark: Bool = CraCEFRuntime.responds(to: NSSelectorFromString("setAdaptiveDarkMode:everywhere:sites:lightSubdomainHosts:"))
-
-    /// Dark websites' sites kept light (#1452): on older prebuilt engines without the per-WebContents hook,
-    /// a page on a listed site opts out of Chromium's force dark with a stylesheet from Cra's world
-    /// (`KeptLightPage`), and loses it when its site leaves the list or the switch goes off. On engines with
-    /// the adaptive dark hook, nothing is injected into the page DOM.
-    private func applyKeptLight(to runtime: TabRuntime) {
-        let css = engineHandlesAdaptiveDark ? "" : store.settings.keptLightCSS(url: runtime.browser.currentURL)
-        guard runtime.keptLight || !css.isEmpty else { return }
-        runPageScript(KeptLightPage.script(css), in: runtime.browser)
-        runtime.keptLight = !css.isEmpty
-    }
+    /// PageStyle.engineHandlesAdaptiveDark, settable for tests.
+    var engineHandlesAdaptiveDark = PageStyle.engineHandlesAdaptiveDark
 
     /// The list or the switch changed: every open page as its site now stands.
     func refreshKeptLight() {
-        for runtime in runtimes.values { applyKeptLight(to: runtime) }
+        for runtime in runtimes.values { runtime.style.applyKeptLight(to: runtime.browser, settings: styleSettings(runtime.tabID)) }
     }
 
     /// cra://debug?keptLight=state: the open pages that have the stylesheet, by host.
     var keptLightHosts: [String] {
-        runtimes.values.filter(\.keptLight).compactMap { URL(string: $0.browser.currentURL)?.host }.sorted()
+        runtimes.values.filter(\.style.keptLight).compactMap { URL(string: $0.browser.currentURL)?.host }.sorted()
     }
 
     /// The address of every open page (cra://debug?keptLight=state on engine -30, #1529).
     var openPageURLs: [String] { runtimes.values.map(\.browser.currentURL) }
 
-    private func applyElementHiding(to runtime: TabRuntime) {
-        let browser = runtime.browser
-        guard let url = URL(string: browser.currentURL), let scheme = url.scheme,
-              ["http", "https"].contains(scheme.lowercased()), let host = url.host else { return }
-        let active = !BlockLists.shared.isPaused(url: browser.currentURL)
-        let cookies = active && store.settings.blockCookieBanners
-        let warnings = active && store.settings.removesAdblockWarnings
-        let options = (cookies ? 1 : 0) + (warnings ? 2 : 0)
-        if options != runtime.recoveryOptions, let recovery = Self.pageRecovery {
-            runtime.recoveryOptions = options
-            let selectors = CookieBanners.selectors.joined(separator: ",")
-            runPageScript("(\(recovery))(\(cookies),\(warnings),\(Self.jsonString(selectors)))", in: browser)
-        }
-        applyProceduralHiding(to: runtime, host: host)
-        let css = BlockLists.shared.style(for: host)
-        guard runtime.hasElementHidingStyle || !css.isEmpty else { return }
-        // Important declarations in a layer outrank unlayered site author styles.
-        let layered = css.isEmpty ? "" : "@layer cra-list-filters {\n" + css + "\n}"
-        adopt(layered, as: "__craListFilters", in: browser)
-        runtime.hasElementHidingStyle = !css.isEmpty
-    }
-
-    /// The lists' procedural hiding for the page's site, in Cra's world (FilterPageScripts, #845): a promoted post
-    /// found by the text in it, again as the page adds posts. An empty list takes back what an earlier one hid.
-    private func applyProceduralHiding(to runtime: TabRuntime, host: String) {
-        let selectors = BlockLists.shared.procedural(for: host)
-        guard runtime.hasProceduralHiding || !selectors.isEmpty,
-              let expression = FilterPageScripts.proceduralExpression(selectors),
-              let params = try? JSONSerialization.data(withJSONObject: ["expression": expression]),
-              let json = String(data: params, encoding: .utf8) else { return }
-        runtime.browser.evaluate(inIsolatedWorld: PageScript.world, params: json) { _, _ in }
-        runtime.hasProceduralHiding = !selectors.isEmpty
-    }
-
-    /// Arc's "Allow websites to get your theme data": the space's palette as `--arc-palette-*` and
-    /// `--arc-background-*` variables on the page's root (ArcThemeData), in the scheme its pages see.
-    /// A stylesheet adopted from Cra's world, so the page's markup shows no trace of it, as in Arc.
-    private func shareTheme(_ id: UUID, with browser: CraBrowser) {
-        let systemDark = NSApp?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        guard let css = store.themeDataCSS(item: id, systemDark: systemDark) else { return }
-        adopt(css, as: "__craArcTheme", in: browser)
-    }
-
     /// Arc's Boosts: the site's boost for this page (set by the app; BoostStore), nil for none. `engineTints`:
     /// the page's engine draws the tint (`tint`, Boost.Colorize.engineString), so `css` leaves it out (#602).
     static var boostFor: ((_ url: String, _ engineTints: Bool) -> (css: String, js: String, tint: String?)?)?
 
-    /// The page's boost: its stylesheet adopted like the theme data, its script run in the page.
-    /// An emptied boost clears what an earlier one adopted. On Cra's Chromium engine its colours go to the engine,
-    /// which draws every colour but the page's images through them, as in Arc (#602); WebKit and CEF pages keep the
-    /// stylesheet's filter.
-    func applyBoost(to browser: CraBrowser, clearing: Bool = true) {
-        let engineTints = Boost.engineDrawsTint(chromiumEngine: EngineFramework.isChromiumEngine, webKitPage: browser is WebKitBrowser)
-        let boost = Self.boostFor?(browser.currentURL, engineTints)
-        // A new document has nothing adopted: no call unless there is a boost to put on it.
-        guard boost != nil || clearing else { return }
-        let css = boost?.css ?? ""
-        let rt = tabID(of: browser).flatMap { runtimes[$0] }
-        // A colour drag with the engine drawing the tint leaves this CSS unchanged; replacing an
-        // identical sheet would invalidate paint and flash the page's dark background (#846).
-        let reused = clearing && rt?.boostCSS == css
-        if !reused {
-            adopt(css, as: "__craBoost", in: browser)
-            rt?.boostCSS = css
-        }
-        applyBoostCanvasFallback(css.contains("filter:") == true, in: browser)
-        if engineTints { browser.setBoostTint(boost?.tint) }
-        if let js = boost?.js, !js.isEmpty { browser.executeJavaScript(js) }
-    }
-
-    /// A CSS filter on `html` also needs the page's background inside the filtered subtree, but only
-    /// when the page has no background of its own: a fallback would otherwise replace a site's
-    /// colours. Both `html` and `body` must compute transparent; a tint-only boost has no CSS filter
-    /// and is left alone (#846).
-    private func applyBoostCanvasFallback(_ needed: Bool, in browser: CraBrowser) {
-        guard let id = tabID(of: browser), let rt = runtimes[id],
-              !(browser is NativePage), PageEngines.engine(of: browser) == .chromium else { return }
-        guard needed else {
-            if rt.boostCanvasFallbackOn {
-                adopt("", as: "__craBoostCanvas", in: browser)
-                rt.boostCanvasFallbackOn = false
-            }
-            return
-        }
-        // The probe must run once per document: once Cra's Canvas background is adopted, reading it
-        // back would see it as the page's own background and toggle the fallback off on every edit.
-        if let needs = rt.boostCanvasNeedsFallback {
-            if needs != rt.boostCanvasFallbackOn {
-                adopt(needs ? "html { background-color: Canvas !important; }" : "",
-                      as: "__craBoostCanvas", in: browser)
-                rt.boostCanvasFallbackOn = needs
-            }
-            return
-        }
-        // Read once the page has loaded: at commit a site's stylesheet (one its script adds, or a slow
-        // file) isn't applied yet, and its dark background would read as none (#846). A page that never
-        // finishes loading is read after five seconds.
-        let js = "/*__craBoostCanvas*/new Promise(done=>{const read=()=>{"
-            + "const h=getComputedStyle(document.documentElement).backgroundColor;"
-            + "const b=getComputedStyle(document.body||document.documentElement).backgroundColor;"
-            + "const clear=s=>!s||s==='transparent'||s==='rgba(0, 0, 0, 0)';"
-            + "done(clear(h)&&clear(b)?'yes':'no');};"
-            + "if(document.readyState==='complete')return read();"
-            + "const t=setTimeout(read,5000);addEventListener('load',()=>{clearTimeout(t);read();},{once:true});})"
-        let params = Self.jsonObjectString(["expression": js, "returnByValue": true, "awaitPromise": true])
-        let document = rt.boostCanvasDocument
-        browser.evaluate(inIsolatedWorld: PageScript.world, params: params) { [weak self, weak rt] result, _ in
-            DispatchQueue.main.async {
-                guard let self, let rt, self.runtimes[id] === rt, rt.boostCanvasDocument == document,
-                      let answer = Self.stringResult(result) else { return }
-                let needs = answer == "yes"
-                rt.boostCanvasNeedsFallback = needs
-                if needs {
-                    self.adopt("html { background-color: Canvas !important; }", as: "__craBoostCanvas", in: rt.browser)
-                    rt.boostCanvasFallbackOn = true
-                }
-            }
-        }
-    }
-
     /// Every page on `host` gets its boost again (the editor's changes, live).
     func reapplyBoosts(host: String) {
-        for rt in runtimes.values where URL(string: rt.browser.currentURL)?.host.map(Boost.siteHost).map({ $0 == host || $0.hasSuffix("." + host) }) == true {
-            applyBoost(to: rt.browser)
-        }
-    }
-
-    private static let pageRecovery = Bundle.main.url(forResource: "page-recovery", withExtension: "js", subdirectory: "blocklist")
-        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
-
-    /// A stylesheet adopted by the page's document from Cra's world, kept under `name` there so a
-    /// later commit of the same document replaces it.
-    private func adopt(_ css: String, as name: String, in browser: CraBrowser) {
-        guard let literal = String(data: (try? JSONSerialization.data(withJSONObject: [css], options: [])) ?? Data(), encoding: .utf8) else { return }
-        let script = "(()=>{let s=window.\(name);if(!s){s=window.\(name)=new CSSStyleSheet();"
-            + "document.adoptedStyleSheets=[...document.adoptedStyleSheets,s];}s.replaceSync(\(literal)[0]);})()"
-        runPageScript(script, in: browser)
-    }
-
-    private func runPageScript(_ script: String, in browser: CraBrowser) {
-        guard let params = try? JSONSerialization.data(withJSONObject: ["expression": script]),
-              let json = String(data: params, encoding: .utf8) else { return }
-        browser.evaluate(inIsolatedWorld: PageScript.world, params: json) { _, _ in }
+        for rt in runtimes.values { rt.style.reapplyBoost(to: rt.browser, host: host) }
     }
 
     func browser(_ browser: CraBrowser, didChangeProgress progress: Double) {
@@ -2533,13 +2410,20 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         }
         watchProtectedVideo(id, browser)
         watchWidevineFailure(id, browser)
+        delegate?.browserManagerDidLoadFormPage(browser)
         askTitleAfterLoad(id, browser)
         guard !browser.isIncognito else { return }
-        // The profile's extensions are up: imported Web Store copies become store installs (#203).
-        ExtensionStore.shared.installFromWebStore(using: browser, profile: store.profileDirectoryName(item: id))
-        // …and it gets the shared extensions it lacks, or loses one taken out of it (discussion #595).
-        ExtensionStore.shared.reconcileShared(profile: store.profileDirectoryName(item: id), using: browser)
-        if url.hasPrefix("chrome://settings") { watchClearBrowsingData(browser) }
+        if let c = store.container(ofItem: id) {
+            // A container's folder gets the profiles' extensions, with a profile's data (Macstein23, Discord 15 Dec 2026:
+            // 1Password in a container). Imported copies go to the profile's own folder, not here.
+            ExtensionStore.shared.reconcileContainer(c.directoryName, using: browser)
+        } else {
+            // The profile's extensions are up: imported Web Store copies become store installs (#203).
+            ExtensionStore.shared.installFromWebStore(using: browser, profile: store.profileDirectoryName(item: id))
+            // …and it gets the shared extensions it lacks, or loses one taken out of it (discussion #595).
+            ExtensionStore.shared.reconcileShared(profile: store.profileDirectoryName(item: id), using: browser)
+        }
+        if url.hasPrefix("chrome://settings") { watchClearBrowsingData(browser, item: id) }
         store.recordVisit(url: url, title: title.isEmpty ? (store.item(id)?.tab?.savedTitle ?? "") : title, profile: store.profileID(item: id))
     }
 
@@ -2633,7 +2517,10 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
             // A reading that failed reads nothing, and one that lands after the page moved on isn't its colour. Frame
             // loads don't read a page whose reading started, so it is read again: now if it has settled, else at its
             // load's end, or when it next comes on screen.
-            guard let hex, rt.navigationRevision == revision, !rt.browser.isLoading else {
+            // A page's own address change (history.replaceState) leaves its reading standing: only another document
+            // or a load does (ToolbarSample.readingHolds, #1704).
+            guard let hex, ToolbarSample.readingHolds(navigationStartsWhenRead: navigation, navigationStartsNow: rt.browser.navigationStarts,
+                                                      loading: rt.browser.isLoading) else {
                 guard rt.readNavigation == navigation else { return }
                 rt.readNavigation = nil
                 rt.toolbarSamplePending = true
@@ -2683,6 +2570,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         guard let owner = findPageContext() else { stopFinding(false); return nil }
         if findOwner != owner { stopFinding(false); findOwner = owner }
         findAfterLoad.searched()
+        findNavigation = runtimes[owner.tabID]?.browser.navigationStarts
         let previous = findState
         let request = findState.begin(query, matchCase: matchCase, purpose: purpose)
         if previous.request != request { retireAskOnPageQuote() }
@@ -2809,7 +2697,8 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
 
     func browser(_ browser: CraBrowser, requestsNewTabWithURL url: String, inBackground background: Bool) {
         if background, middleClickAddsPane(url, in: browser) { return }
-        openLinkTab(url, from: tabID(of: browser), inBackground: background)
+        let source = tabID(of: browser).flatMap { runtimes[$0] }
+        openLinkTab(url, from: source?.tabID, inBackground: background)?.opener = source
     }
 
     /// A link a page on Safari's engine opens in a new tab (a ⌘-click, a middle click, a ⇧⌘- or ⇧-click, a target=_blank
@@ -2817,7 +2706,8 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     /// tab in a group goes where new tabs go in that group. It went right below its source, as from the page menu.
     func webKitPage(_ browser: CraBrowser, opensLinkTabWithURL url: String, inBackground background: Bool) {
         if background, middleClickAddsPane(url, in: browser) { return }
-        openLinkTab(url, from: tabID(of: browser), inBackground: background, pagesNewTab: true)
+        let source = tabID(of: browser).flatMap { runtimes[$0] }
+        openLinkTab(url, from: source?.tabID, inBackground: background, pagesNewTab: true)?.opener = source
     }
 
     /// A link middle-clicked in a split's pane opens as a pane beside it, with Settings ▸ Links ▸
@@ -2947,10 +2837,11 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     /// by every space (#154) is in the window's space. Nil reads it now. `inGroup`: where new tabs go in `source`'s group, for a link
     /// ⌥⇧-clicked there (GroupLinkClick); it takes the place of the ⌘-click group and the slot below `source`. `pagesNewTab`: a
     /// link a page on Safari's engine opens in a new tab, placed as a Chromium page's new tab (LinkTabPlacement.linkTabSlots).
+    @discardableResult
     func openLinkTab(_ url: String, from source: UUID?, inBackground background: Bool, afterEarlierLinks: Bool? = nil,
-                     sourceSpace: UUID? = nil, inGroup: LinkTabPlacement.Slot? = nil, pagesNewTab: Bool = false) {
+                     sourceSpace: UUID? = nil, inGroup: LinkTabPlacement.Slot? = nil, pagesNewTab: Bool = false) -> TabRuntime? {
         // cra:// is Cra's scripting scheme (DevTools Protocol, key presses); a page must not drive it.
-        if url.lowercased().hasPrefix("cra:") { return }
+        if url.lowercased().hasPrefix("cra:") { return nil }
         let sourceSpace = sourceSpace ?? source.flatMap { store.spaceID(ofItem: $0) }
         let effectiveSourceSpace = sourceSpace ?? store.focusedSpaceID(window: windowID)
         let sourceIncognito = source.flatMap { runtimes[$0]?.browser.isIncognito ?? store.isIncognito(item: $0) } ?? false
@@ -2963,7 +2854,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
                 loadBehind(tab.id)  // load it so the title and favicon fill in
                 delegate?.browserManagerOpenedInBackground(tab.id)
             }
-            return
+            return runtimes[tab.id]
         }
         // Links from a today tab open right below it (Arc), a split's below the split; otherwise at
         // the top. With "Open background tabs below the current tab" on, one behind the page goes
@@ -2989,6 +2880,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
             loadBehind(tab.id)  // load it so the title and favicon fill in
             delegate?.browserManagerOpenedInBackground(tab.id)
         }
+        return runtimes[tab.id]
     }
 
     func browser(_ browser: CraBrowser, popupHostForURL url: String, inBackground background: Bool) -> CraBrowser? {
@@ -2999,8 +2891,8 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         let reopened = source.map { runtimes[$0]?.blockedPopups.markOpened(url: url) == true } ?? false
         if reopened, let source { delegate?.browserManagerDidUpdate(source) }
         // A pinned tab's or favorite's pop-up (a sign-in window) opens in a Peek, as its links do; the Peek's page is the
-        // pop-up, so it keeps its opener (#1371).
-        if !background, let source,
+        // pop-up, so it keeps its opener (#1371). Not the tab a ⇧⌘-click asked for (#1771).
+        if !background, let source, !clickAsksForTab(in: browser),
            let host = delegate?.browserManagerPeekPopupHost(url: url, fromTab: source, pageURL: browser.currentURL,
                                                             reopenedFromBlocked: reopened, opener: browser) {
             return host
@@ -3020,7 +2912,8 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
                                                   isStandalone: standalone, spaceAvailable: { self.isRouteSpaceAvailable($0) }) {
             let tab = store.createTab(url: url, in: targetSpace, select: !background, parent: nil, index: nil,
                                       window: windowID, referrer: source)
-            if store.profilePath(space: targetSpace) != browser.profilePath {
+            // The tab's own folder: its space's profile, or the container it took from `source` (#1535).
+            if store.profilePath(item: tab.id) != browser.profilePath {
                 // Returning nil lets PageHost::Adopt close the source-profile WebContents cleanly so
                 // mismatched profiles are never paired (#868).
                 if background {
@@ -3059,6 +2952,15 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         let host = makePopupHost(for: tab.id, opener: browser)
         if background { delegate?.browserManagerOpenedInBackground(tab.id) } else { show(tab.id, focus: true) }
         return host
+    }
+
+    /// The page in front a ⇧⌘-click asked for is that tab, never a Peek, from a pinned tab or a favorite too, as in Arc 1.178
+    /// (PeekPage.clickAsksForTab, #1771). The keys are the click's own (PageLastClick), used up when they ask for it.
+    private func clickAsksForTab(in browser: CraBrowser) -> Bool {
+        let click = PageLastClick.last(in: browser.containerView)
+        guard PeekPage.clickAsksForTab(clickModifiers: click.modifiers, clickAge: click.age) else { return false }
+        PageLastClick.taken()
+        return true
     }
 
     /// The slot for a link's tab from `source`: the first of `kinds` that gives one, each asked once and in order (asking can
@@ -3327,11 +3229,25 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     func browser(_ browser: CraBrowser, opensPeekForURL url: String, shiftClick: Bool, newTab: Bool) -> Bool {
         // Incognito pages peek too, as in Arc; the Peek is on their off-the-record profile (#907).
         guard let id = tabID(of: browser) else { return false }
+        if newTab || shiftClick, opensSplitForClick(url, in: browser, tab: id) { return true }
         if shiftClick, opensTabInGroup(url, in: browser, tab: id) { return true }
         // A target=_blank link's page is Chromium's, asked for with its referrer; popupHostForURL then puts it in the
         // Peek, if the link peeks (PeekPage.engineMakes, #1545).
         if PeekPage.engineMakes(newTab: newTab, shiftClick: shiftClick, webKit: browser is WebKitBrowser) { return false }
         return delegate?.browserManagerOpensPeek(url: url, fromTab: id, pageURL: browser.currentURL, shiftClick: shiftClick, newTab: newTab) ?? false
+    }
+
+    /// A ⌥⇧⌘-clicked link opens in Split View, as an Option-clicked one, as in Arc 1.178 (LinkSplitClick, #1771). When
+    /// Chromium asks for that click as a tab or a window rather than its split view, the click's own keys tell
+    /// (PageLastClick); its split view click comes to requestsSplitPaneWithURL.
+    private func opensSplitForClick(_ url: String, in browser: CraBrowser, tab id: UUID) -> Bool {
+        let click = PageLastClick.last(in: browser.containerView)
+        guard LinkSplitClick.opensSplit(clickOf: url, clickModifiers: click.modifiers, clickAge: click.age) else { return false }
+        PageLastClick.taken()
+        log(id, "link clicked for Split View (click keys \(click.modifiers))")
+        // After Chromium's call returns: the pane makes a page of its own.
+        DispatchQueue.main.async { [weak self] in self?.delegate?.browserManagerOpenLinkInSplit(url, fromTab: id) }
+        return true
     }
 
     /// Settings ▸ Links ▸ "⌥⇧-click opens tab in group" (GroupLinkClick, after Dia): a link ⌥⇧-clicked in a tab of a group,
@@ -3499,7 +3415,13 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         let waits = PermissionAsk.waits(tabShown: shown, sheetUp: permissionSheet != nil)
         CraLog.note(PermissionAsk.requestLine(origin: logName, kinds: kinds, tab: String(id.uuidString.prefix(8)), shown: shown, waits: waits,
                                               camera: CaptureAccess.camera, microphone: CaptureAccess.microphone))
-        let request = PermissionRequest(tabID: id, browser: browser, origin: origin, logName: logName, kinds: kinds, completion: completion)
+        let blockerToken = MCPPage.noteBlocker(
+            MCPBlocker(kind: .permission, state: .waiting,
+                       origin: browser.isIncognito ? nil : PermissionPrompt.host(origin),
+                       detail: MCPBlocker.permissionDetail(kinds: kinds)),
+            for: browser
+        )
+        let request = PermissionRequest(tabID: id, browser: browser, origin: origin, logName: logName, kinds: kinds, blockerToken: blockerToken, completion: completion)
         if waits { waitingPermissions.append(request) } else { askPermission(request) }
     }
 
@@ -3525,7 +3447,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
                                       actions: [DialogAction("Allow"), DialogAction("Not Now", role: .cancel)],
                                       question: PermissionPrompt.question(origin: request.origin, kinds: request.kinds),
                                       symbol: PermissionPrompt.symbol(kinds: request.kinds))
-        guard let window = container.window else { request.completion(false); return }
+        guard let window = container.window else { MCPPage.clearBlocker(for: request.browser, token: request.blockerToken); request.completion(false); return }
         permissionSheet = (request, alert)
         let page = paneHost?(request.tabID) ?? container
         let answered: (NSApplication.ModalResponse) -> Void = { [weak self] resp in
@@ -3543,6 +3465,15 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
                 return
             }
             let allowed = resp == .alertFirstButtonReturn
+            let systemDenied = allowed && ((request.kinds & 1 != 0 && CaptureAccess.camera == .denied)
+                                           || (request.kinds & 2 != 0 && CaptureAccess.microphone == .denied))
+            if systemDenied {
+                MCPPage.finishBlocker(for: request.browser, token: request.blockerToken, state: .denied)
+            } else if allowed {
+                MCPPage.clearBlocker(for: request.browser, token: request.blockerToken)
+            } else {
+                MCPPage.finishBlocker(for: request.browser, token: request.blockerToken, state: .denied)
+            }
             CraLog.note(PermissionAsk.outcomeLine(origin: request.logName, kinds: request.kinds, outcome: allowed ? .allowed : .blocked))
             request.completion(allowed)
             self.askNextPermission()
@@ -3592,6 +3523,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         askNextPermission()
         DispatchQueue.main.async { [weak self, weak browser] in
             for r in moving {
+                MCPPage.clearBlocker(for: r.browser, token: r.blockerToken)
                 guard let browser, let owner = browser.delegate, owner !== self || self?.tabID(of: browser) != nil else {
                     CraLog.note(PermissionAsk.outcomeLine(origin: r.logName, kinds: r.kinds, outcome: .tabGone))
                     continue
@@ -3611,7 +3543,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
             dropped.append(sheet.request)
         }
         guard !dropped.isEmpty else { return }
-        for r in dropped { CraLog.note(PermissionAsk.outcomeLine(origin: r.logName, kinds: r.kinds, outcome: outcome)) }
+        for r in dropped { MCPPage.clearBlocker(for: r.browser, token: r.blockerToken); CraLog.note(PermissionAsk.outcomeLine(origin: r.logName, kinds: r.kinds, outcome: outcome)) }
         askNextPermission()
     }
 
@@ -3627,6 +3559,8 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
 
     func browserDidClose(_ browser: CraBrowser) {
         closingBrowsers[ObjectIdentifier(browser)] = nil
+        dropPermissions(.tabGone) { $0.browser === browser }
+        MCPPage.removeBlocker(for: browser)
         guard let id = tabID(of: browser) else { return }
         let ask = runtimes[id]?.closeQuestion
         let released = release(id) != nil

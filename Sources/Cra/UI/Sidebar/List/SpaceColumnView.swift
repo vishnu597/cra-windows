@@ -14,6 +14,11 @@ final class SpaceColumnView: NSView {
     private let favorites: FavoritesGridView
     private let header: SpaceHeaderView
     private let list: SpaceListView
+    func prepareControlGlass(_ prepare: Bool) {
+        favorites.preparesControlGlass = prepare
+        list.preparesControlGlass = prepare
+    }
+
     /// How far SpacePagerView holds the favorites left of their place (see holdFavorites).
     private var favoritesShift: CGFloat = 0
 
@@ -98,6 +103,12 @@ final class SpaceColumnView: NSView {
     var showsFavorites: Bool { !favorites.isHidden && favorites.alphaValue > 0 && favorites.frame.height > 1 }
 
     func endFavoritesHold() { favorites.layer?.removeAnimation(forKey: Self.holdKey) }
+
+    var debugFavoriteSwipeFill: String? { favorites.debugSwipeFill }
+
+    func setFavoriteSwipeTint(_ tint: FavoriteSwipeTint?, settlingTo palette: SpacePalette? = nil, velocity: Double? = nil) {
+        favorites.setSwipeTint(tint, settlingTo: palette, velocity: velocity)
+    }
 
     /// How far right of their place the favorites show now, mid-hold.
     var favoritesHoldOffset: CGFloat {
@@ -609,8 +620,10 @@ enum SpaceMenu {
         let isOpen = store.focusedSpaceID(window: ui.windowID) == id
         let m = SpaceContextMenu(sidebar: anchor.window as? FloatingSidebarPanel)
         m.autoenablesItems = false
+        let containers = SpaceContainerRule.offers(spaceProfile: space.profileID, incognito: store.isIncognito(space: id))
+            && !store.tabContainers.isEmpty
         let sections = SpaceMenuLayout.sections(spaceCount: store.orderedSpaces.count, incognito: store.isIncognito(space: id),
-                                                headerHidden: store.hidesSpaceHeader(id), from: origin)
+                                                headerHidden: store.hidesSpaceHeader(id), from: origin, containers: containers)
         for (i, section) in sections.enumerated() {
             if i > 0 { m.addItem(.separator()) }
             for item in section {
@@ -644,6 +657,8 @@ enum SpaceMenu {
             }
             profiles.addItem(.separator())
             MenuItems.add(profiles, "New Profile…") { actions.newProfile(id) }
+        case .defaultContainer:
+            addDefaultContainers(to: MenuItems.submenu(m, "Default Container"), space: space, store: store)
         case .searchEngine:
             addSearchEngines(to: MenuItems.submenu(m, "Search Engine"), space: space, store: store)
         case .newFolder where store.settings.folderCards:
@@ -656,7 +671,7 @@ enum SpaceMenu {
         case .newFolder:
             MenuItems.add(m, action: "newFolder") {
                 open()
-                ui.renamingID = store.createFolder(named: "New Folder", in: space.pinnedContainerID, index: 0).id
+                ui.renamingID = store.newFolder(inSpace: id)?.id
             }
         case .liveFolders:
             SidebarMenus.addLiveFolderPlugins(to: MenuItems.submenu(m, "Live Folders"), space: id, store: store, window: anchor.window)
@@ -683,6 +698,20 @@ enum SpaceMenu {
 }
 
 extension SpaceMenu {
+    /// Discussion #1749, not in Arc: the container new tabs in this space open in (⌘T, the command bar, links from other
+    /// apps), in Move to Container ▸'s form: No Container, then each container with its dot, ✓ on the space's.
+    static func addDefaultContainers(to menu: NSMenu, space: Space, store: SidebarStore) {
+        let current = SpaceContainerRule.defaultContainer(space.defaultContainerID, spaceProfile: space.profileID,
+                                                         incognito: store.isIncognito(space: space.id), in: store.tabContainers)
+        MenuItems.add(menu, "No Container", on: current == nil) { store.setDefaultContainer(nil, forSpace: space.id) }
+        menu.addItem(.separator())
+        for c in store.containersForMenu {
+            MenuItems.add(menu, c.name, on: c.id == current, image: SidebarMenus.containerDot(c.color)) {
+                store.setDefaultContainer(c.id, forSpace: space.id)
+            }
+        }
+    }
+
     /// GitHub #306, not in Arc: the engine the command bar searches in this space, in the Set Profile
     /// submenu's form. "Default" follows Settings ▸ Advanced's engine (the profile's).
     static func addSearchEngines(to menu: NSMenu, space: Space, store: SidebarStore) {
@@ -762,6 +791,12 @@ enum MenuItems {
 
 // MARK: - Favorites
 
+struct FavoriteSwipeTint {
+    let from: SpacePalette
+    let to: SpacePalette
+    let progress: Double
+}
+
 /// Arc's "top apps": a 4-wide grid of favorite tiles, 8 pt apart, and under it a strip that
 /// opens into "Add to Favorites" while a tab is dragged over it. With none, Arc's empty-state
 /// card stands in for the tiles until its × closes it. Arc shares them between spaces; in Cra
@@ -769,6 +804,19 @@ enum MenuItems {
 /// over the tiles in a grid of their own (PinnedExtensionGrid), as in Arc.
 final class FavoritesGridView: NSView {
     private static let all = NSHashTable<FavoritesGridView>.weakObjects()
+    var preparesControlGlass = false {
+        didSet {
+            guard preparesControlGlass != oldValue else { return }
+            for tile in tiles.values { tile.refreshGlassPreparation() }
+        }
+    }
+
+    /// `cra://debug?favoriteSlot=<n>|none`: the focused space's tiles open slot `n` as a tab dragged over them does, or
+    /// close it again, with the drag's slide.
+    static func debugOpenSlot(space: UUID, slot: Int?) {
+        guard let grid = all.allObjects.first(where: { $0.spaceID == space && $0.window?.isVisible == true }) else { return }
+        grid.drop = slot.map { Drop(id: UUID(), slot: $0) }
+    }
 
     /// `cra://debug?favoritesDropTarget=<label>` (#1095): what a tab dragged to the middle of the focused space's
     /// "Add to Favorites" strip is offered to, as AppKit picks it: the frontmost view there that takes sidebar items.
@@ -891,8 +939,21 @@ final class FavoritesGridView: NSView {
         for g in all.allObjects {
             if g.window != nil, g.window?.isVisible != true { g.stale = true } else if !g.syncQueued { g.syncQueued = true; g.sync() }
             g.needsLayout = true
+            // Corners (CornerRoundness) can change with no tile changing size, so every tile lays out again.
+            for t in g.tiles.values { t.needsLayout = true }
             g.onHeightChange(false)
         }
+    }
+
+    /// Scenarios (cra://debug?corners=<label>, Ideas #1755): the shown grid's first tile's corner as drawn, as
+    /// "tile=<r>", or nil without one.
+    static func debugTileCorner(ui: SidebarUIState) -> String? {
+        for g in all.allObjects where g.ui === ui {
+            guard let w = g.window, w.isVisible, !g.isHiddenOrHasHiddenAncestor,
+                  let t = g.order.lazy.compactMap({ g.tiles[$0] }).first(where: { $0.frame.height > 0 }) else { continue }
+            return String(format: "tile=%.0f", t.layer?.cornerRadius ?? -1)
+        }
+        return nil
     }
 
     /// Scenarios (cra://debug?sidebarRowMetrics=<label>, Discussions #637): the shown grid's first tile, as
@@ -957,6 +1018,24 @@ final class FavoritesGridView: NSView {
         return "tiles=0"
     }
 
+    /// Scenarios (cra://debug?favoritesIcons=, #1763): "pixels=<on>/<n> off=<px>", the shown favorites' icons that start
+    /// on a whole device pixel and the farthest any sits from its cell's middle, or "tiles=0" when no shown grid has a tile.
+    static func debugIcons(ui: SidebarUIState) -> String? {
+        for grid in all.allObjects where grid.ui === ui {
+            guard grid.window?.isVisible == true, !grid.isHiddenOrHasHiddenAncestor else { continue }
+            let shown = grid.order.compactMap { grid.tiles[$0] }.filter { $0.frame.height > 0 }
+            guard !shown.isEmpty else { continue }
+            var on = 0, total = 0, off: CGFloat = 0
+            for t in shown {
+                t.layoutSubtreeIfNeeded()
+                let p = t.debugIconPixels
+                on += p.onPixel; total += p.total; off = max(off, p.off)
+            }
+            return String(format: "pixels=%d/%d off=%.2f", on, total, off)
+        }
+        return "tiles=0"
+    }
+
     private let spaceID: UUID
     let store: SidebarStore
     let ui: SidebarUIState
@@ -968,9 +1047,19 @@ final class FavoritesGridView: NSView {
     private let strip = FavoritesDropStrip()
     private let card = FavoritesEmptyCard()
     private var extensionButtons: [String: ToolbarGlyphButton] = [:]
-    private var extensionOrder: [String] = []
+    private var extensionPins: [Pin] = []
+    private var extensionAppearance: PinAppearance?
+    private var extensionsStale = false
     private var favoritesID: UUID?
     private(set) var palette: SpacePalette?
+    private var swipeTint: FavoriteSwipeTint?
+
+    var debugSwipeFill: String? { order.first.flatMap { tiles[$0]?.debugFillReadout } }
+
+    func setSwipeTint(_ tint: FavoriteSwipeTint?, settlingTo palette: SpacePalette?, velocity: Double?) {
+        swipeTint = tint
+        for tile in tiles.values { tile.setSwipeTint(tint, settlingTo: palette, velocity: velocity) }
+    }
     private var syncQueued = false
     /// A change came while the grid's window wasn't on screen: it syncs when the window shows (#1077).
     private var stale = false
@@ -1034,6 +1123,7 @@ final class FavoritesGridView: NSView {
         addSubview(notesHost)
         registerForDraggedTypes([.craSidebarItem])
         sync()
+        syncExtensions()
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -1055,10 +1145,45 @@ final class FavoritesGridView: NSView {
     }
 
     private func catchUp() {
-        guard stale, window?.isVisible == true, !syncQueued else { return }
-        stale = false
-        syncQueued = true
-        sync()
+        guard window?.isVisible == true else { return }
+        if stale, !syncQueued {
+            stale = false
+            syncQueued = true
+            sync()
+        }
+        if extensionsStale { syncExtensions() }
+    }
+
+    /// One-shot observation. A closed or minimized window stops reading after the first change
+    /// and catches up when it shows (#1077).
+    private func observeGridChanges<Value>(_ read: () -> Value,
+                                           onChange: @escaping @MainActor @Sendable (FavoritesGridView, Bool) -> Void) -> Value {
+        withObservationTracking(read) { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                onChange(self, self.window?.isVisible == true)
+            }
+        }
+    }
+
+    /// Scenarios: count only this grid's syncs between setting the badge and reading its button.
+    private var debugPinUpdate: (image: NSImage, syncs: Int)?
+
+    static func debugPinBadge(_ id: String, text: String?, ui: SidebarUIState, space: UUID) {
+        guard let grid = all.allObjects.first(where: { $0.ui === ui && $0.spaceID == space && $0.window?.isVisible == true }),
+              let button = grid.extensionButtons[id], !button.isHidden,
+              let image = button.subviews.compactMap({ $0 as? NSImageView }).first?.image else {
+            CraLog.note("pin badge: no button image")
+            return
+        }
+        if let text {
+            grid.debugPinUpdate = (image, 0)
+            let profile = grid.store.profileDirectoryName(space: space)
+            let update = ExtensionActionUpdate(extensionID: id, profile: profile, targetID: nil, state: .init(badgeText: text))
+            ExtensionStore.shared.applyActionUpdate(update, tab: nil)
+        } else if let before = grid.debugPinUpdate {
+            CraLog.note("pin badge: changed=\(image !== before.image) template=\(image.isTemplate) gridSyncs=\(before.syncs)")
+        }
     }
 
     /// Every grid's syncs since launch, and those that ran while the grid's window wasn't on screen, for
@@ -1076,43 +1201,39 @@ final class FavoritesGridView: NSView {
 
     private func sync() {
         Self.syncCount += 1
+        debugPinUpdate?.syncs += 1
         if window != nil, window?.isVisible != true { Self.hiddenSyncCount += 1 }
         syncQueued = false
         var models: [(UUID, FavoriteTileModel)] = []
         var palette: SpacePalette?
         var standalone = true
         var closed = true
-        var pins: [Pin] = []
-        var protectedMedia: String?
         var playing: [UUID: Playing] = [:]
         var draggingID: UUID?
-        withObservationTracking {
+        observeGridChanges {
             // A row's drag in this window starts or ends: the card takes or drops its drag look.
             draggingID = ui.draggingID
             guard let space = store.space(spaceID) else { return }
             palette = ui.shownPalette(of: space)
-            // Arc (4 Nov): with the URL field in the sidebar, the pins leave it for this grid.
-            if !store.settings.showToolbar, !store.isIncognito(space: spaceID) {
-                let ext = ExtensionStore.shared
-                let profile = store.profileDirectoryName(space: spaceID)
-                let entries = ext.entries(inProfile: profile)
-                let tab = store.selectedTabID(in: spaceID, window: ui.windowID)
-                protectedMedia = tab.flatMap { ui.navState(for: $0).protectedMedia }
-                pins = ext.pinnedIDs(inProfile: profile).compactMap { id in
-                    entries.first { $0.extensionID == id }.map {
-                        Pin(id: id, name: $0.name, icon: ext.toolbarIcon(for: $0, profile: profile, tab: tab),
-                            badge: ext.badge(for: $0, profile: profile, tab: tab))
-                    }
-                }
-            }
             favoritesID = space.favoritesContainerID
             standalone = store.isStandalone(space: spaceID)
             closed = store.isFavoritesEmptyStateDismissed(space.favoritesContainerID)
-            // A favorite split is one tile with a cell per pane (Arc: AppItem.childItems).
+            let activeOnly = store.settings.sidebarGlassActiveOnly
+            let monochromeTint = store.settings.usesMonochromeFavoriteGlass
+            let newTabSelected = activeOnly && ui.newTabPlaceholderActive && store.focusedSpaceID(window: ui.windowID) == spaceID
+            // Glass style ▸ Clear: every tile wears the clear glass at half strength, the open one lit (ClearGlass).
+            let clearGlass = SidebarControlGlass.isClear(in: store.settings)
+            let glassOpacity = clearGlass ? CGFloat(ClearGlass.controlStrength)
+                : newTabSelected ? nil : SidebarControlGlass.opacity(in: store.settings)
             let logoOutline = store.settings.favoriteLogoOutline
             let soundPlaying = ui.soundPlayingTabIDs
             let agents = ui.agentTabIDs
             let agentMark = MCPServer.shared.sidebarMark
+            // "Fade tabs that aren’t loaded" ▸ Favorites (#1715): which favorites have a live page. Read only with the
+            // tick on, so a tab loading or sleeping doesn't rebuild the grid when nothing on it fades.
+            let fadeFavorites = store.settings.fadeUnloadedFavorites
+            let awake = fadeFavorites ? ui.awakeTabIDs : []
+            // A favorite split is one tile with a cell per pane (Arc: AppItem.childItems).
             for item in store.children(of: space.favoritesContainerID) where item.isTab || item.isSplit {
                 let panes = item.isSplit ? store.children(of: item.id).filter(\.isTab) : [item]
                 guard !panes.isEmpty else { continue }
@@ -1122,6 +1243,7 @@ final class FavoritesGridView: NSView {
                 }) {
                     playing[item.id] = Playing(cell: cell, count: panes.count, vertical: item.split?.orientation == .vertical)
                 }
+                let open = panes.first { store.isSelected($0.id, inSpace: spaceID, window: ui.windowID) }?.id
                 let cells = panes.map { p in
                     let key = p.tab?.iconKey
                     let icon = favicons.image(forKey: key)
@@ -1135,9 +1257,11 @@ final class FavoritesGridView: NSView {
                     return FavoriteTileModel.Cell(id: p.id, title: p.displayTitle, icon: icon,
                                                   glyphDark: icon == nil ? nil : favicons.glyphIsDark(forKey: key),
                                                   selectionColors: logoOutline ? favicons.selectionColors(forKey: key) : nil,
-                                                  rimColor: favicons.mainColor(forKey: key))
+                                                  rimColor: favicons.mainColor(forKey: key),
+                                                  fade: UnloadedTabFade.favoriteOpacity(fadeFavorites: fadeFavorites,
+                                                                                        awake: awake.contains(p.id),
+                                                                                        selected: open != nil))
                 }
-                let open = panes.first { store.isSelected($0.id, inSpace: spaceID, window: ui.windowID) }?.id
                 let peek = panes.lazy.compactMap { self.ui.peekBadges[$0.id] }.first.map { badge -> FavoriteTileModel.Peek in
                     let icon = favicons.image(forKey: badge.iconKey)
                     return .init(icon: icon, flip: icon != nil && favicons.glyphIsDark(forKey: badge.iconKey) == self.ui.shownPalette(of: space).isDark)
@@ -1146,6 +1270,9 @@ final class FavoritesGridView: NSView {
                 models.append((item.id, FavoriteTileModel(title: title, cells: cells, vertical: item.split?.orientation == .vertical,
                                                           tileColor: item.tab?.tileColor, selected: open != nil, openCell: open,
                                                           unread: panes.contains(where: \.isUnread), focus: ui.keyboardFocusID == item.id,
+                                                          glassOpacity: activeOnly && open == nil && !clearGlass ? nil : glassOpacity,
+                                                          monochromeGlass: !clearGlass && monochromeTint && open != nil && glassOpacity != nil,
+                                                          clearGlass: clearGlass,
                                                           logoOutline: logoOutline, peek: peek,
                                                           agent: MCPAgentPresence.tileShowsFace(panes: panes.map(\.id), working: agents),
                                                           agentMark: agentMark, keyRing: ui.keyRing == .item(item.id),
@@ -1154,24 +1281,18 @@ final class FavoritesGridView: NSView {
                                                             offHosts: store.settings.favoriteBadgeOffHosts ?? [],
                                                             alsoHosts: FavoriteTileView.badgeHostsForScenarios))))
             }
-        } onChange: { [weak self] in
-            Task { @MainActor in
-                guard let self, !self.syncQueued else { return }
-                // A grid whose window isn't on screen (closed, minimized) catches up when it shows: a closed window's
-                // grids synced on every change for as long as Cra ran, each tab switch slower the more windows had come
-                // and gone (#1077).
-                guard self.window?.isVisible == true else { self.stale = true; return }
-                self.syncQueued = true
-                self.sync()
-            }
+        } onChange: { grid, visible in
+            guard !grid.syncQueued else { return }
+            guard visible else { grid.stale = true; return }
+            grid.syncQueued = true
+            grid.sync()
         }
         self.palette = palette
         let ids = models.map(\.0)
         let showsCard = FavoritesEmptyCardDrop.shows(hasFavorites: !ids.isEmpty, standalone: standalone, closed: closed,
                                                      draggedOverName: nameDragged)
         // Arc drops the card and moves the list up in one frame, like a first tile coming in.
-        let countChanged = ids.count != order.count || showsCard == card.isHidden || pins.count != extensionOrder.count
-        showExtensions(pins, palette: palette, protectedMedia: protectedMedia)
+        let countChanged = ids.count != order.count || showsCard == card.isHidden
         for (id, t) in tiles where !ids.contains(id) {
             t.removeFromSuperview()
             tiles[id] = nil
@@ -1183,7 +1304,10 @@ final class FavoritesGridView: NSView {
                 addSubview(t, positioned: .below, relativeTo: notesHost)
                 return t
             }()
-            if let palette { t.show(m, palette: palette) }
+            if let palette {
+                t.swipeTint = swipeTint
+                t.show(m, palette: palette)
+            }
         }
         showNotes(playing)
         order = ids
@@ -1194,6 +1318,7 @@ final class FavoritesGridView: NSView {
         card.isHidden = !showsCard
         // Arc's card under a drag that the favorites take, wherever the pointer is: no ×, its edge in the space's colour.
         card.dragging = nameDragged || draggingID.map(takes) == true
+        showExtensions(extensionPins)
         needsLayout = true
         if countChanged { onHeightChange(false) }
     }
@@ -1217,53 +1342,116 @@ final class FavoritesGridView: NSView {
         }
     }
 
-    private struct Pin { let id: String; let name: String; let icon: NSImage?; let badge: ExtensionBadge? }
+    private struct Pin: Equatable {
+        let id: String
+        let icon: NSImage?
+        let badge: ExtensionBadge?
+        let help: String
+        let enabled: Bool
+
+        static func == (lhs: Pin, rhs: Pin) -> Bool {
+            lhs.id == rhs.id && lhs.icon === rhs.icon && lhs.badge == rhs.badge
+                && lhs.help == rhs.help && lhs.enabled == rhs.enabled
+        }
+    }
+
+    private struct PinAppearance: Equatable {
+        let tint: Color?
+        let restFill: Color?
+        let dark: Bool
+        let iconSize: CGFloat
+    }
+
+    /// Extension actions can change frequently. Track the pins apart from the favorites so an
+    /// action updates only the affected buttons and leaves the tile models and layout alone.
+    private func syncExtensions() {
+        extensionsStale = false
+        let pins = observeGridChanges({ readExtensions() }) { grid, visible in
+            guard visible else { grid.extensionsStale = true; return }
+            grid.syncExtensions()
+        }
+        showExtensions(pins)
+    }
+
+    private func readExtensions() -> [Pin] {
+        // Arc (4 Nov): with the URL field in the sidebar, the pins leave it for this grid.
+        guard store.space(spaceID) != nil, !store.settings.showToolbar, !store.isIncognito(space: spaceID) else { return [] }
+        let ext = ExtensionStore.shared
+        let profile = store.profileDirectoryName(space: spaceID)
+        let ids = ext.pinnedIDs(inProfile: profile)
+        guard !ids.isEmpty else { return [] }
+        // The default badge colour follows the Mac even when the space has a fixed theme.
+        _ = SystemAppearance.shared.isDark
+        let entries = ext.entries(inProfile: profile)
+        let tab = store.selectedTabID(in: spaceID, window: ui.windowID)
+        let protectedMedia = tab.flatMap { ui.navState(for: $0).protectedMedia }
+        return ids.compactMap { id in
+            guard let entry = entries.first(where: { $0.extensionID == id }) else { return nil }
+            // On a WebKit page those without a popup dim and say why (docs/protected-media.md).
+            let state = ext.pinButton(id, protectedMedia: protectedMedia, help: entry.name)
+            return Pin(id: id, icon: ext.toolbarIcon(for: entry, profile: profile, tab: tab),
+                       badge: ext.badge(for: entry, profile: profile, tab: tab), help: state.help, enabled: state.enabled)
+        }
+    }
 
     /// The pinned extensions' buttons, in pin order; none while the toolbar shows them. Arc 1.171
     /// (4 Nov) draws each cell like a favorite tile, the tile's fill at rest and its hover fill,
     /// the 18 pt icon centred, and names it in a tooltip (its toolbar pins have none, #106).
-    private func showExtensions(_ pins: [Pin], palette: SpacePalette?, protectedMedia: String?) {
-        let colors = palette.map(SidebarColors.init) ?? SidebarColors()
-        let dark = palette?.isDark ?? false
-        let ids = pins.map(\.id)
-        for (id, b) in extensionButtons where !ids.contains(id) {
-            b.removeFromSuperview()
-            extensionButtons[id] = nil
+    private func showExtensions(_ pins: [Pin]) {
+        guard !pins.isEmpty || !extensionPins.isEmpty else { return }
+        let appearance = PinAppearance(tint: palette?.textSecondary, restFill: palette?.pillFill, dark: palette?.isDark ?? false,
+                                       iconSize: PinnedExtensionGrid.iconSize(narrow: SidebarDensitySetting.current.narrow))
+        let styleChanged = appearance != extensionAppearance
+        guard styleChanged || pins != extensionPins else { return }
+        let countChanged = pins.count != extensionPins.count
+        let orderChanged = !pins.elementsEqual(extensionPins) { $0.id == $1.id }
+        let oldPinsByID = orderChanged ? Dictionary(extensionPins.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last }) : [:]
+        if orderChanged {
+            let ids = Set(pins.map(\.id))
+            for (id, b) in extensionButtons where !ids.contains(id) {
+                b.removeFromSuperview()
+                extensionButtons[id] = nil
+            }
         }
         let ext = ExtensionStore.shared
-        for p in pins {
-            let b = extensionButtons[p.id] ?? {
+        let tint = appearance.tint.map(NSColor.init) ?? .secondaryLabelColor
+        let restFill = appearance.restFill.map(NSColor.init) ?? .clear
+        let hover = appearance.dark ? NSColor.white.withAlphaComponent(0.15) : NSColor.black.withAlphaComponent(0.09)
+        for (i, p) in pins.enumerated() {
+            let id = p.id
+            let oldPin = orderChanged ? oldPinsByID[id] : extensionPins[i]
+            guard styleChanged || oldPin != p else { continue }
+            let b = extensionButtons[id] ?? {
                 let b = ToolbarGlyphButton()
-                extensionButtons[p.id] = b
+                b.cornerRadius = 10
+                b.iconRowHeight = PinnedExtensionGrid.cellHeight
+                b.action = { [weak self] in self?.actions.runExtension(id) }
+                // Arc's menu for the pinned extension (#695).
+                b.menuProvider = { [weak self] in
+                    guard let self else { return nil }
+                    let profile = self.store.profileDirectoryName(space: self.spaceID)
+                    return ExtensionStore.shared.entries.first { $0.extensionID == id }.map {
+                        ExtensionsMenu.actionMenu(for: $0, profile: profile, open: { [weak self] in self?.actions.openURL($0) })
+                    }
+                }
+                extensionButtons[id] = b
                 addSubview(b, positioned: .below, relativeTo: notesHost)
                 return b
             }()
-            // On a WebKit page those without a popup dim and say why (docs/protected-media.md).
-            let state = ext.pinButton(p.id, protectedMedia: protectedMedia, help: p.name)
-            b.configure(symbol: nil, image: ext.badged(p.icon, p.badge, tint: colors.textSecondary),
-                        help: state.help, enabled: state.enabled,
-                        width: 28, iconSize: PinnedExtensionGrid.iconSize(narrow: SidebarDensitySetting.current.narrow), tint: colors.textSecondary,
-                        hover: dark ? NSColor.white.withAlphaComponent(0.15) : NSColor.black.withAlphaComponent(0.09))
-            b.restFill = palette.map { NSColor($0.pillFill) } ?? .clear
-            b.cornerRadius = 10
-            b.iconRowHeight = PinnedExtensionGrid.cellHeight
-            let id = p.id
-            b.action = { [weak self] in self?.actions.runExtension(id) }
-            // Arc's menu for the pinned extension (#695).
-            b.menuProvider = { [weak self] in
-                guard let self else { return nil }
-                let profile = self.store.profileDirectoryName(space: self.spaceID)
-                return ExtensionStore.shared.entries.first { $0.extensionID == id }.map {
-                    ExtensionsMenu.actionMenu(for: $0, profile: profile, open: { [weak self] in self?.actions.openURL($0) })
-                }
-            }
+            b.configure(symbol: nil, image: ext.badged(p.icon, p.badge, tint: tint),
+                        help: p.help, enabled: p.enabled, width: 28, iconSize: appearance.iconSize,
+                        tint: tint, hover: hover)
+            b.restFill = restFill
         }
-        extensionOrder = ids
+        extensionPins = pins
+        extensionAppearance = appearance
+        if orderChanged { needsLayout = true }
+        if countChanged { onHeightChange(false) }
     }
 
     /// None while they all fit in the URL field (`w` is its width too).
     private func extensionGrid(forWidth w: CGFloat) -> PinnedExtensionGrid {
-        let n = extensionOrder.count
+        let n = extensionPins.count
         return PinnedExtensionGrid(count: PinnedExtensionGrid.fitsInURLField(count: n, fieldWidth: w) ? 0 : n, width: w,
                                    narrow: SidebarDensitySetting.current.narrow)
     }
@@ -1306,9 +1494,9 @@ final class FavoritesGridView: NSView {
         super.layout()
         let w = bounds.width
         let ext = extensionGrid(forWidth: w)
-        for (i, id) in extensionOrder.enumerated() {
-            extensionButtons[id]?.isHidden = ext.count == 0
-            if ext.count > 0 { extensionButtons[id]?.frame = ext.frame(at: i) }
+        for (i, pin) in extensionPins.enumerated() {
+            extensionButtons[pin.id]?.isHidden = ext.count == 0
+            if ext.count > 0 { extensionButtons[pin.id]?.frame = ext.frame(at: i) }
         }
         let top = ext.favoritesOffset
         let grid = grid(forWidth: w)
@@ -1726,15 +1914,14 @@ final class FavoritesEmptyCard: FavoritesDropTarget {
     }
 
     /// Arc's dragged row over the card (2x capture, dark theme, 2 Dec 2026): a favorite tile as tall as the tiles
-    /// (47 pt at Arc's tab height) and as wide, their 13 pt corners, white at ~47 % so the card shows through, a
+    /// (47 pt at Arc's tab height) and as wide, with rounded corners, white at ~47 % so the card shows through, a
     /// 2 pt rim of white at ~77 %, and the site's 16 pt icon in the middle, 10 % darker. No shadow.
     static func tile(icon: NSImage?) -> NSImage {
         let side = SidebarDensitySetting.current.tileHeight
         return NSImage(size: NSSize(width: side, height: side), flipped: false) { r in
-            let corner = FavoriteTileMetrics.corner
             NSColor.white.withAlphaComponent(0.47).setFill()
-            NSBezierPath(roundedRect: r.insetBy(dx: 2, dy: 2), xRadius: corner - 2, yRadius: corner - 2).fill()
-            let rim = NSBezierPath(roundedRect: r.insetBy(dx: 1, dy: 1), xRadius: corner - 1, yRadius: corner - 1)
+            NSBezierPath(cgPath: FavoriteTileMetrics.outline(in: r, inset: 2)).fill()
+            let rim = NSBezierPath(cgPath: FavoriteTileMetrics.outline(in: r, inset: 1))
             rim.lineWidth = 2
             NSColor.white.withAlphaComponent(0.77).setStroke()
             rim.stroke()
@@ -1810,6 +1997,8 @@ struct FavoriteTileModel: Equatable {
         var selectionColors: [String]?
         /// The icon's main colour, for Arc's rim on the open favorite (#1048) and its fill on a dark space (#1396).
         var rimColor: String?
+        /// Below 1, the icon is drawn faded: its pane has no live page ("Fade tabs that aren’t loaded" ▸ Favorites, #1715).
+        var fade: Double = 1
     }
     var title: String
     var cells: [Cell]
@@ -1820,6 +2009,11 @@ struct FavoriteTileModel: Equatable {
     var openCell: UUID?
     var unread: Bool
     var focus: Bool
+    var glassOpacity: CGFloat?
+    var monochromeGlass = false
+    /// Glass style ▸ Clear (ClearGlass): no fill or Arc rim; the glass, lit as the pointer and the selection light it,
+    /// and a ring, a wash of the icon's colour and a sheen on the open tile.
+    var clearGlass = false
     /// Settings ▸ Tabs "Outline the open favorite in its logo’s colors" (off: Arc's rim in the icon's main colour, #1048).
     var logoOutline = false
     /// A Peek open or waiting on one of the favorite's panes: the peeked page's favicon, worn as
@@ -1846,15 +2040,19 @@ struct FavoriteTileModel: Equatable {
 /// code sets it up (12 Nov 2026): a 20 pt square 16 pt in from the tile's right edge and 4 pt above
 /// its top, so it sticks out 4 pt past the corner; 6 pt continuous corners filled with
 /// FullOpacityBackgroundPrimary (white, black in dark), a black shadow at 0.25, 4 pt blur, 1.5 pt
-/// offset, and the 16 pt favicon centred. It springs in from scale 0.1 and opacity 0 (response
-/// 0.4 s, damping ratio 0.6) and back out the same way.
+/// offset, and the 16 pt favicon centred. It springs out of the tile's middle to its corner from a tenth of its size
+/// and clear (response 0.4 s, damping ratio 0.6), and eases back into the middle in 0.1 s (FavoritePeekBadgeMotion,
+/// #1767). Before the page has an icon it holds Arc's grey square.
 final class FavoritePeekBadge: NSView {
     static let side: CGFloat = 20
     static func frame(inTile tile: CGRect) -> CGRect {
         CGRect(x: tile.width - 16, y: -4, width: side, height: side)
     }
+    /// Scenarios (cra://debug?favoriteBadgeSlow=<n>): the badge moves n times slower, so a readout can catch it on its way.
+    static var debugSlow: Float = 1
 
     private let icon = SidebarFaviconView(size: FavoriteTileMetrics.favicon)
+    private let placeholder = CALayer()
     private(set) var hasIcon = false
 
     init() {
@@ -1869,6 +2067,10 @@ final class FavoritePeekBadge: NSView {
         layer?.shadowRadius = 4
         layer?.shadowOffset = CGSize(width: 0, height: 1.5)
         layer?.zPosition = 20
+        placeholder.cornerRadius = FavoritePeekBadgeMotion.placeholderCorner
+        placeholder.cornerCurve = .continuous
+        placeholder.isHidden = true
+        layer?.addSublayer(placeholder)
         addSubview(icon)
     }
 
@@ -1880,34 +2082,63 @@ final class FavoritePeekBadge: NSView {
     func show(_ image: NSImage?, flip: Bool, dark: Bool, colors: SidebarColors) {
         hasIcon = image != nil
         layer?.backgroundColor = (dark ? NSColor.black : NSColor.white).cgColor
-        icon.show(image, flip: flip, colors: colors)
+        // No icon yet: Arc's grey square where it will be, not a globe (#1767).
+        placeholder.backgroundColor = (dark ? NSColor.white : NSColor.black)
+            .withAlphaComponent(FavoritePeekBadgeMotion.placeholderOpacity).cgColor
+        placeholder.isHidden = image != nil
+        icon.isHidden = image == nil
+        if let image { icon.show(image, flip: flip, colors: colors) }
     }
+
+    /// Scenarios: whether the grey square stands in for the icon.
+    var showsPlaceholder: Bool { !placeholder.isHidden }
 
     override func layout() {
         super.layout()
         let side = FavoriteTileMetrics.favicon
         icon.frame = backingAlignedRect(CGRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side),
                                         options: .alignAllEdgesNearest)
+        let p = FavoritePeekBadgeMotion.placeholderSide
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        placeholder.frame = CGRect(x: bounds.midX - p / 2, y: bounds.midY - p / 2, width: p, height: p)
+        CATransaction.commit()
         layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: 6, cornerHeight: 6, transform: nil)
     }
 
-    func enter() { spring(in: true) }
+    func enter() { move(in: true) }
 
-    /// Springs out, then goes.
+    /// Eases back into the tile's middle, then goes.
     func leave(then done: @escaping () -> Void) {
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak self] in
             self?.removeFromSuperview()
             done()
         }
-        spring(in: false)
+        move(in: false)
         CATransaction.commit()
     }
 
-    private func spring(in entering: Bool) {
-        guard let layer else { return }
+    /// Whether the layer's y runs the other way from the tile view's (a flipped view on an unflipped layer). By its
+    /// position, which its transform leaves alone (its frame doesn't).
+    private var layerFlipped: Bool {
+        guard let layer else { return false }
+        return abs(layer.position.y - (frame.minY + frame.height * layer.anchorPoint.y)) > 0.5
+    }
+
+    /// The badge a tenth of its size at the tile's middle, as a transform of its layer.
+    private var small: CATransform3D {
+        guard let layer, let tile = superview else { return CATransform3DIdentity }
+        let o = FavoritePeekBadgeMotion.offset(badge: frame, tile: tile.bounds)
         let c = CGPoint(x: bounds.width * (0.5 - layer.anchorPoint.x), y: bounds.height * (0.5 - layer.anchorPoint.y))
-        let small = CATransform3DTranslate(CATransform3DScale(CATransform3DMakeTranslation(c.x, c.y, 0), 0.1, 0.1, 1), -c.x, -c.y, 0)
+        let s = FavoritePeekBadgeMotion.smallScale
+        let scaled = CATransform3DTranslate(CATransform3DScale(CATransform3DMakeTranslation(c.x, c.y, 0), s, s, 1), -c.x, -c.y, 0)
+        return CATransform3DConcat(scaled, CATransform3DMakeTranslation(o.dx, layerFlipped ? -o.dy : o.dy, 0))
+    }
+
+    private func move(in entering: Bool) {
+        guard let layer else { return }
+        layer.speed = 1 / max(Self.debugSlow, 1)
         let (from, to) = entering ? (small, CATransform3DIdentity) : (layer.presentation()?.transform ?? CATransform3DIdentity, small)
         let fromOpacity = entering ? 0 : layer.presentation()?.opacity ?? 1
         let toOpacity: Float = entering ? 1 : 0
@@ -1915,20 +2146,50 @@ final class FavoritePeekBadge: NSView {
         layer.opacity = toOpacity
         for (key, a, b) in [("transform", NSValue(caTransform3D: from), NSValue(caTransform3D: to)),
                             ("opacity", NSNumber(value: fromOpacity), NSNumber(value: toOpacity))] as [(String, Any, Any)] {
-            let spring = CASpringAnimation(keyPath: key)
-            spring.fromValue = a
-            spring.toValue = b
-            spring.mass = 1
-            spring.stiffness = pow(2 * .pi / 0.4, 2)
-            spring.damping = 4 * .pi * 0.6 / 0.4
-            spring.duration = spring.settlingDuration
-            layer.add(spring, forKey: "peek_badge_" + key)
+            let animation: CABasicAnimation
+            if entering {
+                let spring = CASpringAnimation(keyPath: key)
+                spring.mass = 1
+                spring.stiffness = FavoritePeekBadgeMotion.inStiffness
+                spring.damping = FavoritePeekBadgeMotion.inDamping
+                spring.duration = spring.settlingDuration
+                animation = spring
+            } else {
+                animation = CABasicAnimation(keyPath: key)
+                animation.duration = FavoritePeekBadgeMotion.outDuration
+                animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            }
+            animation.fromValue = a
+            animation.toValue = b
+            layer.add(animation, forKey: "peek_badge_" + key)
         }
+    }
+
+    /// Scenarios: where the badge is on its way, its middle from its corner place in the tile's points (y down) and
+    /// its size against its own.
+    var motionReadout: String {
+        guard let layer else { return "" }
+        let p = layer.presentation() ?? layer
+        let dx = p.position.x - layer.position.x, dy = p.position.y - layer.position.y
+        // Where the transform takes the badge's middle (AppKit anchors a view's layer at its corner, so scaling about
+        // the middle moves the anchor too).
+        let c = CGPoint(x: layer.bounds.width * (0.5 - layer.anchorPoint.x), y: layer.bounds.height * (0.5 - layer.anchorPoint.y))
+        let t = p.transform
+        let tx = c.x * t.m11 + c.y * t.m21 + t.m41 - c.x + dx
+        let ty = (c.x * t.m12 + c.y * t.m22 + t.m42 - c.y + dy) * (layerFlipped ? -1 : 1)
+        return String(format: "off=%.0f,%.0f scale=%.2f", tx, ty, p.transform.m11)
     }
 }
 
 enum FavoriteTileMetrics {
-    static let corner: CGFloat = 13
+    /// Arc 1.177 uses the same continuous corner on every tile, including the last row: 12 pt, times Settings ▸
+    /// Design ▸ Sidebar ▸ Tab size ▸ Corners (TabSize.tileCorner). The grid remakes its tiles when it changes (densityChanged).
+    static var corner: CGFloat { CraMetrics.tileCorner }
+
+    static func outline(in rect: CGRect, inset: CGFloat = 0) -> CGPath {
+        Path(roundedRect: rect.insetBy(dx: inset, dy: inset), cornerRadius: corner - inset, style: .continuous).cgPath
+    }
+
     /// A site's icon on a tile (Arc 1.172.1 at 1x, 9 Nov 2026, GitHub #293): 16 pt, centred with the
     /// half point dropped, so 15 pt under the top of a 47 pt tile. Cra drew 20 pt, which looked heavy.
     static let favicon: CGFloat = 16
@@ -1941,8 +2202,7 @@ enum FavoriteTileMetrics {
     }
 }
 
-/// A favorite tile. Arc 1.170: 13 pt circular corners (re-measured on Arc 1.175, #1048); the active
-/// tile is the hover fill with a 2 pt rim in its icon's main colour at half strength (Arc 1.175, #1048),
+/// A favorite tile. The active tile is the hover fill with a 2 pt rim in its icon's main colour at half strength (Arc 1.175, #1048),
 /// darker for an icon without colour, over Arc's soft shadow (#1237); inactive tiles sit ~4.5% darker than the sidebar. A picked tile colour keeps
 /// its hue in every state; hover and selection shade it. With the logo outline setting on, the
 /// rim is a Dia-like gradient of the open site's logo colours instead (PR #267).
@@ -1950,6 +2210,7 @@ final class FavoriteTileView: NSView, ArcTooltipTarget, NSDraggingSource {
     let itemID: UUID
     private let spaceID: UUID
     private weak var grid: FavoritesGridView?
+    private let glassBackground = SidebarControlGlass()
     private let shade = CALayer()
     /// The open tile's soft shadow (#1237), cast from the tile's shape on a layer of its own and masked to around the
     /// tile (FavoriteTileShadow.area): the tile's fill is translucent, so a shadow under it greyed the fill.
@@ -1958,6 +2219,7 @@ final class FavoriteTileView: NSView, ArcTooltipTarget, NSDraggingSource {
     /// The selected tile's colored rim stays under the keyboard focus ring.
     private let rim = CAGradientLayer()
     private let rimMask = CAShapeLayer()
+    private var innerRim: CAGradientLayer?
     private var favicons: [SidebarFaviconView] = []
     /// Cuts a split's tile into its cells.
     private let cutMask = CAShapeLayer()
@@ -1966,6 +2228,8 @@ final class FavoriteTileView: NSView, ArcTooltipTarget, NSDraggingSource {
     private let tileMask = CALayer()
     private let badgeRoom = CALayer()
     private var peekBadge: FavoritePeekBadge?
+    /// The badge on its way out, for scenarios.
+    private weak var leavingPeekBadge: FavoritePeekBadge?
     /// The tile's own clipping while a badge sticks out past it (a layer corner radius turns
     /// clipping on, macOS 26), put back once the badge has gone.
     private var clipsWithoutBadge: Bool?
@@ -2011,12 +2275,21 @@ final class FavoriteTileView: NSView, ArcTooltipTarget, NSDraggingSource {
     private var focusRing: FocusRingLayer?
     private var model: FavoriteTileModel?
     private var palette: SpacePalette?
+    var swipeTint: FavoriteSwipeTint?
+    private static let swipeFillKey = "favorite swipe fill"
     private var hoveredCell: Int? { didSet { if hoveredCell != oldValue { ArcTooltipController.shared.mouseExited(self) } } }
-    private var hovering = false { didSet { if hovering != oldValue { refresh() } } }
+    private var hovering = false {
+        didSet {
+            guard hovering != oldValue else { return }
+            refreshFill(hoverChanged: true)
+            if model?.clearGlass == true { refreshGlass() }
+        }
+    }
     private var press: NSEvent?
     private var pushedIn = false
     /// Scenarios (cra://debug?hover=FavoriteTileView,n): the tile as the pointer leaves it hovered (#293).
-    func debugHover() {
+    func debugHover(_ on: Bool = true) {
+        guard on else { pointerHoverChecked(false); return }
         hovering = true
         // Its Previews card comes as for the pointer (#376).
         if let url = previewURL, let store = grid?.store { FavoritePreviewCard.shared.hover(self, target: previewTarget(url, store: store)) }
@@ -2032,6 +2305,11 @@ final class FavoriteTileView: NSView, ArcTooltipTarget, NSDraggingSource {
         return String(format: "%@ %.2f", hex.joined(separator: ","), rim.opacity)
     }
     /// Scenarios (cra://debug?favoriteFills=): the open tile's fill as "#RRGGBB 0.56", nil for a tile that isn't open (#1396).
+    var debugFillReadout: String? {
+        guard let c = layer?.backgroundColor.flatMap({ NSColor(cgColor: $0)?.usingColorSpace(.sRGB) }) else { return nil }
+        return String(format: "%.2f/%.3f", c.redComponent, c.alphaComponent)
+    }
+
     var fillReadout: String? {
         guard model?.selected == true, let c = layer?.backgroundColor.flatMap({ NSColor(cgColor: $0)?.usingColorSpace(.sRGB) }) else { return nil }
         return String(format: "#%02X%02X%02X %.2f", Int((c.redComponent * 255).rounded()), Int((c.greenComponent * 255).rounded()),
@@ -2062,6 +2340,7 @@ final class FavoriteTileView: NSView, ArcTooltipTarget, NSDraggingSource {
     }
     /// Scenarios (cra://debug?favoriteBadges=): the Peek badge's frame in the tile, nil without one (#381).
     var peekBadgeReadout: String? {
+        if peekBadge == nil, let b = leavingPeekBadge, FavoritePeekBadge.debugSlow > 1 { return "leaving " + b.motionReadout }
         guard let b = peekBadge else { return nil }
         let f = b.frame
         // Anything clipping the tile or the badge cuts the badge (or its shadow) at the tile's edge.
@@ -2069,6 +2348,7 @@ final class FavoriteTileView: NSView, ArcTooltipTarget, NSDraggingSource {
             || b.clipsToBounds || b.layer?.masksToBounds == true
         return String(format: "frame=%.0f,%.0f,%.0fx%.0f inset=%.0f icon=%d clipped=%d", f.minX, f.minY, f.width, f.height,
                       f.maxX - bounds.maxX, b.hasIcon ? 1 : 0, clipped ? 1 : 0)
+            + (b.showsPlaceholder ? " placeholder=1" : "") + (FavoritePeekBadge.debugSlow > 1 ? " " + b.motionReadout : "")
     }
     /// Scenarios (cra://debug?favoriteAgentFaces=): the agent's face in the tile, how far in from the bottom right, whether
     /// it keeps clear of the icons, and what a click on it reaches; nil while the tile wears none.
@@ -2139,12 +2419,14 @@ final class FavoriteTileView: NSView, ArcTooltipTarget, NSDraggingSource {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = FavoriteTileMetrics.corner
+        layer?.cornerCurve = .continuous
         shadowCaster.shadowColor = NSColor.black.cgColor
         shadowArea.fillRule = .evenOdd
         shadowCaster.mask = shadowArea
         shadowCaster.isHidden = true
         layer?.addSublayer(shadowCaster)
         shade.cornerRadius = FavoriteTileMetrics.corner
+        shade.cornerCurve = .continuous
         layer?.addSublayer(shade)
         rim.type = .conic
         rim.startPoint = CGPoint(x: 0.5, y: 0.5)
@@ -2187,6 +2469,9 @@ final class FavoriteTileView: NSView, ArcTooltipTarget, NSDraggingSource {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
 
+    /// `cra://debug?fadedFavorites`: an icon on the tile is drawn faded (UnloadedTabFade, #1715).
+    var drawsFaded: Bool { favicons.contains { $0.shownOpacity < 1 } }
+
     func show(_ m: FavoriteTileModel, palette: SpacePalette) {
         model = m
         self.palette = palette
@@ -2202,13 +2487,117 @@ final class FavoriteTileView: NSView, ArcTooltipTarget, NSDraggingSource {
         if let url = liveCalendarURL, let store = grid?.store {
             LiveCalendarClient.shared.watch(favorite: url, profilePath: store.profilePath(item: itemID))
         }
+        refreshGlass()
         refresh()
+    }
+
+    fileprivate func refreshGlassPreparation() {
+        let oldOpacity = glassStyle?.opacity
+        refreshGlass()
+        if model?.selected == true, oldOpacity != glassStyle?.opacity { refresh() }
+    }
+
+    private struct GlassStyle: Equatable {
+        var opacity: CGFloat
+        var dark: Bool
+        var tint: String?
+        var customColor: Bool
+        /// Clear glass: the state the pointer and the selection put the tile in.
+        var clearState: ClearGlass.State? = nil
+    }
+    private var glassStyle: GlassStyle?
+
+    private func refreshGlass() {
+        guard grid?.preparesControlGlass == true, let m = model, let opacity = m.glassOpacity else {
+            if glassStyle != nil {
+                glassBackground.remove()
+                glassStyle = nil
+            }
+            return
+        }
+        if m.clearGlass {
+            let state: ClearGlass.State = m.selected ? .active : hovering ? .lit : .rest
+            let style = GlassStyle(opacity: opacity, dark: tileIsDark, tint: nil, customColor: false, clearState: state)
+            guard style != glassStyle else { return }
+            glassStyle = style
+            glassBackground.show(in: self, opacity: opacity, dark: style.dark,
+                                 tint: NSColor(ClearGlass.controlTint(state, dark: style.dark)))
+            return
+        }
+        let tint = m.monochromeGlass ? nil : (m.tileColor ?? m.openCell.flatMap { id in m.cells.first { $0.id == id }?.rimColor })
+        let style = GlassStyle(opacity: opacity, dark: tileIsDark, tint: tint, customColor: m.tileColor != nil)
+        guard style != glassStyle else { return }
+        glassStyle = style
+        glassBackground.show(in: self, opacity: opacity, dark: style.dark,
+                             tint: tint.map { NSColor(hex: $0).withAlphaComponent(style.customColor ? 0.65 : 0.20) })
     }
 
     /// Share the tile's effective tone with its note overlay.
     var tileIsDark: Bool {
         guard let m = model, let palette else { return false }
+        if m.monochromeGlass && grid?.preparesControlGlass == true { return palette.isDark }
         return FavoriteTileColors.isDark(tileColor: m.tileColor, spaceIsDark: palette.isDark)
+    }
+
+    /// Only the theme-derived fill follows the swipe. A custom fill stays put.
+    func setSwipeTint(_ tint: FavoriteSwipeTint?, settlingTo destination: SpacePalette?, velocity: Double?) {
+        swipeTint = tint
+        guard let layer, let model, model.tileColor == nil || usesMonochromeGlass, let palette else { return }
+        let previous = velocity.flatMap { _ in layer.presentation()?.backgroundColor ?? layer.backgroundColor }
+        let fill = resolvedFill(model, palette: destination ?? palette).cgColor
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.removeAnimation(forKey: SidebarHoverFade.key)
+        layer.removeAnimation(forKey: Self.swipeFillKey)
+        layer.backgroundColor = fill
+        if let velocity, let previous, previous != fill {
+            let spring = SpacePagerView.settleSpring(from: 0, velocity: velocity)
+            spring.keyPath = "backgroundColor"
+            spring.isAdditive = false
+            spring.fromValue = previous
+            spring.toValue = fill
+            layer.add(spring, forKey: Self.swipeFillKey)
+        }
+        CATransaction.commit()
+    }
+
+    private var usesMonochromeGlass: Bool { model?.monochromeGlass == true && glassStyle != nil }
+
+    private func resolvedFill(_ model: FavoriteTileModel, palette: SpacePalette) -> NSColor {
+        func fill(_ palette: SpacePalette) -> NSColor {
+            // Clear glass: no fill under the glass; a hovered tile that isn't open takes a wash over it.
+            if model.clearGlass, glassStyle != nil {
+                return model.selected || !hovering ? NSColor(ClearGlass.tileRest(dark: palette.isDark))
+                    : NSColor(ClearGlass.tileHover(dark: palette.isDark))
+            }
+            if usesMonochromeGlass { return NSColor(palette.selectedFill) }
+            guard model.selected else { return NSColor(hovering ? palette.pillHoverFill : palette.pillFill) }
+            // Arc's selected fill is white on a light Space and leans to the icon's color on a dark one (#1396).
+            let cell = model.cells.first { $0.id == model.openCell } ?? model.cells.first
+            let appearance = FavoriteFill.arc(mainColor: cell?.rimColor, dark: palette.isDark)
+            return NSColor(hex: appearance.color).withAlphaComponent(CGFloat(appearance.alpha))
+        }
+        guard let tint = swipeTint else { return fill(palette) }
+        let start = fill(tint.from)
+        let end = fill(tint.to)
+        // SwiftUI can supply named colors. Resolve both before asking AppKit to interpolate.
+        guard let a = start.usingColorSpace(.sRGB), let b = end.usingColorSpace(.sRGB) else { return start }
+        return a.blended(withFraction: CGFloat(tint.progress), of: b) ?? start
+    }
+
+    private func refreshFill(hoverChanged: Bool = false) {
+        guard let m = model, let palette else { return }
+        let fade: SidebarHoverFade? = hoverChanged && window != nil ? .field : nil
+        if let hex = m.tileColor, !usesMonochromeGlass {
+            let ink = tileIsDark ? NSColor.white.withAlphaComponent(0.12) : NSColor.black.withAlphaComponent(0.07)
+            SidebarHoverFade.fill(NSColor(hex: hex).cgColor, on: layer)
+            SidebarHoverFade.fill((m.selected || hovering ? ink : .clear).cgColor, on: shade, fade: fade)
+        } else {
+            // While paging, the swipe and its settle own the theme-derived fill.
+            let swiping = swipeTint != nil || layer?.animation(forKey: Self.swipeFillKey) != nil
+            SidebarHoverFade.fill(resolvedFill(m, palette: palette).cgColor, on: layer, fade: swiping ? nil : fade)
+            SidebarHoverFade.fill(NSColor.clear.cgColor, on: shade)
+        }
     }
 
     private func refresh() {
@@ -2217,18 +2606,8 @@ final class FavoriteTileView: NSView, ArcTooltipTarget, NSDraggingSource {
         let colors = SidebarColors(palette)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        if let hex = m.tileColor {
-            layer?.backgroundColor = NSColor(hex: hex).cgColor
-            shade.backgroundColor = (m.selected || hovering ? (dark ? NSColor.white.withAlphaComponent(0.12) : NSColor.black.withAlphaComponent(0.07)) : .clear).cgColor
-        } else {
-            // Arc's open tile: plain white on a light space, a light fill leaning to the icon's colour on a dark one (#1396).
-            let openCell = m.cells.first { $0.id == m.openCell } ?? m.cells.first
-            let arcFill = FavoriteFill.arc(mainColor: openCell?.rimColor, dark: palette.isDark)
-            let fill: NSColor = m.selected ? NSColor(hex: arcFill.color).withAlphaComponent(CGFloat(arcFill.alpha))
-                : NSColor(hovering ? palette.pillHoverFill : palette.pillFill)
-            layer?.backgroundColor = fill.cgColor
-            shade.backgroundColor = NSColor.clear.cgColor
-        }
+        let monochrome = usesMonochromeGlass
+        refreshFill()
         if m.logoOutline {
             let selectedCell = m.cells.first { $0.id == m.openCell } ?? m.cells.first
             rim.colors = FavoriteSelectionTint.colors(iconColors: selectedCell?.selectionColors, dark: dark)
@@ -2248,9 +2627,27 @@ final class FavoriteTileView: NSView, ArcTooltipTarget, NSDraggingSource {
             rim.colors = dia + [dia[0]]
             rim.opacity = 0.9
         }
-        rim.isHidden = !m.selected && !agentRim
-        // Arc's soft shadow under the open tile (#1237), down whichever way the layer is flipped.
-        let shadow = FavoriteTileShadow.arc(selected: m.selected)
+        let clear = m.clearGlass && glassStyle != nil
+        let openCell = m.cells.first { $0.id == m.openCell } ?? m.cells.first
+        let art = clear && m.selected ? openCell?.icon.map(ClearTileIconArt.of) : nil
+        if clear && !agentRim {
+            // Clear glass: the soft white ring on the open tile's edge for an icon that isn't colourful; a colourful
+            // one's ring is its blurred icon (updateClearSelection).
+            let ring = NSColor(ClearGlass.ring(mainColor: nil)).cgColor
+            rim.colors = [ring, ring]
+            rim.opacity = 1
+        }
+        rim.isHidden = (!m.selected || monochrome || (clear && art?.blurred != nil)) && !agentRim
+        let glassOpacity = m.selected && !agentRim && !monochrome && !clear ? glassStyle?.opacity : nil
+        // The glass sits at -0.5. Keep the colored outline beneath it and the agent mark above it.
+        rim.zPosition = glassOpacity == nil ? 5 : -0.75
+        updateInnerRim(glassOpacity: glassOpacity)
+        updateClearSelection(art, on: clear && m.selected, ring: !agentRim, dark: dark)
+        // Arc's soft shadow under the open tile (#1237), down whichever way the layer is flipped; under clear glass the
+        // glass's own tight shadow under every tile.
+        let shadow: FavoriteTileShadow? = clear
+            ? ClearGlass.controlShadows(dark: dark).first.map { FavoriteTileShadow(opacity: $0.alpha, radius: $0.radius, offsetDown: $0.drop) }
+            : FavoriteTileShadow.arc(selected: m.selected)
         shadowCaster.isHidden = shadow == nil
         shadowCaster.shadowOpacity = Float(shadow?.opacity ?? 0)
         shadowCaster.shadowRadius = shadow?.radius ?? 0
@@ -2263,7 +2660,9 @@ final class FavoriteTileView: NSView, ArcTooltipTarget, NSDraggingSource {
         syncAgentGlow(glows)
         var faviconColors = colors
         faviconColors.isDark = dark
-        for (f, c) in zip(favicons, m.cells) { f.show(c.icon, flip: c.icon != nil && c.glyphDark == dark, colors: faviconColors) }
+        for (f, c) in zip(favicons, m.cells) {
+            f.show(c.icon, flip: c.icon != nil && c.glyphDark == dark, colors: faviconColors, opacity: c.fade)
+        }
         unreadDot.isHidden = !(m.unread && !m.selected)
         unreadDot.backgroundColor = (m.tileColor == nil ? colors.textPrimary : (dark ? NSColor.white : NSColor.black)).withAlphaComponent(0.6).cgColor
         let ink = (m.tileColor == nil ? colors.textPrimary : (dark ? NSColor.white : NSColor.black)).withAlphaComponent(0.7)
@@ -2318,31 +2717,191 @@ final class FavoriteTileView: NSView, ArcTooltipTarget, NSDraggingSource {
     /// ⌃Space's ring on the tile (SidebarKeyRing, #1387).
     private(set) var keyRingLayer: FocusRingLayer?
 
+    /// Crossfade from the normal rim beneath the glass to the 52% accent at full glass.
+    /// Account for the backing still showing through so the two strokes don't add a bright band.
+    private var clearWash: CALayer?
+    private var clearSheen: CAGradientLayer?
+    /// A colourful icon's ring: its blurred icon spread round the tile, seen only through the ring's band.
+    private var clearRing: CALayer?
+    private var clearRingImage: CALayer?
+    private let clearRingBand = CAShapeLayer()
+
+    /// Clear glass's open tile: a wash of the icon's mean colour inside the tile, over its glass, the blurred icon as
+    /// the ring of a colourful one, and a sheen over it all.
+    private func updateClearSelection(_ art: ClearTileIconArt?, on: Bool, ring: Bool, dark: Bool) {
+        guard on else {
+            clearWash?.removeFromSuperlayer(); clearWash = nil
+            clearSheen?.removeFromSuperlayer(); clearSheen = nil
+            clearRing?.removeFromSuperlayer(); clearRing = nil; clearRingImage = nil
+            return
+        }
+        if let mean = art?.icon?.mean, let wash = ClearGlass.washColour(mean: mean) {
+            let layer = clearWash ?? {
+                let l = CALayer()
+                l.cornerCurve = .continuous
+                l.masksToBounds = true
+                l.zPosition = -0.4
+                self.layer?.addSublayer(l)
+                clearWash = l
+                return l
+            }()
+            layer.backgroundColor = NSColor(wash).cgColor
+            layer.opacity = Float(ClearGlass.washOpacity(dark: dark))
+        } else {
+            clearWash?.removeFromSuperlayer(); clearWash = nil
+        }
+        if ring, let blurred = art?.blurred {
+            let holder = clearRing ?? {
+                let l = CALayer()
+                clearRingBand.fillColor = nil
+                clearRingBand.strokeColor = NSColor.black.cgColor
+                clearRingBand.lineWidth = CGFloat(ClearGlass.ringWidth)
+                l.mask = clearRingBand
+                l.zPosition = 5
+                let image = CALayer()
+                image.contentsGravity = .resizeAspectFill
+                image.minificationFilter = .linear
+                image.magnificationFilter = .linear
+                l.addSublayer(image)
+                clearRingImage = image
+                self.layer?.addSublayer(l)
+                clearRing = l
+                return l
+            }()
+            clearRingImage?.contents = blurred
+            holder.isHidden = false
+        } else {
+            clearRing?.removeFromSuperlayer(); clearRing = nil; clearRingImage = nil
+        }
+        let sheen = clearSheen ?? {
+            let l = CAGradientLayer()
+            l.cornerCurve = .continuous
+            l.zPosition = 1
+            self.layer?.addSublayer(l)
+            clearSheen = l
+            return l
+        }()
+        sheen.colors = [NSColor.white.withAlphaComponent(ClearGlass.sheenTop(dark: dark)).cgColor, NSColor.white.withAlphaComponent(0).cgColor]
+        sheen.locations = [0, NSNumber(value: ClearGlass.sheenEnd)]
+        placeClearSelection()
+    }
+
+    private func placeClearSelection() {
+        let b = bounds, corner = FavoriteTileMetrics.corner
+        if let wash = clearWash {
+            wash.frame = b
+            wash.cornerRadius = corner
+        }
+        if let ring = clearRing {
+            ring.frame = b
+            clearRingBand.frame = b
+            let w = CGFloat(ClearGlass.ringWidth)
+            clearRingBand.path = FavoriteTileMetrics.outline(in: b, inset: w / 2)
+            let spread = CGFloat(ClearGlass.ringSpread)
+            clearRingImage?.frame = b.insetBy(dx: -b.width * (spread - 1) / 2, dy: -b.height * (spread - 1) / 2)
+        }
+        if let sheen = clearSheen {
+            sheen.frame = b
+            sheen.cornerRadius = corner
+            // Top to bottom whichever way the layer is flipped.
+            let flipped = layer?.contentsAreFlipped() ?? true
+            sheen.startPoint = CGPoint(x: 0.5, y: flipped ? 0 : 1)
+            sheen.endPoint = CGPoint(x: 0.5, y: flipped ? 1 : 0)
+        }
+    }
+
+    /// cra://debug?favoriteLayers=: the tile's size, then every view and layer in it wider than 20 pt whose frame isn't the
+    /// tile's own bounds, as "<class> x,y wxh" (a glass or a wash left at an old size shows here).
+    var debugOddFrames: String {
+        var odd: [String] = []
+        func note(_ name: String, _ f: CGRect) {
+            guard f.width > 20, f.integral != bounds.integral else { return }
+            odd.append(String(format: "%@ %.0f,%.0f %.0fx%.0f", name, f.minX, f.minY, f.width, f.height))
+        }
+        for v in subviews where !v.isHidden { note(String(describing: type(of: v)), v.frame) }
+        for l in layer?.sublayers ?? [] where !l.isHidden && l.delegate == nil { note(String(describing: type(of: l)), l.frame) }
+        return String(format: "%.0fx%.0f", bounds.width, bounds.height) + (odd.isEmpty ? " ok" : " " + odd.joined(separator: " | "))
+    }
+
+    /// cra://debug?favoriteRims=: under Clear, the open tile's ring and wash, "ring=<icon|soft|none> wash=<alpha|none>".
+    var debugClearSelection: String? {
+        guard clearSheen != nil else { return nil }
+        let ring = clearRing != nil ? "icon" : rim.isHidden ? "none" : "soft"
+        let wash = clearWash.flatMap { $0.backgroundColor.flatMap(NSColor.init(cgColor:)) }
+            .map { String(format: "%.2f", $0.alphaComponent) } ?? "none"
+        return "ring=\(ring) wash=\(wash)"
+    }
+
+    private func updateInnerRim(glassOpacity: CGFloat?) {
+        guard let glassOpacity else {
+            innerRim?.removeFromSuperlayer()
+            innerRim = nil
+            return
+        }
+        let accent: CAGradientLayer
+        if let innerRim {
+            accent = innerRim
+        } else {
+            accent = CAGradientLayer()
+            accent.type = rim.type
+            accent.startPoint = rim.startPoint
+            accent.endPoint = rim.endPoint
+            accent.zPosition = 5
+            let mask = CAShapeLayer()
+            mask.fillColor = nil
+            mask.strokeColor = NSColor.black.cgColor
+            mask.lineWidth = rimMask.lineWidth
+            accent.mask = mask
+            layer?.addSublayer(accent)
+            innerRim = accent
+        }
+        accent.colors = rim.colors
+        let glass = Float(glassOpacity)
+        let visibleBacking = rim.opacity * (1 - glass)
+        accent.opacity = 0.52 * glass / (1 - visibleBacking)
+    }
+
     override func layout() {
         super.layout()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        let corner = FavoriteTileMetrics.corner
+        if layer?.cornerRadius != corner { layer?.cornerRadius = corner }
+        if shade.cornerRadius != corner { shade.cornerRadius = corner }
         keyRingLayer?.frame = bounds
         shade.frame = bounds
+        let outline = FavoriteTileMetrics.outline(in: bounds)
         shadowCaster.frame = bounds
-        shadowCaster.shadowPath = CGPath(roundedRect: bounds, cornerWidth: FavoriteTileMetrics.corner, cornerHeight: FavoriteTileMetrics.corner, transform: nil)
+        shadowCaster.shadowPath = outline
         shadowArea.frame = bounds
-        shadowArea.path = FavoriteTileShadow.area(tile: bounds, corner: FavoriteTileMetrics.corner)
+        shadowArea.path = FavoriteTileShadow.area(tile: bounds, outline: outline)
         rim.frame = bounds
         rimMask.frame = bounds
-        let inset = rimMask.lineWidth / 2
-        rimMask.path = CGPath(roundedRect: bounds.insetBy(dx: inset, dy: inset),
-                             cornerWidth: FavoriteTileMetrics.corner - inset,
-                             cornerHeight: FavoriteTileMetrics.corner - inset, transform: nil)
+        // The glass takes the tile's size here, at once: carried along by autoresizing while the tiles slid aside for a
+        // drag, it could be left drawn at a size the tile had on the way.
+        glassBackground.fit(to: bounds)
+        placeClearSelection()
+        // At full glass leave one point around the outline for the native bezel.
+        let inset = rimMask.lineWidth / 2 + (innerRim == nil ? 0 : glassStyle?.opacity ?? 0)
+        rimMask.path = FavoriteTileMetrics.outline(in: bounds, inset: inset)
+        if let innerRim, let mask = innerRim.mask as? CAShapeLayer {
+            innerRim.frame = bounds
+            mask.frame = bounds
+            mask.path = rimMask.path
+        }
         let cells = cellFrames
         let side = FavoriteTileMetrics.favicon
+        // On whole device pixels at the cell's middle, as Arc's: floored in the tile's own points, an icon in a tile at a
+        // fractional point blurred and sat up to a pixel left (#1763, giladgd's 1x captures).
+        let scale = window?.backingScaleFactor ?? 2
         for (f, r) in zip(favicons, cells) {
-            f.frame = NSRect(x: (r.midX - side / 2).rounded(.down), y: (r.midY - side / 2).rounded(.down), width: side, height: side)
+            let centred = NSRect(x: r.midX - side / 2, y: r.midY - side / 2, width: side, height: side)
+            f.frame = convert(PixelGrid.snapped(convert(centred, to: nil), scale: scale), from: nil)
         }
         if cells.count > 1, layer?.mask != nil {
             // The cuts are holes in the tile (even-odd), so fill, rim and focus ring all stop at them.
             let path = CGMutablePath()
-            path.addRoundedRect(in: bounds, cornerWidth: FavoriteTileMetrics.corner, cornerHeight: FavoriteTileMetrics.corner)
+            path.addPath(outline)
             let vertical = model?.vertical == true
             for (a, b) in zip(cells, cells.dropFirst()) {
                 path.addRect(vertical ? CGRect(x: 0, y: a.maxY, width: bounds.width, height: b.minY - a.maxY)
@@ -2368,11 +2927,12 @@ final class FavoriteTileView: NSView, ArcTooltipTarget, NSDraggingSource {
     }
 
     /// Arc puts the badge on when a Peek starts from the favorite and takes it off when the
-    /// Peek ends, springing it in from and out to a tenth of its size.
+    /// Peek ends, out of and back into the tile's middle (#1767).
     private func showPeekBadge(_ peek: FavoriteTileModel.Peek?, dark: Bool, colors: SidebarColors) {
         guard let peek else {
             guard let b = peekBadge else { return }
             peekBadge = nil
+            leavingPeekBadge = b
             badgeRoom.isHidden = true
             b.leave { [weak self] in
                 guard let self, self.peekBadge == nil, let clips = self.clipsWithoutBadge else { return }
@@ -2404,6 +2964,33 @@ final class FavoriteTileView: NSView, ArcTooltipTarget, NSDraggingSource {
         super.updateTrackingAreas()
         for t in trackingAreas where t.owner === self { removeTrackingArea(t) }
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
+    }
+
+    /// A tile that moves without changing size, or a window that moves to a screen of another scale, lays its icons
+    /// out again, so they stay on whole pixels (#1763).
+    override func setFrameOrigin(_ newOrigin: NSPoint) {
+        let moved = newOrigin != frame.origin
+        super.setFrameOrigin(newOrigin)
+        if moved { needsLayout = true }
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        needsLayout = true
+    }
+
+    /// Scenarios (cra://debug?favoritesIcons=, #1763): how many of the tile's icons start on a whole device pixel, and
+    /// the farthest one sits from its cell's middle, in device pixels.
+    var debugIconPixels: (onPixel: Int, total: Int, off: CGFloat) {
+        let scale = window?.backingScaleFactor ?? 2
+        var on = 0, off: CGFloat = 0
+        for (f, r) in zip(favicons, cellFrames) {
+            let w = convert(f.frame, to: nil)
+            let x = w.minX * scale, y = w.minY * scale
+            if abs(x - x.rounded()) < 0.01, abs(y - y.rounded()) < 0.01 { on += 1 }
+            off = max(off, abs(f.frame.midX - r.midX) * scale, abs(f.frame.midY - r.midY) * scale)
+        }
+        return (on, min(favicons.count, cellFrames.count), off)
     }
 
     private var cellFrames: [CGRect] {
@@ -2568,7 +3155,7 @@ final class FavoriteTileView: NSView, ArcTooltipTarget, NSDraggingSource {
         let size = bounds.size, pad = Self.dragShadow
         return NSImage(size: NSSize(width: size.width + 2 * pad, height: size.height + 2 * pad), flipped: true) { _ in
             let card = NSRect(x: pad, y: pad, width: size.width, height: size.height)
-            let shape = NSBezierPath(roundedRect: card, xRadius: FavoriteTileMetrics.corner, yRadius: FavoriteTileMetrics.corner)
+            let shape = NSBezierPath(cgPath: FavoriteTileMetrics.outline(in: card))
             // The shadow only outside the card, so it doesn't show through the see-through fill.
             NSGraphicsContext.saveGraphicsState()
             let outside = NSBezierPath(rect: NSRect(x: 0, y: 0, width: card.maxX + pad, height: card.maxY + pad))
@@ -2659,7 +3246,7 @@ final class FavoriteTileView: NSView, ArcTooltipTarget, NSDraggingSource {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(CleanURL.withoutTrackers(t.url), forType: .string)
         }
-        let web = URL(string: CleanURL.withoutTrackers(t.url)).flatMap { $0.scheme?.hasPrefix("http") == true ? $0 : nil }
+        let web = SerializedURL.parse(CleanURL.withoutTrackers(t.url)).flatMap { $0.scheme?.hasPrefix("http") == true ? $0 : nil }
         if let web { SharePicker.addMenu(to: m, url: web) }
         m.addItem(.separator())
         MenuItems.add(m, "Change Icon…") { [weak self] in self?.pickIcon() }

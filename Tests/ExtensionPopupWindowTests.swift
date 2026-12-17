@@ -1,6 +1,17 @@
 import AppKit
 import CraCEF
 
+
+// Keep persisted popup geometry in the harness’s temporary data directory.
+enum AppPaths {
+    static func file(_ name: String) -> URL {
+        guard let directory = ProcessInfo.processInfo.environment["CRA_POPUP_TEST_DATA_DIR"] else {
+            fatalError("Popup window tests require CRA_POPUP_TEST_DATA_DIR")
+        }
+        return URL(fileURLWithPath: directory, isDirectory: true).appendingPathComponent(name)
+    }
+}
+
 @main
 enum ExtensionPopupWindowTests {
     private static var checks = 0
@@ -71,12 +82,17 @@ enum ExtensionPopupWindowTests {
         // Mac, another test's pointer), its title-bar click became a drag that waited for a release forever.
         ExtensionPopupWindow.leftButtonDown = { false }
         closesOnAClickElsewhere()
+        knowsWhoseItIsAndClosesForItsAction()
         ExtensionPopupWindow.leftButtonDown = { NSEvent.pressedMouseButtons & 1 != 0 }
         await staysOpenForItsDevTools()
         await staysOpenForASheetOnIt()
+        await staysOpenForASheetOnASheetOnIt()
         // Before the drag tests: they dequeue events themselves, after which an await never resumes in this harness.
         await takesItsBubbleBackFromChrome()
+        try! fallbackPopupLifecycle()
+        popoverPageLiesBesideItsMaterial()
         hangsUnderItsButtonUntilDragged()
+        hangsFromTheWindowCornerWithoutAButton()
         keepsItsPageInTheFrameWhenChromeMovesItMidDrag()
         dragsItsTitleBarWithThePageItself()
         keepsADragWithARealMouse()
@@ -195,6 +211,95 @@ enum ExtensionPopupWindowTests {
         other.isReleasedWhenClosed = false
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: other)
         expect(!frame.isVisible && page.parent == nil, "another of Cra's windows taking focus closes it")
+    }
+
+    /// #1498, from Cra 1.0.0's log: macOS's passkey prompt is a sheet on a sheet. An AppKit window hangs on the bubble
+    /// and took the keys (kept), then the prompt itself (NSWindow.ViewBridge.rendezvous) hung on that window and took
+    /// them 0.3 s later, and closed the popup: one look up found no popup. The popup stays for both; a sheet on a sheet
+    /// on some other window still closes it.
+    // promise: #1498
+    @MainActor
+    private static func staysOpenForASheetOnASheetOnIt() async {
+        let anchor = NSPoint(x: -9800, y: -9700)
+        let (page, frame) = presentPopup(anchor: anchor)
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        func sheetWindow() -> NSWindow {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 280, height: 160),
+                             styleMask: [.titled], backing: .buffered, defer: false)
+            w.isReleasedWhenClosed = false
+            return w
+        }
+        let holder = sheetWindow(), prompt = sheetWindow()
+        page.beginSheet(holder, completionHandler: nil)
+        holder.beginSheet(prompt, completionHandler: nil)
+        expect(prompt.sheetParent === holder && holder.sheetParent === page && prompt.parent == nil,
+               "the stand-in passkey prompt hangs on a sheet on the bubble")
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: holder)
+        expect(frame.isVisible && page.parent === frame, "the sheet on the popup taking focus keeps it open")
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: prompt)
+        expect(frame.isVisible && page.parent === frame, "a sheet on a sheet on the popup taking focus keeps it open")
+        NSApp.sendEvent(click(at: NSPoint(x: 40, y: 40), in: prompt))
+        expect(frame.isVisible && page.parent === frame, "a click in a sheet on a sheet on the popup keeps it open")
+        holder.endSheet(prompt)
+        page.endSheet(holder)
+
+        let elsewhere = NSWindow(contentRect: NSRect(x: -12000, y: -10000, width: 300, height: 200),
+                                 styleMask: [.titled], backing: .buffered, defer: false)
+        elsewhere.isReleasedWhenClosed = false
+        let otherHolder = sheetWindow(), otherPrompt = sheetWindow()
+        elsewhere.beginSheet(otherHolder, completionHandler: nil)
+        otherHolder.beginSheet(otherPrompt, completionHandler: nil)
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: otherPrompt)
+        expect(!frame.isVisible && page.parent == nil, "a sheet on a sheet on another window taking focus closes it")
+        otherHolder.endSheet(otherPrompt)
+        elsewhere.endSheet(otherHolder)
+    }
+
+    /// #1703: a popup no button opened (its shortcut, its command bar row) hangs from its top left at the window's corner,
+    /// as Arc's does, and a page that widens grows to the right, away from the corner; under a button it still hangs from
+    /// its top right. A place the user dragged popups to counts for both.
+    // promise: #1703
+    @MainActor
+    private static func hangsFromTheWindowCornerWithoutAButton() {
+        let defaults = UserDefaults.standard
+        defaults.removeObject(forKey: "extensionPopupWindowOffset")
+        defer { defaults.removeObject(forKey: "extensionPopupWindowOffset") }
+        // On screen: the frame is kept inside the visible screen.
+        guard let screen = NSScreen.main?.visibleFrame else { fatalError("No screen") }
+        let corner = NSPoint(x: screen.minX + 100, y: screen.maxY - 50)
+        func atCorner() -> (page: NSWindow, frame: ExtensionPopupWindow) {
+            let page = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 314, height: 214),
+                                styleMask: [.borderless], backing: .buffered, defer: false)
+            page.isReleasedWhenClosed = false
+            ExtensionPopupWindow.present(page, anchor: corner, edge: .topLeft)
+            guard let frame = page.parent as? ExtensionPopupWindow else { fatalError("Popup frame missing") }
+            page.orderFront(nil)
+            return (page, frame)
+        }
+
+        let (page, frame) = atCorner()
+        expect(ExtensionPopupWindow.shownEdge == .topLeft && ExtensionPopupWindow.shownAnchor == corner,
+               "the popup on screen says it hangs from the window's corner")
+        expect(frame.frame.minX == corner.x && frame.frame.maxY == corner.y, "its top left is on the window's corner")
+        let narrow = frame.frame.width
+        // Chrome widens the page once it has loaded (Bitwarden): the frame grows to the right, its left edge stays.
+        page.setFrame(NSRect(x: page.frame.minX, y: page.frame.minY, width: page.frame.width + 200, height: page.frame.height), display: false)
+        expect(frame.frame.minX == corner.x && frame.frame.width > narrow, "a wider page grows the frame to the right")
+        frame.performClose(nil)
+
+        let underButton = NSPoint(x: corner.x + 600, y: corner.y)
+        let (button, buttonFrame) = presentPopup(anchor: underButton)
+        expect(ExtensionPopupWindow.shownEdge == .topRight && buttonFrame.frame.maxX == underButton.x,
+               "under a button the popup's right edge stays on the button")
+        buttonFrame.performClose(nil)
+        _ = button
+
+        defaults.set("{107, -14}", forKey: "extensionPopupWindowOffset")
+        let (moved, movedFrame) = atCorner()
+        expect(movedFrame.frame.minX == corner.x + 107 && movedFrame.frame.maxY == corner.y - 14,
+               "a popup at the corner opens as far from it as the user last dragged one")
+        movedFrame.performClose(nil)
+        _ = moved
     }
 
     // promise: #634
@@ -553,6 +658,28 @@ enum ExtensionPopupWindowTests {
         window.performClose(nil)
     }
 
+    /// #1654: the popup on screen names its extension, so its action run again closes it, and keys pressed in it reach Cra.
+    @MainActor
+    private static func knowsWhoseItIsAndClosesForItsAction() {
+        let page = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 314, height: 214),
+                            styleMask: [.borderless], backing: .buffered, defer: false)
+        page.isReleasedWhenClosed = false
+        ExtensionPopupWindow.present(page, anchor: NSPoint(x: -9000, y: -9000), extensionID: "toggle-ext", profile: "Profile 2")
+        guard let frame = page.parent as? ExtensionPopupWindow else { fatalError("Popup frame missing") }
+        page.orderFront(nil)
+        expect(ExtensionPopupWindow.shownExtensionID == "toggle-ext", "the popup on screen names its extension (#1654)")
+        expect(ExtensionPopupWindow.shownProfile == "Profile 2", "and the profile its action ran in (#1430)")
+        expect(ExtensionPopupWindow.isPopup(page) && ExtensionPopupWindow.isPopup(frame),
+               "a key pressed in the popup's page or frame is the popup's (#1654)")
+        expect(!ExtensionPopupWindow.isPopup(nil) && !ExtensionPopupWindow.isPopup(NSWindow()),
+               "another window isn't the popup's")
+        ExtensionPopupWindow.closeShown()
+        expect(!frame.isVisible && ExtensionPopupWindow.shownExtensionID == nil && !ExtensionPopupWindow.isPopup(page)
+               && ExtensionPopupWindow.shownProfile == nil,
+               "running its action again closes the popup, and none is shown after (#1654)")
+        ExtensionPopupWindow.closeShown()
+    }
+
     /// A stand-in for Chrome's bubble, framed under `anchor`.
     @MainActor
     private static func presentPopup(anchor: NSPoint) -> (page: NSWindow, frame: ExtensionPopupWindow) {
@@ -571,6 +698,165 @@ enum ExtensionPopupWindowTests {
                               timestamp: TimeInterval = 2) -> NSEvent {
         NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: timestamp,
                            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+    }
+
+
+    // promise: #1787
+    /// "Attach popups to their icon" with no tab open: the popup's page shows in Cra's own window, a popover. The page lay
+    /// inside the popover's material (an NSVisualEffectView), which blended into it, a light grey wash over a dark
+    /// popup (#1787). It lies beside the material now, above it, and rounds its own corners as the body did.
+    @MainActor
+    private static func popoverPageLiesBesideItsMaterial() {
+        ExtensionPopupWindow.style = { .popover }
+        defer { ExtensionPopupWindow.style = { .window } }
+        let app = AppDelegate()
+        let owner = NSWindow(contentRect: NSRect(x: -9000, y: -9000, width: 240, height: 180),
+                             styleMask: [.borderless], backing: .buffered, defer: false)
+        owner.isReleasedWhenClosed = false
+        owner.orderFront(nil)
+        defer { ExtensionPageWindow.dismiss(owner: owner); owner.orderOut(nil) }
+        ExtensionPageWindow.open(url: "chrome-extension://popover/popup.html", anchor: NSPoint(x: -8800, y: -8850), app: app,
+                                 owner: owner, profilePath: "test")
+        guard let popup = owner.childWindows?.first(where: { $0 is ExtensionPageWindow }) as? ExtensionPageWindow,
+              let root = popup.contentView else { fatalError("The popover page window should open") }
+        expect(!(root is NSVisualEffectView) && root.subviews.first is ExtensionPopoverBackground,
+               "the material is the popover's first layer, under the page (#1787)")
+        expect(popup.debugPageLayering == "page beside the material, corners=\(Int(ExtensionPopover.cornerRadius))",
+               "the page lies beside the material and rounds its own corners (#1787)")
+    }
+
+    // Drive the real fallback window with the same replies Chromium supplies, but no live extension.
+    @MainActor
+    private static func fallbackPopupLifecycle() throws {
+        struct Key: Hashable, Codable { var url: String; var profilePath: String? }
+        struct Layout: Codable { var size: NSSize; var signature: String; var startup: Set<String>; var storedAt: Date }
+        let cache = AppPaths.file("extension-popup-layouts.json")
+        let fixture = Dictionary(uniqueKeysWithValues: (0..<33).map { index in
+            (Key(url: "chrome-extension://fixture/\(index).html", profilePath: "test"),
+             Layout(size: NSSize(width: 350, height: 280), signature: "fixture", startup: [],
+                    storedAt: Date(timeIntervalSinceNow: index == 32 ? -8 * 86400 : -Double(32 - index))))
+        })
+        try JSONEncoder().encode(fixture).write(to: cache)
+        let app = AppDelegate()
+        let visible = NSScreen.main!.visibleFrame
+        let owner = NSWindow(contentRect: NSRect(x: visible.midX - 100, y: visible.midY - 30, width: 240, height: 180),
+                             styleMask: [.borderless], backing: .buffered, defer: false)
+        owner.isReleasedWhenClosed = false
+        owner.orderFront(nil)
+        defer { ExtensionPageWindow.dismiss(owner: owner); owner.orderOut(nil) }
+        let button = NSRect(x: 160, y: 145, width: 32, height: 26)
+        let anchor = owner.convertPoint(toScreen: NSPoint(x: button.maxX, y: button.minY))
+        let url = "chrome-extension://fallback/popup.html"
+        let profile = "test"
+        let method = "Runtime.evaluate"
+
+        func open(firstFrame: Bool = true, profilePath: String = "test") -> (ExtensionPageWindow, CraBrowser) {
+            var captured: CraBrowser?
+            CraBrowser.extensionPageCreated = { captured = $0 }
+            defer { CraBrowser.extensionPageCreated = nil }
+            ExtensionPageWindow.open(url: url, anchor: anchor, app: app, owner: owner, profilePath: profilePath,
+                                     triggerFrame: owner.convertToScreen(button), showOnFirstFrame: firstFrame)
+            guard let popup = owner.childWindows?.first(where: { $0 is ExtensionPageWindow }) as? ExtensionPageWindow,
+                  let captured else { fatalError("The fallback page should belong to the originating window") }
+            expect(popup.parent === owner && captured.profilePath == profilePath, "fallback keeps its window and profile")
+            expect(popup.alphaValue == 0, "fallback waits for real content before revealing")
+            return (popup, captured)
+        }
+
+        func sample(_ popup: ExtensionPageWindow, _ browser: CraBrowser, width: Int = 340, height: Int,
+                    signature: String?, startup: String?) throws {
+            popup.browser(browser, didFinishLoadingURL: url, title: "", statusCode: 200)
+            expect(browser.hasPending(method), "popup asks Chromium for its layout")
+            browser.replies.removeAll()
+            let value: [Any] = [width, height, signature as Any? ?? NSNull(), startup as Any? ?? NSNull()]
+            let data = try JSONSerialization.data(withJSONObject: ["result": ["value": value]])
+            popup.receiveMeasurement(String(decoding: data, as: UTF8.self))
+        }
+
+        // A wide popup keeps Chrome's 800 x 600 ceiling, as Chrome's popup over a tab does, and fits the display.
+        let (wide, wideBrowser) = open(profilePath: "wide-profile")
+        let requestedWidth = 1_000
+        let requestedHeight = 750
+        let expectedWidth = min(800, floor(visible.width - 8))
+        let expectedHeight = min(600, floor(visible.height - 4 - ExtensionPopupFrame.titleBarHeight))
+        try sample(wide, wideBrowser, width: requestedWidth, height: requestedHeight, signature: "wide", startup: "wide")
+        expect(wide.frame.width == expectedWidth && wide.frame.height == expectedHeight + ExtensionPopupFrame.titleBarHeight,
+               "a wide extension is held to Chrome's 800x600 and the display (\(wide.frame.size))")
+        try sample(wide, wideBrowser, width: 10_000, height: 10_000, signature: "oversized", startup: "oversized")
+        Thread.sleep(forTimeInterval: 0.06)
+        try sample(wide, wideBrowser, width: 10_000, height: 10_000, signature: "oversized", startup: "oversized")
+        let boundsDeadline = Date(timeIntervalSinceNow: 1)
+        while wide.frame.width != expectedWidth && Date() < boundsDeadline {
+            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.02))
+        }
+        expect(visible.contains(wide.frame) && wide.frame.width == expectedWidth
+               && wide.frame.height == expectedHeight + ExtensionPopupFrame.titleBarHeight,
+               "late content can grow but stays within 800x600 and on the display (\(wide.frame.size))")
+        wide.close()
+
+        let (cold, coldBrowser) = open()
+        try sample(cold, coldBrowser, height: 190, signature: nil, startup: nil)
+        expect(cold.alphaValue == 0, "an unsettled first measurement does not flash on screen")
+        try sample(cold, coldBrowser, height: 190, signature: "early", startup: "small")
+        expect(cold.alphaValue == 1 && cold.frame.height == 190 + ExtensionPopupFrame.titleBarHeight,
+               "an empty-window popup shows its first real content without waiting for late controls")
+        let anchored = NSPoint(x: cold.frame.maxX, y: cold.frame.maxY)
+        let contentSize = CGFloat(258) + ExtensionPopupFrame.titleBarHeight
+        try sample(cold, coldBrowser, height: 258, signature: "stable", startup: "full")
+        Thread.sleep(forTimeInterval: 0.06)
+        try sample(cold, coldBrowser, height: 258, signature: "stable", startup: "full")
+        let resizeDeadline = Date(timeIntervalSinceNow: 1)
+        while cold.frame.height != contentSize && Date() < resizeDeadline {
+            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.02))
+        }
+        expect(cold.frame.height == contentSize, "the late controls reach their full size")
+        expect(NSPoint(x: cold.frame.maxX, y: cold.frame.maxY) == anchored, "resizing preserves the anchor")
+        Thread.sleep(forTimeInterval: 0.61)
+        try sample(cold, coldBrowser, height: 258, signature: "stable", startup: "full")
+        let stored = try JSONDecoder().decode([Key: Layout].self, from: Data(contentsOf: cache))
+        let learned = stored[Key(url: url, profilePath: profile)]
+        expect(learned?.size.height == 258 && learned?.startup.contains("small") == true,
+               "the settled size and startup layout are remembered")
+        expect(stored.count == 32 && stored[Key(url: "chrome-extension://fixture/32.html", profilePath: profile)] == nil
+               && stored[Key(url: "chrome-extension://fixture/0.html", profilePath: profile)] == nil,
+               "persisted geometry expires and evicts the oldest entry at its limit")
+
+        NSApp.sendEvent(click(at: NSPoint(x: 20, y: 20), in: cold))
+        expect(cold.parent === owner, "a click inside its own page frame does not dismiss the popup")
+        NSApp.sendEvent(click(at: NSPoint(x: button.midX, y: button.midY), in: owner))
+        expect(cold.parent == nil && coldBrowser.closeRequested, "a repeat click on the button closes the fallback")
+        expect(CraLog.notes.contains("extension page window toggled closed at its button"),
+               "the repeated click is consumed rather than reopening the popup")
+
+        let (warm, warmBrowser) = open()
+        try sample(warm, warmBrowser, height: 190, signature: "early", startup: "small")
+        expect(warm.alphaValue == 1 && warm.frame.height == contentSize, "a known startup layout opens in the learned frame")
+        try sample(warm, warmBrowser, height: 190, signature: "early", startup: "small")
+        expect(warm.frame.height == contentSize, "a brief incomplete sample cannot shrink the known frame")
+        try sample(warm, warmBrowser, height: 258, signature: "stable", startup: "full")
+        NSApp.sendEvent(click(at: NSPoint(x: 40, y: 40), in: owner))
+        expect(warm.parent == nil && warmBrowser.closeRequested, "a different owner control dismisses the popup")
+        expect(CraLog.notes.contains("extension page window closed by an outside click"), "the outside press is passed through")
+
+        let (match, matchBrowser) = open()
+        try sample(match, matchBrowser, height: 258, signature: "stable", startup: "full")
+        expect(match.alphaValue == 1 && match.frame.height == contentSize, "an exact known layout is revealed immediately")
+        expect(!ExtensionPageWindow.closeIfShowing(id: "other", owner: owner), "a different button cannot toggle this popup")
+        expect(ExtensionPageWindow.closeIfShowing(id: "fallback", owner: owner) && match.parent == nil,
+               "the owning extension button also closes through the direct command")
+
+        let (other, otherBrowser) = open(firstFrame: false, profilePath: "other-profile")
+        try sample(other, otherBrowser, height: 190, signature: "early", startup: "small")
+        expect(other.alphaValue == 0, "the native fallback waits for stability and does not reuse another profile's layout")
+        Thread.sleep(forTimeInterval: 0.28)
+        try sample(other, otherBrowser, height: 190, signature: "early", startup: "small")
+        expect(other.alphaValue == 1 && other.frame.height != contentSize, "a stable new profile opens at its own size")
+        try sample(other, otherBrowser, height: 230, signature: "resized", startup: nil)
+        Thread.sleep(forTimeInterval: 0.18)
+        try sample(other, otherBrowser, height: 230, signature: "resized", startup: nil)
+        expect(other.frame.height == 230 + ExtensionPopupFrame.titleBarHeight, "an already visible ordinary popup can follow a stable resize")
+        otherBrowser.finishClose()
+        expect(other.parent == nil, "the extension can close its own popup")
     }
 
     private static func expect(_ condition: @autoclosure () -> Bool, _ message: String) {

@@ -21,6 +21,18 @@ extension AppDelegate {
         }
         // boostHeader=<name>: the boost renamed, then where the header's Done and Undo sit in the panel.
         if let n = dict["boostHeader"] { BoostEditorController.shared.debugHeader(name: n); return true }
+        // boostsOn=1|0: every boost of the user's switched on or off, as Library ▸ Boosts' switch does.
+        if let on = dict["boostsOn"] {
+            for var b in BoostStore.shared.boosts where !BuiltInBoosts.isBuiltIn(b.id) { b.enabled = on == "1"; BoostStore.shared.update(b) }
+            CraLog.note("boosts on: \(on)"); return true
+        }
+        // boostsRead=1: the user's Boosts and their switches, "boosts: My Boost@example.com=on|…" (#1857).
+        if dict["boostsRead"] != nil {
+            let rows = BoostStore.shared.boosts.filter { !BuiltInBoosts.isBuiltIn($0.id) }.map { "\($0.name)@\($0.host)=\($0.enabled ? "on" : "off")" }
+            CraLog.note("boosts: \(rows.joined(separator: "|"))"); return true
+        }
+        // boostClose=1: the editor closed, as its close button does (#1857).
+        if dict["boostClose"] != nil { BoostEditorController.shared.close(); CraLog.note("boost editor closed"); return true }
         // boostFonts=1: how far each font cell's "Aa" sits from the cell's middle (#478).
         if dict["boostFonts"] != nil { BoostFontCell.debugMeasure(); return true }
         // portraitCapture=<label>: "portrait capture <label>: shown=… background=… watermark=… image=WxH", Capture in
@@ -92,6 +104,20 @@ extension AppDelegate {
         if let wait = dict["easelLive"].flatMap(Double.init), let canvas = (main.currentBrowser as? EaselBrowser)?.canvasView {
             canvas.debugLive(after: wait); return true
         }
+        // easelLiveEval=<label>&js=<expression>: the expression's value in an open easel's live page, run as from a click on
+        // its card (the user's own click reaches that page): "easel live eval <label>: <value>" (#1659).
+        if let label = dict["easelLiveEval"], let js = dict["js"] {
+            guard let page = EaselLivePage.anyLive else { CraLog.note("easel live eval \(label): no page"); return true }
+            let params = (try? JSONSerialization.data(withJSONObject: ["expression": js, "returnByValue": true, "userGesture": true]))
+                .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+            page.sendDevToolsMethod("Runtime.evaluate", params: params) { result, error in
+                let value = result.flatMap { $0.data(using: .utf8) }
+                    .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                    .flatMap { ($0["result"] as? [String: Any])?["value"] }
+                CraLog.note("easel live eval \(label): \(value.map { "\($0)" } ?? error ?? "none")")
+            }
+            return true
+        }
         // easelCaptureButton=<showLive|showScreenshot|->: a click on that button of the open easel's first capture's hover
         // bar, through the canvas's mouse handling; cra.log says the bar's buttons and whether the card is live (#1168).
         if let name = dict["easelCaptureButton"], let canvas = (main.currentBrowser as? EaselBrowser)?.canvasView {
@@ -124,6 +150,24 @@ extension AppDelegate {
         if let at = dict["libraryButtonClick"] {
             let done = (main.sidebarUI.libraryAnchor as? LibraryButtonView)?.debugClick(onBin: at == "bin") ?? false
             CraLog.note("library button click \(at): \(done ? "clicked" : "nothing there")")
+            return true
+        }
+        // libraryBinHover=<label> (#1718): the hover checks see the pointer on the download bin's top right, outside the
+        // Library button (as hoverPointer), and half a second later "library bin hover <label>: hovered=<0|1> list=<open|closed>"
+        // says whether the button took it and the downloads list opened. The real pointer comes back after.
+        if let label = dict["libraryBinHover"] {
+            guard let library = main.sidebarUI.libraryAnchor as? LibraryButtonView, let w = library.window,
+                  let p = library.debugBinCornerInWindow() else { CraLog.note("library bin hover \(label): no bin"); return true }
+            PointerHover.pointer = { win in win === w ? p : win.convertPoint(fromScreen: w.convertPoint(toScreen: p)) }
+            PointerHover.sweep(window: w)
+            let ui = main.sidebarUI
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                MainActor.assumeIsolated {
+                    CraLog.note("library bin hover \(label): hovered=\(ui.libraryHovered ? 1 : 0) list=\(ui.downloadsListOpen ? "open" : "closed")")
+                    PointerHover.useRealPointer()
+                    PointerHover.sweep(window: w)
+                }
+            }
             return true
         }
         // libraryHover=1|0: the pointer on the sidebar's Library button, or gone; cra.log says where its
@@ -306,6 +350,16 @@ extension AppDelegate {
         if let label = dict["mcpGlow"] { CraLog.note("mcp glow \(label): \(main.agentGlowState)"); return true }
         // mcpStop=1: the latest pill's Stop (that agent disconnects, MCP stays on).
         if dict["mcpStop"] != nil { MCPServer.shared.stopLatestPill(); return true }
+        // mcpForget=<name|id>: Settings ▸ AI ▸ Agents ▸ Forget on a remembered agent.
+        if let agent = dict["mcpForget"] {
+            CraLog.note(MCPServer.shared.debugForget(agent))
+            return true
+        }
+        if let action = dict["handoffAction"] {
+            let tab = dict["tab"].flatMap(UUID.init(uuidString:))
+            CraLog.note(MCPServer.shared.debugHandoff(action: action, tab: tab))
+            return true
+        }
         // mcpPill=close|takeover: a click on the × of the pill over the focused tab, or ⌘. there.
         if let part = dict["mcpPill"] { main.pressAgentPill(part); return true }
         // mcpShowsWork=on|off: Settings ▸ AI ▸ Agents ▸ Show what agents do (#1557). mcpOpen=<url>[&windowless=1][&select=1]:
@@ -344,6 +398,7 @@ extension AppDelegate {
         if let watched = dict["mcpWatched"] {
             MainWindowController.agentTabsWatchedUnseen = watched == "on"
             MainWindowController.agentTabsNeverWatched = watched == "never"
+            CraLog.note("mcp watched: \(watched)")
             return true
         }
         // agentWorking=<url part>|none: the tab whose address holds it counts as worked in by an agent, as an MCP call that
@@ -387,6 +442,23 @@ extension AppDelegate {
         // memberCardReduceMotion=1|0|off: Reduce Motion on, off, or the system's, for that card only.
         if let v = dict["memberCardReduceMotion"] { MemberCardHover.shared.reduceMotion = v == "off" ? nil : v == "1"; return true }
         if let label = dict["memberCard"] { CraLog.note(MemberCardHover.readout(label)); return true }
+        // memberCardName=<label>: the name on the card last drawn, for the custom-name scenario.
+        if let label = dict["memberCardName"] { CraLog.note("member card name \(label): \(MemberCardHover.shared.name)"); return true }
+        // settingsTitle=<label>: the Settings window's title as macOS has it (Window menu, Mission Control), which
+        // names the tab in front: "settings title <label>: <title>" (Discussion #1585).
+        // keyWindow=<label>: which of Cra's windows has the keyboard: settings, main, pip (Chromium's Picture in Picture
+        // window) or its class (#1051).
+        if let label = dict["keyWindow"] {
+            let key = NSApp.keyWindow
+            let name = key == nil ? "none" : key === settingsWindow ? "settings" : mainWindows.contains { $0.window === key } ? "main"
+                : key?.title == "Picture in Picture" ? "pip" : NSStringFromClass(type(of: key!))
+            // in=w<n> (#1802): the browser window (oldest first) the keys are in, the key window itself or the one its page's
+            // window hangs from, "-" for none.
+            let owner = mainWindows.firstIndex { m in m.window != nil && (key === m.window || key?.parent === m.window) }
+            CraLog.note("key window \(label): \(name) active=\(NSApp.isActive ? 1 : 0) in=\(owner.map { "w\($0)" } ?? "-")")
+            return true
+        }
+        if let label = dict["settingsTitle"] { CraLog.note("settings title \(label): \(settingsWindow?.title ?? "none")"); return true }
         if let v = dict["memberCardPoint"] {
             CraLog.note(MemberCardHover.screenPoint(v, in: debugSettingsPane == SettingsTab.sync.rawValue ? settingsWindow : nil))
             return true
@@ -515,7 +587,9 @@ extension AppDelegate {
         // other profiles shows it really ran there (#621's scenarios ran on Default while their seed didn't load).
         if let label = dict["currentSpace"] {
             let space = main.focusedSpace
-            CraLog.note("current space \(label): \(space.title) profile=\(main.store.profileName(space.profileID))")
+            // Focus changes before the sidebar finishes moving. Report both when a scenario asks.
+            let motion = dict["settled"] == "1" ? " settled=\(!main.sidebarUI.spaceSettling)" : ""
+            CraLog.note("current space \(label): \(space.title) profile=\(main.store.profileName(space.profileID))\(motion)")
             return true
         }
         // extensionMenu=<id>: the toolbar's right-click menu for that pinned extension (#695); press=<row> chooses one,
@@ -548,6 +622,9 @@ extension AppDelegate {
                 }
                 CraLog.note("space backdrop window \(label): material=\(main.shell.drawnBackdrop == nil ? 0 : 1)"
                             + " opaque=\(main.window?.isOpaque == true ? 1 : 0)")
+                if dict["favoritesTint"] == "1", let sidebar = main.shell.sidebarHost as? SidebarView {
+                    CraLog.note("shared favorites tint \(label): \(sidebar.debugSharedFavoriteTint)")
+                }
                 if progress != nil, dict["hold"] != "1" {
                     main.sidebarUI.spaceSwipe = swipe
                     main.sidebarUI.spaceSwipeTracking = wasTracking
@@ -575,6 +652,23 @@ extension AppDelegate {
                     let expected = PagedGradientView.colors([controller.focusedSpace.theme.palette], at: 0)
                     CraLog.note("space gradient \(label): matchesPalette=\(probe.debugColors == expected ? 1 : 0)")
                 }
+                return true
+            }
+            // swipeTop=<progress> (#1850): the window gradient's first and last colours with the fingers that far
+            // toward a neighbouring Space, as 0-255 sRGB: "space gradient <label>: top=R/G/B bottom=R/G/B".
+            if let progress = dict["swipeTop"].flatMap(Double.init) {
+                guard let gradient else { CraLog.note("space gradient \(label): none"); return true }
+                let swipe = main.sidebarUI.spaceSwipe, wasTracking = main.sidebarUI.spaceSwipeTracking
+                main.sidebarUI.spaceSwipeTracking = true
+                main.sidebarUI.spaceSwipe = CGFloat(progress)
+                gradient.layoutSubtreeIfNeeded()
+                func rgb(_ c: CGColor?) -> String {
+                    guard let c = c.flatMap({ NSColor(cgColor: $0)?.usingColorSpace(.sRGB) }) else { return "-" }
+                    return [c.redComponent, c.greenComponent, c.blueComponent].map { String(Int(($0 * 255).rounded())) }.joined(separator: "/")
+                }
+                CraLog.note("space gradient \(label): top=\(rgb(gradient.debugColors.first)) bottom=\(rgb(gradient.debugColors.last))")
+                main.sidebarUI.spaceSwipe = swipe
+                main.sidebarUI.spaceSwipeTracking = wasTracking
                 return true
             }
             if dict["floatingPalette"] == "1" {
@@ -736,15 +830,36 @@ extension AppDelegate {
         }
         // hover=TabRowView,1: that sidebar row hovered as if the pointer were on it (snapshots of
         // hover-only controls, #243) until the pointer moves or the sidebar changes. The URL pill
-        // and favorite tiles take it too (#293), and the space dock's cells (#252).
+        // and favorite tiles take it too (#293), and the space dock's cells (#252). hoverOff leaves the view.
+        // within=<View[,n]> limits the search to that view's subtree. hoverFade=<label> reports the actual layer animations.
         if let spec = dict["hover"] {
-            switch ViewSnapshot.find(spec, in: main.window) {
+            let view: NSView?
+            if let parent = dict["within"] {
+                view = ViewSnapshot.find(parent, in: main.window).flatMap { ViewSnapshot.find(spec, in: main.window, within: $0) }
+            } else {
+                view = ViewSnapshot.find(spec, in: main.window)
+            }
+            let on = dict["hoverOff"] != "1"
+            switch view {
             case let row as SidebarRowView: row.list?.debugHover(row)
-            case let pill as SidebarURLPill: pill.debugHover()
-            case let tile as FavoriteTileView: tile.debugHover()
-            case let cell as SpaceCellView: (cell.superview as? SpaceDockView)?.debugHover(cell)
+            case let pill as SidebarURLPill: pill.debugHover(on)
+            case let tile as FavoriteTileView: tile.debugHover(on)
+            case let cell as SpaceCellView: (cell.superview as? SpaceDockView)?.debugHover(on ? cell : nil)
+            case let button as SidebarGlyphButton: button.pointerHoverChecked(on)
+            case let library as LibraryButtonView: library.pointerHoverChecked(on)
             case let header as SpaceHeaderView: header.debugHover()
             default: CraLog.note("hover: no visible \(spec)")
+            }
+            if let label = dict["hoverFade"] {
+                func fades(_ layer: CALayer) -> [String] {
+                    let current: [String] = layer.animation(forKey: SidebarHoverFade.key).map { animation in
+                        let property = animation is CAAnimationGroup ? "ink" : "fill"
+                        return ["\(property)=\(Int((animation.duration * 1000).rounded()))"]
+                    } ?? []
+                    return current + (layer.sublayers ?? []).flatMap(fades)
+                }
+                let result = view?.layer.map(fades)?.sorted().joined(separator: " ") ?? ""
+                CraLog.note("sidebar hover fade \(label): \(result.isEmpty ? "none" : result)")
             }
             return true
         }
@@ -775,6 +890,12 @@ extension AppDelegate {
             let inWindow = window.contentView.map { $0.bounds.contains($0.convert(p, from: nil)) } ?? false
             let time = ProcessInfo.processInfo.systemUptime
             for view in all(host) {
+                // A background test copy can lack tracking areas even after layout (#527). Only prepare them
+                // when the scenario ignores the real pointer, so a real hover still needs AppKit to install them.
+                if HitchMonitor.background, PointerHover.ignoresPointer, view is SpaceListDocument || view is FavoriteTileView,
+                   !view.trackingAreas.contains(where: { $0.owner === view }) {
+                    view.updateTrackingAreas()
+                }
                 for area in view.trackingAreas {
                     let rect = area.options.contains(.inVisibleRect) ? view.visibleRect : area.rect
                     guard view.convert(rect, to: nil).contains(p), let owner = area.owner as? NSResponder else { continue }
@@ -822,42 +943,56 @@ extension AppDelegate {
         }
         // favoriteRims=<label>: the open favorite tiles' rims (colours and opacity), in grid order (#1048).
         if let label = dict["favoriteRims"] {
-            var tiles: [FavoriteTileView] = []
-            func collect(_ v: NSView) {
-                if let t = v as? FavoriteTileView, !t.isHiddenOrHasHiddenAncestor { tiles.append(t) }
-                v.subviews.forEach(collect)
-            }
-            main.window?.contentView.map(collect)
-            tiles.sort { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+            let tiles = visibleFavoriteTiles()
             let rims = tiles.enumerated().compactMap { i, t in t.rimReadout.map { "tile\(i + 1) \($0)" } }
             NSLog("Cra favorite rims %@: %@", label, rims.isEmpty ? "none" : rims.joined(separator: ", "))
             return true
         }
+        // favoriteSlot=<n>|none: the focused space's tiles open drop slot n, as a tab dragged over them does, or close it.
+        if let slot = dict["favoriteSlot"] {
+            let space = store.focusedSpaceID(window: main.windowID)
+            FavoritesGridView.debugOpenSlot(space: space, slot: Int(slot))
+            NSLog("Cra favorite slot %@", slot)
+            return true
+        }
+        // favoriteLayers=<label>: each favorite tile's size and any view or layer in it at another size, in grid order.
+        if let label = dict["favoriteLayers"] {
+            let tiles = visibleFavoriteTiles()
+            NSLog("Cra favorite layers %@: %@", label, tiles.enumerated().map { "tile\($0 + 1) \($1.debugOddFrames)" }.joined(separator: ", "))
+            return true
+        }
+        // favoriteClear=<label>: under Glass style ▸ Clear, each open favorite tile's ring and wash, "tile1 ring=<icon|soft|none>
+        // wash=<alpha|none>", in grid order (ClearGlass, TileIcon).
+        if let label = dict["favoriteClear"] {
+            let tiles = visibleFavoriteTiles()
+            let open = tiles.enumerated().compactMap { i, t in t.debugClearSelection.map { "tile\(i + 1) \($0)" } }
+            NSLog("Cra favorite clear %@: %@", label, open.isEmpty ? "none" : open.joined(separator: ", "))
+            return true
+        }
         // favoriteFills=<label>: the open favorite tiles' fills (colour and opacity), in grid order (#1396).
         if let label = dict["favoriteFills"] {
-            var tiles: [FavoriteTileView] = []
-            func collect(_ v: NSView) {
-                if let t = v as? FavoriteTileView, !t.isHiddenOrHasHiddenAncestor { tiles.append(t) }
-                v.subviews.forEach(collect)
-            }
-            main.window?.contentView.map(collect)
-            tiles.sort { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+            let tiles = visibleFavoriteTiles()
             let fills = tiles.enumerated().compactMap { i, t in t.fillReadout.map { "tile\(i + 1) \($0)" } }
             NSLog("Cra favorite fills %@: %@", label, fills.isEmpty ? "none" : fills.joined(separator: ", "))
             return true
         }
         // favoriteShadows=<label>: the shadow each favorite tile casts, in grid order (#1237).
         if let label = dict["favoriteShadows"] {
-            var tiles: [FavoriteTileView] = []
-            func collect(_ v: NSView) {
-                if let t = v as? FavoriteTileView, !t.isHiddenOrHasHiddenAncestor { tiles.append(t) }
-                v.subviews.forEach(collect)
-            }
-            main.window?.contentView.map(collect)
-            tiles.sort { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+            let tiles = visibleFavoriteTiles()
             NSLog("Cra favorite shadows %@: %@", label, tiles.enumerated().map { "tile\($0 + 1) \($1.shadowReadout)" }.joined(separator: ", "))
             return true
         }
         return false
+    }
+
+    private func visibleFavoriteTiles() -> [FavoriteTileView] {
+        var tiles: [FavoriteTileView] = []
+        func collect(_ view: NSView) {
+            if let tile = view as? FavoriteTileView, !tile.isHiddenOrHasHiddenAncestor { tiles.append(tile) }
+            view.subviews.forEach(collect)
+        }
+        if let root = main.window?.contentView { collect(root) }
+        tiles.sort { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+        return tiles
     }
 }

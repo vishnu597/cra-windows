@@ -33,14 +33,17 @@ extension SidebarStore {
     /// outside a split its partner is a new Today tab at the top with a copy of its page. Nil when
     /// `source`'s split is full ("Cannot Add New Pane"). The app moves the live page into `tab`,
     /// then calls `joinSplit`.
-    public func peekSplitTabs(url: String, title: String, beside source: UUID, window: UUID? = nil) -> (tab: UUID, partner: UUID)? {
+    /// `container`: the Peek's tab container (#1716); the pinned tab's copy keeps the pinned tab's own.
+    public func peekSplitTabs(url: String, title: String, beside source: UUID, window: UUID? = nil,
+                              container: UUID? = nil) -> (tab: UUID, partner: UUID)? {
         guard item(source)?.isTab == true, canAddPane(to: source) else { return nil }
         let sid = spaceID(ofItem: source) ?? focusedSpaceID(window: window)
         var partner = source
         if isPinned(source), splitContaining(source) == nil, let page = item(source)?.tab {
-            partner = createTab(url: page.url, title: page.savedTitle, in: sid, select: false, window: window).id
+            partner = createTab(url: page.url, title: page.savedTitle, in: sid, select: false, window: window,
+                                container: page.containerID).id
         }
-        let tab = createTab(url: url, title: title, in: sid, select: false, window: window)
+        let tab = createTab(url: url, title: title, in: sid, select: false, window: window, container: container)
         return (tab.id, partner)
     }
 

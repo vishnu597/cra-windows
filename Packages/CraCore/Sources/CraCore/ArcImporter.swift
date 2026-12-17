@@ -37,12 +37,16 @@ public enum ArcImporter {
         /// `domainToProfilePreferences`: site → profile folder ("Default", "Profile 1"), written when a
         /// profile is picked in a Little Arc (#768).
         public var siteProfiles: [String: String]
+        /// Arc's switches it stored a value for (`ArcHabitsImport.values`, #1726).
+        public var habits: [ArcHabitsImport.Value]
 
-        public init(autoArchive: String? = nil, showsToolbar: Bool? = nil, showsFullURL: Bool? = nil, siteProfiles: [String: String] = [:]) {
+        public init(autoArchive: String? = nil, showsToolbar: Bool? = nil, showsFullURL: Bool? = nil, siteProfiles: [String: String] = [:],
+                    habits: [ArcHabitsImport.Value] = []) {
             self.autoArchive = autoArchive
             self.showsToolbar = showsToolbar
             self.showsFullURL = showsFullURL
             self.siteProfiles = siteProfiles
+            self.habits = habits
         }
     }
 
@@ -66,16 +70,20 @@ public enum ArcImporter {
     public static func plan(sidebar data: Data, supportDir: URL, preferences: Preferences,
                             symbolExists: (String) -> Bool = { _ in false }) throws -> ImportPlan {
         try plan(sidebar: data, archive: try? Data(contentsOf: supportDir.appendingPathComponent("StorableArchiveItems.json")),
+                 ranking: try? Data(contentsOf: supportDir.appendingPathComponent("StorableCommandBarAdditionalRanking.json")),
                  supportDir: supportDir, preferences: preferences, symbolExists: symbolExists)
     }
 
-    /// The plan from a StorableSidebar.json's contents and a StorableArchiveItems.json's (nil: no archive).
-    public static func plan(sidebar data: Data, archive: Data?, supportDir: URL, preferences: Preferences,
+    /// The plan from a StorableSidebar.json's contents, a StorableArchiveItems.json's (nil: no archive) and a
+    /// StorableCommandBarAdditionalRanking.json's (nil: no ⌘T picks, #1726).
+    public static func plan(sidebar data: Data, archive: Data?, ranking: Data? = nil, supportDir: URL, preferences: Preferences,
                             symbolExists: (String) -> Bool = { _ in false }) throws -> ImportPlan {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let sidebar = root["sidebar"] as? [String: Any],
               let containers = sidebar["containers"] as? [[String: Any]] else { throw ImportError.unreadable("Arc's sidebar") }
         var plan = ImportPlan(source: "Arc")
+        // ⌘T's picks (#1726), whatever the sidebar holds; a file that is missing or damaged brings none.
+        plan.commandBarPicks = ranking.map(ImportedCommandBarPicks.picks(fromArcRanking:)) ?? []
         // A file can hold an older spaces container ahead of the real one, one untitled space with an
         // empty Today (#749): take the one holding the most items, the first of equals.
         guard let main = containers.filter({ $0["spaces"] != nil })
@@ -197,11 +205,12 @@ public enum ArcImporter {
                                                          }))
             }
             plan.archive.sort { $0.archivedAt > $1.archivedAt }
-            if plan.archive.count > 1500 {
-                plan.archiveSkipped += plan.archive[1500...].map {
-                    ImportSkip(title: $0.customTitle ?? $0.pageTitle, url: $0.url, reason: .olderArchive(limit: 1500), kind: .archive)
+            // As many as Cra's archive keeps (#614), as the Crest import takes; the older ones are listed as left out.
+            if plan.archive.count > ArchiveLimit.kept {
+                plan.archiveSkipped += plan.archive[ArchiveLimit.kept...].map {
+                    ImportSkip(title: $0.customTitle ?? $0.pageTitle, url: $0.url, reason: .olderArchive(limit: ArchiveLimit.kept), kind: .archive)
                 }
-                plan.archive.removeLast(plan.archive.count - 1500)
+                plan.archive.removeLast(plan.archive.count - ArchiveLimit.kept)
             }
         }
 
@@ -217,6 +226,7 @@ public enum ArcImporter {
         plan.settings.showToolbar = preferences.showsToolbar
         plan.settings.toolbarShowsFullURL = preferences.showsFullURL
         plan.settings.siteProfiles = preferences.siteProfiles.sorted { $0.key < $1.key }.map { ImportedSiteProfile(site: $0.key, folder: $0.value) }
+        plan.settings.habits = preferences.habits
         if let ldata = try? Data(contentsOf: supportDir.appendingPathComponent("StorableLinkRouting.json")),
            let lroot = try? JSONSerialization.jsonObject(with: ldata) as? [String: Any] {
             plan.settings.defaultLinkDestination = linkDestination(lroot["defaultDestination"], spaceTitles: spaceTitleByID)

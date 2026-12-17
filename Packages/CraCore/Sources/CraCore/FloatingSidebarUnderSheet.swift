@@ -18,12 +18,32 @@ public enum FloatingSidebarUnderSheet {
     /// the window, under macOS's own dim.
     public static func covers(sheetOpen: Bool, sidebarDetached: Bool) -> Bool { sheetOpen && sidebarDetached }
 
+    /// Whether a sheet coming up on the window sends the floating sidebar away. Arc's slides away under Quit's sheet
+    /// (⌘Q, the reporter's capture on GitHub #1841) and the scrim covers the window; a question asked from the sidebar
+    /// itself (Delete Live Folder) keeps it out under the dim (#1519).
+    public static func hidesSidebar(askedFromSidebar: Bool) -> Bool { !askedFromSidebar }
+
     /// macOS 26's sheet underlay (NSSheetEffectDimmingView), measured on 11 Dec 2026 over flat black and 50 % grey:
     /// Dark turns them to 0.065 and 0.324, a darkening; Light to 0.476 and 0.668, a pale wash.
     public static func dim(dark: Bool) -> Dim {
         dark ? Dim(white: 0.135, alpha: 0.482) : Dim(white: 0.773, alpha: 0.616)
     }
 
+    /// The grey the sidebar's outline takes while the cover is up (#1841, ikoshura). The outline is the panel layer's border,
+    /// which Core Animation draws over every sublayer, the cover included, so it stayed white and bright under the dim.
+    /// White seen through the dim is `1 · (1 − alpha) + white · alpha`; a border of that grey with the outline's own
+    /// alpha, drawn over the cover, looks the same as the white outline under it, whatever the sidebar shows there.
+    public static func dimmedEdgeWhite(dark: Bool) -> Double {
+        let dim = dim(dark: dark)
+        return (1 - dim.alpha) + dim.white * dim.alpha
+    }
+
     /// How long the cover takes to come and go, as the sheet slides in and out.
     public static let fade: Double = 0.2
+}
+
+/// A sheet that knows whether the floating sidebar asked for it (the app's DialogPanel): that one keeps the sidebar out
+/// under the dim (#1519), any other sends it away (#1841).
+@MainActor public protocol SidebarAskedSheet: AnyObject {
+    var askedFromSidebar: Bool { get }
 }

@@ -107,8 +107,9 @@ extension MainWindowController {
     func showLibrary(_ page: LibraryPage) {
         guard hiddenLibrary == nil else { return }
         let page = offeredLibraryPage(page)
-        sidebarUI.lastLibraryPage = page
+        sidebarUI.lastLibraryPage = page.remembered
         let opening = sidebarUI.libraryPage == nil
+        if opening { FolderPreviewController.shared.sidebarWillMove(sidebarUI) }
         let resize = !opening && sidebarUI.libraryPage.map(libraryWidth) != libraryWidth(page)
         if sidebarUI.libraryPage != page { dismissSpaceStyleEditor() }
         withAnimation(.easeOut(duration: 0.05)) { sidebarUI.libraryPage = page }
@@ -493,6 +494,7 @@ extension MainWindowController {
             case .ended, .cancelled:
                 if self.swipeAxis != .vertical { self.showListKnobs(after: ListKnobGate.shownAfterScroll) }
                 guard self.swipeAxis == .horizontal else { return event }
+                self.swipeLiftTime = event.timestamp
                 if self.creationSwiping { self.endCreationSwipe() } else { self.endSpaceSwipe() }
                 return nil
             default:
@@ -536,6 +538,7 @@ extension MainWindowController {
     }
 
     private func beginSpaceSwipe() {
+        FolderPreviewController.shared.sidebarWillMove(sidebarUI)
         swipeKnobReveal?.cancel()
         swipeKnobReveal = nil
         listKnob.beganSpaceSwipe()
@@ -543,6 +546,7 @@ extension MainWindowController {
         swipeTracking = true
         swipeTravel = 0
         swipeSamples = []
+        swipeLiftTime = nil
         swipeHaptics = PageDetentHaptics()
         sidebarUI.spaceSettleVelocity = 0
         // A swipe during a Library settle picks it up where it shows.
@@ -694,7 +698,7 @@ extension MainWindowController {
         instant.disablesAnimations = true
         floatingSidebar?.hide(animated: false)
         sidebarUI.libraryOpenedFromHidden = true
-        sidebarUI.lastLibraryPage = page
+        sidebarUI.lastLibraryPage = page.remembered
         sidebarUI.downloadsListOpen = false
         commandBar.close()
         shell.sidebarResizable = false
@@ -800,7 +804,9 @@ extension MainWindowController {
             let controls = LibrarySwipe.dockedWindowControls(reveal: reveal, base: base, library: width,
                                                            side: shell.sidebarSide, windowWidth: shell.bounds.width,
                                                            detached: detached)
-            chrome.dockedLibraryControls = .init(offset: controls.offset, opacity: controls.opacity)
+            let spaceRow = !detached && LibrarySwipe.spaceTitleOpacity(reveal: reveal, base: base) != nil
+            chrome.dockedLibraryControls = .init(offset: controls.offset, opacity: controls.opacity,
+                                                showsSpaceRow: spaceRow)
         } else {
             chrome.dockedLibraryControls = nil
         }
@@ -851,7 +857,10 @@ extension MainWindowController {
     private func endLibrarySwipe(_ r: CGFloat) {
         librarySwipeFrom = nil
         let width = sidebarUI.libraryRevealWidth
-        let velocity = LibrarySwipe.velocity(samples: swipeSamples, width: width)
+        // A rest before the lift ends the flick, as in Arc; a lift with no time of its own (a debug hook) keeps them.
+        let samples = swipeLiftTime.map { LibrarySwipe.releaseSamples(swipeSamples, liftedAt: $0) } ?? swipeSamples
+        swipeLiftTime = nil
+        let velocity = LibrarySwipe.velocity(samples: samples, width: width)
         let target = LibrarySwipe.target(reveal: r, velocity: velocity)
         if swipeHaptics.land(on: LibrarySwipe.detentPage(reveal: target)) { performSwipeHaptic(lifted: true) }
         settleLibrary(from: r, velocity: velocity, to: target)
@@ -906,7 +915,8 @@ extension MainWindowController {
             // A scenario's proof that it moved, not appeared (#726).
             let hidden = hiddenLibrary != nil || sidebarUI.libraryOpenedFromHidden
             CraLog.note("library slid \(s.target >= 1 ? "in" : "out")\(hidden ? (s.target >= 1 ? " from" : " to") + " the hidden sidebar" : "")"
-                        + " on \(librarySettleFrames) frames over \(Int((t * 1000).rounded())) ms")
+                        + " on \(librarySettleFrames) frames over \(Int((t * 1000).rounded())) ms"
+                        + (s.target >= 1 ? ", page \((sidebarUI.libraryPage ?? sidebarUI.libraryRevealPage).rawValue)" : ""))
             finishLibrarySwipe(at: s.target)
         } else {
             // The last frame's narrowing: the space pages' mask must already be the column's, or the next space's
@@ -947,7 +957,7 @@ extension MainWindowController {
             let page = sidebarUI.libraryPage ?? sidebarUI.libraryRevealPage
             if sidebarUI.libraryPage == nil {
                 dismissSpaceStyleEditor()
-                sidebarUI.lastLibraryPage = page
+                sidebarUI.lastLibraryPage = page.remembered
                 sidebarUI.downloadsListOpen = false
                 commandBar.close()
                 shell.sidebarResizable = false
@@ -1040,6 +1050,7 @@ extension MainWindowController {
         let page = menu
             ? WheelSpaceSwitch.menuTarget(step: step, index: index, count: order.count, inLibrary: inLibrary, libraryAllowed: libraryAllowed)
             : WheelSpaceSwitch.target(step: step, index: index, count: order.count, inLibrary: inLibrary, libraryAllowed: libraryAllowed)
+        if page != nil { FolderPreviewController.shared.sidebarWillMove(sidebarUI) }
         switch page {
         case .space(let i): store.focusSpace(order[i], window: windowID)
         case .openLibrary where shell.floatingSidebar: slideLibraryFromHidden()
@@ -1092,6 +1103,10 @@ extension MainWindowController {
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.008 * Double(steps + 1) + Double(hold) / 1000) { [weak self] in
+            // The lift comes when the fingers leave, after any hold, as a trackpad's ended event does.
+            self?.swipeLiftTime = ProcessInfo.processInfo.systemUptime
+            // How far out the strip stood as the fingers left, in pages: what the settle has left to slide (#1700).
+            if let pages = self?.sidebarUI.spaceSwipe { CraLog.note("space swipe lifted \(String(format: "%.2f", Double(abs(pages)))) pages out") }
             self?.endSpaceSwipe()
             if let dockRelease, let self {
                 // Before the store observer's queued dock sync: the frame the render server can see during a stall.
@@ -1137,6 +1152,9 @@ extension MainWindowController {
                                   progress: progress, settling: settling, velocity: velocity)
         floatingSidebar?.followSpaceGround(from: palette, to: targetPalette,
                                            progress: progress, tracking: tracking, settling: settling, velocity: velocity)
+        (shell.sidebarHost as? SidebarView)?.followSharedFavoriteTint(
+            from: spaces[index], to: spaces[other], palette: palette, target: targetPalette,
+            progress: progress, settleVelocity: settling ? velocity : nil)
         shell.followEmptyCard(from: theme, to: target, progress: progress,
                               tracking: tracking, settling: settling, velocity: velocity)
     }
@@ -1149,8 +1167,8 @@ extension MainWindowController {
         if swipeSpent || trackLibrarySwipe() { return }
         let index = CGFloat(swipeSpaces.index)
         let first = -index, last = CGFloat(swipeSpaces.count - 1) - index
-        // Content follows the fingers (natural scrolling: fingers left = next space).
-        var pages = max(-1, min(1, -swipeTravel / width))
+        // Content follows the fingers at Arc's pace, half a point a point (SpaceSwipeLanding.tracking, #1700).
+        var pages = max(-1, min(1, SpaceSwipeLanding.pages(travel: swipeTravel, width: width)))
         // Rubber band past either end, with the resistance curve AppKit scroll views use.
         func band(_ x: CGFloat) -> CGFloat { 1 - 1 / (x * 0.55 + 1) }
         if pages < first { pages = first - band(first - pages) * 0.5 }
@@ -1318,7 +1336,8 @@ extension MainWindowController {
         guard let draft = sidebarUI.spaceCreation, let origin = creationOrigin else { return }
         let done = creationDone
         // Made and shown in this window, whichever one is active.
-        guard let id = store.finishSpaceCreation(draft, origin: origin, window: windowID) else { return }
+        guard let id = store.finishSpaceCreation(draft, origin: origin, window: windowID,
+                                                 tintsIconImage: draft.icon.image.map(SpaceIconImage.tintsByDefault) ?? false) else { return }
         creationOrigin = nil
         creationDone = nil
         sidebarUI.spaceCreation = nil
@@ -1326,8 +1345,8 @@ extension MainWindowController {
         done?(id)
     }
 
-    /// Scenario hook: the page's state, or one step on it (`type:<name>`, `icon:<emoji>`, `symbol:<name>`, `theme:<n>`,
-    /// `profile:<n>`, `engine:<keyword>`, `create`, `cancel`, `tip:<profile|search>`, `swipe:<points>`, `lift`).
+    /// Scenario hook: the page's state, or one step on it (`type:<name>`, `icon:<emoji>`, `symbol:<name>`, `image:<file>`,
+    /// `theme:<n>`, `profile:<n>`, `engine:<keyword>`, `create`, `cancel`, `tip:<profile|search>`, `swipe:<points>`, `lift`).
     func debugSpaceCreation(_ step: String) {
         let sidebar = shell.sidebarHost as? SidebarView
         let parts = step.split(separator: ":", maxSplits: 1).map(String.init)
@@ -1335,6 +1354,8 @@ extension MainWindowController {
         case "type": sidebar?.debugTypeSpaceName(parts.count > 1 ? parts[1] : "")
         case "icon": sidebarUI.spaceCreation?.icon = parts.count > 1 ? .emoji(parts[1]) : .none
         case "symbol": sidebarUI.spaceCreation?.icon = parts.count > 1 ? .symbol(parts[1]) : .none
+        case "image": sidebarUI.spaceCreation?.icon = parts.count > 1
+            ? SpaceIconImage.normalized(from: URL(fileURLWithPath: parts[1])).map(SpaceIcon.image) ?? .none : .none
         case "theme":
             if let origin = creationOrigin, sidebarUI.spaceCreation != nil {
                 let theme = SpaceColorPresets.newSpaceTheme(index: Int(parts.count > 1 ? parts[1] : "") ?? 0)
@@ -1398,7 +1419,7 @@ extension MainWindowController {
         let span = (swipeSamples.last?.time ?? 0) - (swipeSamples.first?.time ?? 0)
         let moved = swipeSamples.reduce(0) { $0 + $1.dx }
         // Pages per second; a lone sample carries no timing, so treat it as a slow lift.
-        let velocity = span > 0.004 ? -moved / CGFloat(span) / width : 0
+        let velocity = SpaceSwipeLanding.velocity(moved: moved, span: span, width: width)
         let index = swipeSpaces.index
         let step = SpaceSwipeLanding.step(position: pages, velocity: velocity, pages: -index...max(-index, swipeSpaces.count - 1 - index))
         // The swipe ticked as it set off (#1392), so this one comes only when the lift lands elsewhere (a swipe given

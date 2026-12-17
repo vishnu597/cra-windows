@@ -5,9 +5,8 @@ import SQLite3
 /// Chromium encrypts cookies, saved passwords, card numbers and search engine hashes
 /// ("v10" values, see ChromiumCrypto) with a key derived from the secret in the login
 /// Keychain item "Cra Safe Storage" (account "Chromium"). Stock Chromium calls it
-/// "Chromium Safe Storage", like every Chromium-based app without its own name; CEF is
-/// built with scripts/cef-patches/keychain-service-name.patch (or patched by
-/// scripts/fetch-cef.sh) so Cra's secret is its own.
+/// "Chromium Safe Storage", like every Chromium-based app without its own name; the engine is
+/// built with engine/chromium/patches/keychain-service-name.patch so Cra's secret is its own.
 ///
 /// Cra used to start Chromium with --use-mock-keychain, whose secret is the public
 /// constant "mock_password": anyone who could read the profile could decrypt it. The
@@ -99,7 +98,7 @@ enum SafeStorage {
               let data = try? Data(contentsOf: url, options: .alwaysMapped) else { return false }
         let name = Array("\(service)\0".utf8)
         let found = data.withUnsafeBytes { memmem($0.baseAddress, $0.count, name, name.count) != nil }
-        if !found { NSLog("Cra: \(url.lastPathComponent) does not use \(service); run scripts/fetch-cef.sh") }
+        if !found { NSLog("Cra: \(url.lastPathComponent) does not use \(service); run scripts/fetch-engine.sh") }
         return found
     }
 
@@ -110,7 +109,8 @@ enum SafeStorage {
     private static func migrate(to newKey: Data) -> Bool {
         let fm = FileManager.default
         let root = AppPaths.chromiumCache
-        let profiles = ((try? fm.contentsOfDirectory(atPath: root.path)) ?? []).filter { $0 == "Default" || $0.hasPrefix("Profile ") }
+        // A tab container's folder keeps cookies and passwords too (#1535).
+        let profiles = ((try? fm.contentsOfDirectory(atPath: root.path)) ?? []).filter(ChromiumProfileFolder.holdsSiteData)
         var open: [OpaquePointer] = []
         defer { open.forEach { sqlite3_close($0) } }
         var count = 0

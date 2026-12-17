@@ -17,6 +17,15 @@ struct HomeExtrasTests {
         #expect(Set(HomeExtra.allCases.map(\.title)).count == HomeExtra.allCases.count)
     }
 
+    /// ikoshura's tighter corners (Discord #ideas, 12 Dec 2026) in Cra's own measures: the search bar as Cra's panels
+    /// (12 pt, not 20), its buttons as the rows inside them (8 pt, not round).
+    @Test func theSearchHasCrasPanelCornersAndItsButtonsCrasRowCorners() {
+        #expect(RiseLayout.barRadius == 12)
+        #expect(RiseLayout.buttonRadius == 8)
+        #expect(FloatingSidebarGeometry.cornerRadius == RiseLayout.barRadius)
+        #expect(LittleExtensionsMenu.rowRadius == RiseLayout.buttonRadius)
+    }
+
     /// settings.json without "homePage", or with only some of it, loads the rest as the defaults, and what's stored
     /// comes back as it was.
     @Test func theChoicesLoadWithDefaultsForWhatIsMissingAndRoundTrip() throws {
@@ -225,6 +234,20 @@ struct HomeExtrasTests {
             used += [70, 82].prefix(r.scopes).reduce(0) { $0 + 8 + $1 }
             #expect(used <= CGFloat(w) - 29)
         }
+    }
+
+    /// The search bar's buttons are Cra's DialogButtons (Victor, 17 Dec 2026): Go keeps its own width, and the chip that
+    /// keeps only its arrow is as wide as that button is.
+    @Test func dialogButtonsKeepTheirOwnWidths() {
+        func row(_ w: CGFloat) -> RiseLayout.ButtonRow {
+            RiseLayout.buttonRow(barWidth: w, chip: 140, scopes: [], mic: 30, go: 74, goMinimum: 0, compactChip: 38)
+        }
+        #expect(row(652) == .init(scopes: 0, chipCompact: false, mic: true, goWidth: 74))
+        // 140 + 8 + 74 + 38 = 260 fits 289; 38 + 8 + 74 + 38 = 158 fits 187, not 186.
+        #expect(row(289) == .init(scopes: 0, chipCompact: false, mic: true, goWidth: 74))
+        #expect(row(288).chipCompact)
+        #expect(row(187) == .init(scopes: 0, chipCompact: true, mic: true, goWidth: 74))
+        #expect(row(186) == .init(scopes: 0, chipCompact: true, mic: false, goWidth: 74))
     }
 
 

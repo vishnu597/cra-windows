@@ -172,12 +172,14 @@ public struct ImportedSettings {
     public var defaultLinkDestination: ImportedLinkDestination?
     /// Arc's domainToProfilePreferences, by site, so two reads of one file are equal.
     public var siteProfiles: [ImportedSiteProfile] = []
+    /// Arc's switches it stored a value for (ArcHabitsImport, #1726), in that table's order.
+    public var habits: [ArcHabitsImport.Value] = []
 
     public init() {}
 
     public var isEmpty: Bool {
         autoArchive == nil && sidebarWidth == nil && showToolbar == nil && toolbarShowsFullURL == nil && linkRoutes.isEmpty && defaultLinkDestination == nil
-            && siteProfiles.isEmpty
+            && siteProfiles.isEmpty && habits.isEmpty
     }
 }
 
@@ -192,6 +194,9 @@ public struct ImportPlan {
     public var skipped: [ImportSkip] = []
     /// Archived tabs the importer left out, listed when the archive comes over.
     public var archiveSkipped: [ImportSkip] = []
+    /// Arc's ⌘T memory, what was picked for each text typed in its bar (#1726). No tile: like the typed addresses
+    /// (#809), it comes with the import, and the log says how many.
+    public var commandBarPicks: [ImportedCommandBarPicks.Pick] = []
 
     public init(source: String) {
         self.source = source

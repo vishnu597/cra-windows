@@ -53,13 +53,16 @@ struct TestItem {
 enum TestRoot { case today }
 @MainActor final class BlockLists {
     static let shared = BlockLists()
+    /// What the lists hide on a host, as a case sets it: the hiding stylesheet and the procedural selectors.
+    var styles: [String: String] = [:]
+    var procedurals: [String: [String]] = [:]
     func isPaused(url: String) -> Bool { false }
-    func style(for host: String) -> String { "" }
-    func procedural(for host: String) -> [String] { [] }
+    func style(for host: String) -> String { styles[host] ?? "" }
+    func procedural(for host: String) -> [String] { procedurals[host] ?? [] }
 }
-/// The filter lists' page scripts (#845): no procedural hiding in the harness.
+/// The filter lists' page scripts (#845): the selectors named, so a case can see which ran.
 @MainActor enum FilterPageScripts {
-    static func proceduralExpression(_ selectors: [String]) -> String? { nil }
+    static func proceduralExpression(_ selectors: [String]) -> String? { "cra-procedural:" + selectors.joined(separator: ",") }
 }
 
 /// CraCore's LinkTabPlacement as the manager names it: its slot is the stub store's, and its order for a page's new
@@ -81,8 +84,8 @@ enum LinkTabPlacement { typealias Slot = SidebarStore.LinkSlot }
         var littleWindowOnOptionCommandClick = false
         /// Settings ▸ Links ▸ a middle click in a split adds a pane (#498), off by default.
         var splitMiddleClickAddsPane = false
-        /// Settings ▸ Links ▸ "Open background tabs below the current tab" (#532), off by default.
-        var backgroundTabsBelowCurrent = false
+        /// Settings ▸ Links ▸ "Open background tabs below the current tab" (#532), on by default.
+        var backgroundTabsBelowCurrent = true
         /// Settings ▸ Tabs ▸ "New tabs at the top", on by default.
         var newTabsAtTop = true
         /// Settings ▸ Tabs ▸ "Always keep these sites active" (#458), by host; AppSettings matches subdomains.
@@ -133,6 +136,10 @@ enum LinkTabPlacement { typealias Slot = SidebarStore.LinkSlot }
     }
     func profileDirectoryName(item: UUID) -> String { "Default" }
     func profileID(item: UUID) -> UUID? { nil }
+    /// A tab's container (#1535): the harness's tabs are in none unless a case puts one in, so Delete browsing data
+    /// clears Cra's history as before.
+    var itemContainers: [UUID: TabContainer] = [:]
+    func container(ofItem id: UUID) -> TabContainer? { itemContainers[id] }
     var itemSpaces: [UUID: UUID] = [:]
     /// Favorites every space shares (#154): as SidebarStore's, one is in the window's space.
     var sharedFavoriteItems: Set<UUID> = []
@@ -288,16 +295,41 @@ typealias AppSettings = SidebarStore.Settings
     /// The profiles a loaded page brought its shared extensions up to date in (discussion #595), in order.
     var sharedProfiles: [String] = []
     func reconcileShared(profile: String, using browser: CraBrowser? = nil) { sharedProfiles.append(profile) }
+    /// The container folders a loaded page brought the profiles' extensions to (#1535), in order.
+    var containerFolders: [String] = []
+    func reconcileContainer(_ folder: String, using browser: CraBrowser? = nil) { containerFolders.append(folder) }
 }
 enum BrowsingDataClear {
     enum Range { case allTime }
     static let watchParams = "{}"
     static func historyRange(messageJSON: String, now: Date) -> Range? { nil }
+    struct WebKitClear {}
+    static func webKitClear(messageJSON: String, now: Date) -> WebKitClear? { nil }
 }
 enum TabSwitcherMetrics { static let thumbnail = NSSize(width: 320, height: 200) }
 enum HitchMonitor { static func mark(_ event: String) {} }
 /// A committed page lets its own redirect to another app ask once again (#560); no sheets here.
 @MainActor enum AppLinkPrompt { static func pageLoaded(_ browser: CraBrowser) {} }
+@MainActor
+enum MCPPage {
+    private static var blockerStore = MCPBlockerStore<ObjectIdentifier>()
+    static func blocker(of browser: CraBrowser) -> MCPBlocker? { blockerStore.current(for: ObjectIdentifier(browser)) }
+    @discardableResult static func noteBlocker(_ blocker: MCPBlocker, for browser: CraBrowser) -> UUID {
+        blockerStore.set(blocker, for: ObjectIdentifier(browser))
+    }
+    static func finishBlocker(for browser: CraBrowser, token: UUID, state: MCPBlocker.State) {
+        blockerStore.finish(for: ObjectIdentifier(browser), token: token, state: state)
+    }
+    static func clearBlocker(for browser: CraBrowser, token: UUID? = nil) {
+        blockerStore.clear(for: ObjectIdentifier(browser), token: token)
+    }
+    static func didNavigateMainFrame(for browser: CraBrowser) {
+        blockerStore.didNavigate(for: ObjectIdentifier(browser), isMainFrame: true)
+    }
+    static func removeBlocker(for browser: CraBrowser) {
+        blockerStore.remove(for: ObjectIdentifier(browser))
+    }
+}
 enum EmbeddedPages {
     static var viewsByHost: [ObjectIdentifier: [NSView]] = [:]
     static func isHost(_ window: NSWindow) -> Bool { viewsByHost[ObjectIdentifier(window)] != nil }
@@ -366,9 +398,5 @@ enum WebKitStores {
         added.append((cookies, profilePath, isIncognito))
         done()
     }
-}
-
-/// The engine Cra runs on (Sources/Cra/App/EngineFramework.swift): the Chromium engine here.
-enum EngineFramework {
-    static let isChromiumEngine = true
+    static func clear(_ clear: BrowsingDataClear.WebKitClear, profilePath: String?) {}
 }

@@ -13,10 +13,13 @@ final class RiseHomeView: HomeDesignView {
     private let shadowB = NSView()
     private let bar = HomeFlippedView()
     private let border = NSView()
+    /// The line under the field row, inset from the bar's sides, as Arc's command bar draws it.
+    private let divider = NSView()
     private let glyph = NSImageView()
     private let placeholderLabel = NSTextField(labelWithString: "")
     private let target = HomeSearchTarget()
-    private let chip = RiseCapsule()
+    /// The bar's buttons are Cra's own (DialogButton, HomeDialogButton) in the bar's colours.
+    private let chip = HomeDialogButton(.chip)
     /// The ⌘T bar's scoped search, in the page's look: the scope's pill before the field after Tab, and "Search YouTube"
     /// with a tab key cap at the field's end while Tab offers it; the (i) of the search-suggestions notice (#314).
     private let scopePill = NSView()
@@ -25,7 +28,7 @@ final class RiseHomeView: HomeDesignView {
     private let scopeKey = HomeKeycap()
     private let infoBadge = CommandBarBadge()
     private let mic = RiseCapsule()
-    private let go = RiseCapsule()
+    private let go = HomeDialogButton(.go)
     private var listView: HomeSuggestionList?
     private var rows = 0
     private var tiles: [RiseSiteTile] = []
@@ -85,26 +88,27 @@ final class RiseHomeView: HomeDesignView {
             s.layer?.shadowColor = NSColor.black.cgColor
             addSubview(s)
         }
-        shadowA.layer?.shadowOpacity = 0.08
-        shadowA.layer?.shadowRadius = 2
-        shadowA.layer?.shadowOffset = CGSize(width: 0, height: -0.5)
-        shadowB.layer?.shadowOpacity = 0.04
-        shadowB.layer?.shadowRadius = 1
-        shadowB.layer?.shadowOffset = CGSize(width: 0, height: -2)
+        // One soft shadow under the bar (ikoshura's look: 0 6 20 at 16 %).
+        shadowA.layer?.shadowOpacity = 0.16
+        shadowA.layer?.shadowRadius = 10
+        shadowA.layer?.shadowOffset = CGSize(width: 0, height: -6)
+        shadowB.layer?.shadowOpacity = 0
         bar.wantsLayer = true
         bar.layer?.cornerRadius = RiseLayout.barRadius
         bar.layer?.cornerCurve = .continuous
         bar.layer?.masksToBounds = true
         addSubview(bar)
+        divider.wantsLayer = true
+        bar.addSubview(divider)
         target.onClick = { [weak self] in self?.host?.designSearch() }
         target.setAccessibilityRole(.button)
         target.setAccessibilityLabel("Search or enter address")
         bar.addSubview(target)
-        glyph.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 15, weight: .medium))
+        // Arc's short-handled glass, as the ⌘T bar's (#1400, #1441), at the size setGlyph draws it.
+        glyph.image = SidebarSymbols.addressImage("magnifyingglass", size: 15)
         glyph.imageScaling = .scaleNone
         bar.addSubview(glyph)
-        placeholderLabel.font = .systemFont(ofSize: 17)
+        placeholderLabel.font = .systemFont(ofSize: 17, weight: .medium)
         placeholderLabel.stringValue = "Search or enter address"
         placeholderLabel.lineBreakMode = .byTruncatingTail
         bar.addSubview(placeholderLabel)
@@ -115,7 +119,7 @@ final class RiseHomeView: HomeDesignView {
         scopePillLabel.textColor = .white
         scopePill.addSubview(scopePillLabel)
         scopeHint.font = .systemFont(ofSize: 13, weight: .semibold)
-        scopeKey.text = "tab"
+        scopeKey.text = "Tab"
         infoBadge.image = NSImage(systemSymbolName: "info.circle", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 15, weight: .medium))
         infoBadge.imageScaling = .scaleNone
         infoBadge.onPress = { [weak self] in self?.search?.controller.showNotice() }
@@ -123,9 +127,7 @@ final class RiseHomeView: HomeDesignView {
             v.isHidden = true
             bar.addSubview(v)
         }
-        chip.kind = .chip
         chip.title = "Open a tab or file"
-        chip.symbol = "arrow.up.right"
         chip.onPress = { [weak self] in self?.chipMenu() }
         bar.addSubview(chip)
         mic.kind = .mic
@@ -133,10 +135,9 @@ final class RiseHomeView: HomeDesignView {
         mic.toolTip = "Dictate"
         mic.onPress = { [weak self] in self?.dictate() }
         bar.addSubview(mic)
-        go.kind = .go
         go.title = "Go"
-        go.symbol = "return"
         go.onPress = { [weak self] in self?.goPressed() }
+        mic.squared = true
         bar.addSubview(go)
         border.wantsLayer = true
         border.layer?.cornerRadius = RiseLayout.barRadius
@@ -152,7 +153,7 @@ final class RiseHomeView: HomeDesignView {
 
     private var barHeight: CGFloat {
         let list = listView?.fullHeight ?? 0
-        return RiseLayout.barHeight + (list == 0 ? 0 : list + 2)
+        return RiseLayout.barHeight + (list == 0 ? 0 : list + RiseLayout.dividerGap)
     }
 
     override func layout() {
@@ -206,17 +207,24 @@ final class RiseHomeView: HomeDesignView {
             let fh = ceil(field.intrinsicContentSize.height)
             field.frame = NSRect(x: textX, y: 0.5 + (60 - fh) / 2, width: max(0, right - textX), height: fh)
         }
-        listView?.frame = NSRect(x: 0.5, y: 0.5 + 60 + 2, width: bw - 1, height: listView?.fullHeight ?? 0)
-        let bottomTop = f.height - 0.5 - 8 - 43
-        let cy = bottomTop + (43 - 32) / 2
-        // What fits this bar (CraCore RiseLayout.buttonRow): on a narrow one Go narrows, the chip keeps its arrow and the
-        // mic goes, in that order; a button that doesn't fit has no frame.
-        let fit = RiseLayout.buttonRow(barWidth: bw, chip: chip.fittingWidth, scopes: [], mic: 30, go: go.fittingWidth)
+        let px = 1 / (window?.backingScaleFactor ?? 2)
+        divider.frame = NSRect(x: 16, y: 0.5 + 60 - px, width: max(0, bw - 32), height: px)
+        listView?.frame = NSRect(x: 0.5, y: 0.5 + 60 + RiseLayout.dividerGap, width: bw - 1, height: listView?.fullHeight ?? 0)
+        // The buttons' row: RiseLayout.dividerGap above it (at rest, under the divider; else under the rows), as much under it.
+        let bh = HomeDialogButton.height
+        let cy = f.height - 0.5 - RiseLayout.dividerGap - bh
+        // What fits this bar (CraCore RiseLayout.buttonRow): on a narrow one the chip keeps its arrow and the mic goes, in
+        // that order; a button that doesn't fit has no frame. Go keeps its own width, as a DialogButton does.
+        chip.compact = false
+        let full = chip.fittingWidth
+        let fit = RiseLayout.buttonRow(barWidth: bw, chip: full, scopes: [], mic: 30, go: go.fittingWidth,
+                                       goMinimum: 0, compactChip: HomeDialogButton.compactWidth)
         chip.compact = fit.chipCompact
-        chip.frame = NSRect(x: RiseLayout.buttonInsets.left, y: cy, width: fit.chipCompact ? RiseLayout.compactChip : chip.fittingWidth,
-                            height: 32)
-        go.frame = NSRect(x: bw - RiseLayout.buttonInsets.right - fit.goWidth, y: cy, width: fit.goWidth, height: 32)
-        mic.frame = fit.mic ? NSRect(x: go.frame.minX - 8 - 30, y: cy + 1, width: 30, height: 30) : .zero
+        // On whole pixels, so their 1 pt edges are sharp on a 1x screen too (the insets are half points).
+        func onPixels(_ r: NSRect) -> NSRect { bar.backingAlignedRect(r, options: .alignAllEdgesNearest) }
+        chip.frame = onPixels(NSRect(x: RiseLayout.buttonInsets.left, y: cy, width: fit.chipCompact ? HomeDialogButton.compactWidth : full, height: bh))
+        go.frame = onPixels(NSRect(x: bw - RiseLayout.buttonInsets.right - fit.goWidth, y: cy, width: fit.goWidth, height: bh))
+        mic.frame = fit.mic ? onPixels(NSRect(x: go.frame.minX - 8 - 30, y: cy + (bh - 30) / 2, width: 30, height: 30)) : .zero
         // The sites: one row under the bar's resting bottom (CraCore RiseLayout), as many as fit.
         let sitesAt = RiseLayout.siteFrames(cardWidth: w, cardHeight: h, count: tiles.count)
         for (i, t) in tiles.enumerated() where drag == nil {
@@ -229,21 +237,28 @@ final class RiseHomeView: HomeDesignView {
 
     override func restyle() {
         appearance = NSAppearance(named: light ? .aqua : .darkAqua)
-        bar.layer?.backgroundColor = (light ? NSColor(srgbRed: 254 / 255, green: 1, blue: 1, alpha: 1) : NSColor(white: 45 / 255, alpha: 1)).cgColor
+        // Arc's command bar: a dark card a step under the page with a hairline rim, white on Light (ikoshura's look).
+        bar.layer?.backgroundColor = (light ? NSColor.white : NSColor(white: 25 / 255, alpha: 1)).cgColor
         let px = 1 / (window?.backingScaleFactor ?? 2)
-        border.layer?.borderWidth = px
-        border.layer?.borderColor = (light ? NSColor(white: 0, alpha: 0.07)
-            : NSColor(srgbRed: 120 / 255, green: 125 / 255, blue: 134 / 255, alpha: 0.32)).cgColor
+        let line = light ? NSColor(white: 0, alpha: 0.17) : NSColor(white: 1, alpha: 0.135)
+        border.layer?.borderWidth = max(px, 1)
+        border.layer?.borderColor = line.cgColor
+        divider.layer?.backgroundColor = line.cgColor
         glyph.contentTintColor = light ? NSColor(white: 0, alpha: 0.5) : NSColor(white: 1, alpha: 0.5)
         placeholderLabel.textColor = light ? NSColor(white: 0, alpha: 0.4) : NSColor(white: 1, alpha: 0.53)
         if let text = search?.text.placeholderOverride?.string { setPlaceholder(text, force: true) }
-        for c in [chip, mic, go] { c.light = light }
-        listView?.selection = power.withAlphaComponent(light ? 0.30 : 0.56)
+        chip.light = light
+        mic.light = light
+        go.light = light
+        listView?.selection = rowSelection
         mark.tint = power
         for t in tiles { t.light = light }
         restyleExtras()
         syncGo()
     }
+
+    /// The selected row: a neutral grey, as the command bar's (ikoshura's look), not the space's colour.
+    private var rowSelection: NSColor { light ? NSColor(white: 0, alpha: 0.09) : NSColor(white: 1, alpha: 0.14) }
 
     override func sitesChanged() {
         // Dropped into a new order, the cards are already where the sites now say: nothing to build again. A card edited
@@ -298,7 +313,7 @@ final class RiseHomeView: HomeDesignView {
 
     override func searchBegan(_ search: HomeSearch) {
         super.searchBegan(search)
-        search.setFont(size: 17, weight: .regular)
+        search.setFont(size: 17, weight: .medium)
         // Ending in "…" on a narrow bar rather than cut through a letter.
         setPlaceholder("Search or enter address")
         bar.addSubview(search.field)
@@ -306,7 +321,7 @@ final class RiseHomeView: HomeDesignView {
         list.style = .light(height: 36, pitch: 40, radius: 8, titleSize: 15)
         list.inset = 8
         list.animatesRows = false
-        list.selection = power.withAlphaComponent(light ? 0.30 : 0.56)
+        list.selection = rowSelection
         list.layer?.masksToBounds = false
         bar.addSubview(list)
         listView = list
@@ -360,7 +375,7 @@ final class RiseHomeView: HomeDesignView {
         let tail = NSMutableParagraphStyle()
         tail.lineBreakMode = .byTruncatingTail
         search.text.placeholderOverride = NSAttributedString(string: text, attributes: [
-            .font: NSFont.systemFont(ofSize: 17), .foregroundColor: light ? NSColor(white: 0, alpha: 0.4) : NSColor(white: 1, alpha: 0.53),
+            .font: NSFont.systemFont(ofSize: 17, weight: .medium), .foregroundColor: light ? NSColor(white: 0, alpha: 0.4) : NSColor(white: 1, alpha: 0.53),
             .paragraphStyle: tail,
         ])
     }
@@ -420,8 +435,7 @@ final class RiseHomeView: HomeDesignView {
             glyph.contentTintColor = mark ? NSColor(white: 0, alpha: 0.8) : nil
         } else {
             let name: String = if case .symbol(let n) = g { n } else { "globe" }
-            glyph.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: 15, weight: .medium))
+            glyph.image = SidebarSymbols.addressImage(name, size: 15)
             glyph.imageScaling = .scaleNone
             glyph.contentTintColor = light ? NSColor(white: 0, alpha: 0.5) : NSColor(white: 1, alpha: 0.5)
         }
@@ -551,24 +565,64 @@ final class RiseHomeView: HomeDesignView {
     private var rowIsFull: Bool { extras.choices.pinnedSites.count >= FrequentSites.limit }
 
 
-    /// The corner button's menu: Edit Theme… for the space, then the page's own (as a right-click shows it), opening
-    /// over the button.
-    private func customizeMenu() {
+    /// The corner button's menu: Edit Theme… and Background for the space, then the page's own (as a right-click shows it).
+    private func cornerMenu() -> NSMenu {
         let menu = pageMenu()
-        // An incognito or Blank Window's space has a theme of its own that isn't edited.
+        // An incognito or Blank Window's space has a theme of its own that isn't edited, and no background.
         if !extras.isPrivate {
             let theme = NSMenuItem(title: "Edit Theme…", action: #selector(editThemeFromMenu), keyEquivalent: "")
             theme.target = self
             theme.image = NSImage(systemSymbolName: "paintbrush.pointed", accessibilityDescription: nil)
             menu.insertItem(theme, at: 0)
-            menu.insertItem(.separator(), at: 1)
+            let background = NSMenuItem(title: "Background", action: nil, keyEquivalent: "")
+            background.image = NSImage(systemSymbolName: "photo", accessibilityDescription: nil)
+            background.submenu = backgroundMenu()
+            menu.insertItem(background, at: 1)
+            menu.insertItem(.separator(), at: 2)
         }
+        return menu
+    }
+
+    /// Background ▸ (#1684): None, Cra's pictures and the wallpaper, the space's own picture when it has one, then Choose a
+    /// Picture…; the one shown ticked.
+    private func backgroundMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let current = host?.designBackground()
+        let ticked = current?.ticked ?? .none
+        var kinds = HomeBackground.menuKinds
+        if current?.hasPicture == true { kinds.append(.picture) }
+        for kind in kinds {
+            if kind == .sand || kind == .wallpaper { menu.addItem(.separator()) }
+            let item = NSMenuItem(title: kind.title, action: #selector(pickBackground(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = kind.rawValue
+            item.state = kind == ticked ? .on : .off
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        let choose = NSMenuItem(title: "Choose a Picture…", action: #selector(chooseBackgroundPicture), keyEquivalent: "")
+        choose.target = self
+        menu.addItem(choose)
+        return menu
+    }
+
+    @objc private func pickBackground(_ item: NSMenuItem) {
+        guard let raw = item.representedObject as? String, let kind = HomeBackground.Kind(rawValue: raw) else { return }
+        host?.designExtra(.background(kind))
+    }
+
+    @objc private func chooseBackgroundPicture() { host?.designExtra(.chooseBackgroundPicture) }
+
+    /// The corner button's menu, opening over the button.
+    private func customizeMenu() {
+        let menu = cornerMenu()
         // Its bottom right on the button's top right: the button is flipped, so up is negative.
         menu.popUp(positioning: nil, at: NSPoint(x: themeButton.bounds.maxX - menu.size.width, y: -6 - menu.size.height), in: themeButton)
     }
 
     override func debugPressMenu(_ path: [String]) -> String {
-        var menu = pageMenu()
+        var menu = cornerMenu()
         for (i, title) in path.enumerated() {
             guard let index = menu.items.firstIndex(where: { $0.title.hasPrefix(title) }) else { return "missing \(path.joined(separator: "/"))" }
             if i == path.count - 1 {
@@ -789,6 +843,9 @@ final class RiseCapsule: NSView {
     var light = true { didSet { restyle() } }
     /// Filled, with a rim, rather than outlined (HomeContrast.raised); the mic a disc.
     var raised = false { didSet { if raised != oldValue { restyle() } } }
+    /// One of the search bar's buttons: 8 pt corners, as rows and buttons inside Cra's 12 pt panels have them (menus, the
+    /// sidebar's header). The Default Browser bar's buttons and the corner button keep their round ends.
+    var squared = false { didSet { if squared != oldValue { needsLayout = true } } }
     /// A chip on a narrow bar: its symbol alone in a round button, its title as its tooltip (RiseLayout.buttonRow).
     var compact = false {
         didSet {
@@ -873,7 +930,8 @@ final class RiseCapsule: NSView {
         case .go:
             label.font = .systemFont(ofSize: textSize ?? 15, weight: .semibold)
             if enabled {
-                let fill = light ? NSColor(srgbRed: 15 / 255, green: 24 / 255, blue: 44 / 255, alpha: 1) : NSColor(srgbRed: 220 / 255, green: 203 / 255, blue: 216 / 255, alpha: 1)
+                // Dia's grey on both appearances: #4C4C4C on light, #D5D5D5 on dark.
+                let fill = light ? NSColor(srgbRed: 76 / 255, green: 76 / 255, blue: 76 / 255, alpha: 1) : NSColor(srgbRed: 213 / 255, green: 213 / 255, blue: 213 / 255, alpha: 1)
                 let on = light ? NSColor.white : NSColor.black
                 layer?.backgroundColor = fill.cgColor
                 label.textColor = on
@@ -900,7 +958,7 @@ final class RiseCapsule: NSView {
 
     override func layout() {
         super.layout()
-        layer?.cornerRadius = kind == .mic && !raised ? 7 : bounds.height / 2
+        layer?.cornerRadius = squared ? RiseLayout.buttonRadius : kind == .mic && !raised ? 7 : bounds.height / 2
         let h = bounds.height
         let lh = ceil(label.intrinsicContentSize.height)
         let lw = ceil(label.attributedStringValue.size().width) + 4

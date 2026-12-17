@@ -68,10 +68,11 @@ public final class JSONStore<T: Codable> {
     }
 
     /// Writes before returning (quit, launch-time bookkeeping), after any write in flight.
-    public func saveNow(_ value: T) {
+    @discardableResult
+    public func saveNow(_ value: T) -> Bool {
         pending?.cancel()
         pending = nil
-        persistenceQueue.sync { write(value) }
+        return persistenceQueue.sync { write(value) }
     }
 
     /// Deletes the file and its .bak, after any write in flight; a save still waiting out its delay never writes.
@@ -109,19 +110,22 @@ public final class JSONStore<T: Codable> {
         try data.write(to: url, options: .atomic)
     }
 
-    private func write(_ value: T) {
+    @discardableResult
+    private func write(_ value: T) -> Bool {
         let started = DispatchTime.now().uptimeNanoseconds
         defer { CoreLog.time(.jsonSave, CoreLog.ms(since: started)) }
         let data: Data
         do { data = try encoder.encode(value) } catch {
             CoreLog.fault("\(url.lastPathComponent) not saved, encoding failed: \(error)")
-            return
+            return false
         }
         do {
             try Self.replace(url, with: data)
             CoreLog.count(.fileSaved, url.lastPathComponent)
+            return true
         } catch {
             CoreLog.fault("\(url.lastPathComponent) not saved: \(error.localizedDescription)")
+            return false
         }
     }
 }

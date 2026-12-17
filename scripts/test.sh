@@ -1,6 +1,6 @@
 #!/bin/bash
 # Every test that runs without Chromium, a window server session or a profile: what CI runs
-# on each pull request. Seconds, and no vendor/cef needed.
+# on each pull request. Seconds, and no vendor/engine needed.
 #   scripts/test.sh           all of them
 #   scripts/test.sh core      only Packages/CraCore (swift test)
 # A new harness is one more `suite` line below.
@@ -27,6 +27,7 @@ suite "Shipped-issue tests" scripts/promises.py
 suite "Shipped-issue lock" python3 Tests/test_promises.py
 suite "Engine element checks" python3 Tests/test_element_checks.py
 suite "Engine patches apply again" python3 Tests/test_apply_patches.py
+suite "Engine strings say Cra in every language (#1768)" python3 Tests/test_rebrand_strings.py
 suite "Adaptive dark mode engine" python3 Tests/test_adaptive_dark_engine.py
 suite "Chromium filter worker and loader" Tests/test-filter-worker.sh
 suite "Filter list scriptlets (#845)" node --test Tests/ScriptletTests.js
@@ -37,6 +38,7 @@ suite "Web features check" python3 Tests/test_web_features.py
 suite "Harness list" python3 Tests/test_harnesses.py
 suite "CI workflow" python3 Tests/test_ci_workflow.py
 suite "Test runner (scripts/suites.py)" python3 Tests/test_suites.py
+suite "Virtual display wrapper" python3 Tests/test_virtual_display.py
 suite "Discord release post" python3 Tests/test_discord_release.py
 suite "Discord iPhone release post" python3 Tests/test_discord_release_ios.py
 suite "Notarize dist (#720)" scripts/test-notarize-dist.sh
@@ -56,11 +58,13 @@ suite "Scenario stalls" scripts/test-scenario-stalls.sh
 if [ "${1:-}" != core ]; then
   suite "Browser manager" Tests/test-browser-manager.sh
   suite "Filter group disclosure" scripts/test-filter-group-card.sh
+  suite "Settings switches" scripts/test-settings-switches.sh
   suite "Ask on Page DOM" scripts/test-ask-on-page-content.sh
   suite "Tab sleep page probe" scripts/test-tab-sleep-probe.sh
   suite "Ask on Page quote scripts" scripts/test-ask-on-page-quotes.sh
   suite "Ask on Page service" scripts/test-ask-on-page-service.sh
   suite "Ask on Page lifecycle" scripts/test-ask-on-page-lifecycle.sh
+  suite "Live Calendar lifecycle" scripts/test-live-calendar-lifecycle.sh
   suite "iOS popup ownership" scripts/test-mobile-popup.sh
   suite "iPhone SDK check" scripts/test-ios-sdk-check.sh
   suite "CraCore for iPhone" scripts/test-cracore-ios.sh
@@ -69,6 +73,7 @@ if [ "${1:-}" != core ]; then
   suite "Floating sidebar" scripts/test-floating-sidebar.sh
   suite "Space pages mask" scripts/test-pager-mask.sh
   suite "Sidebar button repeated presses (crash-sidebar-button-press-loop)" scripts/test-repeat-press.sh
+  suite "Global shortcut next to Chrome's (crash-global-hotkey-chrome-listener)" scripts/test-global-hotkey.sh
   suite "Extension popup candidate" scripts/test-extension-popup-candidate.sh
   suite "Extension popup window" scripts/test-extension-popup-window.sh
   suite "Peek dismiss panel" scripts/test-peek-dim-panel.sh
@@ -95,6 +100,7 @@ if [ "${1:-}" != core ]; then
   suite "Tidy Tabs lifecycle" scripts/test-tidy-tabs.sh
   suite "DNS provider menu" scripts/test-dns-provider-menu.sh
   suite "Policies" scripts/test-policies.sh
+  suite "CloudKit sync mirror (#1670)" scripts/test-cloud-sync.sh
   suite "Import skipped list" scripts/test-skipped-list.sh
   suite "Import lists" scripts/test-import-list.sh
   suite "Content blocker" scripts/test-content-blocker.sh
@@ -130,8 +136,7 @@ if [ "${1:-}" != core ]; then
   suite "MCP transport" scripts/test-mcp-transport.sh
   suite "MCP bridge in an agent's sandbox (crash-mcp-bridge-sandboxed-launch)" scripts/test-mcp-bridge-launch.sh
   suite "MCP agent row" scripts/test-mcp-agent-row.sh
-  suite "CEF download" python3 Tests/test_cef_download.py
-  suite "CEF update check" python3 Tests/test_cef_update_check.py
+  suite "Release download" python3 Tests/test_release_download.py
   suite "Sponsors" python3 Tests/test_sponsors.py
   suite "CI retry of jobs no runner took" python3 Tests/test_ci_unstarted_jobs.py
   suite "Harness compile cache" scripts/test-harness-cache.sh

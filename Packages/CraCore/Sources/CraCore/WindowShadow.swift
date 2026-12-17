@@ -20,10 +20,16 @@ public enum WindowShadow {
         case none, system, drawn
     }
 
-    public static func kind(seeThrough: Bool, powerSaving: Bool, fullScreen: Bool, liveResize: Bool = false) -> Kind {
+    public static func kind(seeThrough: Bool, powerSaving: Bool, fullScreen: Bool, liveResize: Bool = false,
+                            macOSMajor: Int = 26) -> Kind {
         guard casts(seeThrough: seeThrough, powerSaving: powerSaving) else { return .none }
-        return seeThrough && !fullScreen && !liveResize ? .drawn : .system
+        return seeThrough && !fullScreen && !liveResize && drawsShadow(macOSMajor: macOSMajor) ? .drawn : .system
     }
+
+    /// Whether Cra draws a see-through window's shadow itself on this macOS. The drawn shadow is fitted to macOS 26's
+    /// system shadow and checked there. On macOS 27 its window came out as a light box with hard edges that brightened
+    /// whatever was behind it, instead of a dark fade (#1672), so there the window keeps the system's shadow, as Arc's does.
+    public static func drawsShadow(macOSMajor: Int) -> Bool { macOSMajor < 27 }
 }
 
 /// The system window shadow of macOS 26, drawn once: a CoreGraphics shadow of the window's shape and a thin dark ring at
@@ -70,6 +76,22 @@ public struct DrawnShadowLook: Equatable, Sendable {
     /// The shadow window's frame for a window's, in AppKit's screen coordinates (y up).
     public func frame(around window: CGRect) -> CGRect {
         CGRect(x: window.minX - left, y: window.minY - bottom, width: window.width + left + right, height: window.height + top + bottom)
+    }
+
+    /// The same, stopped at `ceiling` (the menu bar's bottom, `menuBarBottom`), never into the window. Any window that
+    /// reaches into the menu bar gives it a solid backing from the desktop picture on macOS 26, and the shadow reaches
+    /// 38 pt above the window, more than the menu bar is tall; what it leaves out was under the menu bar anyway. The
+    /// bottom and sides stay put, so the shadow's picture is laid out from the same corner, cut off at the top.
+    public func frame(around window: CGRect, under ceiling: Double) -> CGRect {
+        var frame = self.frame(around: window)
+        frame.size.height = max(window.maxY, min(frame.maxY, ceiling)) - frame.minY
+        return frame
+    }
+
+    /// Where a screen's menu bar ends, in AppKit's screen coordinates: the top less what visibleFrame leaves out above,
+    /// or less the menu bar's height when it hides until the pointer goes up (it comes down over the window then).
+    public static func menuBarBottom(screenTop: Double, visibleTop: Double, menuBarHeight: Double) -> Double {
+        screenTop - max(screenTop - visibleTop, menuBarHeight)
     }
 
     /// The window's shape in the shadow image: wide and tall enough that the middle row and column are clear of the

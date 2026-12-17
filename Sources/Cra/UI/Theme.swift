@@ -59,6 +59,9 @@ struct SpacePalette {
     var inactiveShift = 0.0
     /// The theme's intensity, which sets how far an opaque light theme moves while inactive (OpaqueThemeInactive, #1401).
     var themeIntensity = 0.5
+    /// A three-colour theme's third colour, toned as the gradient's are: Arc's overlay, laid over the gradient from the top
+    /// down (SpaceGradient.overlayOpacity, #1581). nil for one or two colours.
+    var overlay: Color?
 
     /// This palette as a window draws it: an opaque theme shifted while the window is inactive (#1401). A see-through
     /// theme changes with its material instead (SidebarBackdrop).
@@ -129,9 +132,11 @@ extension SpaceTheme {
         // The stops and their opacity are shared with Windows (SidebarSurface, where the rules are).
         let shared = SidebarSurface(resolved: self, lightMaterial: lightMaterial, glass: glass, dark: glassDark, arcGround: arcGround)
         let dark = shared.dark
-        let base = colors.isEmpty ? ["#DDDDDD"] : colors
+        // Three colours are Arc's two-colour gradient and an overlay over it (#1581).
+        let base = SpaceGradient.layers(colors.isEmpty ? ["#DDDDDD"] : colors).base
         let overMaterial = shared.overMaterial
         let stops = shared.stops.map { Color($0) }
+        let overlay = shared.overlay.map { Color($0) }
 
         let folder = FolderTones(themeColor: self.accent ?? base[0], dark: dark)
         let alphaTop = shared.alphaTop
@@ -144,7 +149,7 @@ extension SpaceTheme {
         let material = glass ? SidebarGlass.ground(dark: dark) : overMaterial && lightMaterial ? 0.75 : 0.2
         let ground = alphaTop < 1 ? Color(white: material).blendedToward(stops[0], alphaTop) : stops[0]
         let darkFill = ground.blendedToward(.white, 0.14)
-        let bottom = stops[stops.count - 1]
+        let bottom = overlay.map { stops[stops.count - 1].blendedToward($0, SpaceGradient.overlayOpacity(at: 1)) } ?? stops[stops.count - 1]
         let playerGround = alphaBottom < 1 ? Color(white: material).blendedToward(bottom, alphaBottom) : bottom
         var palette = SpacePalette(
             isDark: dark,
@@ -181,6 +186,7 @@ extension SpaceTheme {
             solid: overMaterial
         )
         palette.playerGround = playerGround
+        palette.overlay = overlay
         palette.texture = texture
         palette.themeIntensity = intensity
         return palette
@@ -284,6 +290,13 @@ struct SpaceBackground: View {
                 let e = SpaceGradient.unitEnd(width: g.size.width, height: g.size.height)
                 LinearGradient(stops: stops, startPoint: .topLeading, endPoint: UnitPoint(x: e.x, y: e.y))
             }
+            // A third colour: Arc's overlay over the gradient from the top down (#1581).
+            if palette.overlay != nil {
+                let overlay = Self.overlaySamples(palette)
+                LinearGradient(stops: overlay.enumerated().map { i, c in
+                    Gradient.Stop(color: Color(nsColor: c), location: Double(i) / Double(max(1, overlay.count - 1)))
+                }, startPoint: .top, endPoint: .bottom)
+            }
             NoiseOverlay(amount: palette.noise, isDark: palette.isDark, texture: palette.texture)
         }
         .ignoresSafeArea()
@@ -359,6 +372,31 @@ struct SpaceBackground: View {
             return (rgb.withAlphaComponent(rgb.alphaComponent * a), t)
         }
     }
+
+    /// A three-colour theme's overlay from the window's top down, `sampleCount` colours for a layer from top to bottom
+    /// (#1581): the third colour at Arc's opacity (SpaceGradient.overlayLayerOpacity) over the gradient at the
+    /// palette's. Clear for a theme without one, so it fades in and out on a swipe.
+    static func overlaySamples(_ palette: SpacePalette) -> [NSColor] {
+        let n = sampleCount
+        guard let overlay = palette.overlay, let rgb = NSColor(overlay).usingColorSpace(.sRGB) else {
+            return Array(repeating: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0), count: n)
+        }
+        let scale = palette.vibrant ? CraTuning.shared.gradientAlphaScale : 1
+        let top = palette.gradientAlpha * (palette.vibrant ? CraTuning.shared.gradientAlphaTopScale : 1)
+        let bottom = palette.gradientAlphaBottom * (palette.vibrant ? CraTuning.shared.gradientAlphaBottomScale : 1)
+        let shift = palette.inactiveShift
+        let colour = NSColor(srgbRed: OpaqueThemeInactive.apply(rgb.redComponent, shift: shift),
+                             green: OpaqueThemeInactive.apply(rgb.greenComponent, shift: shift),
+                             blue: OpaqueThemeInactive.apply(rgb.blueComponent, shift: shift), alpha: 1)
+        return (0..<n).map { i in
+            let t = Double(i) / Double(n - 1)
+            let base = min(1, (top + (bottom - top) * t) * scale)
+            return colour.withAlphaComponent(SpaceGradient.overlayLayerOpacity(at: t, baseOpacity: base))
+        }
+    }
+
+    /// Whether any of these overlay colours shows; a layer of clear ones is hidden, not blended (#1068).
+    static func showsOverlay(_ colors: [CGColor]) -> Bool { colors.contains { $0.alpha > 0.002 } }
 }
 
 /// The same paged backdrop fills the window and the floating sidebar.
@@ -407,6 +445,8 @@ extension ThemeNoiseView {
 final class PaletteBackgroundView: NSView {
     var palette: SpacePalette { didSet { apply() } }
     private let gradient = CAGradientLayer()
+    /// A three-colour theme's overlay (#1581), from the top down; y up, as layerAxis has it.
+    private let overlay = CAGradientLayer()
     private let noise = ThemeNoiseView()
 
     init(palette: SpacePalette) {
@@ -414,6 +454,9 @@ final class PaletteBackgroundView: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.addSublayer(gradient)
+        overlay.startPoint = CGPoint(x: 0.5, y: 1)
+        overlay.endPoint = CGPoint(x: 0.5, y: 0)
+        layer?.addSublayer(overlay)
         addSubview(noise)
         apply()
     }
@@ -428,6 +471,10 @@ final class PaletteBackgroundView: NSView {
         CATransaction.setDisableActions(true)
         gradient.colors = colors.map(\.cgColor)
         gradient.locations = colors.indices.map { NSNumber(value: Double($0) / Double(max(1, colors.count - 1))) }
+        let over = SpaceBackground.overlaySamples(palette).map(\.cgColor)
+        overlay.colors = over
+        overlay.locations = over.indices.map { NSNumber(value: Double($0) / Double(max(1, over.count - 1))) }
+        overlay.isHidden = !SpaceBackground.showsOverlay(over)
         CATransaction.commit()
         noise.apply(palette)
     }
@@ -437,6 +484,7 @@ final class PaletteBackgroundView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         gradient.frame = bounds
+        overlay.frame = bounds
         let axis = SpaceBackground.layerAxis(bounds.size)
         gradient.startPoint = axis.start
         gradient.endPoint = axis.end
@@ -455,6 +503,9 @@ final class PagedGradientView: NSView {
     private let ui: SidebarUIState
     private let premultiplied: Bool
     private let gradient = CAGradientLayer()
+    /// A three-colour theme's overlay from the top down (Arc's overlayColors, #1581), inside the gradient so its fade
+    /// mask covers both.
+    private let overlay = CAGradientLayer()
     /// Sidebar follows the page under the glass: the vertical fade over the gradient (PageTint.glassFade); unset
     /// while no space shown fades.
     private let fadeMask = CAGradientLayer()
@@ -493,6 +544,11 @@ final class PagedGradientView: NSView {
         // Unit points with y up, as layerAxis has them: from the window's top down.
         fadeMask.startPoint = CGPoint(x: 0.5, y: 1)
         fadeMask.endPoint = CGPoint(x: 0.5, y: 0)
+        overlay.locations = gradient.locations
+        overlay.startPoint = CGPoint(x: 0.5, y: 1)
+        overlay.endPoint = CGPoint(x: 0.5, y: 0)
+        overlay.isHidden = true
+        gradient.addSublayer(overlay)
         ui.observeSpaceSwipe { [weak self] in self?.swipeChanged() }
         observe()
         needsLayout = true
@@ -536,6 +592,7 @@ final class PagedGradientView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         gradient.frame = bounds
+        overlay.frame = gradient.bounds
         for view in grainViews.values { view.frame = bounds }
         // Arc's axis across the whole window (#669).
         let axis = SpaceBackground.layerAxis(bounds.size)
@@ -584,6 +641,8 @@ final class PagedGradientView: NSView {
         let dragging = swipe != 0 || ui.spaceSwipeTracking
         // Both the tint and texture must use the model value in the last drag
         // frame. The render server may not have displayed that frame yet.
+        let overlayTarget = Self.overlayColors(palettes, at: position)
+        let overlayFrom = releasedSwipe ? overlay.colors : overlay.presentation()?.colors ?? overlay.colors
         let interruptingCover = materialCover.map { dragging || $0.spaceID != ids[index] } ?? false
         let from = interruptingCover ? layerColorsOnScreen
             : releasedSwipe ? gradient.colors : gradient.presentation()?.colors ?? gradient.colors
@@ -612,14 +671,23 @@ final class PagedGradientView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if materialHandoff == nil { setColors(target) }
+        overlay.colors = overlayTarget
         if let spring {
             gradient.removeAnimation(forKey: Self.settleKey)
             if materialHandoff == nil, let from, (from as? [CGColor]) != target {
                 addSettle(spring, to: gradient, keyPath: "colors", from: from, toValue: target)
             }
+            overlay.removeAnimation(forKey: Self.settleKey)
+            if let overlayFrom, (overlayFrom as? [CGColor]) != overlayTarget {
+                addSettle(spring, to: overlay, keyPath: "colors", from: overlayFrom, toValue: overlayTarget)
+            }
         } else if dragging {
             gradient.removeAnimation(forKey: Self.settleKey)
+            overlay.removeAnimation(forKey: Self.settleKey)
         }
+        // A theme without a third colour on either side of the swipe blends no overlay at all (#1068).
+        overlay.isHidden = !SpaceBackground.showsOverlay(overlayTarget)
+            && !SpaceBackground.showsOverlay((overlayFrom as? [CGColor]) ?? [])
         updateGrain(palettes, at: position, dragging: dragging, releasedSwipe: releasedSwipe, spring: spring)
         let neighbor = min(palettes.count - 1, max(0, index + (swipe < 0 ? -1 : 1)))
         fadeBottom = PageTint.fadeBottom(palettes[index].glassFade, palettes[neighbor].glassFade,
@@ -801,7 +869,16 @@ final class PagedGradientView: NSView {
         let grain = grainViews.map { "\($0.key.texture.rawValue)=\($0.value.isHidden ? "hidden" : "shown")" }.sorted()
         return String(format: "size %dx%d start %.3f,%.3f end %.3f,%.3f topRight %.3f bottomLeft %.3f colours %d",
                       Int(w), Int(h), s.x, s.y, e.x, e.y, at(w, 0), at(0, h), gradient.colors?.count ?? 0)
-            + " grain " + (grain.isEmpty ? "none" : grain.joined(separator: ","))
+            + " grain " + (grain.isEmpty ? "none" : grain.joined(separator: ",")) + " overlay " + overlayReadout
+    }
+
+    /// "none", or the overlay's colour (0–255 "r/g/b"), its direction and its opacity at the top and the bottom (#1581).
+    private var overlayReadout: String {
+        guard !overlay.isHidden, let colours = overlay.colors as? [CGColor], let first = colours.first, let last = colours.last,
+              let c = NSColor(cgColor: last)?.usingColorSpace(.sRGB) else { return "none" }
+        let down = overlay.startPoint.y > overlay.endPoint.y && overlay.startPoint.x == overlay.endPoint.x
+        return String(format: "%.0f/%.0f/%.0f %@ top %.2f bottom %.2f", 255 * c.redComponent, 255 * c.greenComponent,
+                      255 * c.blueComponent, down ? "down" : "sideways", first.alpha, last.alpha)
     }
 
     private func setColors(_ colors: [CGColor]) {
@@ -816,6 +893,13 @@ final class PagedGradientView: NSView {
         let p = min(max(position, 0), Double(last))
         let lo = Int(p.rounded(.down)), hi = min(last, lo + 1)
         return (lo, hi, p - Double(lo))
+    }
+
+    /// The overlay of the spaces either side of `position`, each colour's visible part mixed (#1581).
+    static func overlayColors(_ palettes: [SpacePalette], at position: Double) -> [CGColor] {
+        let (lo, hi, f) = neighbors(palettes, at: position)
+        let a = SpaceBackground.overlaySamples(palettes[lo]), b = SpaceBackground.overlaySamples(palettes[hi])
+        return zip(a, b).map { x, y in (f <= 0 ? x : f >= 1 ? y : mixVisible(x, y, f)).cgColor }
     }
 
     static func colors(_ palettes: [SpacePalette], at position: Double, premultiplied: Bool = false) -> [CGColor] {
@@ -856,6 +940,12 @@ enum CraMetrics {
     static var rowHeight: CGFloat { SidebarDensitySetting.current.rowHeight }
     static var rowSpacing: CGFloat { SidebarDensitySetting.current.rowSpacing }
     static var rowCorner: CGFloat { SidebarDensitySetting.current.rowCorner }
+    /// A tab's fill, its hover regions and the rings round it: Arc 1.177's 12 pt continuous at 40 (TabSize.tabFillCorner).
+    static var tabFillCorner: CGFloat { SidebarDensitySetting.current.tabFillCorner }
+    /// Settings ▸ Design ▸ Sidebar ▸ Tab size ▸ Corners (Cra's own, not in Arc): Cra's own corners as a share of Arc's.
+    static var roundness: CornerRoundness { SidebarDensitySetting.current.roundness }
+    /// A favorite tile's continuous corner: Arc 1.177's 12 pt, times the roundness (TabSize.tileCorner).
+    static var tileCorner: CGFloat { SidebarDensitySetting.current.tileCorner }
     /// A tab, folder, split or New Tab row's title: Arc's 14 pt, Settings ▸ Tabs ▸ Text size makes it smaller.
     static var titleSize: CGFloat { SidebarDensitySetting.current.textSize }
     static let favicon: CGFloat = 16
@@ -867,14 +957,13 @@ enum CraMetrics {
     static let rowLeading: CGFloat = 10
     static let contentInset: CGFloat = 10
     static let contentCornerRadius: CGFloat = 6
-    static let toolbarHeight: CGFloat = 32
-    /// Arc's developer-mode bar is taller (Arc 1.170 at 2x: 80 px against 64).
-    static let developerToolbarHeight: CGFloat = 40
+    static let toolbarHeight = CGFloat(PaneBar.height)
+    static let developerToolbarHeight = CGFloat(PaneBar.developerHeight)
     /// Traffic lights, sidebar toggle and nav buttons share this centre line.
     static let titleRowCenter: CGFloat = 24
     static let titleAreaHeight: CGFloat = 44
     static let commandBarWidth: CGFloat = 766
-    static let findBarSize = NSSize(width: 300, height: 38)
+    static let findBarSize = NSSize(width: FindBarLayout.size.width, height: FindBarLayout.size.height)
     /// Gap between the find bar and the page's top and trailing edges.
     static let findBarInset: CGFloat = 10
 }

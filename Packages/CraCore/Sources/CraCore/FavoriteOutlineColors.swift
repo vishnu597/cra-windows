@@ -93,9 +93,14 @@ public struct FavoriteTileShadow: Equatable, Sendable {
     // CGPath is Apple's alone: swift-corelibs-foundation has CGRect but no paths (Linux, Windows).
     #if canImport(CoreGraphics)
     public static func area(tile: CGRect, corner: CGFloat, reach: CGFloat = 12) -> CGPath {
+        let outline = CGPath(roundedRect: tile, cornerWidth: corner, cornerHeight: corner, transform: nil)
+        return area(tile: tile, outline: outline, reach: reach)
+    }
+
+    public static func area(tile: CGRect, outline: CGPath, reach: CGFloat = 12) -> CGPath {
         let path = CGMutablePath()
         path.addRect(tile.insetBy(dx: -reach, dy: -reach))
-        path.addRoundedRect(in: tile, cornerWidth: corner, cornerHeight: corner)
+        path.addPath(outline)
         return path
     }
     #endif

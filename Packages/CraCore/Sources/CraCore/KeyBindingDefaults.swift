@@ -129,6 +129,10 @@ public enum KeyBindingDefaults {
             KeyAction(id: "pictureInPicture", name: "Picture in Picture", section: .view, shortcuts: [], triggers: ["pip", "picture in picture", "pop out", "popout", "video"]),
             // Arc: View ▸ Add Split View ⌃⇧=, Close this Split Pane ⌃⇧-, Separate Page from Split View, Expand Current Split.
             KeyAction(id: "addSplitView", name: "Add Split View", section: .view, shortcuts: [KeyChord("=", [.control, .shift] as KeyChord.Modifiers)], triggers: ["split", "split view", "add split"]),
+            // Arc's command bar has both, with no keys; ⇧⌘↑ and ⇧⌘↓ are Cra's. A page gets them first (ShortcutPriority), so a
+            // text field keeps them for selecting to its start and end.
+            KeyAction(id: "addRightSplit", name: "Add Right Split", section: .view, shortcuts: [KeyChord(KeyChord.up, cmdShift)], triggers: ["right split", "split right", "split horizontally"]),
+            KeyAction(id: "addBottomSplit", name: "Add Bottom Split", section: .view, shortcuts: [KeyChord(KeyChord.down, cmdShift)], triggers: ["bottom split", "split down", "split vertically"]),
             KeyAction(id: "closeSplitPane", name: "Close this Split Pane", section: .view, shortcuts: [KeyChord("-", [.control, .shift] as KeyChord.Modifiers)], triggers: ["close split", "close pane"]),
             KeyAction(id: "separateFromSplit", name: "Separate Page from Split View", section: .view, shortcuts: [], triggers: ["separate", "unsplit"]),
             // Arc 1.172: View ▸ Expand Current Split (expandSplitViewPane), no shortcut; the command bar
@@ -137,6 +141,11 @@ public enum KeyBindingDefaults {
             KeyAction(id: "flipSplitOrientation", name: "Flip Split View Orientation", section: .view, shortcuts: [], triggers: ["vertical split", "horizontal split", "flip split"]),
             KeyAction(id: "nextSplitPane", name: "Switch to Next Split View", section: .view, shortcuts: [], inCommandBar: false),
             KeyAction(id: "previousSplitPane", name: "Switch to Previous Split View", section: .view, shortcuts: [], inCommandBar: false),
+            // Not in Arc: the focus by direction (SplitPaneFocus).
+            KeyAction(id: "focusPaneLeft", name: "Focus Pane Left", section: .view, shortcuts: [KeyChord(KeyChord.left, [.control, .command] as KeyChord.Modifiers)], inCommandBar: false),
+            KeyAction(id: "focusPaneRight", name: "Focus Pane Right", section: .view, shortcuts: [KeyChord(KeyChord.right, [.control, .command] as KeyChord.Modifiers)], inCommandBar: false),
+            KeyAction(id: "focusPaneUp", name: "Focus Pane Up", section: .view, shortcuts: [KeyChord(KeyChord.up, [.control, .command] as KeyChord.Modifiers)], inCommandBar: false),
+            KeyAction(id: "focusPaneDown", name: "Focus Pane Down", section: .view, shortcuts: [KeyChord(KeyChord.down, [.control, .command] as KeyChord.Modifiers)], inCommandBar: false),
             // Spaces
             KeyAction(id: "nextSpace", name: "Next Space", section: .spaces, shortcuts: [KeyChord(KeyChord.right, cmdOpt)], inCommandBar: false),
             KeyAction(id: "previousSpace", name: "Previous Space", section: .spaces, shortcuts: [KeyChord(KeyChord.left, cmdOpt)], inCommandBar: false),
@@ -218,6 +227,8 @@ public enum KeyBindingDefaults {
             KeyAction(id: "closeLittleWindows", name: "Close Little Windows", section: .window, shortcuts: [], triggers: ["close little"]),
             // App
             KeyAction(id: "settings", name: "Settings…", section: .app, shortcuts: [KeyChord(",", cmd)], triggers: ["preferences", "settings"]),
+            KeyAction(id: "quickActions", name: "Quick Actions…", section: .none, shortcuts: [],
+                      triggers: ["manage quick actions", "aliases", "url aliases"], symbol: "bolt.fill"),
             // Arc's app menu: Share Arc, its "Share Arc with a friend" sheet (AppMenu, ShareCra).
             KeyAction(id: "shareCra", name: ShareCra.menuTitle, section: .app, shortcuts: [],
                       triggers: ["share cra", "invite", "invite a friend", "gift", "tell a friend", "refer a friend", "share with a friend"],
@@ -596,12 +607,18 @@ public enum ShortcutDescriptions {
         "jsConsole": "Open the developer tools on the Console panel.",
         "pictureInPicture": "Pop the playing video out into a floating window.",
         "addSplitView": "Open another page beside this one.",
+        "addRightSplit": "Open another page to the right of the focused pane.",
+        "addBottomSplit": "Open another page below the focused pane.",
         "closeSplitPane": "Close the focused split pane.",
         "separateFromSplit": "Move the page out of the split view into its own tab.",
         "expandSplitPane": "Give the focused split pane the window, leaving the other panes narrow.",
         "flipSplitOrientation": "Switch the split view between side by side and stacked.",
         "nextSplitPane": "Focus the next split pane.",
         "previousSplitPane": "Focus the previous split pane.",
+        "focusPaneLeft": "Focus the pane to the left in the split view.",
+        "focusPaneRight": "Focus the pane to the right in the split view.",
+        "focusPaneUp": "Focus the pane above in the split view.",
+        "focusPaneDown": "Focus the pane below in the split view.",
         "nextSpace": "Switch to the next space, or out of the Library to the first one.",
         "previousSpace": "Switch to the previous space. On the first space, go to the last one.",
         "editSpace": "Change the space’s name, emoji and theme.",
@@ -619,7 +636,7 @@ public enum ShortcutDescriptions {
         "recentTabAllSpaces": "Open the tab switcher on recent tabs from every space. Picking one goes to its space; a quick tap goes back.",
         "recentTabAllSpacesBackward": "Cycle backwards through recent tabs from every space.",
         "pauseAllMedia": "Pause the audio and video playing in every window, space and profile. Sleeping tabs stay asleep, and nothing starts playing again by itself.",
-        "clearToday": "Archive today’s tabs, except the one on screen and any playing sound.",
+        "clearToday": "Archive background Today tabs. Clear again to archive the last tab if it isn’t playing.",
         "favoriteTab": "Add the tab to the favorites grid.",
         "renameTab": "Give the tab a name of your own.",
         "duplicateTab": "Open a copy of the tab.",

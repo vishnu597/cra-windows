@@ -11,6 +11,7 @@ const loaderRule = { id: 1, action: { type: 'block' }, condition: { requestDomai
 function worker() {
     const state = { dynamic: [previous], session: [pause('first.example')], scripts: [], cache: {}, replies: [] };
     let receive;
+    let onCommand;
     const event = { addListener() {} };
     const port = {
         onMessage: { addListener(fn) { receive = fn; } }, onDisconnect: event,
@@ -20,10 +21,17 @@ function worker() {
         if (state.fail === key) throw Error('simulated ' + key);
         state[key] = structuredClone(value);
     }
+    function updateDNR(key, next) {
+        if (state.fail === key) throw Error('simulated ' + key);
+        const remove = new Set(next.removeRuleIds || []);
+        const kept = state[key].filter(rule => !remove.has(rule.id));
+        state[key] = kept.concat(structuredClone(next.addRules || []));
+    }
     const runtime = vm.createContext({
         console: { error() {}, warn() {} }, TextDecoder, atob, chrome: {
             runtime: { connectNative: () => port, onStartup: event, onInstalled: event },
             alarms: { onAlarm: event },
+            commands: { onCommand: { addListener(fn) { onCommand = fn; } } },
             scripting: {
                 getRegisteredContentScripts: async () => state.scripts,
                 registerContentScripts: async next => update('scripts', next),
@@ -32,8 +40,8 @@ function worker() {
             },
             declarativeNetRequest: {
                 getDynamicRules: async () => state.dynamic, getSessionRules: async () => state.session,
-                updateDynamicRules: async next => update('dynamic', next.addRules),
-                updateSessionRules: async next => update('session', next.addRules),
+                updateDynamicRules: async next => updateDNR('dynamic', next),
+                updateSessionRules: async next => updateDNR('session', next),
             },
             storage: { session: {
                 get: async () => state.cache, remove: async key => { delete state.cache[key]; },
@@ -48,6 +56,18 @@ function worker() {
         receive({ id: revision, chunk: payload.toString('base64') });
         receive({ id: revision, done: true });
         await vm.runInContext('updates', runtime);
+        return state.replies.at(-1);
+    };
+    state.applyHeaders = async (headerRevision, headerRules = [], keepSentinel = false) => {
+        receive({ headerRevision });
+        const payload = Buffer.from(JSON.stringify({ headerRevision, headerRules, keepSentinel }));
+        receive({ headerId: headerRevision, chunk: payload.toString('base64') });
+        receive({ headerId: headerRevision, done: true });
+        await vm.runInContext('updates', runtime);
+        return state.replies.at(-1);
+    };
+    state.triggerCommand = (command, tab) => {
+        if (onCommand) onCommand(command, tab);
         return state.replies.at(-1);
     };
     return state;
@@ -144,4 +164,123 @@ test('a document exception excludes the site and its subdomains from recovery', 
     assert.deepEqual(state.scripts, []);
     await state.apply('removed', [loaderRule], []);
     assert.deepEqual(state.scripts[0].excludeMatches, []);
+});
+
+test('headerRules live in session rules with tabIds, isolated from ad blocking and dynamic rules', async () => {
+    const state = worker();
+    const headerSession = {
+        id: 100000, priority: 100,
+        action: { type: 'modifyHeaders', requestHeaders: [{ header: 'x-canary-env', operation: 'set', value: 'canary-1' }] },
+        condition: { tabIds: [42], resourceTypes: ['main_frame', 'xmlhttprequest'] },
+    };
+    assert.deepEqual(await state.apply('block-v1', [loaderRule], [pause('new.example')]), { applied: 'block-v1' });
+    assert.deepEqual(await state.applyHeaders('hdr-v1', [headerSession]), { headerApplied: 'hdr-v1' });
+    assert.deepEqual(state.dynamic, [loaderRule]);
+    assert.deepEqual(state.session, [pause('new.example'), headerSession]);
+
+    assert.deepEqual(await state.apply('block-v2', [loaderRule], [pause('other.example')]), { applied: 'block-v2' });
+    assert.deepEqual(state.session, [headerSession, pause('other.example')]);
+
+    state.fail = 'session';
+    const failed = await state.applyHeaders('hdr-bad', [{ ...headerSession, id: 100001 }]);
+    assert.equal(failed.headerFailed, 'hdr-bad');
+    assert.deepEqual(state.session, [headerSession, pause('other.example')]);
+
+    delete state.fail;
+    assert.deepEqual(await state.apply('block-v3', [loaderRule], [pause('third.example')]), { applied: 'block-v3' });
+    assert.deepEqual(state.dynamic, [loaderRule]);
+    assert.deepEqual(await state.applyHeaders('hdr-clear', []), { headerApplied: 'hdr-clear' });
+    assert.deepEqual(state.session, [pause('third.example')]);
+});
+
+test('empty dynamic rules install and clean up session sentinel without keeping agent headers', async () => {
+    const state = worker();
+    const headerSession = {
+        id: 100000, priority: 100,
+        action: { type: 'modifyHeaders', requestHeaders: [{ header: 'x-canary-env', operation: 'set', value: 'canary-1' }] },
+        condition: { tabIds: [7], resourceTypes: ['main_frame'] },
+    };
+    assert.deepEqual(await state.apply('empty-block', [], []), { applied: 'empty-block' });
+    assert.deepEqual(state.dynamic, []);
+
+    assert.deepEqual(await state.applyHeaders('hdr-1', [headerSession]), { headerApplied: 'hdr-1' });
+    assert.equal(state.dynamic.length, 1);
+    assert.equal(state.dynamic[0].id, 99999);
+    assert.deepEqual(state.session, [headerSession]);
+
+    assert.deepEqual(await state.apply('real-block', [loaderRule], []), { applied: 'real-block' });
+    assert.deepEqual(state.dynamic, [loaderRule]);
+    assert.deepEqual(state.session, [headerSession]);
+
+    assert.deepEqual(await state.apply('back-to-empty', [], []), { applied: 'back-to-empty' });
+    assert.equal(state.dynamic.length, 1);
+    assert.equal(state.dynamic[0].id, 99999);
+
+    assert.deepEqual(await state.applyHeaders('hdr-clear', []), { headerApplied: 'hdr-clear' });
+    assert.deepEqual(state.dynamic, []);
+    assert.deepEqual(state.session, []);
+
+    // Another profile closed to agents receives headerRules: [] with keepSentinel: true,
+    // installing only the inert sentinel without ever receiving agent header rules.
+    assert.deepEqual(await state.applyHeaders('other-profile-on', [], true), { headerApplied: 'other-profile-on' });
+    assert.equal(state.dynamic.length, 1);
+    assert.equal(state.dynamic[0].id, 99999);
+    assert.deepEqual(state.session, []);
+    assert.deepEqual(await state.apply('other-profile-empty', [], []), { applied: 'other-profile-empty' });
+    assert.equal(state.dynamic.length, 1);
+    assert.equal(state.dynamic[0].id, 99999);
+    assert.deepEqual(await state.applyHeaders('other-profile-off', [], false), { headerApplied: 'other-profile-off' });
+    assert.deepEqual(state.dynamic, []);
+    assert.deepEqual(state.session, []);
+});
+
+test('tab probe command replies with the extension tab id', async () => {
+    const state = worker();
+    assert.deepEqual(state.triggerCommand('cra-tab-probe:abc', { id: 77 }), { tabProbe: 'cra-tab-probe:abc', tabId: 77 });
+    state.triggerCommand('unrelated-command', { id: 88 });
+    assert.deepEqual(state.replies, [{ tabProbe: 'cra-tab-probe:abc', tabId: 77 }]);
+});
+
+test('a header rule without tab IDs is refused and changes nothing (PR #1721)', async () => {
+    const state = worker();
+    const scoped = {
+        id: 100000, priority: 100,
+        action: { type: 'modifyHeaders', requestHeaders: [{ header: 'x-canary-env', operation: 'set', value: 'canary-1' }] },
+        condition: { tabIds: [42], resourceTypes: ['main_frame'] },
+    };
+    assert.deepEqual(await state.applyHeaders('hdr-ok', [scoped]), { headerApplied: 'hdr-ok' });
+    const before = structuredClone(state.session);
+    for (const [label, rule] of [
+        ['no tabIds', { ...scoped, id: 100001, condition: { resourceTypes: ['main_frame'] } }],
+        ['empty tabIds', { ...scoped, id: 100001, condition: { tabIds: [], resourceTypes: ['main_frame'] } }],
+        ['tab -1', { ...scoped, id: 100001, condition: { tabIds: [-1], resourceTypes: ['main_frame'] } }],
+        ['excludedTabIds', { ...scoped, id: 100001, condition: { tabIds: [42], excludedTabIds: [1], resourceTypes: ['main_frame'] } }],
+        ['ad-block id range', { ...scoped, id: 5 }],
+        ['not modifyHeaders', { ...scoped, id: 100001, action: { type: 'block' } }],
+    ]) {
+        const reply = await state.applyHeaders('hdr-' + label, [scoped, rule]);
+        assert.equal(reply.headerFailed, 'hdr-' + label, label);
+        assert.deepEqual(state.session, before, label);
+    }
+});
+
+test('a header rule that changes a protected header is refused and changes nothing (PR #1721)', async () => {
+    const state = worker();
+    const rule = (side, header) => ({
+        id: 100000, priority: 100,
+        action: { type: 'modifyHeaders', [side]: [{ header, operation: 'set', value: 'x' }] },
+        condition: { tabIds: [42], resourceTypes: ['main_frame'] },
+    });
+    assert.deepEqual(await state.applyHeaders('hdr-ok', [rule('responseHeaders', 'X-Canary-Env')]), { headerApplied: 'hdr-ok' });
+    const before = structuredClone(state.session);
+    for (const [side, header] of [
+        ['responseHeaders', 'Access-Control-Expose-Headers'], ['responseHeaders', 'X-Content-Type-Options'],
+        ['responseHeaders', 'Permissions-Policy'], ['responseHeaders', 'Content-Security-Policy'],
+        ['responseHeaders', 'Access-Control-Allow-Origin'], ['responseHeaders', 'Set-Cookie'],
+        ['requestHeaders', 'Cookie'], ['requestHeaders', 'Origin'], ['requestHeaders', 'Sec-Fetch-Site'],
+    ]) {
+        const reply = await state.applyHeaders('hdr-' + header, [rule(side, header)]);
+        assert.equal(reply.headerFailed, 'hdr-' + header, header);
+        assert.deepEqual(state.session, before, header);
+    }
 });

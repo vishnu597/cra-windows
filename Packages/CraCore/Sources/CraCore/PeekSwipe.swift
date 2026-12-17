@@ -33,11 +33,11 @@ import Foundation
 /// How far the fingers travel for the whole shrink isn't in a recording; Cra takes `fullTravel`, and a close
 /// at `closeTravel`, Little Arc's address-bar swipe distance (LittleBarSwipe, #495).
 public struct PeekSwipe: Sendable {
-    /// Finger travel (points) for the whole shrink (progress 1) or the whole grow (−1).
+    /// Finger travel (points) used to scale gesture progress.
     public static let fullTravel: CGFloat = 100
     /// Finger travel to the right a swipe needs when it ends to close the Peek.
     public static let closeTravel: CGFloat = LittleBarSwipe.distance
-    /// The card's scale at progress 1 and at −1.
+    /// The card's scale at progress 1 and at −1 (a long swipe goes further: `progress`).
     public static let shrunkScale: CGFloat = 0.964
     public static let grownScale: CGFloat = 1.036
     /// How far the card's centre moves for the width it loses (to the right) or gains (to the left).
@@ -77,8 +77,26 @@ public struct PeekSwipe: Sendable {
 
     public init() {}
 
-    /// −1 (grown all the way) … 1 (shrunk all the way).
-    public var progress: Double { Double(min(max(travelX / Self.fullTravel, -1), 1)) }
+    /// Where the card stops following the fingers one for one and starts to resist (progress).
+    public static let resistanceStart = 0.8
+    /// How much further it can go past `resistanceStart` however far the fingers travel (progress): it nears
+    /// 1.6, × 0.942 or × 1.058, and never gets there.
+    public static let resistanceRoom = 0.8
+
+    /// 0 at rest, 1 at `shrunkScale` and −1 at `grownScale`, and beyond them as the fingers go on.
+    ///
+    /// One for one up to `resistanceStart`, then the card keeps following with growing resistance, each point of
+    /// travel moving it less than the one before, as in Arc: giladgd's second recording of Arc (#944, #1728,
+    /// 15 Dec 2026, 1 px per pt) has a 1231 pt card down to 1172 pt (× 0.953, progress 1.3) with the fingers still
+    /// on the trackpad and up to 1293 (× 1.050, −1.4) swung back. Cra used to stop near 1 after about 100 pt.
+    public var progress: Double {
+        let raw = Double(travelX / Self.fullTravel)
+        let magnitude = abs(raw)
+        let excess = max(0, magnitude - Self.resistanceStart)
+        let room = Self.resistanceRoom
+        let resisted = min(magnitude, Self.resistanceStart) + room * excess / (room + excess)
+        return raw < 0 ? -resisted : resisted
+    }
 
     /// Two fingers touched (the scroll's `.mayBegin` or `.began`).
     public mutating func begin() {
@@ -108,9 +126,9 @@ public struct PeekSwipe: Sendable {
         return !cancelled && travelX >= Self.closeTravel ? .close : .settle
     }
 
-    /// The card's scale at `progress`.
+    /// The card's scale at `progress`, on past ±1 where a long swipe takes it.
     public static func scale(at progress: Double) -> CGFloat {
-        let p = CGFloat(min(max(progress, -1), 1))
+        let p = CGFloat(progress)
         return p >= 0 ? 1 - (1 - shrunkScale) * p : 1 + (grownScale - 1) * -p
     }
 

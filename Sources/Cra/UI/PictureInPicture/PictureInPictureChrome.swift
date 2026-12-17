@@ -113,8 +113,6 @@ final class PictureInPictureChrome {
         // The overlay is made key only after the activation: a panel made key before made AppKit count Cra as active
         // while the window server didn't, and the activation did nothing.
         let landed = windowsComingForward?()
-        // A test copy behind the user's apps never takes the front (HitchMonitor.background): it says it would, and
-        // the windows it put out of sight for that come straight back.
         guard !HitchMonitor.background else {
             landed?(true)
             return front.craLeft()
@@ -250,6 +248,7 @@ final class PictureInPictureChrome {
         if window.responds(to: NSSelectorFromString("setPreventKeyWindow:")) {
             window.setValue(false, forKey: "preventKeyWindow")
         }
+        window.collectionBehavior.remove(.ignoresCycle)
     }
 
     /// Only the overlay takes the pointer, and Chromium's window is never key: a key PiP window
@@ -264,6 +263,9 @@ final class PictureInPictureChrome {
         if window.responds(to: NSSelectorFromString("setPreventKeyWindow:")) {
             window.setValue(true, forKey: "preventKeyWindow")
         }
+        // A window that never takes the keyboard has no place in ⌘`'s cycle: on macOS 27 ⌘` from the browser window
+        // picked it, it refused the keys and Settings never came forward (#1051).
+        if !window.collectionBehavior.contains(.ignoresCycle) { window.collectionBehavior.insert(.ignoresCycle) }
         // Chromium's view tracks the pointer over a floating window whatever is in front of it
         // (an always-active tracking area, crbug.com/1214013), and `ignoresMouseEvents` doesn't
         // take the area away. Its mouse-entered and -moved events fade Chrome's own controls in,
@@ -371,7 +373,7 @@ final class PictureInPictureChrome {
         let shown = overlays.values.compactMap { o in o.parent.map { (o, $0) } }
         guard !shown.isEmpty else { return "windows=0" }
         return "windows=\(shown.count) " + shown.map { o, w in
-            "key=\(w.isKeyWindow ? 1 : 0) appKey=\(NSApp.keyWindow === w ? 1 : 0) mouse=\(w.ignoresMouseEvents ? 0 : 1) preventKey=\(Self.preventsKey(w) ? 1 : 0) chrome=\(Self.chromeButtonsShown(in: w)) hover=\(Self.hoverTracking(w).count) heard=\(Self.chromiumHearsPointer(w)) width=\(Int(w.frame.width)) share=\(Self.share(of: w)) \(o.controls.readout) frame=\(Int(w.frame.minX)),\(Int(w.frame.minY)),\(Int(w.frame.width)),\(Int(w.frame.height)) onScreen=\(PictureInPictureLayout.landing(afterDropping: w.frame, displays: NSScreen.screens.map(Self.display)) == nil ? 1 : 0) overlay=\(o.isVisible ? 1 : 0) videoCrop=\((w.contentView?.layer?.sublayerTransform.m11 ?? 1) > 1 ? 1 : 0)"
+            "key=\(w.isKeyWindow ? 1 : 0) appKey=\(NSApp.keyWindow === w ? 1 : 0) mouse=\(w.ignoresMouseEvents ? 0 : 1) preventKey=\(Self.preventsKey(w) ? 1 : 0) chrome=\(Self.chromeButtonsShown(in: w)) hover=\(Self.hoverTracking(w).count) heard=\(Self.chromiumHearsPointer(w)) width=\(Int(w.frame.width)) share=\(Self.share(of: w)) \(o.controls.readout) frame=\(Int(w.frame.minX)),\(Int(w.frame.minY)),\(Int(w.frame.width)),\(Int(w.frame.height)) onScreen=\(PictureInPictureLayout.landing(afterDropping: w.frame, displays: NSScreen.screens.map(Self.display)) == nil ? 1 : 0) overlay=\(o.isVisible ? 1 : 0) videoCrop=\((w.contentView?.layer?.sublayerTransform.m11 ?? 1) > 1 ? 1 : 0) cycle=\(w.collectionBehavior.contains(.ignoresCycle) ? 0 : 1)"
         }.joined(separator: " | ")
     }
 
@@ -791,8 +793,11 @@ final class PictureInPictureOverlayView: NSView {
     }
 
     private func updateCursor(_ event: NSEvent) {
-        guard gesture == nil else { return }
-        let edge = PictureInPictureGesture.edge(at: convert(event.locationInWindow, from: nil), in: bounds.size)
+        guard gesture == nil, let window else { return }
+        // Where the pointer is now, from the screen: an event can reach this view in another window's coordinates (a
+        // cursor update or a move after a click on the window), and that point read as this window's put a resize
+        // cursor where there was no edge (#1883).
+        let edge = PictureInPictureGesture.edge(at: convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil), in: bounds.size)
         (edge == .none ? NSCursor.arrow : Self.cursor(edge)).set()
     }
 

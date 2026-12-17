@@ -10,6 +10,9 @@ public struct SidebarSurface: Equatable, Sendable {
     public var dark: Bool
     /// The gradient's colours, top to bottom (one colour gets a second a shade further on).
     public var stops: [RGB]
+    /// A three-colour theme's third colour, toned as the stops are: Arc's overlay, laid over the gradient from the top
+    /// down (SpaceGradient.overlayOpacity, #1581). nil for one or two colours.
+    public var overlay: RGB? = nil
     /// The stops' opacity at the top and the bottom (1 when the theme is opaque).
     public var alphaTop: Double
     public var alphaBottom: Double
@@ -36,7 +39,9 @@ public struct SidebarSurface: Equatable, Sendable {
     public init(resolved theme: SpaceTheme, lightMaterial: Bool, glass: Bool = false, dark glassDark: Bool? = nil,
                 arcGround: Bool = true) {
         let dark = glassDark ?? theme.isDark
-        let base = theme.colors.isEmpty ? ["#DDDDDD"] : theme.colors
+        // Three colours are Arc's two-colour gradient and an overlay over it (#1581).
+        let layers = SpaceGradient.layers(theme.colors.isEmpty ? ["#DDDDDD"] : theme.colors)
+        let base = layers.base
         let source = theme.accent ?? base[0]
         // Over Arc's material (one colour, or a gradient made in the editor, #643): the colours at
         // Arc's one-colour opacity. Vibrant (an imported Arc theme): its stops at `intensity` over the
@@ -58,6 +63,7 @@ public struct SidebarSurface: Equatable, Sendable {
                        OpaqueThemeLight.channel(c.b, intensity: intensity))
         }
         var stops = base.map(tone)
+        overlay = layers.overlay.map(tone)
         if stops.count == 1 { stops.append(overGrey ? stops[0].mixed(with: .white, 0.15) : mixed(base[0], pull + 0.15)) }
         let top: Double, bottom: Double
         if glass {

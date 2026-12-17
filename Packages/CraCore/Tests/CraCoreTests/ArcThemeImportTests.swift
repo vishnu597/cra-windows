@@ -37,14 +37,17 @@ struct ArcThemeImportTests {
         #expect(!theme.vibrant, "Arc draws a solid colour the same with or without vibrancy")
     }
 
-    /// Fitted to Arc's rendering in 0.1.23; a change here changes how imported spaces look.
-    @Test func vibrantLightGradient() throws {
+    /// Fitted to Arc's rendering in 0.1.23; a change here changes how imported spaces look. This space has three
+    /// colours: until #1581 its salmon overlay was baked into the second stop (#FBC67D); now the base keeps its own
+    /// two stops and the overlay comes over as the third colour, drawn over them from the top down as Arc does.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1581"))
+    func vibrantLightGradient() throws {
         var theme = try #require(Self.theme("gradientVibrantLight"))
         // Arc stores the factor to 17 digits. Foundation off Apple platforms parses it one unit in
         // the last place away, so compare it within that and the rest of the theme exactly.
         #expect(abs(theme.intensity - 0.25217215013901756) < 1e-15)
         theme.intensity = 0.25217215013901756
-        #expect(theme == SpaceTheme(colors: ["#F1E58A", "#FBC67D"], intensity: 0.25217215013901756, noise: 0.35,
+        #expect(theme == SpaceTheme(colors: ["#F1E58A", "#E5E579", "#FF9185"], intensity: 0.25217215013901756, noise: 0.35,
                                     appearance: "light", vibrant: true, accent: "#F8D558"))
     }
 
@@ -142,7 +145,7 @@ struct ArcThemeImportTests {
         let theme = try #require(Self.theme(name) { v in
             Self.gradient(&v) { g in g["baseColors"] = [(g["baseColors"] as! [[String: Any]])[0]] }
         })
-        #expect(theme.colors.count == 2 && theme.accent == full.accent, "the first base colour stays the accent")
+        #expect(SpaceGradient.layers(theme.colors).base.count == 2 && theme.accent == full.accent, "the first base colour stays the accent")
     }
 
     /// Only a vibrant light theme gets the over-the-desktop fit; the same gradient opaque keeps its stops.

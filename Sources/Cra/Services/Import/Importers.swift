@@ -35,7 +35,8 @@ extension ArcImporter {
     /// Arc's preferences, from its defaults.
     static var preferences: Preferences {
         Preferences(autoArchive: UserDefaults(suiteName: "company.thebrowser.Browser")?.string(forKey: "autoArchiveTimeThreshold"),
-                    showsToolbar: showsToolbar, showsFullURL: showsFullURL, siteProfiles: siteProfileFolders)
+                    showsToolbar: showsToolbar, showsFullURL: showsFullURL, siteProfiles: siteProfileFolders,
+                    habits: ArcHabitsImport.values(in: habitPreferences))
     }
 
     /// Arc's domainToProfilePreferences: site → profile folder ("Default", "Profile 1"), written when a
@@ -47,6 +48,17 @@ extension ArcImporter {
             return NSDictionary(contentsOf: supportDir.appendingPathComponent("company.thebrowser.Browser.plist"))?[key] as? [String: String] ?? [:]
         }
         return UserDefaults(suiteName: "company.thebrowser.Browser")?.dictionary(forKey: key) as? [String: String] ?? [:]
+    }
+
+    /// The preferences Arc's switches are read from (ArcHabitsImport.arcKeys, #1726). Under CRA_ARC_DIR they are the
+    /// fixture's company.thebrowser.Browser.plist, like siteProfileFolders, so a test never reads this Mac's Arc.
+    static var habitPreferences: [String: Any] {
+        if ProcessInfo.processInfo.environment["CRA_ARC_DIR"] != nil {
+            let plist = NSDictionary(contentsOf: supportDir.appendingPathComponent("company.thebrowser.Browser.plist"))
+            return ArcHabitsImport.arcKeys.reduce(into: [:]) { out, key in out[key] = plist?[key] }
+        }
+        let defaults = UserDefaults(suiteName: "company.thebrowser.Browser")
+        return ArcHabitsImport.arcKeys.reduce(into: [:]) { out, key in out[key] = defaults?.object(forKey: key) }
     }
 
     /// The editor's pad for a space imported from Arc (#1330): the dots Arc's own editor shows, from its file; nil for
@@ -69,11 +81,12 @@ extension ArcImporter {
     /// Whether macOS has an SF Symbol of this name, for Arc's `symbol` space icons.
     static func symbolExists(_ name: String) -> Bool { NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil }
 
-    /// The plan from a StorableSidebar.json's contents and a StorableArchiveItems.json's (favicons
-    /// and profiles still come from `supportDir`).
+    /// The plan from a StorableSidebar.json's contents, a StorableArchiveItems.json's and a
+    /// StorableCommandBarAdditionalRanking.json's (favicons and profiles still come from `supportDir`).
     static func plan(sidebar data: Data,
-                     archive: Data? = try? Data(contentsOf: supportDir.appendingPathComponent("StorableArchiveItems.json"))) throws -> ImportPlan {
-        try plan(sidebar: data, archive: archive, supportDir: supportDir, preferences: preferences, symbolExists: symbolExists)
+                     archive: Data? = try? Data(contentsOf: supportDir.appendingPathComponent("StorableArchiveItems.json")),
+                     ranking: Data? = try? Data(contentsOf: supportDir.appendingPathComponent("StorableCommandBarAdditionalRanking.json"))) throws -> ImportPlan {
+        try plan(sidebar: data, archive: archive, ranking: ranking, supportDir: supportDir, preferences: preferences, symbolExists: symbolExists)
     }
 
     /// Arc caches favicons as 32x32 PNGs named md5(item id): the sidebar's in SidebarItemsFaviconCache,
@@ -247,28 +260,31 @@ extension SidebarStore {
 
     /// After an import (#809): what was typed in the source browser's profiles (Chromium History's typed
     /// counts, Firefox's and Zen's typed visits, #1341) goes into history.json on the Cra profiles their
-    /// spaces landed on, so ⌘T completes a site's name as it did there. The Histories are read off the main thread; `done` hears how many entries changed.
+    /// spaces landed on, so ⌘T completes a site's name as it did there; the pages visited there last go with them,
+    /// without a typed count, so ⌘T's history rows know them as the other browser's did (ImportedVisitHistory, #1761).
+    /// The Histories are read off the main thread; `done` hears how many entries changed.
     func importTypedHistory(userData: URL, sources: [ImportHistorySource], kind: ImportSource.Kind = .chromium,
                             done: (@MainActor (Int) -> Void)? = nil) {
         // A folder name read from the other browser's files is only ever one folder under `userData`.
         let sources = sources.filter { ChromiumImporter.isSafeProfileFolder($0.folder) }
         guard !sources.isEmpty else { done?(0); return }
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let batches: [ImportedTypedHistory.Batch]
-            if kind.keepsChromiumHistory {
-                var snapshots: [URL: SQLiteSnapshot?] = [:]
-                batches = ImportedTypedHistory.read(userData: userData, sources: sources) { file, query in
-                    if snapshots[file] == nil { snapshots[file] = .some(SQLiteSnapshot(copying: file)) }
-                    return snapshots[file]??.rows(query) ?? []
-                }
-            } else {
-                // Firefox and Zen (#1341): their default profile's places.sqlite, whatever the folder.
-                batches = sources.map { ImportedTypedHistory.Batch(source: $0, rows: kind.typedHistory(dataDir: userData, folder: $0.folder)) }
-            }
+            let rows = sources.map { (source: $0, rows: kind.history(dataDir: userData, folder: $0.folder)) }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                let changed = self.adoptTypedHistory(batches)
+                var changed = 0, visited = 0
+                for (source, rows) in rows {
+                    let entries = ImportedTypedHistory.merging(rows.typed, into: self.history, profile: source.profile)
+                    self.adoptHistory(entries)
+                    changed += entries.count
+                    // After the typed ones, so a page both typed and visited keeps its typed count.
+                    let pages = ImportedVisitHistory.merging(rows.visited, into: self.history, profile: source.profile)
+                    self.adoptHistory(pages)
+                    visited += pages.count
+                }
                 if changed > 0 { CraLog.note("import: \(changed) typed addresses into history") }
+                if visited > 0 { CraLog.note("import: \(visited) visited pages into history") }
+                changed += visited
                 done?(changed)
             }
         }

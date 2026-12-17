@@ -45,12 +45,16 @@ enum PointerHover {
     /// wherever the pointer rests on this Mac would hover whatever of the copy's window sits under it. A scenario that
     /// never moves the real pointer (CRA_TEST_IGNORE_POINTER) has none at all, active or not: a pointer resting over
     /// the toolbar hovered its buttons into the toolbar-split-pane snapshot (12 Dec 2026).
-    static var pointer: (NSWindow) -> NSPoint = realPointer
+    static var pointer: (NSWindow) -> NSPoint = realPointer { didSet { scenarioPointer = true } }
+    /// A scenario put the pointer somewhere of its own (`hoverPointer=`): it stands for someone using Cra, so views
+    /// whose hover needs Cra active hover the test copy behind other apps too (#1765).
+    private(set) static var scenarioPointer = false
+    static func useRealPointer() { pointer = realPointer; scenarioPointer = false }
     static let realPointer: (NSWindow) -> NSPoint = { w in
         ignoresPointer || testBackground && !NSApp.isActive ? NSPoint(x: -100_000, y: -100_000) : w.mouseLocationOutsideOfEventStream
     }
     private static let testBackground = ProcessInfo.processInfo.environment["CRA_TEST_BACKGROUND"] == "1"
-    private static let ignoresPointer = ProcessInfo.processInfo.environment["CRA_TEST_IGNORE_POINTER"] == "1"
+    static let ignoresPointer = ProcessInfo.processInfo.environment["CRA_TEST_IGNORE_POINTER"] == "1"
 
     /// A test copy with no pointer (CRA_TEST_IGNORE_POINTER) drops AppKit's own entered, exited and moved events too:
     /// a pane's toolbar laid out under the resting real pointer got its mouseEntered and showed its hover buttons in
@@ -66,7 +70,7 @@ enum PointerHover {
         guard let w = view.window else { return false }
         return PointerInside.hovered(pointer: view.convert(pointer(w), from: nil), rect: view.pointerHoverRect,
                                      shown: w.isVisible && !view.isHiddenOrHasHiddenAncestor,
-                                     appActive: NSApp.isActive, needsActiveApp: view.pointerHoverNeedsActiveApp)
+                                     appActive: NSApp.isActive || scenarioPointer, needsActiveApp: view.pointerHoverNeedsActiveApp)
     }
 
     /// Every hover view under `root` re-checks the pointer: after the sidebar's slide, as a list scrolls.

@@ -27,7 +27,24 @@ enum DarkWebsitesSetting {
         settings.adaptiveDarkPlan(macDark: SystemAppearance.shared.macOSDark)
     }
 
+    /// What Chromium's per-profile force-dark pref should hold. From engine -30 the engine decides per page, but only once
+    /// Cra hands it a plan; until then Chromium reads this pref, which Cra 0.1.70 and older saved as true with Dark websites
+    /// on. So on such an engine it is always false, and a copy whose plan is all off never darkens a page.
+    static func legacyPref(_ settings: AppSettings) -> Bool {
+        engineSupportsAdaptiveDark ? false : darkens(settings)
+    }
+
     static func apply(store: SidebarStore) {
+        if !listening {
+            listening = true
+            ProfileLoads.add { [weak store] path in
+                guard let store else { return }
+                write(legacyPref(store.settings), profilePath: path)
+            }
+        }
+        let on = legacyPref(store.settings)
+        let paths = store.chromiumProfilePaths  // a tab container's folder too (#1535)
+        for path in paths where CraCEFRuntime.loadState(ofProfile: path) == 2 { write(on, profilePath: path) }
         if engineSupportsAdaptiveDark {
             let next = plan(store.settings)
             // An install that never enables global or per-site dark websites never needs to install the engine hook.
@@ -42,26 +59,22 @@ enum DarkWebsitesSetting {
                                               sites: sites,
                                               lightSubdomainHosts: next.lightSubdomainHosts)
             CraLog.note("adaptive dark mode: dark=\(next.dark ? 1 : 0) everywhere=\(next.everywhere ? 1 : 0) sites=\(next.sites.count) lightSubdomains=\(next.lightSubdomainHosts.count)")
-            return
         }
-        if !listening {
-            listening = true
-            ProfileLoads.add { [weak store] path in
-                guard let store else { return }
-                write(darkens(store.settings), profilePath: path)
-            }
-        }
-        let on = darkens(store.settings)
-        let paths: [String?] = [nil] + store.profiles.map {
-            AppPaths.chromiumCache.appendingPathComponent($0.directoryName, isDirectory: true).path
-        }
-        for path in paths where CraCEFRuntime.loadState(ofProfile: path) == 2 { write(on, profilePath: path) }
     }
 
     private static func write(_ on: Bool, profilePath: String?) {
-        let json = DarkWebsites.json(on)
-        guard CraCEFRuntime.preference(DarkWebsites.pref, forProfile: profilePath) != json else { return }
-        let ok = CraCEFRuntime.setPreference(DarkWebsites.pref, json: json, forProfile: profilePath)
-        CraLog.note("dark websites \(on ? "on" : "off") in \(profilePath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Default"): \(ok ? "set" : "refused")")
+        let name = profilePath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Default"
+        switch DarkWebsites.prefChange(on) {
+        case .set(let json):
+            guard CraCEFRuntime.preference(DarkWebsites.pref, forProfile: profilePath) != json else { return }
+            let ok = CraCEFRuntime.setPreference(DarkWebsites.pref, json: json, forProfile: profilePath)
+            CraLog.note("dark websites on in \(name): \(ok ? "set" : "refused")")
+        case .reset:
+            // Chromium's default, which chrome://flags' Auto Dark Mode for Web Contents sets (#1831), not a false of Cra's.
+            let before = CraCEFRuntime.preference(DarkWebsites.pref, forProfile: profilePath)
+            let ok = CraCEFRuntime.resetPreference(DarkWebsites.pref, forProfile: profilePath)
+            let after = CraCEFRuntime.preference(DarkWebsites.pref, forProfile: profilePath)
+            if before != after || !ok { CraLog.note("dark websites off in \(name): \(ok ? "default \(after ?? "none")" : "refused")") }
+        }
     }
 }

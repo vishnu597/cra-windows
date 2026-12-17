@@ -48,7 +48,9 @@ struct WindowOpacityTests {
 
 /// A see-through window's shadow is drawn once, under it, not redrawn by macOS on every change on screen (#1068).
 struct WindowShadowKindTests {
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1068"))
+    /// #1559: Mission Control recomputed the system shadow of a see-through window at every size of its animation,
+    /// which an older Intel GPU couldn't keep up with; the drawn one is a fixed picture.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1068"), .bug("https://github.com/VictorKildahl/cra/issues/1559"))
     func aSeeThroughWindowsShadowIsDrawnOnce() {
         #expect(WindowShadow.kind(seeThrough: true, powerSaving: false, fullScreen: false) == .drawn)
     }
@@ -71,6 +73,32 @@ struct WindowShadowKindTests {
         #expect(WindowShadow.kind(seeThrough: true, powerSaving: true, fullScreen: false, liveResize: true) == .none)
     }
 
+    /// #1672: on macOS 27 the drawn shadow's window lightened what was behind it in a hard-edged box, taller under the
+    /// key window, instead of darkening it. There the window keeps the system's shadow; power saving still drops it.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1672"))
+    func macOS27KeepsTheSystemShadow() {
+        #expect(WindowShadow.kind(seeThrough: true, powerSaving: false, fullScreen: false, macOSMajor: 27) == .system)
+        #expect(WindowShadow.kind(seeThrough: true, powerSaving: false, fullScreen: false, macOSMajor: 28) == .system)
+        #expect(WindowShadow.kind(seeThrough: true, powerSaving: true, fullScreen: false, macOSMajor: 27) == .none)
+        #expect(WindowShadow.kind(seeThrough: false, powerSaving: false, fullScreen: false, macOSMajor: 27) == .system)
+        // macOS 26, where it was fitted, keeps drawing it (#1068).
+        #expect(WindowShadow.kind(seeThrough: true, powerSaving: false, fullScreen: false, macOSMajor: 26) == .drawn)
+        #expect(!WindowShadow.drawsShadow(macOSMajor: 27))
+        #expect(WindowShadow.drawsShadow(macOSMajor: 26))
+    }
+
+    /// #1688: a maximized window on macOS 27 showed a see-through band between its bottom edge and the shadow, wider
+    /// with Translucent sidebar on. That band was the drawn shadow's window (#1672). With the sidebar translucent or not,
+    /// a see-through window there casts the system's shadow, so no window of Cra's own stands under it.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1688"))
+    func aMaximizedWindowOnMacOS27HasNoBandUnderIt() {
+        for seeThrough in [true, false] {
+            #expect(WindowShadow.kind(seeThrough: seeThrough, powerSaving: false, fullScreen: false, macOSMajor: 27) == .system)
+            #expect(WindowShadow.kind(seeThrough: seeThrough, powerSaving: false, fullScreen: false, liveResize: true,
+                                      macOSMajor: 27) == .system)
+        }
+    }
+
     @Test(.bug("https://github.com/VictorKildahl/cra/issues/1068"))
     func fullScreenDrawsNone() {
         // macOS draws no shadow round a full-screen window; the system's is left to it.
@@ -86,6 +114,52 @@ struct DrawnShadowLookTests {
         #expect(frame == CGRect(x: 44, y: 126, width: 1512, height: 1012))
         #expect(DrawnShadowLook.look(active: false) == .inactive)
         #expect(DrawnShadowLook.inactive.frame(around: .zero).width == 68)
+    }
+
+    /// Any window that reaches into the menu bar gives it a solid backing from the desktop picture (macOS 26, measured
+    /// with a clear click-through window 10 and 38 pt in; one that only touches it leaves it see-through). The shadow
+    /// reaches 38 pt above the window, more than the 24-37 pt menu bar, so a window right under it changed the menu bar
+    /// (Discord, 14 Dec 2026). The shadow's window stops at the menu bar; what it cuts off was under the menu bar anyway.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1068"))
+    func theShadowStaysOutOfTheMenuBar() {
+        let look = DrawnShadowLook.active
+        // A window right under a 33 pt menu bar on a 1117 pt screen: it stops at the bottom of the menu bar.
+        let window = CGRect(x: 100, y: 184, width: 1400, height: 900)
+        let frame = look.frame(around: window, under: 1084)
+        #expect(frame == CGRect(x: 44, y: 110, width: 1512, height: 974))
+        // 10 pt lower: 28 of the 38 pt above would still reach in, so it stops there too.
+        #expect(look.frame(around: window.offsetBy(dx: 0, dy: -10), under: 1084).maxY == 1084)
+        // Lower than the shadow reaches: all of it, as before.
+        let low = window.offsetBy(dx: 0, dy: -300)
+        #expect(look.frame(around: low, under: 1084) == look.frame(around: low))
+        // The bottom and sides never move, so the image is laid out from the same corner.
+        #expect(frame.minY == look.frame(around: window).minY)
+        // It never cuts into the window itself.
+        #expect(look.frame(around: window.offsetBy(dx: 0, dy: 20), under: 1084).maxY == window.maxY + 20)
+    }
+
+    /// #1696: with a Cra window a little under the menu bar, the menu bar turned more opaque, with a faint bar along its
+    /// bottom, while Cra was the active app (0.1.71). The active window's shadow reaches 38 pt above it and the inactive
+    /// one's 26 pt; both now stop at the menu bar's bottom, whichever app is in front.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1696"))
+    func neitherLookReachesIntoTheMenuBar() {
+        // A window 14 pt under a menu bar that ends at 1084.
+        let window = CGRect(x: 100, y: 170, width: 1400, height: 900)
+        for look in [DrawnShadowLook.active, .inactive] {
+            #expect(look.frame(around: window).maxY > 1084)
+            #expect(look.frame(around: window, under: 1084).maxY == 1084)
+            #expect(look.frame(around: window, under: 1084).minY == look.frame(around: window).minY)
+        }
+    }
+
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1068"))
+    func theMenuBarEndsWhereItIsDrawn() {
+        // Shown all the time: the screen's top less what visibleFrame leaves out above.
+        #expect(DrawnShadowLook.menuBarBottom(screenTop: 1117, visibleTop: 1084, menuBarHeight: 33) == 1084)
+        // Hidden until the pointer goes up (visibleFrame reaches the top): where it shows when it comes down.
+        #expect(DrawnShadowLook.menuBarBottom(screenTop: 1117, visibleTop: 1117, menuBarHeight: 33) == 1084)
+        // A screen without a menu bar of its own (Displays have separate Spaces off, not the main one).
+        #expect(DrawnShadowLook.menuBarBottom(screenTop: 1117, visibleTop: 1117, menuBarHeight: 0) == 1117)
     }
 
     @Test(.bug("https://github.com/VictorKildahl/cra/issues/1068"))
