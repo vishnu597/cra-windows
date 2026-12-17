@@ -47,6 +47,12 @@ final class CommandBarView {
     /// Arc's address panel from the sidebar's address (#663, CraCore SidebarAddressPanel): a 45 DIP
     /// field in 13 pt medium, no divider, rows with their titles only in 13 pt. Set before `open`.
     var compact = false
+    /// Open on the home page's box: it lists nothing until something is typed (CraCore HomePage.listsRows), so the
+    /// site cards under it stay in view. Set before `open`.
+    var quietUntilTyped = false
+    /// The last close came from Escape (not a scope's), which on a New Tab with nothing typed closes the tab too
+    /// (HomePage.escapeClosesTab).
+    private(set) var closedByEscape = false
     private(set) var mode: CommandBarMode = .newTab
     /// What was typed (or accepted), not the completion shown after it.
     private(set) var query = ""
@@ -125,6 +131,7 @@ final class CommandBarView {
         // Its keys are built off the main thread while the bar comes up (#617), as on the Mac.
         engine.prepareIndex()
         noticePressed = false
+        closedByEscape = false
         self.mode = mode
         space = theme
         scope = nil
@@ -329,7 +336,12 @@ final class CommandBarView {
             acceptSelectedCompletion()
             if control { commitInBackground() } else if alt { commitInSplit() } else { commit() }
         case 0x1B:  // Escape: out of a scope back to how the bar opened, else closed (Arc)
-            if scope != nil { open(mode: mode, prefill: openedPrefill, theme: space) } else { close() }
+            if scope != nil {
+                open(mode: mode, prefill: openedPrefill, theme: space)
+            } else {
+                closedByEscape = true
+                close()
+            }
         case 0x09:  // Tab: into the offered scope, else accept the completion; never out of the field
             if !enterScope(), completionSelected { collapseCompletion() }
         case 0x27, 0x23:  // Right, End
@@ -457,6 +469,12 @@ final class CommandBarView {
     /// What the engine listed, less the last row while the banner has its place.
     private func listed(_ r: SuggestionResult) -> SuggestionResult {
         var r = r
+        if quietUntilTyped, !HomePage.listsRows(query: query, scoped: scope != nil) {
+            r.items = []
+            r.inlineCompletion = nil
+            r.completionRowID = nil
+            return r
+        }
         let n = SearchSuggestionsNotice.rowsListed(r.items.count, maxRows: SuggestionEngine.maxRows, banner: showsNoticeBanner)
         if n < r.items.count { r.items.removeLast(r.items.count - n) }
         return r
