@@ -91,6 +91,8 @@ final class BrowserWindow {
     }
     /// The kept-light stylesheet each tab's document has now (KeptLightPage); none when absent.
     private var keptLightShown: [UUID: String] = [:]
+    /// Each page's boost stylesheet as last put on its document (Boosts, `applyBoost`).
+    private var boostShown: [UUID: String] = [:]
     /// Each tab's Reader (#1202), over its page while that page shows.
     private var readers: [UUID: ReaderOverlay] = [:]
     /// Capture in Portrait Mode's popover while it is open.
@@ -558,6 +560,7 @@ final class BrowserWindow {
             placeSidebarEdge()
             syncPages()
             syncKeptLight()
+            syncBoosts()
             syncReaders()
             syncNowPlaying()
             syncSlowResponse()
@@ -3461,7 +3464,8 @@ final class BrowserWindow {
             // The row shows its new state (the same rows, so the same height and place).
             guard self.siteControlShown, let window = self.window else { return }
             self.siteControl.build(url: url, secure: secure, rows: SiteControlCenter.settingRows(self.store.settings, url: url, available: switches),
-                                   extensions: self.extensionTiles(scale: window.scale), dark: WinAppearance.isDark)
+                                   extensions: self.extensionTiles(scale: window.scale), boosts: self.siteBoosts(url),
+                                   dark: WinAppearance.isDark)
             self.siteControl.focus()
         }
         actions.runExtension = { [weak self] id in self?.runExtension(id) }
@@ -3471,6 +3475,16 @@ final class BrowserWindow {
         }
         actions.addExtension = { [weak self] in self?.siteControlMore(.addExtension, url: url) }
         actions.extensionMenu = { [weak self] id, row in self?.extensionMenuRow(row, id: id) }
+        // A Boost's switch: the page restyles as the window refreshes; the rows show the new states.
+        actions.toggleBoost = { [weak self] id in
+            guard let self, let b = WinBoosts.shared.boost(id) else { return }
+            WinBoosts.shared.setEnabled(id, !b.enabled)
+            guard self.siteControlShown, let window = self.window else { return }
+            self.siteControl.build(url: url, secure: secure, rows: SiteControlCenter.settingRows(self.store.settings, url: url, available: switches),
+                                   extensions: self.extensionTiles(scale: window.scale), boosts: self.siteBoosts(url),
+                                   dark: WinAppearance.isDark)
+            self.siteControl.focus()
+        }
         // The headers' Manage and More (#1815) open what the "…" menu's rows do.
         actions.header = { [weak self] section in
             self?.siteControlMore(section == .extensions ? .manageExtensions : .siteSettings, url: url)
@@ -3484,7 +3498,7 @@ final class BrowserWindow {
         }
         siteControl.actions = actions
         siteControl.build(url: url, secure: secure, rows: SiteControlCenter.settingRows(store.settings, url: url, available: switches),
-                          extensions: extensionTiles(scale: window.scale), dark: WinAppearance.isDark)
+                          extensions: extensionTiles(scale: window.scale), boosts: siteBoosts(url), dark: WinAppearance.isDark)
         // Under the sliders, its right edge at theirs, kept on the window.
         let scale = window.scale
         let width = Int32((Double(SiteControlCenter.Metrics.width) * scale).rounded())
@@ -3569,6 +3583,13 @@ final class BrowserWindow {
                                                 // A Web Store install lives in the profile's Extensions/<id>/<version>.
                                                 fromWebStore: $0.folder.deletingLastPathComponent().lastPathComponent == $0.id)
         }
+    }
+
+    /// The Site Control Center's Boosts: every one on the page's site, on or off, while Boosts are on
+    /// and the page is a website (the Mac's section, #478).
+    private func siteBoosts(_ url: String) -> [Boost] {
+        guard store.settings.boostsEnabled, BoostLibrary.canBoost(url) else { return [] }
+        return Boost.onSite(of: url, from: WinBoosts.shared.boosts)
     }
 
     /// The toolbar's pinned extensions (ToolbarView.Pin): none in a private window, as its
@@ -4548,6 +4569,33 @@ extension BrowserWindow: WebPageDelegate {
         }
     }
 
+    // MARK: Boosts
+
+    /// Arc's Boosts (BrowserManager.applyBoost on the Mac): each page on a boosted site gets its
+    /// boosts' stylesheet, live as a Boost changes or its switch flips, and their script once its
+    /// document has loaded. Stock CEF can't draw a Boost's tint, so the stylesheet keeps its
+    /// filters (BoostLibrary.pageStyle) and BoostPageScript adds the Canvas background a filtered
+    /// page without one needs. Run from refresh(), so the Boosts and the switch are observed.
+    private func syncBoosts() {
+        for (id, page) in pages { applyBoost(page, tab: id) }
+        boostShown = boostShown.filter { pages[$0.key] != nil }
+    }
+
+    /// `newDocument`: the page loaded another document, which has no stylesheet yet. `runScript`:
+    /// its document has loaded, so the boosts' JavaScript runs, only where the page's own address
+    /// is on their site (Boost.script, #1740).
+    private func applyBoost(_ page: WebPage, tab id: UUID, newDocument: Bool = false, runScript: Bool = false) {
+        if newDocument { boostShown[id] = nil }
+        let url = page.currentURL
+        let style = store.settings.boostsEnabled ? WinBoosts.shared.library.pageStyle(for: url) : nil
+        let css = style?.css ?? ""
+        if css != (boostShown[id] ?? "") {
+            page.executeJavaScript(BoostPageScript.script(css: css))
+            boostShown[id] = css.isEmpty ? nil : css
+        }
+        if runScript, let js = style?.js, !js.isEmpty { page.executeJavaScript(Boost.script(js, forPageAt: url)) }
+    }
+
     // MARK: Dark websites' sites kept light
 
     /// Dark websites' sites kept light (#1452, BrowserManager.applyKeptLight on the Mac): a page on a
@@ -4582,6 +4630,7 @@ extension BrowserWindow: WebPageDelegate {
         if !store.isIncognito(item: id) { LiveFolderManager.shared.pageChanged(tab: id, to: url) }
         if page === shownPage { showAddress(url) }
         applyKeptLight(page, tab: id, newDocument: true)
+        applyBoost(page, tab: id, newDocument: true)
         // The page went elsewhere: its Reader goes (BrowserManager.leaveReader on the Mac).
         if let reader = readers[id], reader.sourceURL != url { closeReader(id) }
         // The translate button waits for the new page to say its language.
@@ -4600,6 +4649,7 @@ extension BrowserWindow: WebPageDelegate {
             if url.hasPrefix("http") { redirectStates[id]?.noteLoadFinished(at: Date()) }
             detectLanguage(page, tab: id)
             applyKeptLight(page, tab: id, newDocument: true)
+            applyBoost(page, tab: id, newDocument: true, runScript: true)
         }
         guard let id = tabID(of: page), !store.isIncognito(item: id) else { return }
         historyTitles[id, default: HistoryTitle()].finished(at: Date(), visit: url)

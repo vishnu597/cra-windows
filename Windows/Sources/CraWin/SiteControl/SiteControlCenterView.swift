@@ -24,6 +24,8 @@ final class SiteControlCenterView {
         var addExtension: () -> Void = {}
         /// A tile's badge: pins the extension to the toolbar, or unpins it.
         var togglePin: (String) -> Void = { _ in }
+        /// A Boost's row: on turns the site's others off (BoostLibrary, #1857).
+        var toggleBoost: (UUID) -> Void = { _ in }
         /// A section header's hover word: Manage (Extensions) or More (Settings, #1815).
         var header: (SiteControlCenterHeaders.Section) -> Void = { _ in }
         /// A row of a tile's right-click menu (ExtensionActionMenu, #1769).
@@ -71,7 +73,8 @@ final class SiteControlCenterView {
     /// Builds the contents for the page at `url`. `dark` is Windows' own light or dark mode, as
     /// Arc's popover follows macOS rather than the space (#171). `extensions`: the page's
     /// profile's, in order; nil leaves the section out (a private window's page runs none).
-    func build(url: String, secure: Bool, rows: [SiteControlCenter.SettingRow], extensions: [ExtensionTile]?, dark: Bool) {
+    func build(url: String, secure: Bool, rows: [SiteControlCenter.SettingRow], extensions: [ExtensionTile]?,
+               boosts: [Boost] = [], dark: Bool) {
         let colors = Colors(dark: dark)
         root.children.clear()
         root.rowDefinitions.clear()
@@ -81,6 +84,7 @@ final class SiteControlCenterView {
         var parts: [FrameworkElement] = [actionRow(colors)]
         showsExtensions = extensions != nil
         if let extensions { parts.append(extensionsSection(extensions, colors)) }
+        if !boosts.isEmpty { parts.append(boostsSection(boosts, colors)) }
         if !rows.isEmpty { parts.append(settingsSection(rows, colors)) }
         parts.append(divider(colors))
         parts.append(footer(secure: secure, colors))
@@ -89,7 +93,7 @@ final class SiteControlCenterView {
             root.children.append(part)
             try? Grid.setRow(part, Int32(i))
         }
-        height = Double(M.height(extensions: extensions?.count, settingRows: rows.count))
+        height = Double(M.height(extensions: extensions?.count, boostRows: boosts.count, settingRows: rows.count))
     }
 
     // MARK: Parts
@@ -234,33 +238,58 @@ final class SiteControlCenterView {
         section.margin = Thickness(left: 0, top: 0, right: 0, bottom: Double(M.afterSettings))
         section.children.append(header(.settings, height: Double(M.sectionHeader - M.settingRowGap), in: section, colors))
         for r in rows {
-            let circle = Border()
-            circle.width = 26
-            circle.height = 26
-            circle.cornerRadius = CornerRadius(topLeft: 13, topRight: 13, bottomRight: 13, bottomLeft: 13)
-            circle.background = r.isOn ? colors.accent : colors.inactive
-            let glyph = FontIcon()
-            glyph.glyph = WinGlyph.code(r.symbol)
-            glyph.fontSize = 12
-            glyph.foreground = r.isOn ? colors.glyphOnAccent : colors.glyphOnInactive
-            circle.child = glyph
-            let words = StackPanel()
-            words.verticalAlignment = .center
-            words.children.append(UI.text(r.title, size: 13, color: colors.text))
-            words.children.append(UI.text(r.subtitle, size: 11, color: colors.secondary))
-            let line = StackPanel()
-            line.orientation = .horizontal
-            line.spacing = 9
-            line.children.append(circle)
-            line.children.append(words)
             let setting = r.setting
-            let b = UI.button(line, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) { [weak self] in self?.actions.toggle(setting) }
-            b.width = Double(M.settingRow.width)
-            b.height = Double(M.settingRow.height)
-            b.horizontalContentAlignment = .left
-            section.children.append(b)
+            section.children.append(switchRow(symbol: r.symbol, title: r.title, subtitle: r.subtitle, on: r.isOn, colors) { [weak self] in
+                self?.actions.toggle(setting)
+            })
         }
         return section
+    }
+
+    /// "Boosts": the site's own and Cra's built-in ones, a switch row each, the Mac's section (#478).
+    private func boostsSection(_ boosts: [Boost], _ colors: Colors) -> FrameworkElement {
+        let section = StackPanel()
+        section.spacing = Double(M.settingRowGap)
+        section.margin = Thickness(left: 0, top: 0, right: 0, bottom: Double(M.afterExtensions))
+        let title = UI.text("Boosts", size: 12, color: colors.header)
+        title.fontWeight = UWP.FontWeight(weight: 600)
+        title.height = Double(M.sectionHeader - M.settingRowGap)
+        section.children.append(title)
+        for b in boosts {
+            let id = b.id
+            section.children.append(switchRow(symbol: "paintbrush.fill", title: b.name, subtitle: b.enabled ? "Enabled" : "Disabled",
+                                              on: b.enabled, colors) { [weak self] in self?.actions.toggleBoost(id) })
+        }
+        return section
+    }
+
+    /// A circle with the switch's glyph, its title and state: a click flips it.
+    private func switchRow(symbol: String, title: String, subtitle: String, on: Bool, _ colors: Colors,
+                           action: @escaping @MainActor () -> Void) -> Button {
+        let circle = Border()
+        circle.width = 26
+        circle.height = 26
+        circle.cornerRadius = CornerRadius(topLeft: 13, topRight: 13, bottomRight: 13, bottomLeft: 13)
+        circle.background = on ? colors.accent : colors.inactive
+        let glyph = FontIcon()
+        glyph.glyph = WinGlyph.code(symbol)
+        glyph.fontSize = 12
+        glyph.foreground = on ? colors.glyphOnAccent : colors.glyphOnInactive
+        circle.child = glyph
+        let words = StackPanel()
+        words.verticalAlignment = .center
+        words.children.append(UI.text(title, size: 13, color: colors.text))
+        words.children.append(UI.text(subtitle, size: 11, color: colors.secondary))
+        let line = StackPanel()
+        line.orientation = .horizontal
+        line.spacing = 9
+        line.children.append(circle)
+        line.children.append(words)
+        let b = UI.button(line, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0), action)
+        b.width = Double(M.settingRow.width)
+        b.height = Double(M.settingRow.height)
+        b.horizontalContentAlignment = .left
+        return b
     }
 
     /// A section's title, and the word a hover on the section shows at its right end, fading in
