@@ -194,6 +194,8 @@ final class BrowserWindow {
     /// The sidebar header's row (Arc's regular or narrow layout, SidebarHeaderLayout) and its parts.
     private var headerRow: StackPanel?
     private var headerButtons: (back: Button, forward: Button, reload: Button, selector: Button, more: Button)?
+    /// The pointer over Developer Mode's ⌄ (RefreshMenuChevron), nil when it's elsewhere.
+    private var selectorPointer: (x: Double, y: Double)?
     /// The narrow header's ••• menu (Reload, Toggle Sidebar), kept: a Swift MenuFlyout is a wrapper.
     private let headerMoreMenu = MenuFlyout()
     /// Tries the sidebar's keyboard focus again while the XAML is still loading (focusSidebar).
@@ -843,8 +845,17 @@ final class BrowserWindow {
         toolbar.children.append(reload)
         let selector = UI.button("\u{2304}") { [weak self] in
             guard let self, let button = self.headerButtons?.selector else { return }
-            try? self.reloadSelector.menu.showAt(button)
+            // Arc's opens where the pointer pressed, not under the ⌄ (RefreshMenuChevron, #1733).
+            let origin = RefreshMenuChevron.menuOrigin(click: self.selectorPointer, height: button.actualHeight)
+            try? self.reloadSelector.menu.showAt(button, WindowsFoundation.Point(x: Float(origin.x), y: Float(origin.y)))
         }
+        // The pointer over the ⌄, in its coordinates: a Button keeps its press to itself, so its last move stands for it.
+        selector.pointerMoved.addHandler { [weak self] _, args in
+            guard let self, let args, let selector = self.headerButtons?.selector,
+                  let point = try? args.getCurrentPoint(selector) else { return }
+            self.selectorPointer = (Double(point.position.x), Double(point.position.y))
+        }
+        selector.pointerExited.addHandler { [weak self] _, _ in self?.selectorPointer = nil }
         ArcTip.set(selector, "Refresh Options")
         try? AutomationProperties.setName(selector, "Refresh Options")
         toolbar.children.append(selector)
@@ -2357,7 +2368,9 @@ final class BrowserWindow {
         b.selector.height = size
         b.selector.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         let state = ReloadControl(isLoading: shownPage?.isLoading ?? false, ignoresCache: store.settings.refreshesIgnoringCache(url: url))
-        reloadIcon.show(state, ink: sidebar.palette.text)
+        // Arc's timing (#1733): ✕ only half a second into a load, never in Developer Mode or with Refresh (Ignore Cache).
+        reloadIcon.show(key: shownTabID?.uuidString ?? "", isLoading: state.isLoading, ignoresCache: state.ignoresCache,
+                        developerMode: developer, ink: sidebar.palette.text)
         reloadIcon.root.opacity = shownPage == nil ? 0.4 : 1
         let keys = WinKeyBindings.shared.action(state.isLoading ? "stop" : "reload")?.primary.map { " (\($0.windowsDisplay))" } ?? ""
         ArcTip.set(b.reload, state.name + keys)
@@ -2376,6 +2389,8 @@ final class BrowserWindow {
             state.kind = .normal
             state.url = t.url
             state.ignoresCache = store.settings.refreshesIgnoringCache(url: t.url)
+            state.developerMode = store.settings.isDeveloperMode(url: t.url)
+            state.pageKey = item.id.uuidString
             state.easelTitle = item.displayTitle
             state.themeColor = ToolbarColor.hex(reported: nil, remembered: t.themeColor)
         }
@@ -2686,6 +2701,8 @@ final class BrowserWindow {
                 state.kind = .normal
                 state.url = t.url
                 state.ignoresCache = store.settings.refreshesIgnoringCache(url: t.url)
+                state.developerMode = store.settings.isDeveloperMode(url: t.url)
+                state.pageKey = item.id.uuidString
                 state.easelTitle = item.displayTitle
                 state.themeColor = ToolbarColor.hex(reported: nil, remembered: t.themeColor)
             }
