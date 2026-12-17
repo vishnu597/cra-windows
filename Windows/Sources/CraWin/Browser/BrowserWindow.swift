@@ -272,11 +272,10 @@ final class BrowserWindow {
     private let nowPlayingTray = NowPlayingTray()
     /// Arc's Ctrl+Tab switcher over the space's recent tabs.
     private var tabSwitcher: TabSwitcherWindow!
-    /// Each tab's wait for its first response, and the tab whose "Still waiting" toast is up
-    /// (SlowResponseNotice, the Mac's MainWindowController).
-    private var slowResponses = SlowResponseNotices()
-    private var slowResponseToastTab: UUID?
-    private var slowResponseCheck: ScheduledWork?
+    /// When each page's load started (LoadingIndicator.Clock): the bar's pill widens into the
+    /// track 3 s in, as Arc's, and says what the "Still waiting" toast did (#942, #256).
+    private var loadClocks: [ObjectIdentifier: LoadingIndicator.Clock] = [:]
+    private var loadingBarCheck: ScheduledWork?
     private lazy var clock = WinScheduler(queue: dispatcher)
     /// A full-page capture is running.
     private var capturing = false
@@ -558,7 +557,6 @@ final class BrowserWindow {
             syncKeptLight()
             syncReaders()
             syncNowPlaying()
-            syncSlowResponse()
             syncTopBar()
             syncLoadingBarMotion()
             showAddress(store.selectedTab(window: windowID)?.tab?.url ?? "")
@@ -2653,7 +2651,6 @@ final class BrowserWindow {
         }
         placeFindBar()
         syncReaders()
-        if slowResponseToastTab != nil { toast?.ownerMoved() }
     }
 
     /// Shows a bar over each pane of a split (none over a lone page, whose bar is the window's).
@@ -3883,8 +3880,6 @@ final class BrowserWindow {
 
     func showToast(_ text: String, action: ToastView.Action? = nil) {
         guard !closing else { return }
-        // It takes the slow-response notice's place, which comes back with the next navigation.
-        slowResponseToastTab = nil
         toast.show(text, action: action, theme: store.focusedSpace(window: windowID).theme, pageBackground: shownPage?.backgroundColor)
     }
 
@@ -3900,56 +3895,10 @@ final class BrowserWindow {
         return toast.isShown
     }
 
-    /// A visible pane still waiting for its first response after ten seconds says so in the
-    /// toast, with Stop Loading (SlowResponseNotice, GitHub #256). Runs on every page and store
-    /// change and when any visible pane's notice falls due.
-    private func syncSlowResponse() {
-        guard !closing else { return }
-        let now = clock.now
-        let live = pages.mapValues { page in
-            SlowResponseNotices.Page(phase: LoadingIndicator.Phase(isLoading: page.isLoading, committed: page.hasCommittedLoad),
-                                     navigation: page.navigationStarts)
-        }
-        let state = slowResponses.update(live, visible: paneIDs, focused: shownTabID, now: now)
-        slowResponseCheck?.cancel()
-        slowResponseCheck = nil
-        if let due = state.checkAt {
-            slowResponseCheck = clock.after(due.timeIntervalSince(now)) { [weak self] in self?.syncSlowResponse() }
-        }
-        if let id = state.shown {
-            if slowResponseToastTab != id { showSlowResponse(id) }
-        } else if slowResponseToastTab != nil {
-            slowResponseToastTab = nil
-            toast.hide()
-        }
-    }
-
-    private func showSlowResponse(_ id: UUID) {
-        guard let page = pages[id] else { return }
-        let url = page.navigatingURL.isEmpty ? store.item(id)?.tab?.url ?? "" : page.navigatingURL
-        // The notice belongs to this pane, even while another pane has the keyboard. Set the
-        // anchor before ToastView asks pageOnScreen for its position.
-        slowResponseToastTab = id
-        toast.show(SlowResponseNotice.message(for: url),
-                   action: ToastView.Action(title: "Stop Loading") { [weak self] in self?.pages[id]?.stopLoading() },
-                   theme: store.focusedSpace(window: windowID).theme,
-                   onClose: { [weak self] in
-                       // ✕: the page goes on waiting, without the notice.
-                       guard let self else { return }
-                       self.slowResponses.close(id)
-                       if self.slowResponseToastTab == id { self.slowResponseToastTab = nil }
-                       // Another pane may already be due, with no further loading event to
-                       // wake it. Leave this Close button's input callback before showing it.
-                       _ = try? self.dispatcher.tryEnqueue { [weak self] in self?.syncSlowResponse() }
-                   })
-        // Shown only when the page area is on screen.
-        slowResponseToastTab = toast.isShown ? id : nil
-    }
-
-    /// The notice's pane, else the focused pane, on screen (the whole page area without a split).
+    /// The focused pane on screen (the whole page area without a split).
     private func pageOnScreen() -> (left: Int32, top: Int32, right: Int32, scale: Double)? {
         guard let window, let host = HWND(bitPattern: hwnd) else { return nil }
-        let frame = (slowResponseToastTab ?? shownTabID).flatMap { paneFrames[$0] } ?? window.contentFrame
+        let frame = shownTabID.flatMap { paneFrames[$0] } ?? window.contentFrame
         var topLeft = POINT(x: frame.x, y: frame.y)
         _ = ClientToScreen(host, &topLeft)
         return (topLeft.x, topLeft.y, topLeft.x + frame.width, window.scale)
@@ -4323,7 +4272,8 @@ extension BrowserWindow: WebPageDelegate {
             if loading { historyTitles[id, default: HistoryTitle()].started() } else { historyTitles[id]?.stopped() }
         }
         if !loading { savePageList(page) }
-        syncSlowResponse()
+        // Every page's clock, shown or not: a tab the window comes to mid-load shows the bar as far along.
+        _ = loadClocks[ObjectIdentifier(page), default: LoadingIndicator.Clock()].update(isLoading: loading, now: clock.now)
         if page === shownPage { syncToolbar() } else { syncPaneBars() }
         if page === shownPage { syncLoadingBar(animated: true) }
     }
@@ -4332,11 +4282,27 @@ extension BrowserWindow: WebPageDelegate {
         if page === shownPage { placeLoadingBar() }
     }
 
-    /// Arc's loading bar follows the page in front (LoadingIndicator.Phase): a pulsing pill
-    /// before the server answers, the sweep while the page loads, the flash once it has.
+    /// Arc's loading bar follows the page in front (LoadingIndicator.Clock): a pulsing pill for
+    /// a load's first 3 s, then the sweeping track, whether or not the page answered (#942), and
+    /// the flash once it's done.
     private func syncLoadingBar(animated: Bool) {
         guard let loadingBar, !closing else { return }
-        let phase = shownPage.map { LoadingIndicator.Phase(isLoading: $0.isLoading, committed: $0.hasCommittedLoad) } ?? .hidden
+        loadingBarCheck?.cancel()
+        loadingBarCheck = nil
+        // Pages that went take their clocks along.
+        var live = Set(pages.values.map(ObjectIdentifier.init))
+        if let page = shownPage { live.insert(ObjectIdentifier(page)) }
+        loadClocks = loadClocks.filter { live.contains($0.key) }
+        var phase = LoadingIndicator.Phase.hidden
+        if let page = shownPage {
+            let update = loadClocks[ObjectIdentifier(page), default: LoadingIndicator.Clock()]
+                .update(isLoading: page.isLoading, now: clock.now)
+            phase = update.phase
+            // The pill widens on its own 3 s in, with no event from the page.
+            if let after = update.recheck {
+                loadingBarCheck = clock.after(after) { [weak self] in self?.syncLoadingBar(animated: true) }
+            }
+        }
         placeLoadingBar()
         loadingBar.set(phase, animated: animated)
     }
@@ -4505,7 +4471,6 @@ extension BrowserWindow: WebPageDelegate {
     func page(_ page: WebPage, didChangeCommittedLoad committed: Bool) {
         // Another page starts: its titles wait for its own visit.
         if !committed, let id = tabID(of: page) { historyTitles[id]?.leaves() }
-        syncSlowResponse()
         if page === shownPage { syncLoadingBar(animated: true) }
     }
 
