@@ -183,6 +183,10 @@ final class BrowserWindow {
     private var closeTimer: WinAppSDK.DispatcherQueueTimer?
     /// Arc's loading bar at the window's top middle, for the page in front.
     private var loadingBar: LoadingBar?
+    /// Arc's link preview at the bottom left of the page with the hovered link (#689, #1771).
+    private var linkPreview: LinkPreviewView?
+    /// The tab whose page the link preview names.
+    private var linkPreviewTab: UUID?
     /// The docked sidebar's edge, which a drag resizes (`SidebarResize`).
     private var sidebarEdge: SidebarEdge?
     private var sidebarResize: SidebarResize?
@@ -339,6 +343,7 @@ final class BrowserWindow {
         window.title = Self.title(nil, incognito: isIncognito)
         hwnd = window.hwnd
         loadingBar = LoadingBar(owner: hwnd, dispatcher: dispatcher)
+        makeLinkPreview()
         sidebarEdge = SidebarEdge(owner: hwnd)
         window.onLayout = { [weak self] _ in
             self?.paintSidebarGradient()
@@ -361,6 +366,7 @@ final class BrowserWindow {
             self?.placePermissionPrompt()
             self?.hideSiteControlCenter()
             self?.toast?.ownerMoved()
+            self?.linkPreview?.place()
         }
         window.onMouse = { [weak self] event in self?.handlePaneMouse(event) }
         window.cursor = { [weak self] x, y in self?.paneCursor(x: x, y: y) }
@@ -687,6 +693,11 @@ final class BrowserWindow {
     /// Focuses the selected tab's page (the panes are already on screen, syncPages).
     private func show(_ page: WebPage?, tab id: UUID?) {
         let changed = id != shownTabID
+        // A link preview of a page that's no longer on screen goes with it.
+        if changed, let shown = linkPreviewTab, shown != id, !paneIDs.contains(shown) {
+            linkPreviewTab = nil
+            linkPreview?.hide()
+        }
         if shownPage !== page {
             shownPage = page
             if libraryPage != nil {
@@ -738,6 +749,8 @@ final class BrowserWindow {
         portraitPopover?.close()
         loadingBar?.close()
         loadingBar = nil
+        linkPreview?.close()
+        linkPreview = nil
         sidebarEdge?.close()
         sidebarEdge = nil
         extensionPopup?.close()
@@ -4276,6 +4289,43 @@ extension BrowserWindow: WebPageDelegate {
         _ = loadClocks[ObjectIdentifier(page), default: LoadingIndicator.Clock()].update(isLoading: loading, now: clock.now)
         if page === shownPage { syncToolbar() } else { syncPaneBars() }
         if page === shownPage { syncLoadingBar(animated: true) }
+    }
+
+    /// The link under the pointer, or "" as it leaves (CEF's OnStatusMessage): the preview over
+    /// that page's pane, as the Mac's sits over the pane of the link in a split.
+    func page(_ page: WebPage, didChangeStatusMessage message: String) {
+        guard !closing, let id = tabID(of: page), pages[id] === page else { return }
+        if message.isEmpty {
+            guard linkPreviewTab == id else { return }
+            linkPreviewTab = nil
+            linkPreview?.hide()
+            return
+        }
+        guard paneIDs.contains(id) || id == shownTabID else { return }
+        linkPreviewTab = id
+        linkPreview?.show(status: message)
+    }
+
+    private func makeLinkPreview() {
+        let preview = LinkPreviewView(owner: hwnd)
+        // ⇧ says "in Peek" only where a Shift-click peeks: never in a private window, which has none.
+        preview.peekOnShiftClick = { [weak self] in
+            guard let self else { return false }
+            return !self.isIncognito && self.store.settings.peekOnShiftClick
+        }
+        // A dark shade of the focused space's colour, as Arc's (#1771).
+        preview.themeColor = { [weak self] in
+            guard let self else { return nil }
+            return self.store.focusedSpace(window: self.windowID).theme.resolved(systemDark: WinAppearance.isDark).paletteSource
+        }
+        preview.page = { [weak self] in
+            guard let self, let window = self.window, let host = HWND(bitPattern: self.hwnd), !IsIconic(host) else { return nil }
+            let frame = self.linkPreviewTab.flatMap { self.paneFrames[$0] } ?? window.contentFrame
+            var bottomLeft = POINT(x: frame.x, y: frame.y + frame.height)
+            _ = ClientToScreen(host, &bottomLeft)
+            return (bottomLeft.x, bottomLeft.y, frame.width, window.scale)
+        }
+        linkPreview = preview
     }
 
     func page(_ page: WebPage, didReportBackgroundColor hex: String) {
