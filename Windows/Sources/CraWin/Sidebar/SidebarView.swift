@@ -829,7 +829,11 @@ final class SidebarView {
             let live = item.tab.flatMap { $0.liveItemURL != nil && $0.customIconKey == nil ? item.parentID : nil }
                 .flatMap { store.liveFolder(containing: $0)?.liveFolder }
                 .flatMap { LiveFolderPluginStore.shared.entry(for: $0) != nil ? $0 : nil }
-            let row = appendRow(icon: live.map { .plugin($0) } ?? .favicon(item.tab?.iconKey), title: item.displayTitle,
+            // "Renamed pinned tabs show the page you're on" (RenamedTabTitle, #1560): away from its pinned page a renamed
+            // pinned tab shows the page's title; off, as in Arc, it keeps its name.
+            let title = RenamedTabTitle.showsPage(enabled: settings.renamedPinnedTabsShowPage, renamed: item.title != nil,
+                                                  pinned: store.isPinned(item.id), navigatedAway: away) ? item.pageTitle : item.displayTitle
+            let row = appendRow(icon: live.map { .plugin($0) } ?? .favicon(item.tab?.iconKey), title: title,
                       subtitle: item.tab?.sidebarSubtitle(developerMode: developer),
                       depth: depth, selected: selected, ring: developer && selected, unread: item.isUnread, closable: closable, fade: fade,
                       sound: TabSound.button(muted: item.tab?.muted ?? false, audible: audibleTabIDs.contains(item.id), editing: renaming.itemID == item.id).map { (item.id, $0) },
