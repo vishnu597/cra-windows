@@ -91,4 +91,16 @@ struct ToastTonesTests {
         #expect(tones.fill == RGB(0.5, 0.5, 0.5))
         #expect(!tones.dark)
     }
+
+    /// Windows' toast can't show the page through its window: it paints the same top and bottom over the page's
+    /// background, and white when the page gave none.
+    @Test func anOpaqueToastPaintsWhatTheLayersShowOverThePage() {
+        let tones = ToastTones(colors: ["#1A1A1A"])
+        let over = tones.opaque(over: "#1F1F1F")
+        #expect(over.top == tones.shown(over: page(31, 31, 31), at: 0))
+        #expect(over.bottom == tones.shown(over: page(31, 31, 31), at: 1))
+        #expect(bytes(over.outline).allSatisfy { $0 < bytes(over.bottom)[0] }, "the outline is darker than the fill")
+        #expect(tones.opaque(over: nil) == tones.opaque(over: "#FFFFFF"))
+        #expect(tones.opaque(over: "not a colour") == tones.opaque(over: "#FFFFFF"))
+    }
 }

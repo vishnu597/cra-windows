@@ -500,7 +500,7 @@ final class LittleWindow {
     /// It takes the slow-response notice's place, which comes back with the next navigation.
     private func showToast(_ text: String, action: ToastView.Action? = nil) {
         slowResponseShown = false
-        toast.show(text, action: action, theme: toastTheme)
+        toast.show(text, action: action, theme: toastTheme, pageBackground: page?.backgroundColor)
     }
 
     /// As in a browser window (BrowserWindow.syncSlowResponse): ten seconds without the page's

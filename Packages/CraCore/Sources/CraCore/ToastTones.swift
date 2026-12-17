@@ -65,6 +65,23 @@ public struct ToastTones: Equatable, Sendable {
         return base.mixed(with: sheen, sheenTop + (sheenBottom - sheenTop) * min(1, max(0, t)))
     }
 
+    /// Arc 1.177's corners and text weight (`ShinyToast.cornerRadius`, `.semibold`), for a shell that draws its own.
+    public static let cornerRadius = 12.0
+    public static let textWeight = 600
+
+    /// The toast as opaque colours: Windows' toast is a window of its own, which can't let the page show through, so
+    /// it paints what Arc's shows over the page's background (`pageHex`, white when the page gave none) at its top and
+    /// bottom, and the 30 % black outline over its middle.
+    public struct Opaque: Equatable, Sendable {
+        public let top, bottom, outline: RGB
+    }
+
+    public func opaque(over pageHex: String?) -> Opaque {
+        let page = pageHex.flatMap(HexColor.components).map { RGB($0.r, $0.g, $0.b) } ?? .white
+        let top = shown(over: page, at: 0), bottom = shown(over: page, at: 1)
+        return Opaque(top: top, bottom: bottom, outline: top.mixed(with: bottom, 0.5).mixed(with: .black, Self.outlineOpacity))
+    }
+
     /// Arc's move of one theme colour (ToastColors.swift): into Display P3, saturation and lightness stepped in HSL,
     /// and the P3 numbers kept as they are.
     static func arcMove(_ c: RGB) -> RGB {

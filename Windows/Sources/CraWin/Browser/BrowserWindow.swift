@@ -3868,7 +3868,7 @@ final class BrowserWindow {
         guard !closing else { return }
         // It takes the slow-response notice's place, which comes back with the next navigation.
         slowResponseToastTab = nil
-        toast.show(text, action: action, theme: store.focusedSpace(window: windowID).theme)
+        toast.show(text, action: action, theme: store.focusedSpace(window: windowID).theme, pageBackground: shownPage?.backgroundColor)
     }
 
     /// The global archive count stays pending while no browser can display it, or onboarding
