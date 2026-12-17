@@ -14,10 +14,9 @@ toolchain for Windows (6.1+) and the Windows App Runtime 1.7:
     pwsh Windows/scripts/build.ps1     # fetches CEF and the projections, builds Windows/build/Cra
     Windows/build/Cra/Cra.exe
 
-`Windows/scripts/fetch-deps.ps1` reads the Mac's legacy CEF pin from `scripts/fetch-cef.sh`,
-with `$stockPin` for a custom version Spotify does not publish. Windows uses stock CEF
-156.0.27 (Chromium 156.0.8078.88), without H.264/AAC or `scripts/cef-patches`; the Mac's
-legacy CEF build carries Chromium .96. The Mac's newer Chrome engine is a separate parity gap.
+`Windows/scripts/fetch-deps.ps1` holds the CEF pin (`$stockPin`; the Mac dropped CEF and
+`scripts/fetch-cef.sh` in sync #47). Windows uses stock CEF 156.0.27 (Chromium
+156.0.8078.88), without H.264/AAC or CEF patches. The Mac's newer Chrome engine is a separate parity gap.
 Stock .27 adds CEF's [external-message-loop shutdown fix](https://github.com/chromiumembedded/cef/commit/a10dae3408911466b2d90409cc3355cbf6043ffb)
 over .26. Its archive is checked against the official build manifest's checksum.
 
