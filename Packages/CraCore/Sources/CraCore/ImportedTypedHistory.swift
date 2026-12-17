@@ -38,6 +38,12 @@ public enum ImportedTypedHistory {
     public static let columnsQuery = "PRAGMA table_info(urls)"
 
     public static func rows(read: (String) -> [[String: Any]]) -> [Row] {
+        rows(query: query, read: read)
+    }
+
+    /// The rows a Chromium History answers `query` with (`self.query`'s typed pages, or
+    /// `ImportedVisitHistory.query`'s visited ones, #1761); none from a History of another schema.
+    public static func rows(query: String, read: (String) -> [[String: Any]]) -> [Row] {
         let columns = Set(read(columnsQuery).compactMap { $0["name"] as? String })
         guard columns.isSuperset(of: ["url", "title", "typed_count", "visit_count", "last_visit_time", "hidden"]) else { return [] }
         return read(query).compactMap { row in
@@ -52,11 +58,15 @@ public enum ImportedTypedHistory {
     /// rows preserves the destination chosen by apply, including several spaces sharing a profile.
     public struct Batch: Sendable {
         public var source: ImportHistorySource
+        /// The addresses typed there, most typed first (#809).
         public var rows: [Row]
+        /// The pages visited there, visited last first (`ImportedVisitHistory`, #1761).
+        public var visited: [Row]
 
-        public init(source: ImportHistorySource, rows: [Row]) {
+        public init(source: ImportHistorySource, rows: [Row], visited: [Row] = []) {
             self.source = source
             self.rows = rows
+            self.visited = visited
         }
     }
 
@@ -74,7 +84,8 @@ public enum ImportedTypedHistory {
             guard dir.path == root.path || dir.deletingLastPathComponent().path == root.path else { return nil }
             let file = dir.appendingPathComponent("History")
             guard file.resolvingSymlinksInPath().deletingLastPathComponent().path == dir.path else { return nil }
-            return Batch(source: source, rows: rows { sqlite(file, $0) })
+            return Batch(source: source, rows: rows { sqlite(file, $0) },
+                         visited: rows(query: ImportedVisitHistory.query) { sqlite(file, $0) })
         }
     }
 

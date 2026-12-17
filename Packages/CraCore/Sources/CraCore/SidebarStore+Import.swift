@@ -20,16 +20,24 @@ extension SidebarStore {
     }
 
     /// Apply the histories read in the background with the same merge and immediate-save policy
-    /// on every platform. A second import changes nothing and never lowers Cra's own counts.
+    /// on every platform: each batch's typed addresses (#809), then the pages visited there
+    /// (`ImportedVisitHistory`, #1761), as the Mac's `importTypedHistory` does, so a page both typed
+    /// and visited keeps its typed count. A second import changes nothing and never lowers Cra's own
+    /// counts. How many entries changed, typed and visited together.
     @discardableResult
     public func adoptTypedHistory(_ batches: [ImportedTypedHistory.Batch]) -> Int {
-        var changed = 0
+        var changed = 0, visited = 0
         for batch in batches {
             let entries = ImportedTypedHistory.merging(batch.rows, into: history, profile: batch.source.profile)
             adoptHistory(entries)
             changed += entries.count
+            let pages = ImportedVisitHistory.merging(batch.visited, into: history, profile: batch.source.profile)
+            adoptHistory(pages)
+            visited += pages.count
         }
-        return changed
+        if changed > 0 { CoreLog.note("import: \(changed) typed addresses into history") }
+        if visited > 0 { CoreLog.note("import: \(visited) visited pages into history") }
+        return changed + visited
     }
 
     /// Add a plan to the sidebar. Like Dia, every imported space is a new one (importing
