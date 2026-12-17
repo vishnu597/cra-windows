@@ -475,7 +475,8 @@ enum SettingsPanes {
     /// `keepActiveSites` opens the Always Keep Sites Active sheet from its button. Little Window,
     /// Peek and Air Traffic Control moved to Links.
     static func tabs(store: SidebarStore, palette: SettingsPalette, keepActiveSites: @escaping @MainActor (Button) -> Void,
-                     keptLightSites: @escaping @MainActor (Button) -> Void = { _ in }) -> SettingsPaneContent {
+                     keptLightSites: @escaping @MainActor (Button) -> Void = { _ in },
+                     clearContainerData: @escaping @MainActor (UUID) -> Void = { _ in }) -> SettingsPaneContent {
         var syncs: [() -> Void] = []
         func checkbox(_ title: String, get: @escaping @MainActor () -> Bool, set: @escaping @MainActor (Bool) -> Void) -> CheckBox {
             let box = CheckBox()
@@ -672,6 +673,13 @@ enum SettingsPanes {
             lightCount.text = lightSummary()
         }
         form.group("Memory:", [memory, sleepNote, keepRow])
+        // #1535, not in Arc: tab containers (the Mac's Settings ▸ Tabs & Links ▸ Containers page).
+        let containers = ContainersRows(store: store, palette: palette, clearData: clearContainerData)
+        syncs.append { containers.refresh() }
+        let blurb = UI.text(ContainersRows.blurb, size: 11, color: palette.secondaryText, trimmed: false)
+        blurb.textWrapping = .wrap
+        blurb.margin = Thickness(left: 0, top: 6, right: 0, bottom: 8)
+        form.group("Containers:", [blurb, containers.element])
         return SettingsPaneContent(element: form.grid) { for sync in syncs { sync() } }
     }
 

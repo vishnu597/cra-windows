@@ -66,6 +66,9 @@ final class AppDialog {
                   width: width, buttonSpacing: buttonSpacing, buttonOutset: buttonOutset)
     }
 
+    /// Whether a card is up over `owner` now (the Mac's `attachedSheet != nil`).
+    static func isShowing(over owner: HostWindow) -> Bool { showing[owner.appWindow.id.value] != nil }
+
     /// Shows the card over `owner`; `completion` gets the picked button's index in `actions`, or
     /// nil when it went without one (Alt+F4, or another dialog was already up there).
     func present(over owner: HostWindow, completion: @escaping (Int?) -> Void) {
