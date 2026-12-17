@@ -27,7 +27,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Area | ✅ | 🟡 | 🔜 | ❌ | ➖ |
 |---|--:|--:|--:|--:|--:|
 | Window, pages and toolbar | 15 | 20 | 0 | 7 | 3 |
-| Sidebar | 15 | 27 | 0 | 1 | 1 |
+| Sidebar | 16 | 26 | 0 | 1 | 1 |
 | Command bar and shortcuts | 7 | 8 | 0 | 1 | 0 |
 | Split view | 5 | 4 | 0 | 0 | 0 |
 | Little Windows, Peek and the Library | 1 | 8 | 0 | 2 | 0 |
@@ -40,7 +40,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Import and onboarding | 0 | 7 | 0 | 0 | 1 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 7 |
 | System integration and release | 7 | 8 | 0 | 5 | 13 |
-| **All** | 72 | 111 | 0 | 26 | 27 |
+| **All** | 73 | 110 | 0 | 26 | 27 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -135,7 +135,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Favorites: an unread dot on Gmail, X, WhatsApp and Messenger favorites, fading as Arc's | ✅ [#200] | `SidebarRowViews.swift` | `FavoriteBadge` | Upstream b6416267, dc05936a, 8e60e749 (sync #45). The title-count reading is CraCore's `FavoriteBadge`. Windows [#200]: a favorite tile wears the 5 DIP dot 10.5 DIPs in from its bottom right corner while `FavoriteBadge.badge` finds an unread count in its page's title (a split's when any pane has one), in Arc's colour for the app and tile; it fades in and out over 0.3 s (an opacity transition) from where it was, and a tile drawn with it on just shows it. The favorite's menu has ✓Show Unread Badge, kept per host (`AppSettings.favoriteBadgeOffHosts`). |
 | ⌃Space with the address in the sidebar rings the open tab; ↑/↓ walk the sidebar, Return opens, Esc leaves | 🟡 [#207] | `MainWindowController+KeyRing.swift` | `SidebarKeyRing`, `SidebarKeyRingWindows` | Upstream ad09688a (sync #45). Windows [#207]: Reveal Tab in Sidebar with the address in the sidebar's pill starts the ring: the pill takes the keys and reads "Search...", a solid 2 DIP ring in the space's ink stands on the open tab (or its split or favorite), ↑ ↓ walk the favorites, Pinned's rows, New Tab and Today and go round, Enter opens the row (a folder opens or closes, New Tab opens the bar), Esc gives the page the keys, a click elsewhere ends it, typing opens the command bar with the text, and a Ctrl or Alt shortcut ends it and runs. The Windows keys are CraCore's (`key(virtualKey:)`, `key(character:)`). Left: Reveal Tab has no Windows key by default (Ctrl+Space switches input methods), so it starts from the command bar or a key set in Settings ▸ Shortcuts. |
 | Sidebar motion as Arc's: hover fades, held-button fill, rows still under a drag, hover reveal timing, split row separator | 🟡 | `SidebarHoverFade.swift`, `SidebarPressFill.swift`, `SidebarRowViews.swift` | `SidebarButtonPress`, `SidebarDragStill`, `SidebarHoverReveal`, `SidebarHoverTiming`, `SplitRowSeparator` | Sync #47. Windows has hover fills without the Mac's timings. Buildable on CEF (WinUI animations). |
-| Jump back to the open tab: Arc's round button | 🟡 [#101] | `SidebarJumpPill.swift` | `SidebarJumpButton`, `JumpPillLayout` | Sync #47: the Mac's pill became a round button (`SidebarJumpButton`); Windows still draws Dia's pill from `JumpPillLayout`. Buildable on CEF. |
+| Jump back to the open tab: Arc's round button (#1747) | ✅ [#101] [#JUMP] | `SidebarJumpPill.swift` | `SidebarJumpButton`, `JumpPillLayout`, `TimingCurve` | Sync #47: the Mac's pill became a round button (`SidebarJumpButton`). Windows [#JUMP]: the 28 DIP #EDEDF0 disc with its #252528 arrow, 7 DIPs inside the edge the open tab's row is past (`JumpPillLayout.edge`); it rises 4 DIPs and grows in from 0.75 as it appears, grows to 30.2 DIPs under the pointer in 0.12 s and shrinks to 26.1 while pressed in 0.08 s (ease out, stepped by `Tween` on CraCore's `TimingCurve`); its tip is the open tab's title; a click hides it at once and scrolls the row to the list's middle in 0.2 s. The Mac's appearing spring is an ease out here. |
 | Folders open and close per window, as in Arc (#1664) | ✅ [#249] | `SidebarView.swift` | `WindowFolders` | Sync #47: `SidebarStore.isExpanded`/`setExpanded` take a window. Windows [#249]: each browser window's sidebar, Spaces page, folder previews, key ring and Reveal Tab read and change the folders of their own window (`windowID`), so a folder opened or closed in one window stays as it was in the others, and a new window opens with the folders of the one it came from. |
 | Favorites: the Peek badge springs out of the tile, icons on whole pixels (#1763) | ❌ | `SpaceColumnView.swift` | `FavoritePeekBadgeMotion` | Sync #47. Buildable on CEF. |
 | Three-colour themes: Arc's two-colour gradient with the third laid over it from the top down (#1581) | ✅ [#253] | `Theme.swift` | `SpaceGradient`, `SidebarSurface`, `WindowGradientSlice` | Sync #47: `SidebarSurface.overlay` carries the third colour. Windows [#253]: the sidebar column lays the third colour over its slice of the gradient from the window's top (clear) to its bottom (`WindowGradientSlice.overlay`: the Mac's `overlaySamples`, shifted with the gradient in an inactive window), under the grain; on a space switch it fades in with the new gradient. The Spaces page's cards still show the two-colour diagonal. |
