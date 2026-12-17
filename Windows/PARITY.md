@@ -27,7 +27,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Area | ✅ | 🟡 | 🔜 | ❌ | ➖ |
 |---|--:|--:|--:|--:|--:|
 | Window, pages and toolbar | 15 | 20 | 0 | 7 | 3 |
-| Sidebar | 13 | 27 | 0 | 3 | 1 |
+| Sidebar | 14 | 26 | 0 | 3 | 1 |
 | Command bar and shortcuts | 5 | 7 | 0 | 4 | 0 |
 | Split view | 5 | 3 | 0 | 1 | 0 |
 | Little Windows, Peek and the Library | 1 | 7 | 0 | 3 | 0 |
@@ -40,7 +40,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Import and onboarding | 0 | 7 | 0 | 0 | 1 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 7 |
 | System integration and release | 7 | 8 | 0 | 5 | 13 |
-| **All** | 67 | 107 | 0 | 35 | 27 |
+| **All** | 68 | 106 | 0 | 35 | 27 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -136,7 +136,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | ⌃Space with the address in the sidebar rings the open tab; ↑/↓ walk the sidebar, Return opens, Esc leaves | 🟡 [#207] | `MainWindowController+KeyRing.swift` | `SidebarKeyRing`, `SidebarKeyRingWindows` | Upstream ad09688a (sync #45). Windows [#207]: Reveal Tab in Sidebar with the address in the sidebar's pill starts the ring: the pill takes the keys and reads "Search...", a solid 2 DIP ring in the space's ink stands on the open tab (or its split or favorite), ↑ ↓ walk the favorites, Pinned's rows, New Tab and Today and go round, Enter opens the row (a folder opens or closes, New Tab opens the bar), Esc gives the page the keys, a click elsewhere ends it, typing opens the command bar with the text, and a Ctrl or Alt shortcut ends it and runs. The Windows keys are CraCore's (`key(virtualKey:)`, `key(character:)`). Left: Reveal Tab has no Windows key by default (Ctrl+Space switches input methods), so it starts from the command bar or a key set in Settings ▸ Shortcuts. |
 | Sidebar motion as Arc's: hover fades, held-button fill, rows still under a drag, hover reveal timing, split row separator | 🟡 | `SidebarHoverFade.swift`, `SidebarPressFill.swift`, `SidebarRowViews.swift` | `SidebarButtonPress`, `SidebarDragStill`, `SidebarHoverReveal`, `SidebarHoverTiming`, `SplitRowSeparator` | Sync #47. Windows has hover fills without the Mac's timings. Buildable on CEF (WinUI animations). |
 | Jump back to the open tab: Arc's round button | 🟡 [#101] | `SidebarJumpPill.swift` | `SidebarJumpButton`, `JumpPillLayout` | Sync #47: the Mac's pill became a round button (`SidebarJumpButton`); Windows still draws Dia's pill from `JumpPillLayout`. Buildable on CEF. |
-| Folders open and close per window, as in Arc (#1664) | 🟡 | `SidebarView.swift` | `WindowFolders` | Sync #47: `SidebarStore.isExpanded`/`setExpanded` take a window; Windows calls them for the window in use, so each browser window should pass its own id. |
+| Folders open and close per window, as in Arc (#1664) | ✅ [#FOLDERS] | `SidebarView.swift` | `WindowFolders` | Sync #47: `SidebarStore.isExpanded`/`setExpanded` take a window. Windows [#FOLDERS]: each browser window's sidebar, Spaces page, folder previews, key ring and Reveal Tab read and change the folders of their own window (`windowID`), so a folder opened or closed in one window stays as it was in the others, and a new window opens with the folders of the one it came from. |
 | Favorites: the Peek badge springs out of the tile, icons on whole pixels (#1763) | ❌ | `SpaceColumnView.swift` | `FavoritePeekBadgeMotion` | Sync #47. Buildable on CEF. |
 | Three-colour themes: Arc's two-colour gradient with the third laid over it from the top down (#1581) | ❌ | `Theme.swift` | `SpaceGradient`, `SidebarSurface` | Sync #47: `SidebarSurface.overlay` carries the third colour; Windows' sidebar paints only the stops. Buildable on CEF. |
 | A space's one-colour picture takes the theme's ink (#1847) | ❌ | `MainWindowController+Library.swift` | `SpaceIconTint` | Sync #47: `SidebarStore.createSpace(tintsIconImage:)`, `finishSpaceCreation(tintsIconImage:)`. Buildable on CEF. |
