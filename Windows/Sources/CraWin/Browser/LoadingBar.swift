@@ -6,13 +6,13 @@ import WindowsFoundation
 import WinSDK
 
 /// Arc's loading bar at the top middle of a browser window (the Mac's LoadingIndicatorView):
-/// the page's phase drives CraCore's LoadingIndicator.Clock, and a timer draws its frames into a
+/// the page's phase drives CraCore's LoadingIndicator.FrameClock, and a timer draws its frames into a
 /// window the mouse goes through (cra_loading_bar_*), over the page's top or the developer bar.
 @MainActor
 final class LoadingBar {
     private let bar: UInt
     private let dispatcher: WinAppSDK.DispatcherQueue
-    private var clock = LoadingIndicator.Clock()
+    private var clock = LoadingIndicator.FrameClock()
     private var timer: WinAppSDK.DispatcherQueueTimer?
     /// The window's place on screen (physical pixels) and its pixels a DIP.
     private var origin = POINT(x: 0, y: 0)
