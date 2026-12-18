@@ -3920,13 +3920,24 @@ final class BrowserWindow {
         switch item {
         case .clearCache: shownPage?.clearSiteDataAndReload(cookies: false)
         case .clearCookies: shownPage?.clearSiteDataAndReload(cookies: true)
-        case .siteSettings: if let settings = SiteControlCenter.siteSettingsURL(for: url) { store.createTab(url: settings, window: windowID) }
+        case .siteSettings: openSiteSettings(for: url)
         case .manageExtensions: store.createTab(url: SiteControlCenter.manageExtensionsURL, window: windowID)
         case .addExtension: store.createTab(url: SiteControlCenter.addExtensionURL, window: windowID)
         // The shared Mac menu can offer Boosts; Windows does not request that group yet.
         case .newBoost: openBoostEditor()
         // Windows has no Library ▸ Boosts yet; the menu leaves it out.
         case .manageBoosts: break
+        }
+    }
+
+    /// Chromium's settings page for the site `url` is on, in a Peek over the page as in Arc (SiteSettingsPage, #1815);
+    /// a private window, which has no Peek, opens it in a tab.
+    func openSiteSettings(for url: String) {
+        guard let settings = SiteSettingsPage.url(for: url) else { return }
+        if SiteSettingsPage.opensInPeek, !isIncognito {
+            host?.openPeek(url: settings, over: self, fromTab: store.selectedTabID(window: windowID))
+        } else {
+            store.createTab(url: settings, window: windowID)
         }
     }
 
@@ -5021,19 +5032,50 @@ extension BrowserWindow: WebPageDelegate {
     func page(_ page: WebPage, opensLink url: String, in extra: LinkMenuExtra) {
         // cra:// is Cra's scripting scheme; a page must not drive it.
         guard !url.isEmpty, !url.lowercased().hasPrefix("cra:"), let id = tabID(of: page), store.item(id) != nil else { return }
+        // Arc's Ctrl+Alt-click (Chromium's split view, LittleWindowTrigger): a Little Window with Settings ▸ Tabs ▸ "Open
+        // Little Window when clicking on links with Ctrl+Alt held", not from a private window. The page menu's Open Link
+        // in Split View comes with no click of the page's, and stays a split.
+        let click = page.lastClick
+        let littleWindow = extra == .splitView
+            && LittleWindowTrigger.opens(url, clickModifiers: click.modifiers, clickAge: click.age,
+                                         enabled: store.settings.littleWindowOnOptionCommandClick && !isIncognito)
+        if littleWindow { page.takeClick() }
         _ = try? dispatcher.tryEnqueue { [weak self] in
             guard let self, !self.closing else { return }
-            switch extra {
+            switch littleWindow ? LinkMenuExtra.littleWindow : extra {
             case .splitView:
-                guard self.store.openLinkInSplit(url, from: id, window: self.windowID) != nil else {
-                    self.showToast("Cannot Add New Pane")
-                    return
-                }
-                self.refresh()
+                self.openLinkInSplit(url, fromTab: id)
             case .littleWindow:
                 self.host?.openLinkInLittleWindow(url, space: self.store.spaceID(ofItem: id))
             }
         }
+    }
+
+    /// The link in Split View beside tab `id`, the link focused; "Cannot Add New Pane" when the split is full (an
+    /// Alt-click, the page menu, a Peek's Alt-click closing into the split).
+    func openLinkInSplit(_ url: String, fromTab id: UUID) {
+        guard !closing else { return }
+        guard store.openLinkInSplit(url, from: id, window: windowID) != nil else {
+            showToast("Cannot Add New Pane")
+            return
+        }
+        refresh()
+    }
+
+    /// A blank Peek's page that only downloaded (PeekDownload, #1756), its Peek closing: kept out of sight here until
+    /// its download ends, as a tab's that only downloaded (DownloadOnlyTabs), since Chromium reports the download only
+    /// to it.
+    func holdForDownload(_ page: WebPage, download: DownloadInfo) {
+        guard !closing else { return page.close() }
+        let key = ObjectIdentifier(page)
+        page.delegate = self
+        page.isVisible = false
+        page.move(toParent: hwnd, frame: contentFrame())
+        livePages.insert(key)
+        let step = downloadOnly.hold(key, download: download.identifier, running: download.state == .inProgress)
+        if step == .none { downloadOnlyPages[key] = page }
+        self.page(page, didUpdateDownload: download)
+        if step == .closePage { _ = try? dispatcher.tryEnqueue { page.close() } }
     }
 
     /// Arc's Peek (PeekTrigger, Settings ▸ Tabs ▸ Links): the link opens over the window and the

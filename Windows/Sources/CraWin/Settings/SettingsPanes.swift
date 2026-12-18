@@ -737,6 +737,8 @@ enum SettingsPanes {
             blurb("Little Window is a smaller, simpler window. It’s perfect for quick lookups and reading funny tweets your friends send you."),
             // Arc: "Open Little Arc when I press ⌥⌘N in any app" (#195).
             checkbox("Open Little Window when I press \(littleKey) in any app", \.littleWindowShortcutEverywhere),
+            // Arc: "Open Little Arc when clicking on links with ⌥⌘ held" (#1771); Ctrl+Alt on Windows, as Arc for Windows.
+            checkbox("Open Little Window when clicking on links with Ctrl+Alt held", \.littleWindowOnOptionCommandClick),
             checkbox("Links from other apps open in Little Window", \.openExternalLinksInLittleWindow),
         ])
         let otherSitesNote = note("Note: This only affects Favorites and Pinned tabs", palette: palette)
