@@ -27,8 +27,20 @@ final class HomePageView {
         var greeting = ""
         /// The space's emoji and name under the greeting.
         var spaceTitle = ""
-        /// An incognito or Blank Window: no sites.
+        /// An incognito or Blank Window: no sites, no Default Browser bar.
         var isPrivate = false
+        /// What's New's version while its line shows (HomeWhatsNew.version, switched on); nil for none.
+        var whatsNewVersion: String?
+        /// The Default Browser bar at the page's foot (HomeDefaultBrowser.bar).
+        var defaultBar: HomeDefaultBrowser.Bar = .none
+        /// The shortcut tip at the foot (HomeTips), while the bar doesn't take it.
+        var tip: Tip?
+    }
+
+    /// The shortcut tip: its key caps (Ctrl, Shift, T) and what it does.
+    struct Tip: Equatable {
+        var keys: [String]
+        var text: String
     }
 
     /// What a click on the page asks the window for (the Mac's HomeExtraAction, the parts this page has).
@@ -38,6 +50,10 @@ final class HomePageView {
         case editSite(FrequentSites.Site, url: String, name: String)
         case removeSite(FrequentSites.Site)
         case moveSite(String, Int)
+        /// What's New's See What's New, and its × for that version.
+        case whatsNew, dismissWhatsNew(String)
+        /// The Default Browser bar: Set Cra as Default, Try It for a Week, its ×; at the week's end Keep Cra, or go back.
+        case setDefault, tryDefault, dismissDefault, keepDefault, switchBack
     }
 
     let root = Grid()
@@ -83,6 +99,29 @@ final class HomePageView {
     private var tiles: [Button] = []
     /// The tiles' own layer, under the bar, so they can be built again without touching the rest.
     private let tilesLayer = Grid()
+    /// What's New's line under the search (the Mac's HomeNoteLine): a sparkle, "Cra 0.1.71 is here", See What's New in
+    /// the space's colour, and a faint ×. No box: it reads as the page's own line.
+    private let whatsNewLine = StackPanel()
+    private let whatsNewIcon = TextBlock()
+    private let whatsNewLabel = TextBlock()
+    private let whatsNewLink = Button()
+    private let whatsNewLinkLabel = TextBlock()
+    private let whatsNewClose = Button()
+    private let whatsNewCloseGlyph = FontIcon()
+    /// The Default Browser bar at the foot (the Mac's HomeDefaultBar): the mark and a line, the quiet button outlined and
+    /// the main one filled like Go, then ×.
+    private let defaultBar = StackPanel()
+    private let defaultMark = Border()
+    private let defaultLabel = TextBlock()
+    private let defaultSecondary = Button()
+    private let defaultSecondaryLabel = TextBlock()
+    private let defaultPrimary = Button()
+    private let defaultPrimaryLabel = TextBlock()
+    private let defaultClose = Button()
+    private let defaultCloseGlyph = FontIcon()
+    /// The shortcut tip at the foot (the Mac's HomeTipView): key caps, then what it does.
+    private let tipRow = StackPanel()
+    private static let footInset: CGFloat = 18 + 32 + 10
     /// WinRT wrappers made in Swift live only while Swift holds them (winrt-weak-wrappers).
     private var kept: [AnyObject] = []
 
@@ -236,6 +275,7 @@ final class HomePageView {
             self.onType(String(c))
         }
         kept += [chipContent, chipMenu, pageMenu]
+        buildExtras()
     }
 
     /// The bar's buttons: 32 DIPs, 8 DIP corners (RiseLayout.buttonRadius), Cra's DialogButton in the bar's colours.
@@ -287,6 +327,7 @@ final class HomePageView {
         spaceLabel.text = model.spaceTitle
         greetingLabel.visibility = greet && !model.greeting.isEmpty ? .visible : .collapsed
         spaceLabel.visibility = greet && !model.spaceTitle.isEmpty ? .visible : .collapsed
+        styleExtras()
     }
 
     // MARK: Layout
@@ -316,7 +357,7 @@ final class HomePageView {
         let s = mf.width / 64
         for (i, path) in markPaths.enumerated() {
             path.strokeThickness = Double(HomeMark.stroke * s)
-            path.data = Self.geometry(HomeMark.polyline(i).map { CGPoint(x: $0.x * s, y: $0.y * s) })
+            path.data = HomeMarkGlyph.geometry(HomeMark.polyline(i).map { CGPoint(x: $0.x * s, y: $0.y * s) })
         }
 
         // The greeting over the mark: the space's name, the greeting over it.
@@ -336,27 +377,7 @@ final class HomePageView {
             t.visibility = i < frames.count ? .visible : .collapsed
             if i < frames.count { place(t, frames[i]) }
         }
-    }
-
-    private static func geometry(_ points: [CGPoint]) -> PathGeometry {
-        let figures = PathFigureCollection()
-        if let first = points.first {
-            let figure = PathFigure()
-            figure.startPoint = WindowsFoundation.Point(x: Float(first.x), y: Float(first.y))
-            figure.isClosed = false
-            figure.isFilled = false
-            let segments = PathSegmentCollection()
-            for p in points.dropFirst() {
-                let line = LineSegment()
-                line.point = WindowsFoundation.Point(x: Float(p.x), y: Float(p.y))
-                segments.append(line)
-            }
-            figure.segments = segments
-            figures.append(figure)
-        }
-        let geometry = PathGeometry()
-        geometry.figures = figures
-        return geometry
+        layoutExtras(bar: f, sitesBottom: frames.prefix(tiles.count).map(\.maxY).max())
     }
 
     // MARK: Sites
@@ -490,5 +511,231 @@ final class HomePageView {
         doc.glyph = "\u{E8A5}"
         file.icon = doc
         chipMenu.items.append(file)
+    }
+}
+
+// MARK: - Extras (CraCore HomeExtra, HomeWhatsNew, HomeDefaultBrowser, HomeTips)
+
+extension HomePageView {
+    fileprivate func buildExtras() {
+        // What's New's line.
+        whatsNewLine.orientation = .horizontal
+        whatsNewLine.spacing = 6
+        whatsNewLine.height = 24
+        whatsNewLine.horizontalAlignment = .center
+        whatsNewLine.verticalAlignment = .top
+        whatsNewIcon.text = "\u{2726}"
+        whatsNewIcon.fontSize = 13
+        whatsNewIcon.verticalAlignment = .center
+        whatsNewLabel.fontSize = 13
+        whatsNewLabel.verticalAlignment = .center
+        whatsNewLabel.textTrimming = .characterEllipsis
+        whatsNewLinkLabel.text = HomeWhatsNew.seeLabel
+        whatsNewLinkLabel.fontSize = 13
+        whatsNewLinkLabel.fontWeight = UWP.FontWeight(weight: 500)
+        quiet(whatsNewLink, content: whatsNewLinkLabel, height: 22)
+        whatsNewLink.click.addHandler { [weak self] _, _ in self?.onAction(.whatsNew) }
+        try? AutomationProperties.setName(whatsNewLink, HomeWhatsNew.seeLabel)
+        closeButton(whatsNewClose, glyph: whatsNewCloseGlyph, size: 10)
+        whatsNewClose.click.addHandler { [weak self] _, _ in
+            guard let self, let v = self.model.whatsNewVersion else { return }
+            self.onAction(.dismissWhatsNew(v))
+        }
+        for e in [whatsNewIcon, whatsNewLabel, whatsNewLink, whatsNewClose] as [UIElement] { whatsNewLine.children.append(e) }
+        whatsNewLine.visibility = .collapsed
+        root.children.append(whatsNewLine)
+
+        // The Default Browser bar.
+        defaultBar.orientation = .horizontal
+        defaultBar.spacing = 10
+        defaultBar.height = 32
+        defaultBar.horizontalAlignment = .center
+        defaultBar.verticalAlignment = .top
+        defaultMark.width = 16
+        defaultMark.height = 16
+        defaultMark.verticalAlignment = .center
+        defaultLabel.fontSize = 13
+        defaultLabel.verticalAlignment = .center
+        defaultLabel.textTrimming = .characterEllipsis
+        defaultLabel.margin = Thickness(left: 0, top: 0, right: 6, bottom: 0)
+        for (b, label) in [(defaultSecondary, defaultSecondaryLabel), (defaultPrimary, defaultPrimaryLabel)] {
+            label.fontSize = 13
+            label.fontWeight = UWP.FontWeight(weight: 500)
+            label.verticalAlignment = .center
+            style(button: b, content: label)
+            b.height = 28
+            b.verticalAlignment = .center
+        }
+        defaultPrimary.click.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            if case .trialEnded = self.model.defaultBar { self.onAction(.keepDefault) } else { self.onAction(.setDefault) }
+        }
+        defaultSecondary.click.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            if case .trialEnded = self.model.defaultBar { self.onAction(.switchBack) } else { self.onAction(.tryDefault) }
+        }
+        closeButton(defaultClose, glyph: defaultCloseGlyph, size: 11)
+        defaultClose.margin = Thickness(left: 2, top: 0, right: 0, bottom: 0)
+        defaultClose.click.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            if case .trialEnded = self.model.defaultBar { self.onAction(.keepDefault) } else { self.onAction(.dismissDefault) }
+        }
+        for e in [defaultMark, defaultLabel, defaultSecondary, defaultPrimary, defaultClose] as [UIElement] { defaultBar.children.append(e) }
+        defaultBar.visibility = .collapsed
+        root.children.append(defaultBar)
+
+        // The shortcut tip.
+        tipRow.orientation = .horizontal
+        tipRow.spacing = 3
+        tipRow.height = 24
+        tipRow.horizontalAlignment = .center
+        tipRow.verticalAlignment = .top
+        tipRow.isHitTestVisible = false
+        tipRow.visibility = .collapsed
+        root.children.append(tipRow)
+    }
+
+    /// A button that is only its content until hovered: See What's New.
+    private func quiet(_ b: Button, content: UIElement, height: Double) {
+        b.content = content
+        b.height = height
+        b.padding = Thickness(left: 4, top: 0, right: 4, bottom: 0)
+        b.verticalAlignment = .center
+        b.background = UI.clear
+        b.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        b.cornerRadius = CornerRadius(topLeft: 4, topRight: 4, bottomRight: 4, bottomLeft: 4)
+    }
+
+    /// A faint ×.
+    private func closeButton(_ b: Button, glyph: FontIcon, size: Double) {
+        glyph.glyph = "\u{E711}"
+        glyph.fontSize = size
+        quiet(b, content: glyph, height: 20)
+        b.width = 20
+        b.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        try? AutomationProperties.setName(b, "Close")
+    }
+
+    /// The space's colour as text on the page (HomePage.readableAccent).
+    private var readableAccent: RGB {
+        let c = HomePage.readableAccent((r: model.accent.r, g: model.accent.g, b: model.accent.b), on: (r: model.fill.r, g: model.fill.g, b: model.fill.b),
+                                        light: model.light)
+        return RGB(c.r, c.g, c.b)
+    }
+
+    fileprivate func styleExtras() {
+        let light = model.light
+        let ink: RGB = light ? .black : .white
+        let accent = readableAccent
+        let hover = brush(ink, 0.08), pressed = brush(ink, 0.14)
+        for b in [whatsNewLink, whatsNewClose, defaultClose] {
+            b.background = UI.clear
+            _ = b.resources.insert("ButtonBackgroundPointerOver", hover)
+            _ = b.resources.insert("ButtonBackgroundPressed", pressed)
+            _ = b.resources.insert("ButtonBorderBrushPointerOver", UI.clear)
+        }
+        // What's New.
+        whatsNewIcon.foreground = UI.brush(accent)
+        whatsNewLabel.text = HomeWhatsNew.text(version: model.whatsNewVersion ?? "")
+        whatsNewLabel.foreground = brush(ink, 0.6)
+        whatsNewLinkLabel.foreground = UI.brush(accent)
+        _ = whatsNewLink.resources.insert("ButtonForegroundPointerOver", UI.brush(accent))
+        whatsNewCloseGlyph.foreground = brush(ink, 0.35)
+
+        // The Default Browser bar.
+        defaultMark.child = HomeMarkGlyph.small(size: 16, ink: ink, alpha: 0.45)
+        defaultLabel.foreground = brush(ink, 0.6)
+        defaultCloseGlyph.foreground = brush(ink, 0.45)
+        switch model.defaultBar {
+        case .none:
+            break
+        case .ask:
+            defaultLabel.text = HomeDefaultBrowser.askText
+            defaultSecondaryLabel.text = HomeDefaultBrowser.tryLabel
+            defaultPrimaryLabel.text = HomeDefaultBrowser.setLabel
+        case .trialEnded(let previous):
+            defaultLabel.text = HomeDefaultBrowser.endedText(previous: previous)
+            defaultSecondaryLabel.text = HomeDefaultBrowser.switchBackLabel(previous: previous)
+            defaultPrimaryLabel.text = HomeDefaultBrowser.keepLabel
+        }
+        try? AutomationProperties.setName(defaultSecondary, defaultSecondaryLabel.text)
+        try? AutomationProperties.setName(defaultPrimary, defaultPrimaryLabel.text)
+        // The quiet one outlined, the main one filled like Go.
+        let line = light ? brush(.black, 0.17) : brush(.white, 0.135)
+        defaultSecondary.background = UI.clear
+        defaultSecondary.borderBrush = line
+        defaultSecondaryLabel.foreground = brush(ink, 0.8)
+        defaultPrimary.background = light ? UI.brush("#EBEBEB") : brush(.white, 0.12)
+        defaultPrimary.borderBrush = UI.clear
+        defaultPrimaryLabel.foreground = brush(ink, 0.85)
+        for b in [defaultSecondary, defaultPrimary] {
+            _ = b.resources.insert("ButtonBackgroundPointerOver", hover)
+            _ = b.resources.insert("ButtonBackgroundPressed", pressed)
+            _ = b.resources.insert("ButtonBorderBrushPointerOver", line)
+        }
+
+        // The tip: its caps, then what it does.
+        tipRow.children.clear()
+        if let tip = model.tip {
+            for k in tip.keys { tipRow.children.append(keycap(k)) }
+            let text = UI.text(tip.text, size: 12, color: brush(ink, light ? 0.45 : 0.5))
+            text.verticalAlignment = .center
+            text.margin = Thickness(left: tip.keys.isEmpty ? 0 : 4, top: 0, right: 0, bottom: 1)
+            tipRow.children.append(text)
+        }
+    }
+
+    /// One key cap in the page's greys (the Mac's HomeKeycap): a face over a darker edge 2.5 DIPs deeper at the bottom,
+    /// 19 DIPs tall; wider for a word.
+    private func keycap(_ key: String) -> UIElement {
+        let light = model.light
+        let edge = Border()
+        edge.height = 19
+        edge.minWidth = 19
+        edge.verticalAlignment = .center
+        edge.cornerRadius = CornerRadius(topLeft: 4.5, topRight: 4.5, bottomRight: 4.5, bottomLeft: 4.5)
+        edge.padding = Thickness(left: 1, top: 1, right: 1, bottom: 2.5)
+        edge.background = light ? UI.brush(RGB(0.78, 0.78, 0.78)) : UI.brush(RGB(0.24, 0.24, 0.24))
+        let face = Border()
+        face.cornerRadius = CornerRadius(topLeft: 3.5, topRight: 3.5, bottomRight: 3.5, bottomLeft: 3.5)
+        face.background = light ? UI.brush(RGB(1, 1, 1)) : UI.brush(RGB(0.42, 0.42, 0.42))
+        face.padding = Thickness(left: 4, top: 0, right: 4, bottom: 0)
+        let ink: RGB = light ? .black : .white
+        let glyph = UI.text(key == "⇥" ? "tab" : key, size: 10, color: brush(ink, light ? 0.62 : 0.82), trimmed: false)
+        glyph.fontWeight = UWP.FontWeight(weight: 700)
+        glyph.horizontalAlignment = .center
+        glyph.verticalAlignment = .center
+        face.child = glyph
+        edge.child = face
+        return edge
+    }
+
+    /// What's New under the sites (or the bar) while it clears the foot; at the foot the Default Browser bar, or the tip
+    /// while the bar doesn't ask (the Mac's layoutExtras).
+    fileprivate func layoutExtras(bar f: CGRect, sitesBottom: CGFloat?) {
+        let w = CGFloat(size.width), h = CGFloat(size.height)
+        let room = max(0, w - Self.footInset * 2)
+        let barShows = model.defaultBar != .none && !model.isPrivate
+        defaultBar.visibility = barShows ? .visible : .collapsed
+        let barTop = h - 18 - 32
+        defaultBar.margin = Thickness(left: 0, top: Double(barTop), right: 0, bottom: 0)
+        defaultBar.maxWidth = Double(room)
+        // A bar too narrow for both buttons keeps the main one.
+        let secondaryFits = room >= 560
+        defaultSecondary.visibility = secondaryFits ? .visible : .collapsed
+        defaultLabel.maxWidth = max(60, Double(room) - (secondaryFits ? 170 : 0) - 150 - 16 - 30 - 40)
+
+        let tipShows = model.tip != nil && !barShows
+        tipRow.visibility = tipShows ? .visible : .collapsed
+        let tipTop = h - 18 - 16 - 12
+        tipRow.margin = Thickness(left: 0, top: Double(tipTop), right: 0, bottom: 0)
+        tipRow.maxWidth = Double(room)
+
+        let footTop = min(barShows ? barTop - 16 : (tipShows ? tipTop - 12 : h - 16), h - 18 - 32 - 10)
+        let top = sitesBottom.map { $0 + 26 } ?? f.maxY + RiseLayout.barToSites
+        let lineShows = model.choices.whatsNew && model.whatsNewVersion != nil && top + 24 <= footTop
+        whatsNewLine.visibility = lineShows ? .visible : .collapsed
+        whatsNewLine.margin = Thickness(left: 0, top: Double(top), right: 0, bottom: 0)
+        whatsNewLine.maxWidth = Double(max(0, w - 48))
     }
 }
