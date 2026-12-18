@@ -446,6 +446,11 @@ final class LittleWindow {
         // Stay On Top for the Little Window itself (the Mac's keyLittleWindow.staysOnTop); a Peek
         // is owned by its browser window and goes with it.
         case "stayOnTop": if !isPeek { window.staysOnTop.toggle() }
+        // This window's site, as the Mac's keyLittleWindow answers for it (stock CEF: kept light while Dark websites is on).
+        case "toggleDarkWebsiteForSite":
+            if !store.settings.toggleDarkWebsiteWithoutAdaptive(url: hasPage ? currentURL : nil) {
+                showToast(store.settings.darkWebsiteForSiteMiss)
+            }
         case "share":
             if hasPage { share(url: currentURL, title: title) }
         case "viewSource": page?.viewSource()
