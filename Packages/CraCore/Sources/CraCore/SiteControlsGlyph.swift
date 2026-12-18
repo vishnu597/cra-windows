@@ -28,6 +28,34 @@ public enum SiteControlsGlyph {
     public static let knobRadius = 1.22
     public static let knobStroke = 1.0
 
+    /// The squircle's middle line in a `side`-point square (y down), as `steps` points round it: for a platform that
+    /// strokes it with its own shapes (Windows' Polygon), with `frameStroke` scaled by `side / box`. `outer`: its outer
+    /// edge instead, the boosted glyph's fill (BoostSparks).
+    public static func framePoints(side: Double, outer: Bool = false, steps: Int = 144) -> [(x: Double, y: Double)] {
+        let s = side / box, m = box / 2, half = outer ? frameHalf + frameStroke / 2 : frameHalf, e = 2 / frameExponent
+        return (0..<steps).map { i -> (x: Double, y: Double) in
+            let t = Double(i) / Double(steps) * 2 * .pi
+            let c = cos(t), n = sin(t)
+            return (x: (m + half * copysign(pow(abs(c), e), c)) * s, y: (m + half * copysign(pow(abs(n), e), n)) * s)
+        }
+    }
+
+    /// The sliders in a `side`-point square (y down): each track's two pieces (from, to), stroked `trackStroke` with
+    /// round ends, and its knob ring's middle, stroked `knobStroke` at `knobRadius`, all scaled by `side / box`. A
+    /// track stops where its round end reaches the knob's hole, so it never shows through it.
+    public static func sliders(side: Double) -> [(pieces: [(from: (x: Double, y: Double), to: (x: Double, y: Double))],
+                                                   knob: (x: Double, y: Double))] {
+        let s = side / box, m = box / 2
+        let reach = knobRadius + trackStroke / 2 - knobStroke / 2
+        let rows: [(y: Double, knob: Double)] = [(m - trackOffset, m + knobOffset), (m + trackOffset, m - knobOffset)]
+        return rows.map { row in
+            let y = row.y * s, knob = row.knob * s
+            let left = (from: (x: (m - trackHalf) * s, y: y), to: (x: knob - reach * s, y: y))
+            let right = (from: (x: knob + reach * s, y: y), to: (x: (m + trackHalf) * s, y: y))
+            return (pieces: [left, right], knob: (x: knob, y: y))
+        }
+    }
+
     #if canImport(CoreGraphics)
     /// The glyph's ink in a `side`-point square, to be filled (nonzero).
     public static func outline(side: Double) -> CGPath {
