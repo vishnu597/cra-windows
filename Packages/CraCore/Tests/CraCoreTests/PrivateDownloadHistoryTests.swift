@@ -24,7 +24,8 @@ struct PrivateDownloadHistoryTests {
                            incognito: incognito, now: t0.addingTimeInterval(5))
             history.add(path: "/d/\(prefix)-5.bin", incognito: incognito, now: t0.addingTimeInterval(5))
             let expected = (1...5).map { "\(prefix)-\($0).bin" }
-            #expect(history.recent(incognito: incognito).map(\.name) == expected)
+            // The tray lists DownloadsTrayPlacement.rows (4 since upstream sync #47), the newest ones.
+            #expect(history.recent(incognito: incognito).map(\.name) == Array(expected.suffix(DownloadHistory.listLimit)))
             #expect(history.library(query: "", incognito: incognito).map(\.name) == Array(expected.reversed()))
             #expect(history.library(query: "other-session", incognito: incognito).isEmpty)
         }

@@ -54,6 +54,25 @@ struct WindowGradientSliceTests {
     }
 
     /// A dark, opaque theme at full intensity: its stops are its colours.
+    /// A third colour lies over the column from the window's top down, as on the Mac (#1581): clear at the top, Arc's
+    /// 0.92 at the bottom over an opaque base, in the theme's third colour; two colours have none.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1581"))
+    func aThirdColourIsTheOverlayFromTheTopDown() throws {
+        #expect(WindowGradientSlice.overlay(SidebarSurface(resolved: opaque(["#E0303A", "#20B0A8"]), lightMaterial: false)) == nil)
+        let surface = SidebarSurface(resolved: opaque(["#E0303A", "#2040E0", "#30E060"]), lightMaterial: false)
+        let overlay = try #require(WindowGradientSlice.overlay(surface))
+        #expect(overlay.color == surface.overlay)
+        #expect(overlay.opacities.count == WindowGradientSlice.sampleCount)
+        #expect(overlay.opacities.first == 0)
+        #expect(abs((overlay.opacities.last ?? 0) - SpaceGradient.overlayPeak) < 1e-9)
+        for (a, b) in zip(overlay.opacities, SpaceGradient.overlayOpacities(count: WindowGradientSlice.sampleCount)) {
+            #expect(abs(a - b) < 1e-9, "over an opaque base the overlay is Arc's curve itself")
+        }
+        // An inactive window shifts the third colour with the others.
+        let shifted = try #require(WindowGradientSlice.overlay(surface, shift: -0.1))
+        #expect(shifted.color == OpaqueThemeInactive.apply([overlay.color], shift: -0.1)[0])
+    }
+
     private func opaque(_ colors: [String]) -> SpaceTheme {
         var theme = SpaceTheme.presets[0]
         theme.colors = colors

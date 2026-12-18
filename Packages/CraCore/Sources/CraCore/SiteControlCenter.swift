@@ -46,9 +46,12 @@ public enum SiteControlCenter {
 
         /// The whole popover's height. `extensions` nil leaves out the Extensions section
         /// (Windows, until Cra runs extensions there).
-        public static func height(extensions: Int?, settingRows: Int) -> CGFloat {
+        /// `boostRows`: the site's Boosts, a switch row each between the extensions and the settings, then the
+        /// extensions' spacing (the Mac's Boosts section, #478).
+        public static func height(extensions: Int?, boostRows: Int = 0, settingRows: Int) -> CGFloat {
             var h = top + tile.height + afterActions
             if let extensions { h += extensionsHeight(extensions: extensions) + afterExtensions }
+            if boostRows > 0 { h += settingsHeight(rows: boostRows) + afterExtensions }
             if settingRows > 0 { h += settingsHeight(rows: settingRows) + afterSettings }
             return h + 1 + afterDivider + footer + inset
         }

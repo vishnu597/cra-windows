@@ -131,7 +131,7 @@ final class SpacesManagerView {
         func read(_ item: SidebarItem) {
             guard seen.insert(item.id).inserted else { return }
             items.append(item)
-            let open = item.isFolder && store.isExpanded(item.id)
+            let open = item.isFolder && store.isExpanded(item.id, window: windowID)
             if open { expanded.insert(item.id) }
             if open || item.isSplit { store.children(of: item.id).forEach(read) }
         }
@@ -277,10 +277,10 @@ final class SpacesManagerView {
 
     private func addRow(_ item: SidebarItem, depth: Int, to rows: StackPanel, palette: SidebarPalette) {
         if item.isFolder {
-            let open = store.isExpanded(item.id)
+            let open = store.isExpanded(item.id, window: windowID)
             let id = item.id
             rows.children.append(row(glyph: open ? "▾" : "▸", key: nil, title: item.displayTitle, depth: depth, palette: palette) { [weak self] in
-                self?.store.setExpanded(id, !open)
+                self?.store.setExpanded(id, !open, window: self?.windowID)
             })
             if open { for child in store.children(of: item.id) { addRow(child, depth: depth + 1, to: rows, palette: palette) } }
         } else if item.isSplit {

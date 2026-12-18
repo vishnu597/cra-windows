@@ -317,6 +317,10 @@ public enum KeyBindingDefaults {
         // loading in every profile (stock CEF).
         "rebuildArcProfiles": ("Rebuild Profiles from Arc…", "Put spaces imported from Arc back on their Arc profiles, with their sign-ins.",
                                ["profiles", "arc profiles"]),
+        // Stock CEF has no per-site Adaptive Dark Mode: the command keeps a site light, or dark again, while
+        // Dark websites is on (AppSettings.toggleDarkWebsiteWithoutAdaptive).
+        "toggleDarkWebsiteForSite": ("Dark Website for This Site", "Keep the current site light while Dark websites draws pages dark, or draw it dark again.",
+                                     ["dark website for this site", "adaptive dark mode for this site", "keep site light"]),
         "toggleToolbar": ("Toggle Toolbar", "Show or hide the toolbar above the page.", ["toolbar", "address bar"]),
     ]
 
@@ -371,6 +375,21 @@ public enum KeyBindingDefaults {
             "hardReload": [KeyChord("r", ctrlShift), KeyChord(KeyChord.function(5), ctrl)],
             "addSplitView": [KeyChord("=", ctrlShift)],
             "closeSplitPane": [KeyChord("-", ctrlShift)],
+            // The Mac's ⇧⌘↑ ⇧⌘↓; its ⌃⌘ arrows would take the Windows key, and Ctrl+Alt+Left/Right step through
+            // spaces here, so the pane focus keys add Shift.
+            "addRightSplit": [KeyChord(KeyChord.up, ctrlShift)],
+            "addBottomSplit": [KeyChord(KeyChord.down, ctrlShift)],
+            "focusPaneLeft": [KeyChord(KeyChord.left, [.control, .option, .shift])],
+            "focusPaneRight": [KeyChord(KeyChord.right, [.control, .option, .shift])],
+            "focusPaneUp": [KeyChord(KeyChord.up, [.control, .option, .shift])],
+            "focusPaneDown": [KeyChord(KeyChord.down, [.control, .option, .shift])],
+            // Arc's Exit (#1512): Esc closes a Peek and leaves the window's full screen; Settings ▸ Shortcuts can change it.
+            "exit": [KeyChord(KeyChord.escape, [] as KeyChord.Modifiers)],
+            // Quick Actions… from the command bar, as on the Mac (no key there either).
+            "quickActions": [],
+            // Settings' Dark websites switch and the Site Control Center's Dark Website row, by name, as on the Mac.
+            "toggleDarkWebsites": [],
+            "toggleDarkWebsiteForSite": [],
             "separateFromSplit": [],
             "flipSplitOrientation": [],
             "nextSplitPane": [],
@@ -609,6 +628,7 @@ public enum ShortcutDescriptions {
         "addSplitView": "Open another page beside this one.",
         "addRightSplit": "Open another page to the right of the focused pane.",
         "addBottomSplit": "Open another page below the focused pane.",
+        "quickActions": "Open Quick Actions: short aliases you type in the command bar to go to a page.",
         "closeSplitPane": "Close the focused split pane.",
         "separateFromSplit": "Move the page out of the split view into its own tab.",
         "expandSplitPane": "Give the focused split pane the window, leaving the other panes narrow.",

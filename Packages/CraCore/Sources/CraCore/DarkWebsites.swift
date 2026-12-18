@@ -238,4 +238,21 @@ extension AppSettings {
         }
         adaptiveDarkSites = overrides.isEmpty ? nil : overrides
     }
+
+    /// Dark Website for This Site (`toggleDarkWebsiteForSite`) where the engine has no per-site Adaptive Dark Mode
+    /// (Windows' stock CEF darkens through the global pref and keeps listed sites light): it runs only while Dark
+    /// websites is on, on a page with a web host, and then keeps the site light or draws it dark again
+    /// (`toggleDarkWebsite`). False, changing nothing, anywhere else.
+    @discardableResult
+    public mutating func toggleDarkWebsiteWithoutAdaptive(url: String?) -> Bool {
+        guard darkenWebsites, let url, AdaptiveDarkPolicy.siteHost(of: url) != nil else { return false }
+        toggleDarkWebsite(url: url)
+        return true
+    }
+
+    /// The toast where `toggleDarkWebsiteWithoutAdaptive` changed nothing: the switch is off (its toast offers to turn
+    /// it on), or the page isn't a website.
+    public var darkWebsiteForSiteMiss: String {
+        darkenWebsites ? "Dark Website Works on Websites" : "Dark Websites Is Off"
+    }
 }

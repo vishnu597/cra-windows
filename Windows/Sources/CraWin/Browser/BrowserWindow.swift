@@ -36,6 +36,9 @@ final class BrowserWindow {
     /// What the sidebar's gradient was last painted for (paintSidebarGradient).
     private var gradientKey: [Double] = []
     private var gradientColors: [RGB] = []
+    /// A three-colour theme's third colour over the column, from the window's top down (#1581).
+    private let themeOverlay = Border()
+    private var overlayKey: [Double] = []
     /// The theme's grain over the sidebar's gradient (ThemeGrain, the Mac's ThemeNoiseView): a black or white layer,
     /// made for the widest column and tallest window so far, and what it was made for.
     private let grainImage = WinUI.Image()
@@ -91,6 +94,8 @@ final class BrowserWindow {
     }
     /// The kept-light stylesheet each tab's document has now (KeptLightPage); none when absent.
     private var keptLightShown: [UUID: String] = [:]
+    /// Each page's boost stylesheet as last put on its document (Boosts, `applyBoost`).
+    private var boostShown: [UUID: String] = [:]
     /// Each tab's Reader (#1202), over its page while that page shows.
     private var readers: [UUID: ReaderOverlay] = [:]
     /// Capture in Portrait Mode's popover while it is open.
@@ -223,6 +228,7 @@ final class BrowserWindow {
     private var quitSheet: AppDialog?
     /// Edit Pinned Page ▸ Edit… on a pinned tab or favorite.
     private lazy var editPinnedDialog = EditPinnedURLDialog()
+    private lazy var quickActionsDialog = QuickActionsDialog(store: store)
     private var profileWindow: FloatingWindow?
     private var profileDialogHeight = 400.0
     private let importDialog = ImportDialogView()
@@ -232,7 +238,8 @@ final class BrowserWindow {
     private var onboardingWindow: FloatingWindow?
     /// The sliders button at the end of the address pill, and the Site Control Center it opens.
     private var sliders: Button!
-    private let slidersGlyph = FontIcon()
+    /// Arc's squircle sliders (#1742).
+    private let slidersGlyph = SiteControlsGlyphView(side: 16)
     /// Page translation through Google Translate's website (#310, WebTranslate): each tab's
     /// state, the language its original page is in, and the toast its next load owes.
     private var translations: [UUID: PageTranslation] = [:]
@@ -257,6 +264,9 @@ final class BrowserWindow {
     private var siteControlClosed = Date.distantPast
     /// An extension's popup page (ExtensionLaunch.popupWindow), under the sliders.
     private var extensionPopup: ExtensionPopup?
+    /// The popup that last started closing, and when: a click on its extension's button takes
+    /// the popup's activation and closes it before the click itself runs (ExtensionPopupToggle).
+    private var closedExtensionPopup: (id: String, profile: String?, at: Date)?
     private var toast: ToastView!
     /// Tab sleeping: when each page went out of sight, when a page that refused may be asked
     /// again, and the minute's pass (BrowserManager.sleepIdleTabs on the Mac).
@@ -557,6 +567,7 @@ final class BrowserWindow {
             placeSidebarEdge()
             syncPages()
             syncKeptLight()
+            syncBoosts()
             syncReaders()
             syncNowPlaying()
             syncSlowResponse()
@@ -888,11 +899,10 @@ final class BrowserWindow {
         addressButton.horizontalContentAlignment = .stretch
 
         // Arc's URL pill: the address, then the sliders that open the Site Control Center.
-        slidersGlyph.glyph = WinGlyph.code("slider.horizontal.3")
-        slidersGlyph.fontSize = 13
-        sliders = UI.button(slidersGlyph) { [weak self] in self?.toggleSiteControlCenter() }
-        ArcTip.set(sliders, "Site Controls")
-        try? AutomationProperties.setName(sliders, "Site Controls")
+        sliders = UI.button(slidersGlyph.root) { [weak self] in self?.toggleSiteControlCenter() }
+        // Arc's tooltip names the popover (#1769).
+        ArcTip.set(sliders, "Site Control Center")
+        try? AutomationProperties.setName(sliders, "Site Control Center")
         let pill = Grid()
         pill.columnDefinitions.append(UI.column(UI.star))
         pill.columnDefinitions.append(UI.column(UI.auto))
@@ -936,6 +946,12 @@ final class BrowserWindow {
         grainImage.verticalAlignment = .top
         grainImage.margin = Thickness(left: -10, top: -10, right: 0, bottom: 0)
         grainImage.visibility = .collapsed
+        // A three-colour theme's overlay over the gradient (#1581), under the grain, past the padding.
+        themeOverlay.isHitTestVisible = false
+        themeOverlay.margin = Thickness(left: -10, top: -10, right: -10, bottom: -10)
+        themeOverlay.visibility = .collapsed
+        sidebarPanel.children.append(themeOverlay)
+        try? Grid.setRowSpan(themeOverlay, 3)
         sidebarPanel.children.append(grainImage)
         try? Grid.setRowSpan(grainImage, 3)
         let parts: [FrameworkElement] = [toolbar, pill, sidebar.root]
@@ -1003,7 +1019,10 @@ final class BrowserWindow {
         // A page's address is dim on a dark space, as Arc's (#1397); "Search..." dimmer still.
         address.foreground = reads.showsGlass ? UI.brush(SidebarTones.addressPlaceholder(dark: dark))
             : SidebarTones.address(dark: dark).map { UI.brush($0) } ?? sidebar.textColor
-        slidersGlyph.foreground = sidebar.secondaryTextColor
+        slidersGlyph.ink = sidebar.secondaryTextColor
+        // A Boost of the user's own on for the site: Arc's filled squircle and its sparks (#1769),
+        // near white on a dark space, brighter than the plain glyph.
+        slidersGlyph.showBoosted(boostLit(url) ? (dark ? UWP.Color(a: 235, r: 255, g: 255, b: 255) : UWP.Color(a: 191, r: 0, g: 0, b: 0)) : nil)
         syncPillPins()
         syncTranslateLine()
     }
@@ -1199,6 +1218,8 @@ final class BrowserWindow {
         }
         // Ctrl+Tab, Ctrl+1, Ctrl+Y and the rest work with the bar open, and close it when they move the tab (#1428).
         commandBar.onKey = { [weak self] key in self?.handleShortcut(key, editingText: true) ?? false }
+        // Arc's "Extension: <name>" rows (#1580): the extensions of the page's profile.
+        engine.extensionCommands = { [weak self] in self?.extensionCommandItems ?? [] }
         commandBar.onClose = { [weak self] in
             guard let self else { return }
             self.commandWindow?.hide()
@@ -1231,6 +1252,9 @@ final class BrowserWindow {
     /// How many times something asked for the bar, so a command can tell it opened the bar itself (#1428): the bar
     /// opens a turn later, after perform has returned.
     private var commandBarOpenings = 0
+    /// The extension whose popup was open as the bar came up and took its focus (`shownExtensionPopup`, read then):
+    /// running it from its "Extension: <name>" row closes it (#1654).
+    private var popupUnderCommandBar: (id: String, profile: String?)?
 
     /// Ctrl+T (`newTab`) or Ctrl+L (`editURL`): the bar over the page, as MainWindowController opens it.
     /// After the event that asks for it: its window taking the front inside a click handler (a
@@ -1318,6 +1342,7 @@ final class BrowserWindow {
         let prefill = mode == .editURL && !fillingEmptyPane ? store.selectedTab(window: windowID)?.tab?.url : nil
         let effective: CommandBarMode = mode == .editURL && (store.selectedTab(window: windowID) == nil || fillingEmptyPane) ? .newTab : mode
         commandBarDeactivated = false
+        popupUnderCommandBar = shownExtensionPopup
         commandBarGroup = effective == .newTab && !fillingEmptyPane ? pendingBarGroup : nil
         pendingBarGroup = nil
         // From the sidebar's address, Arc's panel over the top of the sidebar, as wide as the address
@@ -1418,7 +1443,13 @@ final class BrowserWindow {
         case .history, .topDomain:
             open(s.url ?? "", address: true)
         case .command(let id):
-            perform(id)
+            // Arc's "Extension: <name>" (#1580): its action, at the window's top left as its shortcut runs it.
+            if let ext = ExtensionCommand.extensionID(commandID: id) {
+                store.recordCommandUse(id)
+                runExtension(ext, withoutButton: true, shownBefore: popupUnderCommandBar)
+            } else {
+                perform(id)
+            }
         case .switchSpace(let id):
             store.focusSpace(id, window: windowID)
         case .moveToSpace(let id):
@@ -1619,6 +1650,20 @@ final class BrowserWindow {
         case "print": shownPage?.printPage()
         case "viewSource": shownPage?.viewSource()
         case "addSplitView": addSplitPane()
+        // The command bar's Replace Pin with Current Page (#1537), listed only while the tab in front has left its
+        // pinned page: that page becomes its pinned one, as the sidebar menu's Replace Pinned URL with Current.
+        case "quickActions": showQuickActions()
+        case "toggleDarkWebsites": store.settings.darkenWebsites.toggle()
+        // Stock CEF has only the light list: the site kept light, or dark again, while Dark websites is on.
+        case "toggleDarkWebsiteForSite":
+            if !store.settings.toggleDarkWebsiteWithoutAdaptive(url: store.selectedTab(window: windowID)?.tab?.url) {
+                showDarkWebsiteForSiteMiss()
+            }
+        case ReplacePinCommand.id: if let t = store.selectedTabID(window: windowID) { store.setPinnedHomeToCurrent(t) }
+        case "addRightSplit": addSplitPane(on: .right)
+        case "addBottomSplit": addSplitPane(on: .bottom)
+        case "focusPaneLeft", "focusPaneRight", "focusPaneUp", "focusPaneDown":
+            if let direction = SplitPaneFocus.Direction(action: id) { focusSplitPane(direction) }
         case "closeSplitPane": if let t = store.selectedTabID(window: windowID) { closeSplitPane(t) }
         case "separateFromSplit": if let t = store.selectedTabID(window: windowID) { separatePane(t) }
         case "flipSplitOrientation": if let t = store.selectedTabID(window: windowID), let split = store.splitContaining(t) { store.flipSplitOrientation(split.id) }
@@ -2458,6 +2503,7 @@ final class BrowserWindow {
         state.autoHide = store.settings.autoHideToolbar
         state.pins = toolbarPins(scale: window?.scale ?? 1)
         state.translatable = shownPage.flatMap(tabID(of:)).flatMap { translations[$0] }?.offersTranslation == true
+        state.boosted = boostLit(state.url)
         pageToolbar.show(state)
     }
 
@@ -2497,10 +2543,34 @@ final class BrowserWindow {
     private func handleShortcut(_ key: KeyPress, editingText: Bool = false) -> Bool {
         if case .move = commandBar.routeSelectionKey(key, visible: commandBarHasFront) { return true }
         if fullscreenKey(key) || fullscreenEscape(key, origin: .window, editingText: editingText) { return true }
-        guard !WinKeyboard.typesCharacter(key),
-              let chord = KeyChord(windowsVirtualKey: key.keyCode, control: key.control, shift: key.shift, alt: key.alt),
-              let action = WinKeyBindings.shared.action(matching: chord) else { return false }
+        guard !WinKeyboard.typesCharacter(key) else { return false }
+        guard let chord = KeyChord(windowsVirtualKey: key.keyCode, control: key.control, shift: key.shift, alt: key.alt),
+              let action = WinKeyBindings.shared.action(matching: chord) else { return runExtensionShortcut(key) }
         return perform(action.id)
+    }
+
+    /// Dark Website for This Site where it changed nothing: Dark websites is off (the toast turns it on), or the page
+    /// isn't a website.
+    func showDarkWebsiteForSiteMiss() {
+        let off = !store.settings.darkenWebsites
+        showToast(store.settings.darkWebsiteForSiteMiss, action: off ? ToastView.Action(title: "Turn On") { [weak self] in
+            self?.store.settings.darkenWebsites = true
+        } : nil)
+    }
+
+    /// The Boost editor's Refresh this Page, for a changed script.
+    func reloadShownPage() { reload(ignoringCache: false) }
+
+    /// The Boost editor over this window: `id`'s Boost, else a new one for the page on screen
+    /// (Arc's New Boost: the site's one on, #1857).
+    func openBoostEditor(_ id: UUID? = nil) {
+        hideSiteControlCenter()
+        guard let window else { return }
+        let url = store.selectedTab(window: windowID)?.tab?.url ?? ""
+        guard let boost = id.flatMap(WinBoosts.shared.boost) ?? WinBoosts.shared.newBoost(for: url) else {
+            return showToast("Boosts Work on Websites")
+        }
+        BoostEditorWin.shared.open(boost, over: self, host: window)
     }
 
     private func reload(ignoringCache: Bool) {
@@ -2538,6 +2608,35 @@ final class BrowserWindow {
         // syncPages sees the empty pane selected and opens the bar.
     }
 
+    /// Add Right Split and Add Bottom Split (Ctrl+Shift+Up, Ctrl+Shift+Down; the Mac's ⇧⌘↑ ⇧⌘↓): a new empty pane
+    /// beside the focused one, where a page dropped on that edge of it would go (the Mac's addSplitPane(on:)), and
+    /// syncPages opens the bar for it as for Add Split View.
+    private func addSplitPane(on side: SplitDropProposal.Side) {
+        guard let current = store.selectedTabID(window: windowID) else { return beginNewTab() }
+        let panes = store.paneTabIDs(for: current)
+        let orientation = store.splitContaining(current)?.split?.orientation ?? .horizontal
+        let arrangement = paneArrangement()
+        var lines: [[UUID]]?
+        if case .stacks(let stacks) = arrangement { lines = stacks.lines }
+        guard let index = panes.firstIndex(of: current),
+              let target = SplitDropProposal.beside(index, on: side, ids: panes, orientation: orientation, paneLimit: store.splitPaneLimit,
+                                                    stacking: store.settings.splitStacks && !arrangement.isGrid, lines: lines),
+              SplitDrop.drop(.link(.init(url: "", title: "")), at: target, panes: panes, splitOrientation: orientation,
+                             store: store, window: windowID) != nil else {
+            return showToast("Cannot Add New Pane")
+        }
+        refresh()
+    }
+
+    /// Focus Pane Left, Right, Up and Down (Ctrl+Alt+Shift and an arrow; the Mac's ⌃⌘ and an arrow): the pane on that
+    /// side of the focused one as the split shows (CraCore's SplitPaneFocus), none past the split's edge.
+    private func focusSplitPane(_ direction: SplitPaneFocus.Direction) {
+        guard let current = store.selectedTabID(window: windowID), paneIDs.count > 1, paneIDs.contains(current),
+              let next = SplitPaneFocus.neighbor(of: current, direction, frames: splitPaneFrames(),
+                                                 recent: store.recentlyShownTabs(window: windowID)) else { return }
+        store.selectTab(next, window: windowID)
+    }
+
     /// Arc's "Close this Split Pane" (Ctrl+Shift+-): the pane's tab closes like any tab and the
     /// split keeps the other panes. A pinned split's pane leaves it (closing it would only
     /// unload the whole split).
@@ -2572,7 +2671,7 @@ final class BrowserWindow {
               !commandBar.isOpen else { return revealSelectedTab() }
         closeLibrary()
         let open = store.selectedTabID(window: windowID).map { store.splitContaining($0)?.id ?? $0 }
-        if let open { store.revealInSidebar(open) }
+        if let open { store.revealInSidebar(open, window: windowID) }
         // After the key or command that asked: the command bar gives the page the keys as it goes.
         _ = try? dispatcher.tryEnqueue { [weak self] in
             guard let self, !self.closing else { return }
@@ -2617,7 +2716,7 @@ final class BrowserWindow {
         }
         guard let item = store.item(id) else { return endKeyRing(focusPage: true) }
         if item.isFolder {
-            store.setExpanded(id, !store.isExpanded(id))
+            store.setExpanded(id, !store.isExpanded(id, window: windowID), window: windowID)
             return
         }
         let tab = item.isSplit
@@ -2639,7 +2738,7 @@ final class BrowserWindow {
 
     private func revealSelectedTab() {
         guard let id = store.selectedTabID(window: windowID) else { return }
-        store.revealInSidebar(store.splitContaining(id)?.id ?? id)
+        store.revealInSidebar(store.splitContaining(id)?.id ?? id, window: windowID)
         closeLibrary()
     }
 
@@ -2995,12 +3094,31 @@ final class BrowserWindow {
         let key = [size.width, size.height, origin.x, origin.y].map(Double.init) + [scale]
         // Mid-switch, the colours on their way from the last space's to this one's (slideTick).
         let colors = slide.map { SpaceSwitchSlide.colors($0.from, sidebar.palette.colors, blend: $0.blend) } ?? sidebar.palette.colors
+        paintThemeOverlay(key: key, height: Double(size.height) / scale, originY: Double(origin.y) / scale)
         guard key != gradientKey || colors != gradientColors else { return }
         gradientKey = key
         gradientColors = colors
         sidebarPanel.background = sidebar.palette.windowFill(width: Double(size.width) / scale, height: Double(size.height) / scale,
                                                              originX: Double(origin.x) / scale, originY: Double(origin.y) / scale,
                                                              colors: colors)
+    }
+
+    /// A three-colour theme's third colour from the window's top down over the column (#1581, the Mac's
+    /// overlay layer). Mid-switch it fades in with the new space's gradient.
+    private func paintThemeOverlay(key: [Double], height: Double, originY: Double) {
+        guard let overlay = sidebar.palette.overlay else {
+            themeOverlay.visibility = .collapsed
+            themeOverlay.background = nil
+            overlayKey = []
+            return
+        }
+        themeOverlay.opacity = slide?.blend ?? 1
+        let c = overlay.color
+        let k = key + [c.r, c.g, c.b] + overlay.opacities
+        themeOverlay.visibility = .visible
+        guard k != overlayKey else { return }
+        overlayKey = k
+        themeOverlay.background = sidebar.palette.windowOverlay(height: height, originY: originY)
     }
 
     /// A switch to another space slides its part of the sidebar in from its side of the dock on Arc's
@@ -3519,13 +3637,17 @@ final class BrowserWindow {
         // Windows has these switches: no automatic Picture-in-Picture yet. Dark Website shows while
         // Dark websites is on (#1452).
         let switches: Set<SiteControlCenter.Setting> = [.developerMode, .blockAdsAndTrackers, .darkWebsite]
+        // Arc's New Boost, where the page is a website and Boosts are on (#478).
+        let offersBoosts = store.settings.boostsEnabled && BoostLibrary.canBoost(url) && !isIncognito
+        actions.editBoost = { [weak self] id in self?.openBoostEditor(id) }
         actions.toggle = { [weak self] setting in
             guard let self else { return }
             SiteControlCenter.toggle(setting, in: &self.store.settings, url: url)
             // The row shows its new state (the same rows, so the same height and place).
             guard self.siteControlShown, let window = self.window else { return }
             self.siteControl.build(url: url, secure: secure, rows: SiteControlCenter.settingRows(self.store.settings, url: url, available: switches),
-                                   extensions: self.extensionTiles(scale: window.scale), dark: WinAppearance.isDark)
+                                   extensions: self.extensionTiles(scale: window.scale), boosts: self.siteBoosts(url), offersBoosts: offersBoosts,
+                                   dark: WinAppearance.isDark)
             self.siteControl.focus()
         }
         actions.runExtension = { [weak self] id in self?.runExtension(id) }
@@ -3534,6 +3656,21 @@ final class BrowserWindow {
             ExtensionPins.shared.togglePin(id, profilePath: self.shownProfilePath)
         }
         actions.addExtension = { [weak self] in self?.siteControlMore(.addExtension, url: url) }
+        actions.extensionMenu = { [weak self] id, row in self?.extensionMenuRow(row, id: id) }
+        // A Boost's switch: the page restyles as the window refreshes; the rows show the new states.
+        actions.toggleBoost = { [weak self] id in
+            guard let self, let b = WinBoosts.shared.boost(id) else { return }
+            WinBoosts.shared.setEnabled(id, !b.enabled)
+            guard self.siteControlShown, let window = self.window else { return }
+            self.siteControl.build(url: url, secure: secure, rows: SiteControlCenter.settingRows(self.store.settings, url: url, available: switches),
+                                   extensions: self.extensionTiles(scale: window.scale), boosts: self.siteBoosts(url), offersBoosts: offersBoosts,
+                                   dark: WinAppearance.isDark)
+            self.siteControl.focus()
+        }
+        // The headers' Manage and More (#1815) open what the "…" menu's rows do.
+        actions.header = { [weak self] section in
+            self?.siteControlMore(section == .extensions ? .manageExtensions : .siteSettings, url: url)
+        }
         if ssl?.hasCertificate == true {
             actions.showCertificate = { [weak self] in
                 guard let self else { return }
@@ -3543,7 +3680,7 @@ final class BrowserWindow {
         }
         siteControl.actions = actions
         siteControl.build(url: url, secure: secure, rows: SiteControlCenter.settingRows(store.settings, url: url, available: switches),
-                          extensions: extensionTiles(scale: window.scale), dark: WinAppearance.isDark)
+                          extensions: extensionTiles(scale: window.scale), boosts: siteBoosts(url), offersBoosts: offersBoosts, dark: WinAppearance.isDark)
         // Under the sliders, its right edge at theirs, kept on the window.
         let scale = window.scale
         let width = Int32((Double(SiteControlCenter.Metrics.width) * scale).rounded())
@@ -3590,6 +3727,20 @@ final class BrowserWindow {
         return corner(under: onToolbar ?? sliders, onToolbar: onToolbar != nil, host: host, scale: scale)
     }
 
+    /// Where a popup run without a button hangs from, on screen: ExtensionPopupCorner's inset from
+    /// the window's top left (CraCore works in AppKit's terms, y up: Windows' y flipped, in DIPs).
+    private func windowCorner(host: HWND, scale: Double) -> POINT {
+        // The client area: the window's own edges (its resize border is outside them).
+        var client = RECT(), origin = POINT(x: 0, y: 0)
+        _ = GetClientRect(host, &client)
+        _ = ClientToScreen(host, &origin)
+        let outer = RECT(left: origin.x, top: origin.y, right: origin.x + client.right, bottom: origin.y + client.bottom)
+        let frame = CGRect(x: CGFloat(Double(outer.left) / scale), y: CGFloat(-Double(outer.bottom) / scale),
+                           width: CGFloat(Double(outer.right - outer.left) / scale), height: CGFloat(Double(outer.bottom - outer.top) / scale))
+        let anchor = ExtensionPopupCorner.anchor(inWindow: frame)
+        return POINT(x: Int32((Double(anchor.x) * scale).rounded()), y: Int32((-Double(anchor.y) * scale).rounded()))
+    }
+
     /// Under `button`, on screen: its right edge, 4 DIPs below it. `onToolbar`: it is in the
     /// toolbar's strip, which starts at the page area's left edge, else in the sidebar column.
     private func corner(under button: Button, onToolbar: Bool, host: HWND, scale: Double) -> POINT {
@@ -3612,6 +3763,45 @@ final class BrowserWindow {
         store.selectedTabID(window: windowID).flatMap { store.profilePath(item: $0) }
     }
 
+    /// The command bar's "Extension: <name>" rows (ExtensionCommand, #1580): the extensions of the page's profile,
+    /// with whether each is turned on; each one's button icon is kept for its row (in memory only). None in a private
+    /// window, whose off-the-record profile runs none here.
+    var extensionCommandItems: [ExtensionCommand.Item] {
+        guard !isIncognito else { return [] }
+        return ExtensionList.shared.entries(profilePath: shownProfilePath, chromiumCache: store.chromiumCache).map { e in
+            let key = ExtensionCommand.iconKey(e.id)
+            if !Favicons.shared.has(key), let file = e.manifest.iconFiles(points: 16, scales: [1, 2]).last,
+               let data = try? Data(contentsOf: e.folder.appendingPathComponent(file)) {
+                Favicons.shared.store(png: data, forKey: key, persist: false)
+            }
+            return ExtensionCommand.Item(extensionID: e.id, name: e.name, enabled: e.isEnabled)
+        }
+    }
+
+    /// An extension's keyboard shortcut (chrome://extensions/shortcuts, CraCore ExtensionCommands, #701) on a key
+    /// none of Cra's commands has: one that opens its popup runs as its command bar row does, at the window's top
+    /// left (#1703), closing the popup if it is open (#1654). Chromium catches them only on its own browser window,
+    /// which Cra never shows. Stock CEF can't hand an extension its own commands (chrome.commands.onCommand), so
+    /// those keys go on to the page.
+    private func runExtensionShortcut(_ key: KeyPress) -> Bool {
+        guard !key.isRepeat, key.control || key.alt, !isIncognito, !WinKeyboard.typesCharacter(key) else { return false }
+        // chrome://extensions/shortcuts records a key by its press.
+        if store.selectedTab(window: windowID)?.tab?.url.hasPrefix("chrome://extensions") == true { return false }
+        guard let json = cra_cef_preference_json(shownProfilePath, "extensions.commands") else { return false }
+        defer { cra_data_free(json) }
+        let bindings = ExtensionCommands.bindings(prefJSON: String(cString: json), platform: "windows")
+        guard let binding = ExtensionCommands.binding(in: bindings, windowsVirtualKey: key.keyCode, control: key.control,
+                                                      shift: key.shift, alt: key.alt),
+              ExtensionCommands.opensPopup(binding.command) else { return false }
+        // After the key's callback: a window taking the front inside it takes the rest of the input with it.
+        let shown = shownExtensionPopup
+        _ = try? dispatcher.tryEnqueue { [weak self] in
+            guard let self, !self.closing else { return }
+            self.runExtension(binding.extensionID, withoutButton: true, shownBefore: shown)
+        }
+        return true
+    }
+
     /// The Site Control Center's extension tiles: the page's profile's turned-on extensions, the
     /// pinned ones first in toolbar order, then the rest by name (Arc, PinnedExtensions.menuOrder).
     /// None in a private window, whose off-the-record profile runs none here.
@@ -3623,8 +3813,18 @@ final class BrowserWindow {
                                           inProfile: ExtensionPins.profile(path), id: \.id, name: \.name)
         return ordered.map {
             SiteControlCenterView.ExtensionTile(id: $0.id, name: $0.name, icon: list.icon($0, points: 16, scale: scale),
-                                                pinned: pins.isPinned($0.id, profilePath: path))
+                                                pinned: pins.isPinned($0.id, profilePath: path),
+                                                hasOptions: $0.manifest.optionsPath != nil,
+                                                // A Web Store install lives in the profile's Extensions/<id>/<version>.
+                                                fromWebStore: $0.folder.deletingLastPathComponent().lastPathComponent == $0.id)
         }
+    }
+
+    /// The Site Control Center's Boosts: every one on the page's site, on or off, while Boosts are on
+    /// and the page is a website (the Mac's section, #478).
+    private func siteBoosts(_ url: String) -> [Boost] {
+        guard store.settings.boostsEnabled, BoostLibrary.canBoost(url) else { return [] }
+        return Boost.onSite(of: url, from: WinBoosts.shared.boosts)
     }
 
     /// The toolbar's pinned extensions (ToolbarView.Pin): none in a private window, as its
@@ -3643,29 +3843,68 @@ final class BrowserWindow {
     /// so the popup page opens in a card of its own, else its options page (ExtensionLaunch).
     /// `anchor`: the pin that was clicked (in the toolbar or not), which the popup hangs from;
     /// else it hangs from the sliders.
-    private func runExtension(_ id: String, anchor: (button: Button, onToolbar: Bool)? = nil) {
+    /// `withoutButton`: its keyboard shortcut or its command bar row ran it, so its popup opens at
+    /// the window's top left, as Arc's does (ExtensionPopupCorner, #1703). `shownBefore`: the
+    /// extension whose popup was open as the command bar came up and took its focus
+    /// (`shownExtensionPopup`, read then), so running it from the bar closes it (#1654).
+    func runExtension(_ id: String, anchor: (button: Button, onToolbar: Bool)? = nil, withoutButton: Bool = false,
+                      shownBefore: (id: String, profile: String?)? = nil) {
         hideSiteControlCenter()
         guard !isIncognito else { return }
         let profile = shownProfilePath
+        // Its popup is open: running it again closes it, as Chrome's button does, however it was
+        // opened (#1654). A shared extension's popup run in another profile gives way to this
+        // profile's instead (#1430).
+        if let shown = shownExtensionPopup ?? shownBefore,
+           ExtensionPopupToggle.closes(requested: id, shown: shown.id, requestedProfile: Self.profileKey(profile),
+                                       shownProfile: Self.profileKey(shown.profile)) {
+            extensionPopup?.close()
+            closedExtensionPopup = nil
+            return
+        }
         let available = ExtensionList.shared.entries(profilePath: profile, chromiumCache: store.chromiumCache).map(\.launch)
         switch ExtensionLaunch.decide(id, available: available, hasPage: false) {
-        case .popupWindow(let url): openExtensionPopup(url, profilePath: profile, anchor: anchor)
+        case .popupWindow(let url): openExtensionPopup(id, url: url, profilePath: profile, anchor: anchor, withoutButton: withoutButton)
         case .openTab(let url): store.createTab(url: url, window: windowID)
         case .nothing, .runAction: break
         }
     }
 
-    private func openExtensionPopup(_ url: String, profilePath: String?, anchor: (button: Button, onToolbar: Bool)? = nil) {
+    /// The extension whose popup is open in this window, with its profile: the one on screen, or
+    /// the one the click being handled just closed by taking its activation.
+    var shownExtensionPopup: (id: String, profile: String?)? {
+        if let popup = extensionPopup, popup.isOpen { return (popup.extensionID, popup.profilePath) }
+        guard let closed = closedExtensionPopup, Date().timeIntervalSince(closed.at) < Self.popupClosingClick else { return nil }
+        return (closed.id, closed.profile)
+    }
+
+    /// How long after a popup starts closing a run of its extension is the click that closed it.
+    private static let popupClosingClick: TimeInterval = 0.6
+
+    /// A profile as ExtensionPopupToggle compares them: Default's path is nil here.
+    private static func profileKey(_ path: String?) -> String { path ?? "Default" }
+
+    private func openExtensionPopup(_ id: String, url: String, profilePath: String?, anchor: (button: Button, onToolbar: Bool)? = nil,
+                                    withoutButton: Bool = false) {
         extensionPopup?.close()
         guard !closing, let window, let host = HWND(bitPattern: hwnd) else { return }
         do {
             // Settings ▸ Extensions ▸ Popups ▸ Attach popups to their icon (#1379): a popover with an
             // arrow at the extension's button; from the Site Control Center's sliders, Arc's window.
-            let popup = try ExtensionPopup(url: url, profilePath: profilePath, owner: window,
-                                           corner: anchor.map { corner(under: $0.button, onToolbar: $0.onToolbar, host: host, scale: window.scale) }
-                                               ?? slidersCorner(host: host, scale: window.scale),
-                                           attached: anchor != nil
-                                               && ExtensionPopupStyle(attachedToIcon: store.settings.extensionPopupsAttachedToIcon) == .popover)
+            let popover = ExtensionPopupStyle(attachedToIcon: store.settings.extensionPopupsAttachedToIcon) == .popover
+            // Run without a button (its shortcut, the command bar), Arc's window opens at the
+            // browser window's top left (#1703); the popover keeps pointing at the sliders.
+            let atCorner = ExtensionPopupCorner.hangsFromWindowCorner(pressedButton: !withoutButton, popover: popover)
+            let hangFrom = atCorner ? windowCorner(host: host, scale: window.scale)
+                : anchor.map { corner(under: $0.button, onToolbar: $0.onToolbar, host: host, scale: window.scale) }
+                    ?? slidersCorner(host: host, scale: window.scale)
+            let popup = try ExtensionPopup(extensionID: id, url: url, profilePath: profilePath, owner: window, corner: hangFrom,
+                                           edge: atCorner ? .topLeft : .topRight,
+                                           attached: !atCorner && (anchor != nil || withoutButton) && popover)
+            popup.onCloseStarted = { [weak self, weak popup] in
+                guard let self, let popup else { return }
+                self.closedExtensionPopup = (popup.extensionID, popup.profilePath, Date())
+            }
             popup.onClose = { [weak self, weak popup] in
                 if self?.extensionPopup === popup { self?.extensionPopup = nil }
             }
@@ -3703,6 +3942,25 @@ final class BrowserWindow {
         }
     }
 
+    /// A row of an extension tile's right-click menu (ExtensionActionMenu, #1769). Remove from Cra
+    /// opens Chrome's page for the extension, whose Remove asks first: Windows has no engine hook
+    /// for Chrome's own uninstall dialog.
+    private func extensionMenuRow(_ row: ExtensionActionMenu.Row, id: String) {
+        hideSiteControlCenter(refocus: true)
+        let path = shownProfilePath
+        switch row {
+        case .name(_, let opensWebStore):
+            if opensWebStore { store.createTab(url: ExtensionActionMenu.webStorePage(id: id), window: windowID) }
+        case .options:
+            let entry = ExtensionList.shared.entries(profilePath: path, chromiumCache: store.chromiumCache).first { $0.id == id }
+            if let page = entry?.manifest.optionsPath { store.createTab(url: ExtensionActionMenu.optionsPage(id: id, path: page), window: windowID) }
+        case .remove, .manage: store.createTab(url: ExtensionActionMenu.managePage(id: id), window: windowID)
+        case .pin, .unpin: ExtensionPins.shared.togglePin(id, profilePath: path)
+        case .webPermissions: store.createTab(url: ExtensionActionMenu.webPermissionsPage(id: id), window: windowID)
+        case .separator, .ownItems, .siteAccess, .icon: break
+        }
+    }
+
     private func siteControlMore(_ item: SiteControlCenter.MoreItem, url: String) {
         hideSiteControlCenter(refocus: true)
         switch item {
@@ -3712,7 +3970,9 @@ final class BrowserWindow {
         case .manageExtensions: store.createTab(url: SiteControlCenter.manageExtensionsURL, window: windowID)
         case .addExtension: store.createTab(url: SiteControlCenter.addExtensionURL, window: windowID)
         // The shared Mac menu can offer Boosts; Windows does not request that group yet.
-        case .manageBoosts, .newBoost: break
+        case .newBoost: openBoostEditor()
+        // Windows has no Library ▸ Boosts yet; the menu leaves it out.
+        case .manageBoosts: break
         }
     }
 
@@ -3738,6 +3998,18 @@ final class BrowserWindow {
 
     /// Ctrl+Shift+C (Arc's ⇧⌘C): the page's address; with Alt, as a Markdown link.
     private func copyURL(markdown: Bool) {
+        // With the command bar open on a page's row, that page's address, and the bar closes, as Arc's (#1758).
+        let row = commandBar.isOpen ? commandBar.selectedRow : nil
+        if !markdown, case .commandBarRow(let address) = CopyURL.source(commandBarOpen: commandBar.isOpen, rowURL: row?.url,
+                                                                       rowIsPage: row?.isPage == true) {
+            let url = CleanURL.withoutTrackers(address), title = row?.title ?? url
+            guard WinShell.copy(url) else { return }
+            commandBar.close()
+            showToast("Copied Current URL", action: ToastView.Action(title: "Share") { [weak self] in
+                self?.share(url: url, title: title)
+            })
+            return
+        }
         // Arc: "Copy the current tab's URL without trackers" (utm_* and click ids go).
         guard let tab = store.selectedTab(window: windowID), let address = tab.tab?.url, !address.isEmpty else { return }
         let url = CleanURL.withoutTrackers(address)
@@ -3909,9 +4181,13 @@ final class BrowserWindow {
         guard window.isFullscreen == entering else { return }
         windowFullscreenEscape.reset()
         if entering {
-            if let notice = WindowFullscreenEscape.entryToast(enteredForPage: false, restored: false) { showToast(notice.text) }
+            // With Exit's own keys (#1512), and Arc's "Edit the shortcut"; none when Exit has no keys.
+            if WindowFullscreenEscape.entryToast(enteredForPage: false, restored: false) != nil, let keys = WinShortcutRouting.exitKeys {
+                showToast(ExitShortcut.entryText(keys: keys), action: editExitShortcut)
+            }
         } else if let text = toast.shownText,
-                  text == WindowFullscreenKey.againLine || text == ExclusiveAccessNotice.Toast.exitFullscreen.text {
+                  text == fullscreenAgainLine || text == ExclusiveAccessNotice.Toast.exitFullscreen.text
+                    || text.hasPrefix("To exit full screen, press") {
             toast.hide()
         }
     }
@@ -3921,12 +4197,11 @@ final class BrowserWindow {
     /// over a page closes first, and with no page open its Esc leaves at once. A press on its way to the page
     /// (`.reachingPage`) only notes that the page has it. `true`: the press is used up.
     private func fullscreenEscape(_ key: KeyPress, origin: WindowFullscreenEscape.Origin, editingText: Bool = false) -> Bool {
-        guard !closing, let window, WindowFullscreenKey.isEscape(key: key.keyCode, control: key.control, shift: key.shift, alt: key.alt)
-        else { return false }
+        guard !closing, let window, WinShortcutRouting.isExit(key) else { return false }
         let pageFullscreen = shownPage.map { fullscreenPages.contains(ObjectIdentifier($0)) } ?? false
         let shown = WindowFullscreenEscape.Window(fullscreen: window.isFullscreen, pageFullscreen: pageFullscreen,
                                                   libraryShown: libraryPage != nil, pageShown: shownPage != nil,
-                                                  editingText: editingText, hintShown: toast.shownText == WindowFullscreenKey.againLine)
+                                                  editingText: editingText, hintShown: toast.shownText == fullscreenAgainLine)
         switch windowFullscreenEscape.press(at: clock.now.timeIntervalSinceReferenceDate, offerTime: ToastStyle.visibleFor,
                                             isRepeat: key.isRepeat, origin: origin, window: shown) {
         case .notMine:
@@ -3934,7 +4209,10 @@ final class BrowserWindow {
         case .ignore:
             return true
         case .offerAgain:
-            _ = try? dispatcher.tryEnqueue { [weak self] in self?.showToast(WindowFullscreenKey.againLine) }
+            _ = try? dispatcher.tryEnqueue { [weak self] in
+                guard let self else { return }
+                self.showToast(self.fullscreenAgainLine, action: self.editExitShortcut)
+            }
             return true
         case .exitFullscreen:
             _ = try? dispatcher.tryEnqueue { [weak self] in
@@ -3943,6 +4221,17 @@ final class BrowserWindow {
             }
             return true
         }
+    }
+
+    /// "⎋ again to exit fullscreen", with Exit's keys when Settings ▸ Shortcuts changed them (#1512).
+    private var fullscreenAgainLine: String {
+        guard let keys = WinShortcutRouting.exitKeys, keys != WindowFullscreenEscape.againKeys else { return WindowFullscreenKey.againLine }
+        return "\(keys) \(WindowFullscreenEscape.againText)"
+    }
+
+    /// Arc's toast accessory on the full-screen hints: Settings ▸ Shortcuts, where Exit's keys are changed.
+    private var editExitShortcut: ToastView.Action {
+        ToastView.Action(title: ExitShortcut.editTitle) { [weak self] in self?.openSettings(pane: .shortcuts) }
     }
 
     func showToast(_ text: String, action: ToastView.Action? = nil) {
@@ -4220,7 +4509,7 @@ extension BrowserWindow: SidebarActions {
     /// default filters and its sign-in text, opened, and fetched at once.
     func addLiveFolder(plugin pluginID: String, space: UUID) {
         guard !closing, !store.isStandalone(space: space), let entry = LiveFolderPluginStore.shared.entries[pluginID] else { return }
-        let store = store
+        let store = store, windowID = windowID
         let create: @MainActor ([String: String]) -> Void = { [weak self] settings in
             Task { @MainActor in
                 do {
@@ -4232,7 +4521,7 @@ extension BrowserWindow: SidebarActions {
                     if let interval = entry.presentation.defaultRefreshInterval {
                         store.updateLiveFolder(folder.id) { $0.refreshInterval = interval }
                     }
-                    store.setExpanded(folder.id, true)
+                    store.setExpanded(folder.id, true, window: windowID)
                     LiveFolderManager.shared.refresh(folder.id, force: true)
                 } catch {
                     self?.showMessage("Could not add live folder", error.localizedDescription)
@@ -4299,6 +4588,20 @@ extension BrowserWindow: SidebarActions {
                       before.url == before.savedURL, before.url != url else { return }
                 self.pages[id]?.loadURL(url)
             }, onDone: { [weak self] in
+                guard let self else { return }
+                if let host = HWND(bitPattern: self.hwnd) { _ = SetForegroundWindow(host) }
+                self.focusContent()
+            })
+        }
+    }
+
+    /// Quick Actions… (Discussion #1686): the aliases' card over this window (the Mac opens it over Settings).
+    func showQuickActions() {
+        guard !closing, let window else { return }
+        if commandBar.isOpen { commandBar.close() }
+        _ = try? dispatcher.tryEnqueue { [weak self] in
+            guard let self, !self.closing else { return }
+            self.quickActionsDialog.present(over: window, onDone: { [weak self] in
                 guard let self else { return }
                 if let host = HWND(bitPattern: self.hwnd) { _ = SetForegroundWindow(host) }
                 self.focusContent()
@@ -4546,6 +4849,40 @@ extension BrowserWindow: WebPageDelegate {
         }
     }
 
+    // MARK: Boosts
+
+    /// Arc's Boosts (BrowserManager.applyBoost on the Mac): each page on a boosted site gets its
+    /// boosts' stylesheet, live as a Boost changes or its switch flips, and their script once its
+    /// document has loaded. Stock CEF can't draw a Boost's tint, so the stylesheet keeps its
+    /// filters (BoostLibrary.pageStyle) and BoostPageScript adds the Canvas background a filtered
+    /// page without one needs. Run from refresh(), so the Boosts and the switch are observed.
+    private func syncBoosts() {
+        for (id, page) in pages { applyBoost(page, tab: id) }
+        boostShown = boostShown.filter { pages[$0.key] != nil }
+    }
+
+    /// Whether the page at `url` lights the site controls button (BoostSparks.lit): a Boost of the
+    /// user's own is on for its site, with Boosts on. Cra's built-in Boosts don't.
+    private func boostLit(_ url: String) -> Bool {
+        guard store.settings.boostsEnabled, !url.isEmpty else { return false }
+        return BoostSparks.lit(url: url, boosts: WinBoosts.shared.boosts, isBuiltIn: BuiltInBoosts.isBuiltIn)
+    }
+
+    /// `newDocument`: the page loaded another document, which has no stylesheet yet. `runScript`:
+    /// its document has loaded, so the boosts' JavaScript runs, only where the page's own address
+    /// is on their site (Boost.script, #1740).
+    private func applyBoost(_ page: WebPage, tab id: UUID, newDocument: Bool = false, runScript: Bool = false) {
+        if newDocument { boostShown[id] = nil }
+        let url = page.currentURL
+        let style = store.settings.boostsEnabled ? WinBoosts.shared.library.pageStyle(for: url) : nil
+        let css = style?.css ?? ""
+        if css != (boostShown[id] ?? "") {
+            page.executeJavaScript(BoostPageScript.script(css: css))
+            boostShown[id] = css.isEmpty ? nil : css
+        }
+        if runScript, let js = style?.js, !js.isEmpty { page.executeJavaScript(Boost.script(js, forPageAt: url)) }
+    }
+
     // MARK: Dark websites' sites kept light
 
     /// Dark websites' sites kept light (#1452, BrowserManager.applyKeptLight on the Mac): a page on a
@@ -4580,6 +4917,7 @@ extension BrowserWindow: WebPageDelegate {
         if !store.isIncognito(item: id) { LiveFolderManager.shared.pageChanged(tab: id, to: url) }
         if page === shownPage { showAddress(url) }
         applyKeptLight(page, tab: id, newDocument: true)
+        applyBoost(page, tab: id, newDocument: true)
         // The page went elsewhere: its Reader goes (BrowserManager.leaveReader on the Mac).
         if let reader = readers[id], reader.sourceURL != url { closeReader(id) }
         // The translate button waits for the new page to say its language.
@@ -4598,6 +4936,7 @@ extension BrowserWindow: WebPageDelegate {
             if url.hasPrefix("http") { redirectStates[id]?.noteLoadFinished(at: Date()) }
             detectLanguage(page, tab: id)
             applyKeptLight(page, tab: id, newDocument: true)
+            applyBoost(page, tab: id, newDocument: true, runScript: true)
         }
         guard let id = tabID(of: page), !store.isIncognito(item: id) else { return }
         historyTitles[id, default: HistoryTitle()].finished(at: Date(), visit: url)
@@ -4781,6 +5120,8 @@ extension BrowserWindow: WebPageDelegate {
         case .pass: return false
         case .shortcuts: break
         }
+        // An extension's shortcut on a key Cra has no command for comes before the page, as in Chrome (#744).
+        if WinShortcutRouting.action(for: key) == nil, runExtensionShortcut(key) { return true }
         let action = WinShortcutRouting.beforePage(key) { [weak self] action, at in self?.watchUseBoth(action, pressedAt: at) }
         guard let action else { return false }
         return perform(action.id)
@@ -5018,6 +5359,9 @@ extension BrowserWindow {
     /// as it shows, a row, a grid or stacks: SplitArrangement.previewing, as the Mac's ShellView lays
     /// out its preview). `flipped` false: from the page area's bottom left, y up (the proposal's
     /// coordinates); true: from its top left, as the window places things.
+    /// The panes' frames as they show, y up (SplitPaneFocus's coordinates).
+    func splitPaneFrames() -> [UUID: CGRect] { splitDropFrames(nil, flipped: false) }
+
     private func splitDropFrames(_ target: SplitDropProposal.Target?, flipped: Bool) -> [UUID: CGRect] {
         let split = paneIDs.first.flatMap { store.splitContaining($0) }
         let grid = store.settings.splitGrid ? (split?.split?.grid ?? SplitGridFactors()) : nil
