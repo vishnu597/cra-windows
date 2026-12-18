@@ -249,3 +249,8 @@ struct MCPBlockerTests {
         #expect(MCPBlocker.permissionDetail(kinds: 8 | 16) == "notifications,browser_permission")
     }
 }
+
+#if !canImport(ObjectiveC)
+/// Linux and Windows have no Objective-C autorelease pool; a plain scope releases the same.
+private func autoreleasepool<T>(invoking body: () throws -> T) rethrows -> T { try body() }
+#endif
