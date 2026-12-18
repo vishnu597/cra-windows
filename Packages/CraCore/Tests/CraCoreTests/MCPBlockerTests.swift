@@ -101,6 +101,9 @@ struct MCPBlockerTests {
         #expect(MCPBlocker.resolveUniqueHostOwner(hostID: ObjectIdentifier(hostA), candidates: duplicateCandidates) == nil)
     }
 
+    // OperationQueue.main delivers synchronously to a poster on the main thread only in Apple's Foundation;
+    // swift-corelibs-foundation queues it, and agents (MCP) are Mac-only anyway.
+    #if canImport(Darwin)
     @MainActor @Test func bubbleTrackerWeaklyHoldsOwnerAndRemovesObserverOnCloseAndOrderOut() {
         final class DummyOwner {}
         final class DummyWindow {}
@@ -235,6 +238,7 @@ struct MCPBlockerTests {
         center.post(name: didResize, object: win)
         #expect(resizeHits == 2)
     }
+    #endif
 
     /// Every kind Cra's permission card can ask about has its own word for the agent, so a "download multiple files"
     /// or "lock and use your mouse" card isn't reported as a nameless browser permission.
@@ -249,8 +253,3 @@ struct MCPBlockerTests {
         #expect(MCPBlocker.permissionDetail(kinds: 8 | 16) == "notifications,browser_permission")
     }
 }
-
-#if !canImport(ObjectiveC)
-/// Linux and Windows have no Objective-C autorelease pool; a plain scope releases the same.
-private func autoreleasepool<T>(invoking body: () throws -> T) rethrows -> T { try body() }
-#endif
