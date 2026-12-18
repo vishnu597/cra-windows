@@ -120,6 +120,12 @@ struct SidebarPalette {
     let tile: Brush
     /// The fill is dark: one-colour favicons are drawn white on it (FaviconView).
     let isDark: Bool
+    /// A three-colour theme's third colour and its opacities from the window's top down (#1581,
+    /// WindowGradientSlice.overlay); nil for one or two colours.
+    let overlay: (color: RGB, opacities: [Double])?
+    /// The text's colour without its opacity: white on a dark theme, the theme's ink on a light one. A
+    /// space's picture tinted as a symbol is drawn in it (Space.iconImageTinted, #1847).
+    let ink: RGB
 
     /// `active` is the window's active look (HostWindow.activeLook): a theme Arc draws over its
     /// material goes to the material's flat inactive grey under its colours (SidebarMaterialFill),
@@ -133,6 +139,8 @@ struct SidebarPalette {
         // up 12.5/255 a channel on a light theme, down 26.7 on a dark one (OpaqueThemeInactive, #1401).
         let shift = OpaqueThemeInactive.shift(colors, vibrant: theme.vibrant, windowActive: active, intensity: theme.intensity)
         let stops = OpaqueThemeInactive.apply(WindowGradientSlice.colors(colors, over: grey), shift: shift)
+        overlay = WindowGradientSlice.overlay(colors, shift: shift)
+        ink = colors.dark ? RGB(1, 1, 1) : colors.ink
         self.colors = stops
         isDark = colors.dark
         top = stops.first ?? .black
@@ -158,6 +166,25 @@ struct SidebarPalette {
     func windowFill(width: Double, height: Double, originX: Double, originY: Double, colors: [RGB]? = nil) -> Brush {
         let axis = WindowGradientSlice.axis(windowWidth: width, windowHeight: height, originX: originX, originY: originY)
         return Self.gradient(colors ?? self.colors, start: axis.start, end: axis.end, absolute: true)
+    }
+
+    /// A three-colour theme's overlay over the sidebar column (#1581): the third colour from the window's
+    /// top (clear) to its bottom, in the column's own DIPs for a column whose top is `originY` down a
+    /// window `height` tall. nil when the theme has no third colour.
+    func windowOverlay(height: Double, originY: Double) -> Brush? {
+        guard let overlay else { return nil }
+        let brush = LinearGradientBrush()
+        brush.mappingMode = .absolute
+        brush.startPoint = WindowsFoundation.Point(x: 0, y: Float(-originY))
+        brush.endPoint = WindowsFoundation.Point(x: 0, y: Float(height - originY))
+        let n = overlay.opacities.count
+        for (i, opacity) in overlay.opacities.enumerated() {
+            let stop = GradientStop()
+            stop.color = UI.color(overlay.color, alpha: UInt8((min(max(opacity, 0), 1) * 255).rounded()))
+            stop.offset = Double(i) / Double(max(1, n - 1))
+            brush.gradientStops.append(stop)
+        }
+        return brush
     }
 
     /// A linear brush through `stops` spread evenly from `start` to `end`: unit points of the element
