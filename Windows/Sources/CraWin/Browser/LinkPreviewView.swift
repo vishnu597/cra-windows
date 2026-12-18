@@ -8,7 +8,7 @@ import WinSDK
 /// Arc's link preview (the Mac's StatusBubbleView, #689, #1771): the link under the pointer at the
 /// bottom left of its page, a dark capsule in the space's colour (LinkPreview.fill) with the
 /// address dim, and while Shift, Ctrl or Alt is held what a click will do there ("Open <address>
-/// in Peek"), the address bright (LinkPreview.text, the keys read as LinkPreview.modifiers(windowsKeys:)).
+/// in Peek"), the address bright (LinkPreview.text, the keys read as LinkPreview.modifiers(windowsKeys:), Ctrl as ⌘ and Alt as ⌥).
 /// It floats in a window the mouse goes through (cra_link_preview_*), so the page keeps its hover.
 @MainActor
 final class LinkPreviewView {
@@ -21,6 +21,8 @@ final class LinkPreviewView {
     var surface: () -> LinkPreview.Surface = { .tab }
     /// Settings ▸ Links' Shift-click Peek for these pages; false where there's no Peek (incognito).
     var peekOnShiftClick: () -> Bool = { true }
+    /// Whether a Ctrl+Alt-click here opens a Little Window (Settings ▸ Tabs ▸ Little Window, not in private windows).
+    var optionCommandOpensLittleWindow: () -> Bool = { false }
     /// The focused space's colour, which the capsule is a dark shade of.
     var themeColor: () -> String? = { nil }
     /// The link's page on screen, physical pixels: its left, bottom and width, and pixels a DIP.
@@ -79,7 +81,8 @@ final class LinkPreviewView {
         }
         keys = Self.heldKeys()
         let text = LinkPreview.text(status, modifiers: LinkPreview.modifiers(windowsKeys: keys), surface: surface(),
-                                    peekOnShiftClick: peekOnShiftClick())
+                                    peekOnShiftClick: peekOnShiftClick(),
+                                    optionCommandOpensLittleWindow: optionCommandOpensLittleWindow())
         let fill = LinkPreview.fill(themeColor: themeColor())
         func rgb(_ c: RGB) -> UInt32 { UInt32(UI.byte(c.r)) << 16 | UInt32(UI.byte(c.g)) << 8 | UInt32(UI.byte(c.b)) }
         let inset = Int32((Self.inset * page.scale).rounded())

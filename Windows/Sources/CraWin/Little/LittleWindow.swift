@@ -561,6 +561,10 @@ final class LittleWindow {
             guard let self, let page = self.page else { return false }
             return !page.isIncognito && self.store.settings.peekOnShiftClick
         }
+        preview.optionCommandOpensLittleWindow = { [weak self] in
+            guard let self, let page = self.page else { return false }
+            return !page.isIncognito && self.store.settings.littleWindowOnOptionCommandClick
+        }
         preview.themeColor = { [weak self] in
             self?.toastTheme.resolved(systemDark: WinAppearance.isDark).paletteSource
         }
