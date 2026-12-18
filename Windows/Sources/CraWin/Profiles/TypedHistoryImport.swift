@@ -4,7 +4,8 @@ import WinAppSDK
 
 extension SidebarStore {
     /// Both import cards call this after apply: what was typed in `source`'s address bar comes into
-    /// history (Chromium's History typed counts, #809; Firefox's and Zen's typed visits, #1341).
+    /// history (Chromium's History typed counts, #809; Firefox's and Zen's typed visits, #1341), with
+    /// the pages visited there last, without a typed count (`ImportedVisitHistory`, #1761).
     /// Histories are read from temporary SQLite copies away from WinUI; its DispatcherQueue, rather
     /// than Foundation's RunLoop, delivers adoption.
     func importTypedHistory(from source: WindowsImportSource, in folders: WindowsImportSource.Folders,

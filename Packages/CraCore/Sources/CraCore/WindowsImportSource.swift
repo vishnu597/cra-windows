@@ -159,7 +159,8 @@ public struct WindowsImportSource: Identifiable, Hashable {
     /// What was typed in the browser's address bar, one batch for each history source the import's
     /// spaces landed on (`SidebarStore.ImportResult.historySources`): a Chromium profile's History
     /// typed counts (#809), or Firefox's and Zen's typed visits in their default profile's
-    /// places.sqlite whatever the source's folder (#1341, as the Mac's FirefoxImporter.typedHistory).
+    /// places.sqlite whatever the source's folder (#1341, as the Mac's FirefoxImporter.history).
+    /// Each batch also holds the pages visited there last (`ImportedVisitHistory`, #1761).
     /// `sqlite` reads a query's rows from a database file another app may hold open.
     public func typedHistory(in folders: Folders, sources: [ImportHistorySource],
                              sqlite: (URL, String) -> [[String: Any]]) -> [ImportedTypedHistory.Batch] {
@@ -170,10 +171,11 @@ public struct WindowsImportSource: Identifiable, Hashable {
             return ImportedTypedHistory.read(userData: userData, sources: sources, sqlite: sqlite)
         case .firefox, .zen:
             guard let dir = folder(in: folders), let profile = FirefoxImport.defaultProfile(root: dir) else { return [] }
-            let rows = sqlite(profile.appendingPathComponent("places.sqlite"), ImportedTypedHistory.firefoxQuery)
-                .compactMap(ImportedTypedHistory.firefoxRow)
-            guard !rows.isEmpty else { return [] }
-            return sources.map { ImportedTypedHistory.Batch(source: $0, rows: rows) }
+            let places = profile.appendingPathComponent("places.sqlite")
+            let rows = sqlite(places, ImportedTypedHistory.firefoxQuery).compactMap(ImportedTypedHistory.firefoxRow)
+            let visited = sqlite(places, ImportedVisitHistory.firefoxQuery).compactMap(ImportedTypedHistory.firefoxRow)
+            guard !rows.isEmpty || !visited.isEmpty else { return [] }
+            return sources.map { ImportedTypedHistory.Batch(source: $0, rows: rows, visited: visited) }
         }
     }
 
