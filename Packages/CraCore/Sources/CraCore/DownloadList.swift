@@ -52,6 +52,8 @@ public enum DownloadList {
         public var moved: Date
         /// From an incognito window: listed only in incognito windows (#899).
         public var incognito = false
+        /// The host of the download's address: a cancelled row names its site, as Arc's does (#1747).
+        public var host: String?
 
         public init(id: UInt32, name: String, path: String, started: Date, received: Int64, total: Int64, percent: Int, updated: Date) {
             self.id = id
@@ -111,14 +113,20 @@ public enum DownloadList {
     /// (MainWindowController's watchdog): nil while it may still be running. `partialBesideIt` is
     /// `<path>.crdownload`, `size` the file at `path` (nil when there is none).
     ///
-    /// No file means cancelled only on CEF, which cancels a download without a word when its tab
-    /// closes and writes straight to the file. The engine reports every cancel itself, and while a
-    /// download Safe Browsing may check runs it writes to "Unconfirmed <n>.crdownload" instead, so
-    /// neither file is there: a download that got no bytes for a few seconds read as Cancelled (#895).
-    public static func quietEnding(total: Int64, partialBesideIt: Bool, size: Int64?, chromiumEngine: Bool) -> Ending? {
+    /// No file doesn't mean cancelled: the engine reports every cancel itself, and while a download
+    /// Safe Browsing may check runs it writes to "Unconfirmed <n>.crdownload" instead, so neither file
+    /// is there: a download that got no bytes for a few seconds read as Cancelled (#895).
+    public static func quietEnding(total: Int64, partialBesideIt: Bool, size: Int64?) -> Ending? {
         if partialBesideIt { return nil }
-        guard let size else { return chromiumEngine ? nil : .cancelled }
+        guard let size else { return nil }
         return total > 0 && size >= total ? .complete : nil
+    }
+
+    /// Windows, still on CEF (`chromiumEngine` false): a file gone with no partial beside it ended there, since CEF
+    /// stops reporting a download once its tab is gone (#895). The Chromium engine keeps reporting it, so gone means nothing.
+    public static func quietEnding(total: Int64, partialBesideIt: Bool, size: Int64?, chromiumEngine: Bool) -> Ending? {
+        if !chromiumEngine, !partialBesideIt, size == nil { return .cancelled }
+        return quietEnding(total: total, partialBesideIt: partialBesideIt, size: size)
     }
 
     /// A row in either list.

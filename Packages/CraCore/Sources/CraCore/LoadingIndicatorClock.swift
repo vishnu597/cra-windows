@@ -23,7 +23,7 @@ public extension LoadingIndicator {
     }
 
     /// Times are seconds on any steady clock the caller keeps.
-    struct Clock: Sendable {
+    struct FrameClock: Sendable {
         public private(set) var phase: Phase = .hidden
         private var step: Step = .idle
         private var since: Double = 0

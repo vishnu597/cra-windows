@@ -372,6 +372,9 @@ enum BrowserManagerLifecycleTests {
         await snapshotCase()
         loadingTabCase()
         themeDataCase()
+        adoptedStyleCase()
+        pageStyleRefreshCase()
+        await canvasFallbackAfterBoostOffCase()
         keptLightCase()
         keptLightSkippedWhenEngineHandlesAdaptiveDarkCase()
         boostAfterLateAddressCase()
@@ -470,6 +473,7 @@ enum BrowserManagerLifecycleTests {
         await protectedVideoCase()
         closedVideoStateCase()
         await widevineFailureCase()
+        liveTabOpenerCase()
         await backgroundTabToastCase()
         backgroundTabsBelowCurrentCase()
         tidyGroupLinkCase()
@@ -479,6 +483,7 @@ enum BrowserManagerLifecycleTests {
         pageHistoryCase()
         await permissionWaitsForItsTabCase()
         permissionPopoverStepsAsideCase()
+        await permissionBlockerQueueAndWithdrawalCase()
         await askOnPageQuoteCase()
         await askOnPageSnapshotCase()
         findCorrelationCase()
@@ -503,10 +508,18 @@ enum BrowserManagerLifecycleTests {
         let browser = manager.visibleRuntime!.browser
         manager.find("link", forward: true)
         expect(manager.findState.request != nil, "the bar searches the page")
-        manager.browser(browser, didChangeLoading: true, canGoBack: true, canGoForward: false)
+        // An ad or a widget loading again and again in a frame is the same page: the search and its count stand, and
+        // nothing is searched again as each of those loads ends.
+        browser.setFrameLoading(true)
+        browser.setFrameLoading(false)
+        browser.setFrameLoading(true)
+        browser.setFrameLoading(false)
+        expect(manager.findState.request != nil, "a frame's load leaves the bar's search running")
+        expect(observer.findPagesLoaded.isEmpty, "and asks for no search again")
+        browser.setLoading(true)
         expect(manager.findState.request == nil, "a load in the bar's tab ends its search (#440)")
         expect(observer.findPagesLoaded.isEmpty, "nothing is searched while the new page loads")
-        manager.browser(browser, didChangeLoading: false, canGoBack: true, canGoForward: false)
+        browser.setLoading(false)
         expect(observer.findPagesLoaded == [tab], "once the page has loaded, the window is told to search it again")
         manager.browser(browser, didChangeLoading: false, canGoBack: true, canGoForward: false)
         expect(observer.findPagesLoaded == [tab], "a frame that ends loading again asks for no more searches")
@@ -514,6 +527,23 @@ enum BrowserManagerLifecycleTests {
         manager.find("link", forward: true)
         manager.browser(browser, didChangeLoading: false, canGoBack: true, canGoForward: false)
         expect(observer.findPagesLoaded == [tab], "a search started after the load stopped one stands: the load's end searches nothing")
+        // A link's load starts before its navigation counts (Chromium turns loading as the request goes out and counts the
+        // navigation with the new address), and the page answers the search in between. The search stands until the
+        // address changes, and the new page is searched once it has loaded. The load's start alone made that answer end
+        // the search unmarked, so the bar never searched the new page (find-bar-new-page).
+        let request = manager.findState.request!
+        browser.setFrameLoading(true)
+        manager.browser(browser, didFindMatches: 3, activeMatch: 1, generation: request.id, quote: false, identifier: 9, finalUpdate: true)
+        expect(manager.findState.request == request && manager.findState.count == 3,
+               "the page's answer as a link's load starts still counts: the search is the bar's until the address changes")
+        manager.find("link", forward: true)
+        expect(manager.findState.request == request, "and the bar's next ⌘G goes on with the same search")
+        browser.navigationStarts += 1
+        browser.navigate(to: "https://example.test/linked")
+        expect(manager.findState.request == nil, "the new address ends the search")
+        browser.setFrameLoading(true)
+        browser.setFrameLoading(false)
+        expect(observer.findPagesLoaded == [tab, tab], "once the linked page has loaded, the window is told to search it again")
     }
 
     @MainActor
@@ -1120,6 +1150,62 @@ enum BrowserManagerLifecycleTests {
         manager.closeAll()
     }
 
+    @MainActor
+    private static func liveTabOpenerCase() {
+        let store = SidebarStore()
+        let manager = BrowserManager(store: store, favicons: FaviconCache(), container: NSView())
+        defer { manager.closeAll() }
+        let url = "https://example.test/same"
+        let source = store.createTab(url: url).id
+        let other = store.createTab(url: url).id
+        manager.show(source, focus: false)
+        let page = manager.runtime(for: source)!.browser
+        manager.show(other, focus: false)
+        let popup = manager.browser(page, popupHostForURL: url, inBackground: false)!
+        let child = manager.tabID(of: popup)!
+        let observer = Observer()
+        manager.delegate = observer
+        manager.browser(page, requestsNewTabWithURL: url, inBackground: true)
+        let link = observer.backgroundTabs.last!
+        func opener(_ id: UUID) -> UUID? {
+            manager.runtime(for: id)?.liveOpener(in: store, runtime: manager.runtime(for:))
+        }
+        expect(opener(child) == source, "the popup keeps its actual source even with identical URLs")
+        expect(opener(link) == source, "the background link keeps its page's source")
+        expect(opener(other) == nil, "an unrelated tab has no opener")
+        store.profilePaths[source] = "/tmp/other-profile"
+        expect(opener(child) == nil, "a profile change hides the relationship before the old page unloads")
+        store.profilePaths[source] = nil
+        let old = manager.runtime(for: source)!
+        old.discarded = true
+        expect(opener(link) == nil, "a discarded page cannot be a live source")
+        old.discarded = false
+        expect(opener(link) == nil, "reloading a discarded source cannot restore the relationship")
+        manager.browser(page, requestsNewTabWithURL: url, inBackground: true)
+        let fresh = observer.backgroundTabs.last!
+        expect(opener(fresh) == source, "a reloaded source can open new links")
+        let newLink = manager.runtime(for: fresh)!
+        newLink.discarded = true
+        newLink.discarded = false
+        expect(opener(fresh) == nil, "reloading a discarded child cannot restore the relationship")
+        manager.browser(page, requestsNewTabWithURL: url, inBackground: true)
+        let surviving = observer.backgroundTabs.last!
+        expect(opener(surviving) == source, "a new link still names its source before unload")
+        manager.unload(child)
+        manager.show(child, focus: false)
+        expect(opener(child) == nil, "restoring a page does not recreate its opener")
+        manager.unload(source)
+        manager.show(source, focus: false)
+        withExtendedLifetime(old) {
+            expect(opener(surviving) == nil, "a restored source is a different page even if the original still exists")
+        }
+        let secret = store.createTab(url: url).id
+        store.incognitoItems.insert(secret)
+        manager.show(secret, focus: false)
+        manager.browser(manager.runtime(for: secret)!.browser, requestsNewTabWithURL: url, inBackground: true)
+        expect(opener(observer.backgroundTabs.last!) == nil, "a private page is never a source")
+    }
+
     // promise: #543
     /// Every tab a page opens behind it reaches the window, which toasts it while the sidebar is hidden
     /// (BackgroundTabToast): a ⌘-click or middle click (Chromium's new page, popupHostForURL) and Open
@@ -1152,7 +1238,8 @@ enum BrowserManagerLifecycleTests {
 
     // promise: #532
     /// Settings ▸ Links ▸ "Open background tabs below the current tab" decides where a link's background tab goes,
-    /// read at each click, and off by default (Victor, 18 and 30 Nov 2026; PR #953 asked for Arc's on). Off, a
+    /// read at each click, and on by default, as Arc places every link's tab (PR #953 asked for it; Victor kept it off on
+    /// 18 and 30 Nov 2026). Off, a
     /// ⌘-click or middle click (Chromium's new page) goes where new tabs go, and Open Link in New Tab straight
     /// under its page. On, both go below the page after the tabs it opened before. A tab opened in front (a
     /// target=_blank click, window.open, ⇧⌘-click) goes below its page after the tabs it opened before either way, as
@@ -1169,7 +1256,8 @@ enum BrowserManagerLifecycleTests {
         func opened(_ url: String) -> (parent: UUID?, index: Int?)? {
             store.items.values.first { $0.tab?.url == url }.flatMap { store.createdAt[$0.id] }
         }
-        expect(!store.settings.backgroundTabsBelowCurrent, "off by default, as Victor asked")
+        expect(store.settings.backgroundTabsBelowCurrent, "on by default, as Arc places every link's tab")
+        store.settings.backgroundTabsBelowCurrent = false
 
         _ = manager.browser(page, popupHostForURL: "https://example.test/off-click", inBackground: true)
         expect(store.linkSlotRequests.isEmpty && opened("https://example.test/off-click").map { $0.parent == nil && $0.index == nil } == true,
@@ -1210,8 +1298,8 @@ enum BrowserManagerLifecycleTests {
 
     /// A link from a tab in a Tidy Tabs group stays in the group (Discord, EPIC Cy, 1 Dec 2026): with "Open background
     /// tabs below the current tab" off, a ⌘-click went to the top of Today, out of the group. A link opened in front
-    /// (a target=_blank click, ⇧⌘-click) joins it too. With the setting on, the slot below the source wins, and that
-    /// is in the group already (LinkTabPlacementTests).
+    /// (a target=_blank click, ⇧⌘-click) joins it too. With the setting on, the default, the slot below the source wins,
+    /// and that is in the group already (LinkTabPlacementTests).
     @MainActor
     private static func tidyGroupLinkCase() {
         let store = SidebarStore()
@@ -1225,6 +1313,7 @@ enum BrowserManagerLifecycleTests {
             store.items.values.first { $0.tab?.url == url }.flatMap { store.createdAt[$0.id] }
         }
         func inGroup(_ url: String) -> Bool { opened(url).map { $0.parent == group.parent && $0.index == group.index } == true }
+        store.settings.backgroundTabsBelowCurrent = false
 
         _ = manager.browser(page, popupHostForURL: "https://example.test/cmd-click", inBackground: true)
         expect(store.tabGroupSlotRequests == [source] && inGroup("https://example.test/cmd-click"),
@@ -1802,14 +1891,14 @@ enum BrowserManagerLifecycleTests {
         let redirected = manager.ensureRuntime(for: store.createTab(url: "https://www.google.com/url?q=https://example.test/linked").id)!.browser
         manager.browser(redirected, didChangeCommittedLoad: true)
         redirected.navigate(to: "https://example.test/linked")
-        expect(boostSheet(redirected)?.contains("h1 { color: red }") == true && redirected.scripts == ["window.boosted = 1"],
+        expect(boostSheet(redirected)?.contains("h1 { color: red }") == true && redirected.scripts.map(boostBody) == ["window.boosted = 1"],
                "a page reached through a redirect gets its own site's boost once its address arrives")
         expect(redirected.boostTint == "0.7,0.125,0.27,0.5,0.108,0.838", "and the engine the boosted site's colours")
 
         // Within the page, an address of its own (pushState) styles nothing again: the boost's script runs once.
         let sheets = redirected.isolatedParams.filter { $0.contains("adoptedStyleSheets") }.count
         redirected.navigate(to: "https://example.test/linked#more")
-        expect(redirected.scripts == ["window.boosted = 1"] && redirected.isolatedParams.filter { $0.contains("adoptedStyleSheets") }.count == sheets,
+        expect(redirected.scripts.map(boostBody) == ["window.boosted = 1"] && redirected.isolatedParams.filter { $0.contains("adoptedStyleSheets") }.count == sheets,
                "the page's own address change on its site doesn't run the boost again")
 
         // A new load's address before it commits (a typed address) waits for that load's commit.
@@ -1823,7 +1912,7 @@ enum BrowserManagerLifecycleTests {
         popup.currentURL = ""
         manager.browser(popup, didChangeCommittedLoad: true)
         popup.navigate(to: "https://example.test/popup")
-        expect(boostSheet(popup)?.contains("h1 { color: red }") == true && popup.scripts == ["window.boosted = 1"],
+        expect(boostSheet(popup)?.contains("h1 { color: red }") == true && popup.scripts.map(boostBody) == ["window.boosted = 1"],
                "a link's popup on a boosted site gets the boost")
     }
 
@@ -1880,6 +1969,11 @@ enum BrowserManagerLifecycleTests {
         manager.closeAll()
     }
 
+    /// A boost's script as the page got it, without the line in front that keeps it to its own site (Boost.script, #1740).
+    private static func boostBody(_ script: String) -> String {
+        script.hasPrefix("if ((h => h.startsWith(") ? String(script.drop { $0 != "\n" }.dropFirst()) : script
+    }
+
     /// Arc's "Allow websites to get your theme data" (on by default): each page that commits gets the
     /// space's palette as `--arc-palette-*` variables from Cra's world; off, pages get none.
     @MainActor
@@ -1913,11 +2007,107 @@ enum BrowserManagerLifecycleTests {
         expect(rt.browser.replies.contains { $0.method == isolatedProbe }
                && rt.browser.isolatedParams.contains { $0.contains("__craBoost") && $0.contains("h1 { color: red }") }
                && !rt.browser.isolatedParams.contains { $0.contains("__craBoostCanvas") }
-               && rt.browser.scripts.last == "window.boosted = 1",
-               "a boosted site's page gets its CSS and script, with no Canvas fallback for a boost without a filter")
+               && rt.browser.scripts.last.map(boostBody) == "window.boosted = 1",
+               "a boosted site's page gets its CSS and script (run only on its own site, #1740), with no Canvas fallback for a boost without a filter")
         expect(rt.browser.boostTint == "0.7,0.125,0.27,0.5,0.108,0.838", "and the engine its colours, drawn around images (#602)")
         BrowserManager.boostFor = nil
         manager.closeAll()
+    }
+
+    // promise: #1739
+    /// What the filter lists hide follows them live (refreshElementHiding), and a boost's edits reach its site's pages
+    /// and no others (reapplyBoosts): PageStyle, which a Little Window's page shares with a tab's.
+    @MainActor
+    private static func pageStyleRefreshCase() {
+        let store = SidebarStore()
+        let manager = BrowserManager(store: store, favicons: FaviconCache(), container: NSView())
+        defer { BlockLists.shared.styles = [:]; BlockLists.shared.procedurals = [:]; BrowserManager.boostFor = nil; manager.closeAll() }
+        let rt = manager.ensureRuntime(for: store.createTab(url: "https://hide.test/a").id)!
+        rt.browser.navigate(to: "https://hide.test/a")
+        let sheets = { rt.browser.isolatedParams.filter { $0.contains("__craListFilters") } }
+        let procedural = { rt.browser.isolatedParams.filter { $0.contains("cra-procedural:") } }
+        BlockLists.shared.styles["hide.test"] = ".promo-slot { display: none !important; }"
+        BlockLists.shared.procedurals["hide.test"] = ["div:has-text(Sponsored)"]
+        manager.browser(rt.browser, didChangeCommittedLoad: true)
+        expect(sheets().count == 1 && sheets()[0].contains("@layer cra-list-filters") && sheets()[0].contains(".promo-slot"),
+               "a committed page gets its site's hiding, in Cra's layer")
+        expect(procedural().count == 1 && procedural()[0].contains("Sponsored"), "and its procedural hiding")
+        BlockLists.shared.styles = [:]
+        BlockLists.shared.procedurals = [:]
+        manager.refreshElementHiding()
+        expect(sheets().count == 2 && !sheets()[1].contains(".promo-slot"), "lists that no longer hide anything there take the sheet back")
+        expect(procedural().count == 2 && !procedural()[1].contains("Sponsored"), "and the procedural hiding")
+        manager.refreshElementHiding()
+        expect(sheets().count == 2 && procedural().count == 2, "once taken back, a refresh runs nothing more")
+        BrowserManager.boostFor = { url, _ in url.contains("hide.test") ? (css: "html { filter: invert(1) }", js: "", tint: nil) : nil }
+        manager.reapplyBoosts(host: "other.test")
+        expect(!rt.browser.isolatedParams.contains { $0.contains("__craBoost") }, "another site's boost leaves the page alone")
+        manager.reapplyBoosts(host: "hide.test")
+        expect(rt.browser.isolatedParams.contains { $0.contains("__craBoost") && $0.contains("invert(1)") }, "its site's boost goes on the page")
+        expect(rt.browser.isolatedParams.contains { $0.contains("__craBoostCanvas") }, "and a filter asks whether the page needs the Canvas background")
+    }
+
+    // promise: #1741
+    /// A filtered boost asks once whether the page needs Cra's Canvas background, and the answer can come seconds later
+    /// (after the page's load). If the boost was switched off, or edited to drop its filter, by then, the answer adds no
+    /// Canvas background to a page that no longer has the boost. It's kept for the document, so the filter coming back
+    /// gets the background without asking again (#846).
+    @MainActor
+    private static func canvasFallbackAfterBoostOffCase() async {
+        let store = SidebarStore()
+        let manager = BrowserManager(store: store, favicons: FaviconCache(), container: NSView())
+        defer { BrowserManager.boostFor = nil; manager.closeAll() }
+        let rt = manager.ensureRuntime(for: store.createTab(url: "https://slow.test/a").id)!
+        let filtered: (String, Bool) -> (css: String, js: String, tint: String?)? = { url, _ in
+            url.contains("slow.test") ? (css: "html { filter: invert(1) }", js: "", tint: nil) : nil
+        }
+        let canvasOn = { rt.browser.isolatedParams.filter { $0.contains("__craBoostCanvas") && $0.contains("Canvas !important") }.count }
+        let probes = { rt.browser.isolatedParams.filter { $0.contains("__craBoostCanvas") && $0.contains("getComputedStyle") }.count }
+        for (change, later) in [("switched off", nil), ("edited to drop its filter", "h1 { color: red }")] as [(String, String?)] {
+            BrowserManager.boostFor = nil
+            rt.browser.navigate(to: "https://slow.test/a")
+            manager.browser(rt.browser, didChangeCommittedLoad: true)
+            BrowserManager.boostFor = filtered
+            manager.reapplyBoosts(host: "slow.test")
+            guard let probe = rt.browser.replies.firstIndex(where: { $0.params.contains("__craBoostCanvas") && $0.params.contains("getComputedStyle") }) else {
+                expect(false, "a filtered boost asks whether the page needs the Canvas background"); return
+            }
+            let before = canvasOn(), asked = probes()
+            BrowserManager.boostFor = later.map { css in { url, _ in url.contains("slow.test") ? (css: css, js: "", tint: nil) : nil } }
+            manager.reapplyBoosts(host: "slow.test")
+            rt.browser.replies.remove(at: probe).completion(#"{"result":{"type":"string","value":"yes"}}"#, nil)
+            await drainMainQueue()
+            expect(canvasOn() == before, "a boost \(change) before the Canvas check answered gets no Canvas background")
+            BrowserManager.boostFor = filtered
+            manager.reapplyBoosts(host: "slow.test")
+            expect(canvasOn() == before + 1 && probes() == asked, "its filter back, the page gets the background from the kept answer")
+        }
+    }
+
+    // promise: #1739
+    /// A Little Window's page moved into a tab brings what was put on it (PageStyle): its boost's script doesn't run
+    /// again, and its theme data becomes the tab's space's, which takes back what the Little Window's space gave it.
+    @MainActor
+    private static func adoptedStyleCase() {
+        let store = SidebarStore()
+        let origin = BrowserManager(store: store, favicons: FaviconCache(), container: NSView())
+        let manager = BrowserManager(store: store, favicons: FaviconCache(), container: NSView())
+        BrowserManager.boostFor = { url, _ in url.contains("example.test") ? (css: "h1 { color: red }", js: "window.boosted = 1", tint: nil) : nil }
+        defer { BrowserManager.boostFor = nil; store.settings.shareThemeWithWebsites = true; manager.closeAll(); origin.closeAll() }
+        let id = store.createTab(url: "https://example.test/moved").id
+        let browser = origin.ensureRuntime(for: id)!.browser
+        _ = origin.release(id)
+        browser.navigate(to: "https://example.test/moved")
+        let style = PageStyle()
+        style.committed(browser, settings: PageStyle.Settings(blockCookieBanners: false, removesAdblockWarnings: false, keptLightCSS: { _ in "" },
+                                                              cookieBannerCSS: { nil }, themeCSS: { ":root { --arc-palette-title: #0A0D4BFF; }" }))
+        expect(browser.scripts.map(boostBody).filter { $0 == "window.boosted = 1" }.count == 1, "the Little Window's page ran its boost's script")
+        store.settings.shareThemeWithWebsites = false
+        let rt = manager.adopt(browser, for: id, style: style)
+        expect(rt.style === style, "the tab keeps the page's PageStyle")
+        expect(browser.scripts.map(boostBody).filter { $0 == "window.boosted = 1" }.count == 1, "and doesn't run the boost's script again")
+        expect(browser.lastIsolatedParams.contains("__craArcTheme") && !browser.lastIsolatedParams.contains("--arc-palette-title"),
+               "the tab's space gives no theme data here, so what the Little Window's gave is taken back")
     }
 
     /// #869: a page opened from a link (a pop-up with no address yet, or Google's `/url?q=` hop)
@@ -1939,10 +2129,10 @@ enum BrowserManagerLifecycleTests {
         expect(boostSheet() == nil, "the redirector's page gets no boost")
         rt.browser.navigate(to: "https://www.scaler.test/problems/151")
         expect(boostSheet()?.contains(".day { display: none") == true
-               && rt.browser.scripts.filter { $0 == "window.boosted = 1" }.count == 1,
+               && rt.browser.scripts.map(boostBody).filter { $0 == "window.boosted = 1" }.count == 1,
                "the boosted site's page gets its zaps once its address comes")
         rt.browser.navigate(to: "https://www.scaler.test/problems/49")
-        expect(rt.browser.scripts.filter { $0 == "window.boosted = 1" }.count == 1, "a later address on the same site doesn't run the script again")
+        expect(rt.browser.scripts.map(boostBody).filter { $0 == "window.boosted = 1" }.count == 1, "a later address on the same site doesn't run the script again")
         BrowserManager.boostFor = nil
         manager.closeAll()
     }
@@ -4573,6 +4763,20 @@ enum BrowserManagerLifecycleTests {
                "a loaded page lets its profile's imported Web Store copies install from the store (#203)")
         expect(ExtensionStore.shared.sharedProfiles == ["Default"],
                "and brings its profile's shared extensions up to date: one a profile lacks is installed as it loads (#595)")
+        // A container tab's page (#1535): its container's one folder gets the profiles' extensions (Macstein23, Discord 15 Dec
+        // 2026: 1Password in a container), and the profile's own steps are left to the profile's tabs.
+        let work = TabContainer(name: "Work", color: .orange)
+        let boxed = store.createTab(url: url).id
+        store.itemContainers[boxed] = work
+        let inBox = manager.ensureRuntime(for: boxed)!
+        ExtensionStore.shared.webStoreProfiles = []
+        ExtensionStore.shared.sharedProfiles = []
+        manager.browser(inBox.browser, didFinishLoadingURL: url, title: "Options", statusCode: 200)
+        expect(ExtensionStore.shared.containerFolders == [work.directoryName],
+               "a container tab's loaded page brings the container's folder the profiles' extensions")
+        expect(ExtensionStore.shared.webStoreProfiles.isEmpty && ExtensionStore.shared.sharedProfiles.isEmpty,
+               "and leaves the profile's imported copies and shared extensions to the profile's own tabs")
+        store.itemContainers = [:]
         manager.browser(rt.browser, didFailLoadingURL: url, errorCode: -20)
         clock.advance(by: 0.25)
         expect(rt.browser.loads.count == ExtensionPageRetry.attempts + 1, "a page that loaded starts counting again")
@@ -4711,6 +4915,119 @@ enum BrowserManagerLifecycleTests {
         again?.answer(.alertFirstButtonReturn)
         expect(answers == [true], "Allow answers it once")
         manager.closeAll()
+    }
+
+    @MainActor
+    private static func permissionBlockerQueueAndWithdrawalCase() async {
+        AppDialog.presented = []
+        let store = SidebarStore()
+        let container = NSView()
+        let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 20, height: 20),
+                              styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView!.addSubview(container)
+        let manager = BrowserManager(store: store, favicons: FaviconCache(), container: container)
+
+        let tabA = store.createTab(url: "https://meet.example/call").id
+        let tabB = store.createTab(url: "https://example.test/front").id
+        manager.show(tabA, focus: false)
+        let browserA = page(manager, tabA)
+
+        // Same-tab FIFO queuing without overwriting head + promotion + terminal denied state.
+        var answers: [String] = []
+        manager.browser(browserA, requestsPermissionForOrigin: "https://meet.example", kinds: 2) { answers.append("mic \($0)") }
+        expect(MCPPage.blocker(of: browserA)?.kind == .permission
+               && MCPPage.blocker(of: browserA)?.state == .waiting
+               && MCPPage.blocker(of: browserA)?.origin == "meet.example"
+               && MCPPage.blocker(of: browserA)?.detail == "microphone",
+               "first permission request sets waiting blocker with origin and detail")
+        manager.browser(browserA, requestsPermissionForOrigin: "https://meet.example", kinds: 8) { answers.append("notifications \($0)") }
+        expect(MCPPage.blocker(of: browserA)?.state == .waiting
+               && MCPPage.blocker(of: browserA)?.detail == "microphone",
+               "second concurrent request stays queued behind active head blocker")
+        AppDialog.presented[0].answer(.alertFirstButtonReturn)
+        expect(answers == ["mic true"]
+               && MCPPage.blocker(of: browserA)?.state == .waiting
+               && MCPPage.blocker(of: browserA)?.detail == "notifications",
+               "allowing head promotes queued blocker in BrowserManager")
+        AppDialog.presented[1].answer(.alertSecondButtonReturn)
+        expect(answers == ["mic true", "notifications false"]
+               && MCPPage.blocker(of: browserA)?.state == .denied
+               && MCPPage.blocker(of: browserA)?.detail == "notifications",
+               "denying second permission sets terminal denied blocker")
+
+        // Subframe/non-committed load preserves blocker; main-frame committed load clears it.
+        manager.browser(browserA, didChangeCommittedLoad: false)
+        expect(MCPPage.blocker(of: browserA)?.state == .denied, "non-committed load keeps blocker")
+        manager.browser(browserA, didChangeCommittedLoad: true)
+        expect(MCPPage.blocker(of: browserA) == nil, "main-frame committed load clears blocker")
+
+        // Tab unload drops queued permission blocker cleanly.
+        manager.show(tabB, focus: false)
+        let browserB = page(manager, tabB)
+        manager.browser(browserB, requestsPermissionForOrigin: "https://example.test", kinds: 1) { answers.append("unload \($0)") }
+        expect(MCPPage.blocker(of: browserB)?.detail == "camera", "front tab permission sets camera blocker")
+        manager.unload(tabB)
+        await drainMainQueue()
+        expect(MCPPage.blocker(of: browserB) == nil, "unloading tab removes its blocker")
+
+        // Window handoff preserves blocker semantics and clears on answer.
+        let mover = store.createTab(url: "https://call.example/room").id
+        manager.show(mover, focus: false)
+        let moving = page(manager, mover)
+        manager.show(tabA, focus: false)
+        manager.browser(moving, requestsPermissionForOrigin: "https://call.example", kinds: 1 | 2) { answers.append("handoff \($0)") }
+        expect(MCPPage.blocker(of: moving)?.state == .waiting && MCPPage.blocker(of: moving)?.detail == "camera,microphone",
+               "behind-tab request surfaces waiting blocker before window move")
+        let otherContainer = NSView()
+        let otherWindow = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 20, height: 20),
+                                   styleMask: .borderless, backing: .buffered, defer: true)
+        otherWindow.isReleasedWhenClosed = false
+        defer { otherWindow.close() }
+        otherWindow.contentView!.addSubview(otherContainer)
+        let otherManager = BrowserManager(store: store, favicons: FaviconCache(), container: otherContainer)
+        otherManager.takeRuntimeFromOtherWindow = { manager.release($0) }
+        otherManager.show(mover, focus: false)
+        await drainMainQueue()
+        expect(MCPPage.blocker(of: moving)?.state == .waiting
+               && MCPPage.blocker(of: moving)?.origin == "call.example"
+               && MCPPage.blocker(of: moving)?.detail == "camera,microphone",
+               "moving page to another window retains its waiting permission blocker")
+        AppDialog.presented.last!.answer(.alertFirstButtonReturn)
+        expect(answers.last == "handoff true" && MCPPage.blocker(of: moving) == nil,
+               "answering blocker after handoff clears it")
+
+        // Chromium withdrawal clears both active front and queued behind blockers.
+        manager.browser(browserA, requestsPermissionForOrigin: "https://meet.example", kinds: 4) { answers.append("withdrawn \($0)") }
+        expect(MCPPage.blocker(of: browserA)?.detail == "location", "location blocker active before withdrawal")
+        manager.browserWithdrewPermissionRequest(browserA)
+        expect(MCPPage.blocker(of: browserA) == nil, "withdrawing active request clears blocker")
+
+        // Queued behind-tab withdrawal also clears blocker without surfacing when switched back.
+        let tabC = store.createTab(url: "https://example.org/c").id
+        manager.show(tabC, focus: false)
+        manager.browser(browserA, requestsPermissionForOrigin: "https://meet.example", kinds: 2) { answers.append("behind \($0)") }
+        expect(MCPPage.blocker(of: browserA)?.state == .waiting && MCPPage.blocker(of: browserA)?.detail == "microphone",
+               "behind-tab queued request sets waiting blocker")
+        manager.browserWithdrewPermissionRequest(browserA)
+        expect(MCPPage.blocker(of: browserA) == nil, "withdrawing behind-tab queued request clears blocker")
+
+        // Incognito tab omits origin from permission blocker.
+        let privateTab = store.createTab(url: "https://private.example/").id
+        store.incognitoItems.insert(privateTab)
+        manager.show(privateTab, focus: false)
+        let privateBrowser = page(manager, privateTab)
+        manager.browser(privateBrowser, requestsPermissionForOrigin: "https://private.example", kinds: 8) { _ in }
+        expect(MCPPage.blocker(of: privateBrowser)?.state == .waiting
+               && MCPPage.blocker(of: privateBrowser)?.origin == nil
+               && MCPPage.blocker(of: privateBrowser)?.detail == "notifications",
+               "incognito permission blocker omits origin")
+        manager.browserWithdrewPermissionRequest(privateBrowser)
+        expect(MCPPage.blocker(of: privateBrowser) == nil, "withdrawing incognito blocker clears it")
+
+        manager.closeAll()
+        otherManager.closeAll()
     }
 
     @MainActor

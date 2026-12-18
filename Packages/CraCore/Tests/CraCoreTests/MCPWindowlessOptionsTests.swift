@@ -48,7 +48,7 @@ struct MCPViewportTests {
             #expect(props["colorScheme"]?["enum"] as? [String] == ["light", "dark", "no-preference"])
             #expect((props["colorScheme"]?["description"] as? String)?.isEmpty == false)
         }
-        #expect(MCPProtocol.tools.count == 37)
+        #expect(MCPProtocol.tools.count == 39)
     }
 
     /// page_viewport changes a size or colour scheme or resets both, never both at once, and needs one of them.
@@ -328,5 +328,13 @@ struct MCPAutoQuitTests {
         #expect(QuitPrompt.on(source: .agentsDone, downloadsRunning: false, warnBeforeQuitting: true) == .none)
         #expect(QuitPrompt.on(source: .agentsDone, downloadsRunning: true, warnBeforeQuitting: true) == .none)
         #expect(MenuBarMode.outcome(enabled: true, source: .agentsDone) == .quit)
+    }
+
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1559"))
+    func theBridgeSendsPeopleToTheAgentsSwitchWhereItIs() {
+        let message = MCPAgentLaunch.unavailableMessage("connection refused")
+        #expect(message.contains("Settings ▸ AI ▸ Agents ▸ Allow local agents to control Cra"))
+        #expect(!message.contains("Advanced"), "Settings has no Advanced pane since 0.1.71")
+        #expect(message.hasSuffix("connection refused"))
     }
 }

@@ -5,6 +5,15 @@ import Testing
 /// Settings ▸ General ▸ Pages ▸ "Dark websites" (GitHub Discussion #751, not in Arc): Chromium's force dark, on only
 /// while the switch is on and websites are dark, as Blink would darken light pages in a light browser too.
 struct DarkWebsitesTests {
+    /// #1831: with Dark websites off, Cra wrote false into the force-dark pref, over Chromium's default, which is what
+    /// chrome://flags' "Auto Dark Mode for Web Contents" turns on, so the flag stopped darkening pages. Off now puts
+    /// the pref back to that default; on still sets it.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1831"))
+    func offLeavesChromiumsDefaultSoTheFlagStillDarkens() {
+        #expect(DarkWebsites.prefChange(false) == .reset)
+        #expect(DarkWebsites.prefChange(true) == .set("true"))
+    }
+
     @Test func darkensOnlyWhileWebsitesAreDark() {
         #expect(DarkWebsites.pref == "webkit.webprefs.force_dark_mode_enabled")
         // Automatic follows the Mac.
@@ -92,6 +101,29 @@ struct DarkWebsitesTests {
         let optedIn = settings.adaptiveDarkPlan(macDark: false)
         #expect(optedIn.adapts(url: "https://docs.example/guide"))
         #expect(!optedIn.adapts(url: "https://other.example/"))
+    }
+
+    /// The row flips what it shows (#1529): a subdomain opted in under a site kept light goes light by losing its own
+    /// opt-in, and the site kept light stays so; a site turned off on its own goes dark by losing that, not by joining
+    /// the light list.
+    @Test func theRowFlipsWhatItShowsUnderAnotherSitesChoice() {
+        var settings = AppSettings()
+        settings.darkenWebsites = true
+        settings.lightWebsites = [KeepActiveSite(host: "example.com", includesSubdomains: true)]
+        settings.adaptiveDarkSites = ["docs.example.com": true]
+        #expect(settings.darkensSite(url: "https://docs.example.com/a"))
+        settings.toggleAdaptiveDarkWebsite(url: "https://docs.example.com/a")
+        #expect(!settings.darkensSite(url: "https://docs.example.com/a"), "the row's Off: the subdomain light again")
+        #expect(!settings.darkensSite(url: "https://example.com/"), "the site kept light stays light")
+        #expect(settings.lightWebsites?.map(\.host) == ["example.com"], "the light list as it was")
+
+        var off = AppSettings()
+        off.darkenWebsites = true
+        off.adaptiveDarkSites = ["news.example": false]
+        #expect(!off.darkensSite(url: "https://news.example/"))
+        off.toggleAdaptiveDarkWebsite(url: "https://news.example/")
+        #expect(off.darkensSite(url: "https://news.example/"), "the row's On: the site dark again")
+        #expect(off.lightWebsites == nil, "and not kept light")
     }
 
     @Test func togglingSiteWhenGlobalIsOffOptsInAndForgetsOnSecondToggle() {

@@ -11,6 +11,8 @@ struct SettingsActions {
     /// Extensions ▸ Install from .crx File…: the package to Chrome's installer through chrome://extensions; a message
     /// back for a file that isn't a current package (#1065).
     var installCrx: (URL) -> String? = { _ in nil }
+    /// Containers ▸ Clear Data…: Chrome's Delete browsing data in a new tab in that container (#1535).
+    var clearContainerData: (UUID) -> Void = { _ in }
     var exportDiagnostics: () -> Void = {}
     var newProfile: () -> Void = {}
     /// Advanced ▸ Reset Translated-site Prompts (Arc): the translate choices of every profile are forgotten.
@@ -48,6 +50,10 @@ extension SettingsTab {
 @MainActor
 @Observable
 final class SettingsNavigation {
+    private let store: SidebarStore
+
+    init(store: SidebarStore) { self.store = store }
+
     private(set) var tab: SettingsTab = .first
     /// The page each tab with pages is on: back on a tab, it is where it was left while Settings stayed open.
     private var pages: [SettingsTab: SettingsPage] = [:]
@@ -78,6 +84,7 @@ final class SettingsNavigation {
     var shortcut: String?
     /// The first tab's Share Cra with a Friend sheet is up.
     var sharing = false
+    var quickActions = false
 
     // Search (Discussion #1089, not in Arc): the field takes the tabs' place and the results the pane's.
     var searching = false
@@ -119,7 +126,7 @@ final class SettingsNavigation {
 /// bar: macOS 26 would wrap toolbar items in a glass capsule that Arc's don't have.
 @MainActor
 final class SettingsWindowController: NSWindowController {
-    private let nav = SettingsNavigation()
+    private let nav: SettingsNavigation
     private let toast = ShinyToast()
 
     /// Cra's one toast, over the top right of the pane below the tabs, as a browser window shows it over the page.
@@ -131,6 +138,11 @@ final class SettingsWindowController: NSWindowController {
     }
 
     func show(_ place: SettingsPlace) { nav.show(place) }
+    func showQuickActions() {
+        nav.endSearch()
+        nav.show(SettingsPlace(.commandBar))
+        nav.quickActions = true
+    }
     /// Shortcuts with `action` chosen.
     func showShortcut(_ action: String) {
         nav.shortcut = action
@@ -149,7 +161,7 @@ final class SettingsWindowController: NSWindowController {
     func debugSearch(_ query: String, pick: Int?) {
         nav.startSearch()
         nav.query = query
-        let found = SettingsSearch.results(for: query)
+        let found = nav.results
         CraLog.note("settings search: \"\(query)\" found \(found.count)" +
                     (found.first.map { ", first \($0.place.name) / \($0.title)" } ?? ""))
         if let pick, found.indices.contains(pick - 1) { nav.reveal(found[pick - 1]) }
@@ -159,13 +171,14 @@ final class SettingsWindowController: NSWindowController {
     func showFirstTabIfClosed() { if window?.isVisible != true { nav.reset() } }
 
     init(store: SidebarStore, bindings: KeyBindingRegistry, sync: SettingsSyncService, actions: SettingsActions) {
+        nav = SettingsNavigation(store: store)
         let window = SettingsWindow(contentRect: NSRect(origin: .zero, size: SettingsMetrics.windowSize),
                                     styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
         super.init(window: window)
         nav.gateState = { [weak store] in
             SettingsGate.State(settings: store?.settings ?? AppSettings(), localAgents: MCPServer.shared.enabled)
         }
-        window.title = SettingsTab.first.title(fullName: NSFullUserName())
+        window.title = SettingsTab.first.title(fullName: store.memberFullName)
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
@@ -174,7 +187,9 @@ final class SettingsWindowController: NSWindowController {
         // Opened from a full-screen window, Settings comes over it on that window's Space, as Arc's and Safari's
         // do, instead of macOS swiping back to a Desktop to show it; one shown before follows to the active Space (#431).
         window.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
-        let root = SettingsRoot(nav: nav, actions: actions) { [weak window] tab in window?.title = tab.title(fullName: NSFullUserName()) }
+        let root = SettingsRoot(nav: nav, actions: actions) { [weak window, weak store] tab in
+            window?.title = tab.title(fullName: store?.memberFullName ?? NSFullUserName())
+        }
             .environment(store).environment(bindings).environment(sync)
         let host = NSHostingController(rootView: root)
         host.sizingOptions = []
@@ -197,8 +212,9 @@ final class SettingsWindowController: NSWindowController {
 }
 
 /// Takes neither the keyboard nor main while Cra comes forward for a press on Picture in Picture's window, as the
-/// browser windows do (#1411): AppKit raised it then, over the app the user was in. The covered one is out of sight
-/// meanwhile (BrowserWindowsBehind); this keeps AppKit from picking one that isn't, such as one on another Space.
+/// browser windows do (#1411): AppKit raised it then, over the app the user was in. The covered one goes back behind
+/// that app as the activation lands (BrowserWindowsBehind); this keeps AppKit from picking one that isn't covered, such
+/// as one on another Space.
 final class SettingsWindow: NSWindow {
     override var canBecomeKey: Bool { !CraWindow.stayBehindWhileComingForward && super.canBecomeKey }
     override var canBecomeMain: Bool { !CraWindow.stayBehindWhileComingForward && super.canBecomeMain }
@@ -206,9 +222,10 @@ final class SettingsWindow: NSWindow {
 
 /// The tabs over the pane of the chosen one.
 struct SettingsRoot: View {
-    let nav: SettingsNavigation
+    @Bindable var nav: SettingsNavigation
     let actions: SettingsActions
     let titleChanged: (SettingsTab) -> Void
+    @Environment(SidebarStore.self) private var store
 
     var body: some View {
         VStack(spacing: 0) {
@@ -244,7 +261,7 @@ struct SettingsRoot: View {
         .environment(\.settingsHighlight, nav.highlight)
         // Arc's title, the tab's name, centred and dimmed in the title bar (the system's would sit beside the buttons).
         .overlay(alignment: .top) {
-            Text(nav.searching ? "Search Settings" : nav.tab.title(fullName: NSFullUserName()))
+            Text(nav.searching ? "Search Settings" : nav.tab.title(fullName: store.memberFullName))
                 .font(.system(size: 13, weight: .bold)).foregroundStyle(.secondary)
                 .frame(height: 28)
                 .allowsHitTesting(false)
@@ -254,7 +271,7 @@ struct SettingsRoot: View {
         .overlay(alignment: .topTrailing) {
             Button { nav.searching ? nav.endSearch() : nav.startSearch() } label: {
                 Image(systemName: "magnifyingglass").font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(nav.searching ? Color.settingsBlue : Color.secondary)
+                    .foregroundStyle(nav.searching ? Color.settingsAccent : Color.secondary)
                     .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
             }
@@ -265,7 +282,10 @@ struct SettingsRoot: View {
             .padding(.trailing, 8)
         }
         .ignoresSafeArea(.container, edges: .top)
+        .sheet(isPresented: $nav.quickActions) { QuickActionsView().environment(store) }
         .onChange(of: nav.tab) { _, tab in titleChanged(tab) }
+        // A name chosen on the first tab's card renames that tab, and the window's title with it (Discussion #1585).
+        .onChange(of: store.settings.memberName) { _, _ in titleChanged(nav.tab) }
     }
 
     @ViewBuilder private var pane: some View {
@@ -279,6 +299,7 @@ struct SettingsRoot: View {
         case .behavior: BehaviorPage()
         case .newTabs: NewTabsPage()
         case .views: LinksPane()
+        case .containers: ContainersPage(actions: actions)
         case .max: MaxPane()
         case .agents: AgentsPane(actions: actions)
         case .about: SystemAboutPage(actions: actions)
@@ -366,6 +387,7 @@ private struct SettingsTabButton: View {
     let selected: Bool
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(SidebarStore.self) private var store
 
     var body: some View {
         Button(action: action) {
@@ -373,9 +395,9 @@ private struct SettingsTabButton: View {
                 Image(systemName: tab.symbol)
                     .font(.system(size: 19))
                     .frame(height: 24)
-                Text(tab.title(fullName: NSFullUserName())).font(.system(size: 12))
+                Text(tab.title(fullName: store.memberFullName)).font(.system(size: 12))
             }
-            .foregroundStyle(selected ? Color.settingsBlue : Color.secondary)
+            .foregroundStyle(selected ? Color.settingsAccent : Color.secondary)
             .padding(.horizontal, 5.5)
             .frame(minWidth: SettingsMetrics.tabMinWidth, minHeight: SettingsMetrics.tabPillHeight)
             .background {
@@ -390,7 +412,7 @@ private struct SettingsTabButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(tab.title(fullName: NSFullUserName()))
+        .accessibilityLabel(tab.title(fullName: store.memberFullName))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -433,7 +455,19 @@ private struct SettingsSearchField: View {
 }
 
 extension SettingsNavigation {
-    var results: [SettingsEntry] { SettingsSearch.results(for: query) }
+    private static let entriesWithoutMonochromeTint = SettingsIndex.entries.filter {
+        $0.page != .sidebar || $0.title != "Monochrome tint on glass"
+    }
+    /// Clear glass has no opacity, active-only or monochrome tweaks of its own: they are Tinted's.
+    private static let entriesWithoutTintedTweaks = entriesWithoutMonochromeTint.filter {
+        $0.page != .sidebar || !["Glass on active items only", "Glass opacity"].contains($0.title)
+    }
+    var results: [SettingsEntry] {
+        let glassEnabled = store.settings.liquidGlassSidebarControls && SidebarControlGlass.isSupported
+        guard glassEnabled else { return SettingsSearch.results(for: query, in: Self.entriesWithoutTintedTweaks) }
+        if store.settings.glassStyle == .clear { return SettingsSearch.results(for: query, in: Self.entriesWithoutTintedTweaks) }
+        return SettingsSearch.results(for: query, in: store.settings.sidebarGlassActiveOnly ? SettingsIndex.entries : Self.entriesWithoutMonochromeTint)
+    }
     var selectedResult: SettingsEntry? {
         let r = results
         return r.indices.contains(selection) ? r[selection] : r.first
@@ -489,12 +523,13 @@ private struct SettingsSearchRow: View {
     let selected: Bool
     let pick: () -> Void
     @State private var hovered = false
+    @Environment(SidebarStore.self) private var store
 
     var body: some View {
         Button(action: pick) {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: entry.tab.symbol).font(.system(size: 14))
-                    .foregroundStyle(Color.settingsBlue)
+                    .foregroundStyle(Color.settingsAccent)
                     .frame(width: 22, height: 18)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.title).font(.system(size: 13))
@@ -508,7 +543,7 @@ private struct SettingsSearchRow: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .background(RoundedRectangle(cornerRadius: SettingsMetrics.cardCorner, style: .continuous)
-                .fill(Color.settingsBlue.opacity(selected ? 0.16 : hovered ? 0.08 : 0)))
+                .fill(Color.settingsAccent.opacity(selected ? 0.16 : hovered ? 0.08 : 0)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -516,5 +551,10 @@ private struct SettingsSearchRow: View {
     }
 
     /// "Tabs & Links ▸ Views ▸ Peek": the tab, its page and the section, each when there is one.
-    private var place: String { entry.trail(fullName: NSFullUserName()) }
+    private var place: String { entry.trail(fullName: store.memberFullName) }
+}
+
+extension SidebarStore {
+    /// The member's name as Settings shows it: the card's chosen name, else macOS's (Discussion #1585).
+    var memberFullName: String { settings.memberFullName(macName: NSFullUserName()) }
 }

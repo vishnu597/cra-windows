@@ -93,26 +93,22 @@ final class SidebarUIState {
     /// Page theme colour of the visible tab ("#RRGGBB" or "").
     var pageThemeColor = ""
 
-    /// Settings ▸ Tabs ▸ "Sidebar follows the page" (PageTint): the space the window shows and its front page's
-    /// toolbar colour; nil with the switch off or no colour known. MainWindowController.syncPageTint sets it.
-    struct PageTintState: Equatable {
-        var spaceID: UUID
-        var color: String
-    }
-    var pageTint: PageTintState?
+    /// Settings ▸ Tabs ▸ "Sidebar follows the page" (PageTint): each paged space's front page's toolbar colour, by
+    /// space, so a swipe blends page to page (#1850); empty with the switch off. MainWindowController.syncPageTint sets it.
+    var pageTints: [UUID: String] = [:]
 
-    /// The theme this window's sidebar shows for a space: the page's colour for the space it is on while the
-    /// sidebar follows the page, else the space's own. Editors and other spaces read `space.theme` itself.
+    /// The theme this window's sidebar shows for a space: its front page's colour while the sidebar follows the page,
+    /// for the space it is on and those a swipe pages to (#1850), else the space's own. Editors read `space.theme`.
     func shownTheme(of space: Space) -> SpaceTheme {
-        guard let pageTint, pageTint.spaceID == space.id else { return space.theme }
-        return PageTint.theme(space: space.theme, pageColor: pageTint.color, enabled: true)
+        guard let color = pageTints[space.id] else { return space.theme }
+        return PageTint.theme(space: space.theme, pageColor: color, enabled: true)
     }
 
     /// shownTheme(of:)'s palette. Under "Translucent sidebar" a page's colour is opaque at the top, across the
     /// toolbar's band, and fades into the glass's opacity below (PageTint.glassFade), so the band reads as one.
     /// A page's colour keeps its own light or dark under View ▸ Appearance's Light or Dark, as the toolbar does.
     func shownPalette(of space: Space) -> SpacePalette {
-        let tinted = pageTint?.spaceID == space.id
+        let tinted = pageTints[space.id] != nil
         var palette = shownTheme(of: space).palette(
             forcedDark: PageTint.forcedDark(SystemAppearance.shared.forcedDark, tinted: tinted),
             arcGround: PageTint.arcGround(tinted: tinted))
@@ -284,7 +280,7 @@ extension SidebarUIState {
     /// ⌘-click toggles a tab, ⇧-click adds the run of rows from the anchor.
     /// The open tab counts as picked when a selection starts (Finder-style).
     func pick(_ id: UUID, range: Bool, in store: SidebarStore) {
-        let order = store.listedTabIDs(in: store.focusedSpaceID(window: windowID))
+        let order = store.listedTabIDs(in: store.focusedSpaceID(window: windowID), window: windowID)
         let open = store.selectedTabID(window: windowID)
         if multiSelection.isEmpty, let open, order.contains(open) { multiSelection = [open] }
         if range, let a = order.firstIndex(of: selectionAnchor ?? open ?? id), let b = order.firstIndex(of: id) {
@@ -301,7 +297,7 @@ extension SidebarUIState {
     func group(for id: UUID, in store: SidebarStore) -> [UUID] {
         guard multiSelection.count > 1, multiSelection.contains(id) else { return [id] }
         let space = store.spaceID(ofItem: id) ?? store.focusedSpaceID(window: windowID)
-        return store.listedTabIDs(in: space).filter { multiSelection.contains($0) }
+        return store.listedTabIDs(in: space, window: windowID).filter { multiSelection.contains($0) }
     }
 
     func clearPicks(anchor: UUID? = nil) {
@@ -355,6 +351,7 @@ final class SidebarActions {
     var closeTabFromItsMenu: (UUID) -> Void = { _ in }
     /// The row's ✕ on a tab it archives: the page is asked first, as for ⌘W (#944).
     var archiveTab: (UUID) -> Void = { _ in }
+    var clearToday: (UUID) -> Void = { _ in }
     /// A group's ✕ or Close/Delete on cards (SidebarStore.deleteFolder, `closing` as there): each loaded page in it is
     /// asked first, as for ⌘W (#944), and Cancel on one keeps the group whole.
     var closeGroup: (UUID, Bool) -> Void = { _, _ in }
@@ -449,6 +446,9 @@ final class SidebarActions {
     /// first, so the action and the Site Control Center describe its page (GitHub #178).
     var paneRunExtension: (UUID, String) -> Void = { _, _ in }
     var paneExtensionsMenu: (UUID) -> Void = { _ in }
+    /// The developer bar's address edited in place changed: the suggestions panel over the bar takes the text, its caret
+    /// where it was (Arc, #1736).
+    var editDeveloperAddress: (String, Int) -> Void = { _, _ in }
     /// The developer bar's address field: a typed URL or search, in the selected tab.
     var loadTyped: (String) -> Void = { _ in }
     /// The sidebar URL field edited in place (#344): Return with what was typed, in the selected

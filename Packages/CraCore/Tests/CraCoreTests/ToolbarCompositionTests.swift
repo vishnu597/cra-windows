@@ -29,13 +29,12 @@ struct ToolbarCompositionTests {
         #expect(ToolbarComposition.navigationGlyphWeight == .medium)
     }
 
-    /// The sidebar toggle stays regular beside the medium ← → ↻, in the bar and in the sidebar's header: already as heavy
-    /// as Arc's (Victor's eye, 9 Dec 2026, #1400). A heavier toggle, to match the arrows, was offered and kept as it is
-    /// (#1597).
+    /// The sidebar toggle is medium, as heavy as the ← → ↻ beside it, in the bar and in the sidebar's header: regular
+    /// read lighter and smaller than Arc's toggle (#1597, Victor's choice on 13 Dec 2026 over #1400's regular).
     @Test(.bug("https://github.com/VictorKildahl/cra/issues/1597"))
-    func theSidebarToggleStaysRegular() {
-        #expect(ToolbarComposition.toggleGlyphWeight == .regular)
-        #expect(ToolbarComposition.toggleGlyphWeight != ToolbarComposition.navigationGlyphWeight)
+    func theSidebarToggleTakesTheArrowsWeight() {
+        #expect(ToolbarComposition.toggleGlyphWeight == .medium)
+        #expect(ToolbarComposition.toggleGlyphWeight == ToolbarComposition.navigationGlyphWeight)
     }
 
     /// The sidebar's address pill: Copy URL, Reader and Extensions take the navigation's medium, where they were regular
@@ -258,5 +257,18 @@ struct ToolbarReaderTests {
         #expect(T.urlFieldAccessories(pinnedExtensions: [], fieldWidth: 224) == [.copyURL, .extensions])
         // A Peek's field keeps Copy Link alone: Reader is for the tab's own page.
         #expect(PeekAddress.fieldAccessories(T.urlFieldAccessories(pinnedExtensions: [], fieldWidth: 224, reader: .offered)) == [.copyURL])
+    }
+}
+
+/// Cra's ↻ read a little bigger than Arc's (giladgd's screenshots on #942, #1733): arrow.clockwise's ring is 0.474 of its
+/// point size out from its centre, Arc's 6.977 pt.
+struct ReloadGlyphSizeTests {
+    @Test("↻ is drawn at the size that gives Arc's ring",
+          .bug("https://github.com/VictorKildahl/cra/issues/1733"))
+    func reloadMatchesArcsRing() {
+        let ring = ToolbarComposition.reloadGlyphPointSize * 7.35 / 15.5
+        #expect(abs(ring - DoubleArrowGlyph.outerRadius) < 0.05)
+        #expect(ToolbarComposition.reloadGlyphPointSize < ToolbarComposition.navigationGlyphPointSize)
+        #expect(ToolbarComposition.navigationGlyphPointSize == 15.5)
     }
 }

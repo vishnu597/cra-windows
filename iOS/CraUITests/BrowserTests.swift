@@ -1596,6 +1596,33 @@ final class ReadingTests: BrowserTestCase {
         XCTAssertFalse(app.staticTexts["summary-overview"].waitForExistence(timeout: 1))
     }
 
+    // promise: #1617
+    func testSummaryStatusBarTextFollowsItsAppearance() {
+        let darkArticle = Self.article.replacingOccurrences(of: "<nav>", with: "<body bgcolor=black text=white><nav>")
+        for (appearance, article, pageStatus, summaryStatus) in [
+            ("dark", Self.article, "dark", "light"),
+            ("light", darkArticle, "light", "dark")
+        ] {
+            launch(["-CraOpenURL", article, "-CraSearch", "NO", "-CraFakeModel", "YES",
+                    "-CraAppearance", appearance, "-CraTraceNewTabDrawer", "YES"])
+            waitForPage("About Pizza")
+            waitForTrace("status over the page in \(appearance) mode") { $0.contains("status \(pageStatus)") }
+            app.buttons["bar-menu"].tap()
+            XCTAssertTrue(app.buttons["menu-tile-summarize"].waitForExistence(timeout: 5))
+            app.buttons["menu-tile-summarize"].tap()
+            XCTAssertTrue(app.staticTexts["summary-overview"].waitForExistence(timeout: 10))
+            // Report the summary's contrast in both appearances even if the first is wrong.
+            continueAfterFailure = true
+            waitForTrace("status over the summary in \(appearance) mode") { $0.contains("status \(summaryStatus)") }
+            continueAfterFailure = false
+            keep("summary-\(appearance)-status-bar")
+            app.buttons["summary-close"].tap()
+            XCTAssertTrue(app.buttons["bar-menu"].waitForExistence(timeout: 5))
+            waitForTrace("status after closing the summary in \(appearance) mode") { $0.contains("status \(pageStatus)") }
+            app.terminate()
+        }
+    }
+
     // promise: #1294
     /// A refused summary is asked for again as plain text and shows its sections; a page the model declines
     /// altogether says so, not that it has too little text.
@@ -1672,6 +1699,28 @@ final class ReadingTests: BrowserTestCase {
 }
 
 final class BrowseForMeTests: BrowserTestCase {
+    // promise: #1619
+    func testBrowseForMeLoaderTakesOverTheStatusBand() {
+        launch(["-CraAppearance", "light", "-CraTraceNewTabDrawer", "YES", "-CraFakeModel", "YES",
+                "-CraSearch", "NO", "-CraOpenURL", Self.page("Dark", color: "black")])
+        waitForPage("Dark")
+        waitForTrace("light status text over the dark page") { $0.contains("status light") }
+        app.buttons["bar-search"].tap()
+        let field = app.textFields["search-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText("pizza ovens")
+        let chip = app.buttons["browse-for-me"].firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        chip.tap()
+        let reading = app.staticTexts["browse-reading"]
+        XCTAssertTrue(reading.waitForExistence(timeout: 5))
+        waitForTrace("dark status text over the white loader") { $0.contains("status dark") && reading.exists }
+        waitForTrace("dark page colours for the bottom bar over the loader") {
+            $0.contains("bar page dark") && reading.exists
+        }
+        keep("browse-loading-band")
+    }
+
     /// "Browse for Me" on a suggestion shows the sites being read, then the page made from them,
     /// in a tab of its own.
     func testBrowseForMeReadsSitesAndMakesAPage() {
@@ -4080,5 +4129,38 @@ final class CookieBannerScrollTests: BrowserTestCase {
         sleep(2)
         keep("consent-locked page after scrolling")
         XCTAssertFalse(heading.isHittable, "scrolled past the heading")
+    }
+}
+
+/// The page menu's type as Arc Search's (#1744): the address 14 pt medium and the rows 16 pt medium (they were 18 pt
+/// regular, bigger and lighter than Arc's), and the tile labels in Arc's grey. `-CraMenuTypeReadout YES` reads the
+/// fonts and colour off the drawn labels into the hidden `menu-type` element.
+final class MenuTypeTests: BrowserTestCase {
+    // promise: #1744
+    func testTheMenusTypeIsArcSearchs() {
+        launch(["-CraOpenURL", Self.page("First"), "-CraSearch", "NO", "-CraMenuTypeReadout", "YES"])
+        waitForPage("First")
+        app.buttons["bar-menu"].tap()
+        let type = app.descendants(matching: .any)["menu-type"]
+        XCTAssertTrue(type.waitForExistence(timeout: 5))
+        XCTAssertEqual(type.value as? String, "host 14 medium; row 16 medium; tile 11 medium grey")
+    }
+}
+
+/// The synced Spaces' rows as Arc Search's (#1744): the reporter thought them bigger and heavier, then found an Arc Search
+/// screenshot of them, and measured they are the same. The readout says what the rows are drawn with.
+final class SyncedRowTypeTests: BrowserTestCase {
+    // promise: #1744
+    func testTheSyncedRowsTypeIsArcSearchs() {
+        launch(["-CraOpenURL", Self.page("First"), "-CraSearch", "NO", "-CraSyncDir", "demo", "-CraSyncedRowTypeReadout", "YES"])
+        waitForPage("First")
+        app.buttons["bar-tabs"].tap()
+        XCTAssertTrue(app.buttons["bar-spaces"].waitForExistence(timeout: 5))
+        app.buttons["bar-spaces"].tap()
+        let noThanks = app.buttons["share-prompt-no-thanks"]
+        if noThanks.waitForExistence(timeout: 8) { noThanks.tap() }
+        let type = app.descendants(matching: .any)["synced-row-type"]
+        XCTAssertTrue(type.waitForExistence(timeout: 5))
+        XCTAssertEqual(type.value as? String, "title 18 regular; icon 21 at x 29; title at x 61; rows 56 apart")
     }
 }

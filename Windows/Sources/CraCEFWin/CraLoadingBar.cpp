@@ -1,6 +1,6 @@
 // Arc's loading bar at the top middle of a browser window (CraCEFWin.h, MARK: Loading bar): a
 // borderless layered window owned by the browser window, over its page, that the mouse goes
-// through. The shell computes each frame (CraCore's LoadingIndicator.Clock) and this draws it
+// through. The shell computes each frame (CraCore's LoadingIndicator.FrameClock) and this draws it
 // with per-pixel alpha. Plain Win32; nothing here touches CEF. Main thread.
 #include "CraCEFWin.h"
 

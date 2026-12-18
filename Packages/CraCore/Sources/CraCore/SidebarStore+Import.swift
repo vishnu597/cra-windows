@@ -13,6 +13,8 @@ extension SidebarStore {
         public var historySources: [ImportHistorySource] = []
         /// How much of the plan is in Cra, and what was left out, a tile each.
         public var report = ImportReports(tabs: 0, favorites: [], archive: 0, skipped: [])
+        /// How many of Cra's switches took Arc's value (#1726); none when they already had it.
+        public var habits = 0
 
         public init() {}
     }
@@ -108,8 +110,7 @@ extension SidebarStore {
                     if let existing = children(of: parent).first(where: { $0.isFolder && ($0.title ?? "") == name }) {
                         folder = existing
                     } else {
-                        folder = createFolder(named: name, in: parent)
-                        setExpanded(folder.id, false)
+                        folder = createFolder(named: name, in: parent, open: false)
                         result.folders += 1
                     }
                     insert(it.children, into: folder.id, skip: existingURLs(under: folder.id), pinned: pinned)
@@ -145,9 +146,8 @@ extension SidebarStore {
             if let existing = self.liveFolder(live.source, inSpace: sid) {
                 folder = existing
             } else {
-                folder = createFolder(named: it.customTitle ?? it.pageTitle, in: parent)
+                folder = createFolder(named: it.customTitle ?? it.pageTitle, in: parent, open: false)
                 self.items[folder.id]?.liveFolder = live
-                setExpanded(folder.id, false)
                 result.folders += 1
             }
             // A child that stands for no live item stays out, a folder with every tab in it.
@@ -200,6 +200,7 @@ extension SidebarStore {
 
         if includeArchive {
             let known = Set(archive.compactMap { $0.item.tab?.url })
+            var entries: [ArchivedItem] = []
             for e in plan.archive where !known.contains(e.url) {
                 var item = SidebarItem.tab(e.url, title: e.pageTitle, parent: nil)
                 item.title = e.customTitle
@@ -208,9 +209,10 @@ extension SidebarStore {
                     item.data = .tab(t)
                 }
                 let sid = e.spaceTitle.flatMap(spaceID(titled:))
-                appendArchived(ArchivedItem(archivedAt: e.archivedAt, reason: e.reason, sourceSpaceID: sid, wasPinned: false, item: item))
-                result.archived += 1
+                entries.append(ArchivedItem(archivedAt: e.archivedAt, reason: e.reason, sourceSpaceID: sid, wasPinned: false, item: item))
             }
+            appendArchived(contentsOf: entries)
+            result.archived += entries.count
         }
 
         if includeSettings {
@@ -218,6 +220,13 @@ extension SidebarStore {
             if let w = plan.settings.sidebarWidth { prefs.sidebarWidth = SidebarWidth.clamped(w) }
             if let t = plan.settings.showToolbar { settings.showToolbar = t }
             if let f = plan.settings.toolbarShowsFullURL { settings.toolbarShowsFullURL = f }
+            // Arc's switches (#1726), on a copy: setting `settings` saves it and runs its hooks, so only when one changed.
+            var switches = settings
+            result.habits = ArcHabitsImport.apply(plan.settings.habits, to: &switches)
+            if result.habits > 0 {
+                settings = switches
+                CoreLog.note("import: \(result.habits) of Arc's switches")
+            }
             // Air Traffic Control, pointed at the spaces of the same name.
             func destination(_ d: ImportedLinkDestination) -> LinkDestination {
                 switch d {
@@ -240,6 +249,9 @@ extension SidebarStore {
             prefs.siteProfiles.adopt(Dictionary(plan.settings.siteProfiles.compactMap { pick in profile(folder: pick.folder).map { (pick.site, $0) } },
                                                 uniquingKeysWith: { a, _ in a }))
         }
+        // Arc's ⌘T memory (#1726) joins what Cra's bar learned; importing again adds nothing.
+        let picks = adoptCommandBarPicks(plan.commandBarPicks)
+        if picks > 0 { CoreLog.note("import: \(picks) command bar picks") }
         touchAfterImport()
         return result
     }

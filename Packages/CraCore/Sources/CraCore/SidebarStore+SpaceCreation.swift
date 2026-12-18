@@ -29,11 +29,12 @@ extension SidebarStore {
     /// Create Space: the space is made on the draft's name, icon, theme, profile and search engine
     /// and shown in `window`; nil (and the page stays) while the name is empty.
     @discardableResult
-    public func finishSpaceCreation(_ draft: SpaceCreationDraft, origin: UUID, window: UUID?) -> UUID? {
+    /// `tintsIconImage`: the draft's picture takes the theme's ink (SpaceIconImage.tintsByDefault, which the app reads).
+    public func finishSpaceCreation(_ draft: SpaceCreationDraft, origin: UUID, window: UUID?, tintsIconImage: Bool = false) -> UUID? {
         guard draft.canCreate else { return nil }
         endThemePreview(forSpace: origin, keep: false)
         let id = createSpace(title: draft.createdTitle, emoji: draft.icon.emoji, symbol: draft.icon.symbol,
-                             iconImage: draft.icon.image, theme: draft.theme, focus: false).id
+                             iconImage: draft.icon.image, tintsIconImage: tintsIconImage, theme: draft.theme, focus: false).id
         if let profile = draft.profile { setProfile(profile, forSpace: id) }
         setSearchEngine(draft.searchEngine, forSpace: id)
         focusSpace(id, window: window)

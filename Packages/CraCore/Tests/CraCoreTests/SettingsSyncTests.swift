@@ -29,6 +29,17 @@ struct SettingsSyncTests {
         for name in kept { #expect(!SettingsSync.isConflictCopy(name), "\(name)") }
     }
 
+    /// After a space, providers write a number or a parenthesis that is one: a file the user keeps in a folder they named
+    /// Cra themselves (the bundle folder is then that folder) is no copy, and a write leaves it.
+    @Test func filesOfTheUsersAreNoConflictCopies() {
+        for name in ["settings backup.json", "sidebar old.json", "keybindings (mine).json", "manifest copy.json"] {
+            #expect(!SettingsSync.isConflictCopy(name), "\(name)")
+        }
+        for name in ["settings 12.json", "sidebar (2).json", "manifest (Mac mini's conflicted copy).json"] {
+            #expect(SettingsSync.isConflictCopy(name), "\(name)")
+        }
+    }
+
     @Test func manifestRoundTrips() throws {
         let m = SyncManifest(device: "Studio", deviceID: "id-Studio", writtenAt: t0, files: ["sidebar.json": "abc", "settings.json": "def"])
         let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601
@@ -529,6 +540,18 @@ struct ICloudSyncUnavailableTests {
         let line = ICloudSyncUnavailable.reason(hasIdentity: false)
         #expect(line.contains("iCloud Drive"))
         #expect(line.contains("Sign in to iCloud"))
+    }
+
+    /// A look after a folder change that finds this Mac's own bundle saw this Mac's own write: it doesn't write again,
+    /// or a page that keeps changing its title rewrites the bundle every 2 s (#1707). Every other look writes as before.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1707"))
+    func aLookAtThisMacsOwnWriteWritesNothing() {
+        #expect(!SettingsSync.writesLocalChanges(afterFolderChange: true, folderHoldsOwnBundle: true))
+        // Another Mac's bundle: a merge that kept a change made here goes up with it.
+        #expect(SettingsSync.writesLocalChanges(afterFolderChange: true, folderHoldsOwnBundle: false))
+        // The 30-second look and the write soon after a change.
+        #expect(SettingsSync.writesLocalChanges(afterFolderChange: false, folderHoldsOwnBundle: true))
+        #expect(SettingsSync.writesLocalChanges(afterFolderChange: false, folderHoldsOwnBundle: false))
     }
 
     @Test func anIdentityWithoutTheContainerIsThisBuild() {

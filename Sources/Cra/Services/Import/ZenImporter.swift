@@ -9,6 +9,9 @@ import AppKit
 
 enum ZenImporter {
     /// The sidebar and plan are CraCore's ZenImport (shared with Windows); favicons are the Mac's.
+    /// CRA_ZEN_DIR points a test instance at a made-up profile (Tests/Fixtures/Zen).
+    static let supportDir = ProcessInfo.processInfo.environment["CRA_ZEN_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/zen", isDirectory: true)
     static func plan(root: URL) throws -> ImportPlan {
         guard let profile = FirefoxImporter.defaultProfile(root: root) else { throw ImportError.notFound("Zen") }
         let sidebar = ZenImport.sidebar(profile: profile) {
@@ -16,7 +19,8 @@ enum ZenImporter {
         }
         var skipped: [ImportSkip] = []
         let marks = FirefoxImporter.bookmarks(profile: profile, skip: { skipped.append($0) })
-        var plan = ZenImport.plan(sidebar: sidebar, bookmarks: marks, bookmarksSkipped: skipped)
+        var plan = ZenImport.plan(sidebar: sidebar, bookmarks: marks, bookmarksSkipped: skipped,
+                                  separateEssentials: ZenImport.separateEssentials(profile: profile))
         // Favicons from favicons.sqlite.
         ImportFavicons.attach(to: &plan, folder: "cra-zen-favicons", from: ImportSource.Kind.zen.iconStores(dataDir: root))
         return plan

@@ -200,7 +200,8 @@ public struct WindowsImportSource: Identifiable, Hashable {
             }
             if kind == .zen {
                 let sidebar = ZenImport.sidebar(profile: profile) { sqlite(places, ZenImport.workspacesQuery) }
-                return ZenImport.plan(sidebar: sidebar, bookmarks: bookmarks, bookmarksSkipped: skipped, favicons: attachFavicons)
+                return ZenImport.plan(sidebar: sidebar, bookmarks: bookmarks, bookmarksSkipped: skipped,
+                                      separateEssentials: ZenImport.separateEssentials(profile: profile), favicons: attachFavicons)
             }
             let tabs = FirefoxImport.session(profile: profile, skip: { skipped.append($0) })
                 .map { FirefoxImport.openTabs(session: $0, skip: { skipped.append($0) }) } ?? []

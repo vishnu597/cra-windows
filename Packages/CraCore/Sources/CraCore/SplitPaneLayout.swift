@@ -60,6 +60,14 @@ public struct SplitPaneLayout {
         /// A divider let go this close to where its two panes are equal snaps them equal. It was 6 pt, too narrow to
         /// notice with nothing to feel (Discord, nvestor 8 Dec 2026); 12 pt with a haptic tick (`SplitSnapTick`).
         public static let snapDistance: CGFloat = 12
+        /// The room a tab dragged over the page opens for itself (and gives back when the drag moves away or
+        /// leaves) slides the panes on screen aside over 0.2 s, easing out (#1828: giladgd's Arc 1.177 recording
+        /// at 44 fps, 16 Dec 2026, nine frames for each of five openings and closings). The pane a drop then
+        /// adds lands in that room at once.
+        public static let dropSlotDuration: Double = 0.2
+        /// The slide's curve, as cubic Bézier control points: CAMediaTimingFunction's ease-out, the closest
+        /// fit to the measured frames.
+        public static let dropSlotCurve: [Double] = [0, 0, 0.58, 1]
     }
 
     public var panes: [Pane]
@@ -123,7 +131,10 @@ public struct SplitPaneLayout {
         let horizontal = orientation == .horizontal
         let total = (horizontal ? containerSize.width : containerSize.height) - gap * CGFloat(n - 1)
         let cross = horizontal ? containerSize.height : containerSize.width
-        let scale = max(1, backingScaleFactor)
+        // Rows end on whole points. A page given half a point of height at 2x drew a point higher after each
+        // window resize while its clicks stayed put, until a blank strip filled the pane's bottom (#1668).
+        // Columns keep pixel alignment: a page's width doesn't drift.
+        let scale = horizontal ? max(1, backingScaleFactor) : 1
         func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
 
         // Clamp to the minimum, redistributing from the larger panes.

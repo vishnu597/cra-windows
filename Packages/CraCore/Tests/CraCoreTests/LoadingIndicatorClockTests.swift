@@ -10,14 +10,14 @@ struct LoadingIndicatorClockTests {
     }
 
     @Test func hiddenDrawsNothing() {
-        let clock = LoadingIndicator.Clock()
+        let clock = LoadingIndicator.FrameClock()
         #expect(clock.phase == .hidden)
         #expect(clock.frame(at: 0) == nil)
         #expect(!clock.isRunning(at: 0))
     }
 
     @Test func waitingPulsesThePill() throws {
-        var clock = LoadingIndicator.Clock()
+        var clock = LoadingIndicator.FrameClock()
         clock.set(.waiting, animated: true, at: 10)
         let start = try #require(clock.frame(at: 10))
         #expect(start.width == LoadingIndicator.pillWidth && start.lit && start.segmentStart == nil)
@@ -34,7 +34,7 @@ struct LoadingIndicatorClockTests {
     }
 
     @Test func committedPillWidensThenSweepsFromItsTail() throws {
-        var clock = LoadingIndicator.Clock()
+        var clock = LoadingIndicator.FrameClock()
         clock.set(.waiting, animated: true, at: 0)
         clock.set(.loading, animated: true, at: 0.7)
         let start = try #require(clock.frame(at: 0.7))
@@ -50,22 +50,22 @@ struct LoadingIndicatorClockTests {
     }
 
     @Test func loadingWithoutWaitingSweepsFromTheStart() throws {
-        var clock = LoadingIndicator.Clock()
+        var clock = LoadingIndicator.FrameClock()
         clock.set(.loading, animated: true, at: 5)
         let start = try #require(clock.frame(at: 5))
         #expect(start.width == LoadingIndicator.trackWidth && !start.lit && near(start.opacity, 0))
         #expect(near(start.segmentStart, 0) && near(start.segmentEnd, 0))
-        #expect(near(clock.frame(at: 5 + LoadingIndicator.Clock.fadeInDuration)?.opacity, 1))
+        #expect(near(clock.frame(at: 5 + LoadingIndicator.FrameClock.fadeInDuration)?.opacity, 1))
         let head = try #require(clock.frame(at: 5 + 0.37 / 2))
         #expect(near(head.segmentStart, 0) && near(head.segmentEnd, 0.5, 0.01))
         // Not animated (another tab came to the front): no fade-in.
-        var other = LoadingIndicator.Clock()
+        var other = LoadingIndicator.FrameClock()
         other.set(.loading, animated: false, at: 5)
         #expect(near(other.frame(at: 5)?.opacity, 1))
     }
 
     @Test func doneFlashesAndShrinksAway() throws {
-        var clock = LoadingIndicator.Clock()
+        var clock = LoadingIndicator.FrameClock()
         clock.set(.loading, animated: false, at: 0)
         clock.set(.hidden, animated: true, at: 2)
         let flash = try #require(clock.frame(at: 2))
@@ -77,14 +77,14 @@ struct LoadingIndicatorClockTests {
     }
 
     @Test func unansweredPillJustFades() throws {
-        var clock = LoadingIndicator.Clock()
+        var clock = LoadingIndicator.FrameClock()
         clock.set(.waiting, animated: true, at: 0)
         clock.set(.hidden, animated: true, at: 0.7)
         let fade = try #require(clock.frame(at: 0.7))
         #expect(fade.width == LoadingIndicator.pillWidth && near(fade.opacity, 1))
-        #expect(clock.frame(at: 0.7 + LoadingIndicator.Clock.waitingFadeDuration) == nil)
+        #expect(clock.frame(at: 0.7 + LoadingIndicator.FrameClock.waitingFadeDuration) == nil)
         // A tab switch hides it at once.
-        var switched = LoadingIndicator.Clock()
+        var switched = LoadingIndicator.FrameClock()
         switched.set(.loading, animated: false, at: 0)
         switched.set(.hidden, animated: false, at: 1)
         #expect(switched.frame(at: 1) == nil)
@@ -101,7 +101,7 @@ struct LoadingIndicatorClockTests {
     /// Power saving mode (#1068): a window behind holds the pill or the lit track still, and the
     /// caller's timer stops; the widening and the finish still play out.
     @Test func heldStillInAWindowBehind() throws {
-        var clock = LoadingIndicator.Clock()
+        var clock = LoadingIndicator.FrameClock()
         clock.set(.waiting, animated: true, at: 0)
         #expect(clock.frame(at: 0.3, moving: false) == LoadingIndicator.Frame(width: LoadingIndicator.pillWidth, opacity: 1, lit: true))
         #expect(!clock.needsFrames(at: 0.3, moving: false))
@@ -120,7 +120,7 @@ struct LoadingIndicatorClockTests {
         #expect(clock.frame(at: 3 + LoadingIndicator.finishDuration + 0.01, moving: false) == nil)
         #expect(!clock.needsFrames(at: 3 + LoadingIndicator.finishDuration + 0.01, moving: false))
 
-        var sweep = LoadingIndicator.Clock()
+        var sweep = LoadingIndicator.FrameClock()
         sweep.set(.loading, animated: false, at: 0)
         #expect(sweep.frame(at: 5, moving: false) == still)
         #expect(!sweep.needsFrames(at: 5, moving: false))

@@ -6,7 +6,7 @@ import AppKit
 @main
 enum ShinyToastTests {
     private static var checks = 0
-    private static let colors: ShinyToast.Colors = (.white, .white, .gray, .black)
+    private static let colors: ShinyToast.Colors = (.white, .white, .white, .gray, .black)
 
     @MainActor
     static func main() {
@@ -16,6 +16,7 @@ enum ShinyToastTests {
         theWordsAfterAKeyCapEndInAnEllipsisFirst()
         aTimedToastGoesAtOnceAsTheWindowLeavesFullScreen()
         theHintsAccessoryHangsUnderItAndRunsItsAction()
+        aDarkGreyThemesToastIsArcs()
         print("Shiny toast: \(checks) checks passed")
     }
 
@@ -63,6 +64,40 @@ enum ShinyToastTests {
         words = layer(pill, after)
         expect(words.truncationMode == .none, "in a 1280 pt window, the words after the cap are drawn as before, without \"…\"")
         expect(words.frame.width == width(after), "in a 1280 pt window, the words after the cap have their full width back")
+        window.close()
+    }
+
+    // promise: #1531
+    /// The reporter's #1A1A1A theme (#1531): Arc 1.177's toast, not 1.171's. The pill is Arc's colour for the theme at 80 % over
+    /// white at 30 % (the page shows through, lightened), a black sheen from 20 % at the top to 40 % at the bottom, a one-pixel black outline at 30 %,
+    /// 12 pt continuous corners and semibold white text. Cra's was an opaque grey of 118 → 99 with 10 pt corners and
+    /// medium text, far lighter than the window.
+    @MainActor
+    private static func aDarkGreyThemesToastIsArcs() {
+        let window = offscreenWindow(width: 1280)
+        let toast = ShinyToast()
+        toast.show("New Tab Created", page: page(window), in: window, colors: ShinyToast.colors(ToastTones(colors: ["#1A1A1A"])))
+        let pill = self.pill(window) as! CAGradientLayer
+        func rgba(_ c: CGColor?) -> [Int] {
+            guard let c = c.flatMap({ NSColor(cgColor: $0)?.usingColorSpace(.sRGB) }) else { return [] }
+            return [c.redComponent, c.greenComponent, c.blueComponent, c.alphaComponent].map { Int(($0 * 255).rounded()) }
+        }
+        // Arc's fill, #1A1A1A moved to 13 at 80 % over white at 30 %, as one layer: 30 at 86 %. Over a page of 65 under the
+        // sheen's 20 % that reads 28 at the top, as offline Arc 1.177 did.
+        let fill = rgba(pill.backgroundColor)
+        expect(fill == [30, 30, 30, 219], "the fill is Arc's, 30 at 86 % (\(fill))")
+        let top = fill.count == 4 ? (65 * (255 - Double(fill[3])) / 255 + Double(fill[0]) * Double(fill[3]) / 255) * 0.8 : 0
+        expect(abs(top - 28) <= 2, "over a page of 65 its top reads Arc's 28 (\(top))")
+        let sheen = (pill.colors as? [CGColor] ?? []).map(rgba)
+        // A layer's y runs up: the bottom's colour comes first.
+        expect(sheen == [[0, 0, 0, 102], [0, 0, 0, 51]], "a black sheen from 20 % at the top to 40 % at the bottom (\(sheen))")
+        expect(rgba(pill.borderColor) == [0, 0, 0, 77], "a black outline at 30 % (\(rgba(pill.borderColor)))")
+        expect(pill.borderWidth == 1 / window.backingScaleFactor, "one pixel wide (\(pill.borderWidth) pt)")
+        expect(pill.cornerRadius == 12 && pill.cornerCurve == .continuous, "12 pt continuous corners (\(pill.cornerRadius))")
+        let label = layer(pill, "New Tab Created")
+        expect(rgba(label.foregroundColor) == [255, 255, 255, 255], "white text")
+        let weight = ((label.font as? NSFont)?.fontDescriptor.object(forKey: .traits) as? [NSFontDescriptor.TraitKey: Any])?[.weight] as? CGFloat
+        expect(weight == NSFont.Weight.semibold.rawValue, "semibold text (weight \(weight ?? -1))")
         window.close()
     }
 

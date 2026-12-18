@@ -24,8 +24,11 @@ final class CommandBarController {
 
     var fieldTextVersion = 0
 
-    /// Pushed text arrives selected (a prefill); false puts the caret after it.
+    /// Pushed text arrives selected (a prefill); false puts the caret after it, or at `fieldTextCaret`.
     var fieldTextSelected = true
+
+    /// Where the caret goes in pushed text that isn't selected: the developer bar's caret, carried into the panel (#1736).
+    var fieldTextCaret: Int?
 
     var allowCompletion = true
 
@@ -177,12 +180,16 @@ extension CommandBarController {
     /// under it stay in view. Set before `open`.
     private var quiet: Bool { quietUntilTyped && !HomePage.listsRows(query: query, scoped: scope != nil) }
 
-    /// Text typed on the home page before the bar was open: it goes in with the caret after it, so typing goes on.
-    func typeIn(_ text: String) {
+    /// Text typed on the home page before the bar was open: it goes in with the caret after it, so typing goes on. The
+    /// developer bar's edit comes with its caret (#1736): inside the text, nothing is completed after it.
+    func typeIn(_ text: String, caret: Int? = nil) {
+        let end = (text as NSString).length
+        let at = caret.map { min(max(0, $0), end) }
         fieldText = text
         fieldTextSelected = false
+        fieldTextCaret = at
         fieldTextVersion += 1
-        update(query: text, allowCompletion: true)
+        update(query: text, allowCompletion: at == nil || at == end)
     }
 
     /// Replace the typed text (scripting / tests).
@@ -597,6 +604,16 @@ final class CommandBarPanel: NSPanel {
         DispatchQueue.main.async {
             finish(NSApp.isActive ? holder(NSApp.keyWindow) : .none)
         }
+    }
+
+    /// Another app came to the front with the bar open (#551): the bar waits at the normal level, right over its own
+    /// window, so the app in front covers it as it covers that window. At the floating level it stayed over the other
+    /// app (Discord, nyx). Ordered over its window as well: a window that isn't a child of it goes in front of every
+    /// window at its new level, the other app's too.
+    func waitsBehindOtherApps(over window: NSWindow?) {
+        level = .normal
+        guard let window, window.isVisible else { return }
+        order(.above, relativeTo: window.windowNumber)
     }
 
     override var canBecomeKey: Bool { true }
