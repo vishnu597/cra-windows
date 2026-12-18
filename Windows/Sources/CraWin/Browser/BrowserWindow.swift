@@ -183,6 +183,9 @@ final class BrowserWindow {
     private var closeTimer: WinAppSDK.DispatcherQueueTimer?
     /// Arc's loading bar at the window's top middle, for the page in front.
     private var loadingBar: LoadingBar?
+    /// The panes whose tab another window shows (PageElsewhere, #1499), and the card over them.
+    private var elsewhereTabs: [UUID] = []
+    private var elsewhereCard: ElsewhereCard?
     /// Arc's link preview at the bottom left of the page with the hovered link (#689, #1771).
     private var linkPreview: LinkPreviewView?
     /// The tab whose page the link preview names.
@@ -348,6 +351,7 @@ final class BrowserWindow {
         window.onLayout = { [weak self] _ in
             self?.paintSidebarGradient()
             self?.placeLoadingBar()
+            self?.placeElsewhereCard()
             self?.placeSidebarEdge()
             self?.syncLibraryWidth()
             self?.repositionPeeks()
@@ -367,6 +371,7 @@ final class BrowserWindow {
             self?.hideSiteControlCenter()
             self?.toast?.ownerMoved()
             self?.linkPreview?.place()
+            self?.placeElsewhereCard()
         }
         window.onMouse = { [weak self] event in self?.handlePaneMouse(event) }
         window.cursor = { [weak self] x, y in self?.paneCursor(x: x, y: y) }
@@ -591,10 +596,26 @@ final class BrowserWindow {
         let selected = store.selectedTab(window: windowID)
         let panes = selected.map { store.paneTabIDs(for: $0.id) } ?? []
         var shown: [UUID: WebPage] = [:]
+        var standIns: [UUID] = []
         for id in panes {
             guard let tab = store.item(id)?.tab, !tab.url.isEmpty else { continue }
+            // A tab's page is on screen in one window at a time (PageElsewhere, #1499): the
+            // window in use has it, the others show the card.
+            switch PageElsewhere.part(in: windowID, windows: elsewhereWindows(for: id), activeWindow: store.activeWindowID) {
+            case .standIn:
+                standIns.append(id)
+                continue
+            case .take(let from):
+                if let other = host?.browserWindows.first(where: { $0.windowID == from }), let page = other.giveUpPage(id),
+                   inRightProfile(page, tab: id) {
+                    adopt(page, for: id)
+                }
+            case .own:
+                break
+            }
             shown[id] = pages[id] ?? makePage(for: id, url: tab.url)
         }
+        elsewhereTabs = standIns
         paneIDs = panes
         layoutPanes()
         for (id, page) in pages where shown[id] == nil { page.isVisible = false }
@@ -603,6 +624,51 @@ final class BrowserWindow {
         if !permissions.isEmpty { askNextPermission() }
         show(selected.flatMap { shown[$0.id] }, tab: selected?.id)
         window.title = Self.title(selected?.displayTitle, incognito: isIncognito)
+        placeElsewhereCard()
+    }
+
+    /// Each window of this kind's part in tab `id` (PageElsewhere.Window): whether it shows it, from
+    /// the store, and whether it holds its live page. Private windows keep their own pages.
+    private func elsewhereWindows(for id: UUID) -> [PageElsewhere.Window] {
+        let windows = (host?.browserWindows ?? [self]).filter { !$0.closing && $0.isIncognito == isIncognito }
+        return windows.map { w in
+            let selected = store.selectedTab(window: w.windowID)
+            let shows = selected.map { store.paneTabIDs(for: $0.id).contains(id) } ?? false
+            return PageElsewhere.Window(id: w.windowID, shows: shows, holdsPage: w.pages[id] != nil)
+        }
+    }
+
+    /// Tab `id`'s page, given up to the window now in use (PageElsewhere): this window draws
+    /// again, with the card where the page was.
+    func giveUpPage(_ id: UUID) -> WebPage? {
+        guard let page = releasePage(id) else { return nil }
+        page.isVisible = false
+        queueRefresh()
+        return page
+    }
+
+    /// The card over the first pane whose page another window has, or none.
+    private func placeElsewhereCard() {
+        guard let id = elsewhereTabs.first, let window, let host = HWND(bitPattern: hwnd), !IsIconic(host) else {
+            elsewhereCard?.hide()
+            return
+        }
+        if elsewhereCard == nil {
+            let card = ElsewhereCard(owner: window)
+            // Show Here: this becomes the window in use, as a click on it does, and the page comes over.
+            card.onShowHere = { [weak self] in
+                guard let self, !self.closing else { return }
+                if let owner = HWND(bitPattern: self.hwnd) { _ = SetForegroundWindow(owner) }
+                self.store.activeWindowID = self.windowID
+                self.queueRefresh()
+            }
+            elsewhereCard = card
+        }
+        let frame = paneFrames[id] ?? window.contentFrame
+        var topLeft = POINT(x: frame.x, y: frame.y)
+        _ = ClientToScreen(host, &topLeft)
+        elsewhereCard?.show(pane: (topLeft.x, topLeft.y, frame.width, frame.height), scale: window.scale,
+                            dark: store.focusedSpace(window: windowID).theme.isDark)
     }
 
     private func inRightProfile(_ page: WebPage, tab id: UUID) -> Bool {
@@ -751,6 +817,8 @@ final class BrowserWindow {
         loadingBar = nil
         linkPreview?.close()
         linkPreview = nil
+        elsewhereCard?.close()
+        elsewhereCard = nil
         sidebarEdge?.close()
         sidebarEdge = nil
         extensionPopup?.close()
