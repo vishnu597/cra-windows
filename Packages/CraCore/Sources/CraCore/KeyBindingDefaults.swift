@@ -317,6 +317,10 @@ public enum KeyBindingDefaults {
         // loading in every profile (stock CEF).
         "rebuildArcProfiles": ("Rebuild Profiles from Arc…", "Put spaces imported from Arc back on their Arc profiles, with their sign-ins.",
                                ["profiles", "arc profiles"]),
+        // Stock CEF has no per-site Adaptive Dark Mode: the command keeps a site light, or dark again, while
+        // Dark websites is on (AppSettings.toggleDarkWebsiteWithoutAdaptive).
+        "toggleDarkWebsiteForSite": ("Dark Website for This Site", "Keep the current site light while Dark websites draws pages dark, or draw it dark again.",
+                                     ["dark website for this site", "adaptive dark mode for this site", "keep site light"]),
         "toggleToolbar": ("Toggle Toolbar", "Show or hide the toolbar above the page.", ["toolbar", "address bar"]),
     ]
 
@@ -383,6 +387,9 @@ public enum KeyBindingDefaults {
             "exit": [KeyChord(KeyChord.escape, [] as KeyChord.Modifiers)],
             // Quick Actions… from the command bar, as on the Mac (no key there either).
             "quickActions": [],
+            // Settings' Dark websites switch and the Site Control Center's Dark Website row, by name, as on the Mac.
+            "toggleDarkWebsites": [],
+            "toggleDarkWebsiteForSite": [],
             "separateFromSplit": [],
             "flipSplitOrientation": [],
             "nextSplitPane": [],
