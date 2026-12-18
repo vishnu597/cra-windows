@@ -5,128 +5,136 @@ import WinAppSDK
 import WindowsFoundation
 import WinUI
 
-/// Dia's "back to the open tab" pill (the Mac's SidebarJumpPill, its geometry in CraCore's
-/// JumpPillLayout): while the selected tab's row is scrolled out of the list, a dark capsule with
-/// its favicon (a split's, up to three) and an arrow pointing at it sits 7 DIPs inside that edge
-/// of the list. A click scrolls the row to the list's middle.
+/// Arc's button back to the open tab (CraCore's SidebarJumpButton, #1747; the Mac's
+/// SidebarJumpPill): while the selected tab's row is scrolled wholly past an edge of the list, a
+/// 28 DIP disc in #EDEDF0 with an arrow pointing at it stands centred 7 DIPs inside that edge
+/// (JumpPillLayout.edge). It comes in from that edge growing to its size, grows a little under the
+/// pointer and shrinks while pressed, its tip is the open tab's title, and a click hides it at once
+/// and scrolls the tab to the list's middle in 0.2 s. Windows drew Dia's dark capsule with the
+/// tab's favicons until #1747.
 @MainActor
 final class SidebarJumpPill {
-    let body = Border()
-    private let content = StackPanel()
+    let body = Grid()
+    private let disc = Border()
     private let arrow = FontIcon()
-    /// The rings round a split's further favicons, drawn in the pill's fill.
-    private var rings: [Border] = []
+    private let transform = CompositeTransform()
     private(set) var edge: JumpPillLayout.Edge?
-    /// What the favicons show: each key and whether its icon had loaded.
-    private var shown: [String] = []
     private var hovering = false
+    private var pressing = false
+    private var tip = ""
     var onClick: () -> Void = {}
+    /// The disc's pointer scale (SidebarJumpButton.scale) and its way in (0 out, 1 in).
+    private var pointerScale: Tween!
+    private var arrival: Tween!
 
     init() {
-        let radius = Double(JumpPillLayout.height) / 2
-        body.height = Double(JumpPillLayout.height)
-        body.cornerRadius = CornerRadius(topLeft: radius, topRight: radius, bottomRight: radius, bottomLeft: radius)
-        body.borderThickness = Thickness(left: 0.5, top: 0.5, right: 0.5, bottom: 0.5)
-        body.borderBrush = UI.brush(0, 0, 0, alpha: 115)
-        let padding = Double(JumpPillLayout.padding) - 0.5
-        body.padding = Thickness(left: padding, top: 0, right: padding, bottom: 0)
+        let side = SidebarJumpButton.diameter
+        body.width = side
+        body.height = side
         body.horizontalAlignment = .center
         body.visibility = .collapsed
-        content.orientation = .horizontal
-        content.verticalAlignment = .center
-        arrow.fontSize = 9
-        arrow.width = Double(JumpPillLayout.arrowWidth)
-        arrow.margin = Thickness(left: Double(JumpPillLayout.gap), top: 0, right: 0, bottom: 0)
-        arrow.foreground = Self.brush(JumpPillLayout.arrowColor)
-        body.child = content
-        refreshFill()
-        body.pointerEntered.addHandler { [weak self] _, _ in self?.setHovering(true) }
-        body.pointerExited.addHandler { [weak self] _, _ in self?.setHovering(false) }
-        body.pointerPressed.addHandler { _, args in args?.handled = true }
+        body.background = UI.clear
+        disc.width = side
+        disc.height = side
+        disc.cornerRadius = CornerRadius(topLeft: side / 2, topRight: side / 2, bottomRight: side / 2, bottomLeft: side / 2)
+        disc.background = Self.brush(SidebarJumpButton.fill)
+        disc.isHitTestVisible = false
+        transform.centerX = side / 2
+        transform.centerY = side / 2
+        disc.renderTransform = transform
+        arrow.fontSize = SidebarJumpButton.arrowSize
+        arrow.fontWeight = UWP.FontWeight(weight: 600)
+        arrow.foreground = Self.brush(SidebarJumpButton.arrow)
+        arrow.horizontalAlignment = .center
+        arrow.verticalAlignment = .center
+        disc.child = arrow
+        body.children.append(disc)
+        pointerScale = Tween(1) { [weak self] _ in self?.refreshTransform() }
+        arrival = Tween(0) { [weak self] _ in self?.refreshTransform() }
+        body.pointerEntered.addHandler { [weak self] _, _ in self?.setPointer(hovering: true, pressing: self?.pressing ?? false) }
+        body.pointerExited.addHandler { [weak self] _, _ in self?.setPointer(hovering: false, pressing: false) }
+        body.pointerPressed.addHandler { [weak self] _, args in
+            args?.handled = true
+            self?.setPointer(hovering: true, pressing: true)
+        }
+        body.pointerCaptureLost.addHandler { [weak self] _, _ in self?.setPointer(hovering: self?.hovering ?? false, pressing: false) }
         body.pointerReleased.addHandler { [weak self] _, args in
             args?.handled = true
-            self?.onClick()
+            guard let self, self.pressing else { return }
+            self.pressing = false
+            // Arc's disc goes on the click that scrolls.
+            self.hideNow()
+            self.onClick()
         }
-        try? ToolTipService.setToolTip(body, "Scroll to the open tab")
+        ArcTip.set(body, "Scroll to the open tab")
     }
 
-    /// Shows the pill at `edge` with these tabs' favicons, or hides it (nil).
-    func show(edge newEdge: JumpPillLayout.Edge?, keys: [String?], favicons: Favicons) {
+    /// Shows the button at `edge` with the open tab's title as its tip, or hides it (nil).
+    func show(edge newEdge: JumpPillLayout.Edge?, title: String?) {
+        let text = SidebarJumpButton.tip(tabTitle: title) ?? "Scroll to the open tab"
+        if text != tip {
+            tip = text
+            ArcTip.set(body, text)
+        }
         if let newEdge {
-            let signature = keys.prefix(JumpPillLayout.maxIcons).map { "\($0 ?? "-")|\(favicons.bitmap(forKey: $0, onDark: true) != nil)" }
-            if signature != shown { setIcons(keys, favicons: favicons, signature: signature) }
             arrow.glyph = newEdge == .top ? "\u{E74A}" : "\u{E74B}"  // Up, Down
-            let inset = Double(JumpPillLayout.inset)
+            let inset = SidebarJumpButton.inset
             body.verticalAlignment = newEdge == .top ? .top : .bottom
             body.margin = newEdge == .top
                 ? Thickness(left: 0, top: inset, right: 0, bottom: 0)
                 : Thickness(left: 0, top: 0, right: 0, bottom: inset)
         }
         guard newEdge != edge else { return }
+        let appearing = edge == nil
         edge = newEdge
-        body.visibility = newEdge == nil ? .collapsed : .visible
-        if newEdge == nil { setHovering(false) }
-    }
-
-    private func setIcons(_ keys: [String?], favicons: Favicons, signature: [String]) {
-        content.children.clear()
-        rings = []
-        let size = Double(JumpPillLayout.icon)
-        for (i, key) in keys.prefix(JumpPillLayout.maxIcons).enumerated() {
-            let icon: FrameworkElement
-            if let bitmap = favicons.bitmap(forKey: key, onDark: true) {
-                icon = UI.image(bitmap, size: size)
-            } else {
-                // The globe, white at half strength on the dark pill (Dia's mono glyphs flip).
-                let globe = FontIcon()
-                globe.glyph = WinGlyph.code("globe")
-                globe.fontSize = 13
-                globe.width = size
-                globe.height = size
-                globe.foreground = UI.brush(255, 255, 255, alpha: 128)
-                icon = globe
+        if newEdge != nil {
+            body.visibility = .visible
+            // In from the edge it points at: it rises 4 DIPs and grows from 0.75 as it fades in (the Mac's spring).
+            if appearing {
+                arrival.set(0)
+                arrival.go(to: 1, duration: 0.25)
             }
-            guard i > 0 else {
-                content.children.append(icon)
-                continue
-            }
-            // Each further favicon overlaps the one before, ringed in the pill's fill.
-            let ring = Border()
-            ring.borderThickness = Thickness(left: 1.5, top: 1.5, right: 1.5, bottom: 1.5)
-            ring.cornerRadius = CornerRadius(topLeft: 4, topRight: 4, bottomRight: 4, bottomLeft: 4)
-            ring.margin = Thickness(left: -Double(JumpPillLayout.overlap) - 1.5, top: -1.5, right: -1.5, bottom: -1.5)
-            ring.child = icon
-            rings.append(ring)
-            content.children.append(ring)
+        } else {
+            setPointer(hovering: false, pressing: false)
+            arrival.go(to: 0, duration: 0.15)
         }
-        content.children.append(arrow)
-        shown = signature
-        refreshFill()
     }
 
-    private func setHovering(_ on: Bool) {
-        guard on != hovering else { return }
-        hovering = on
-        refreshFill()
+    /// Hidden at once, as Arc's disc goes on the click that scrolls.
+    private func hideNow() {
+        edge = nil
+        hovering = false
+        pointerScale.set(1)
+        arrival.set(0)
     }
 
-    private func refreshFill() {
-        let fill = Self.brush(hovering ? JumpPillLayout.fillHovered : JumpPillLayout.fill)
-        body.background = fill
-        for ring in rings {
-            ring.borderBrush = fill
-            ring.background = fill
-        }
+    private func setPointer(hovering: Bool, pressing: Bool) {
+        guard hovering != self.hovering || pressing != self.pressing else { return }
+        self.hovering = hovering
+        self.pressing = pressing
+        pointerScale.go(to: SidebarJumpButton.scale(hovered: hovering, pressed: pressing),
+                        duration: pressing ? SidebarJumpButton.pressDuration : SidebarJumpButton.hoverDuration)
+    }
+
+    private func refreshTransform() {
+        guard let pointerScale, let arrival else { return }
+        let p = arrival.value
+        let s = pointerScale.value * (0.75 + 0.25 * p)
+        transform.scaleX = s
+        transform.scaleY = s
+        transform.translateY = (1 - p) * (edge == .bottom ? 4 : -4)
+        disc.opacity = min(1, p * 2)
+        if p <= 0, arrival.target <= 0 { body.visibility = .collapsed }
     }
 
     private static func brush(_ rgb: UInt32) -> SolidColorBrush {
-        UI.brush(UInt8((rgb >> 16) & 0xFF), UInt8((rgb >> 8) & 0xFF), UInt8(rgb & 0xFF))
+        let c = SidebarJumpButton.components(rgb)
+        return UI.brush(UInt8((c.r * 255).rounded()), UInt8((c.g * 255).rounded()), UInt8((c.b * 255).rounded()))
     }
 }
 
 extension SidebarView {
-    /// The selected tab's row (its split's, when it's in one) and the tabs whose favicons stand
-    /// for it. A tab inside a closed folder that isn't listed under it has the folder stand in.
+    /// The selected tab's row (its split's, when it's in one) and the tabs in it. A tab inside a closed folder that isn't listed under it has the folder stand in.
     private func jumpPillRow() -> (element: FrameworkElement, tabs: [UUID])? {
         guard let tab = store.selectedTabID(window: windowID) else { return nil }
         if let split = store.splitContaining(tab) {
@@ -154,14 +162,15 @@ extension SidebarView {
     /// row of a new build has its size.
     func updateJumpPill() {
         guard let (element, tabs) = jumpPillRow() else {
-            jumpPill.show(edge: nil, keys: [], favicons: favicons)
+            jumpPill.show(edge: nil, title: nil)
             return
         }
         guard let span = listSpan(of: element) else { return }
         let top = scroll.verticalOffset
         let edge = JumpPillLayout.edge(rowTop: CGFloat(span.top), rowBottom: CGFloat(span.bottom),
                                        visibleTop: CGFloat(top), visibleBottom: CGFloat(top + scroll.viewportHeight))
-        jumpPill.show(edge: edge, keys: tabs.map { store.item($0)?.tab?.iconKey }, favicons: favicons)
+        let open = store.selectedTabID(window: windowID).flatMap { tabs.contains($0) ? $0 : nil } ?? tabs.first
+        jumpPill.show(edge: edge, title: open.flatMap { store.item($0)?.displayTitle })
     }
 
     /// After a build: the selected row is new and has no size yet, so the pill waits for it.
@@ -179,6 +188,13 @@ extension SidebarView {
         guard let (element, _) = jumpPillRow(), let span = listSpan(of: element) else { return }
         let y = JumpPillLayout.scrollTarget(rowTop: CGFloat(span.top), rowBottom: CGFloat(span.bottom),
                                             visibleHeight: CGFloat(scroll.viewportHeight), contentHeight: CGFloat(scroll.extentHeight))
-        _ = try? scroll.changeView(nil, Double(y), nil, false)
+        // Arc's 0.2 s, a frame at a time (WinUI's own scroll animation runs its own length).
+        let from = scroll.verticalOffset
+        jumpScroll?.stop()
+        let tween = Tween(0) { [weak self] p in
+            _ = try? self?.scroll.changeView(nil, from + (Double(y) - from) * p, nil, true)
+        }
+        jumpScroll = tween
+        tween.go(to: 1, duration: SidebarJumpButton.scrollDuration)
     }
 }

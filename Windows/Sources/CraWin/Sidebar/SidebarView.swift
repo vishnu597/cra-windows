@@ -203,8 +203,10 @@ final class SidebarView {
     /// Each folder's row as drawn, for Change Icon…'s picker to hang under.
     private var folderRows: [UUID: FrameworkElement] = [:]
     func folderRow(_ id: UUID) -> FrameworkElement? { folderRows[id] }
-    /// Dia's pill back to the open tab while its row is scrolled away (SidebarJumpPill.swift).
+    /// Arc's round button back to the open tab while its row is scrolled away (SidebarJumpPill.swift).
     let jumpPill = SidebarJumpPill()
+    /// The button's scroll to the open tab, 0 to 1 over Arc's 0.2 s.
+    var jumpScroll: Tween?
     /// The favorites', header's and list's shift while a space switch slides (SpaceSwitchSlide).
     private let slideShifts = [TranslateTransform(), TranslateTransform(), TranslateTransform()]
     /// Arc's folder preview: a closed folder's tabs on a card beside the sidebar.
