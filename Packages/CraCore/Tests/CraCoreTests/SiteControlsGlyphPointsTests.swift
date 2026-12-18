@@ -38,4 +38,44 @@ import Testing
             #expect(slider.pieces[1].from.x > slider.knob.x + SiteControlsGlyph.knobRadius)
         }
     }
+
+    /// The boosted glyph (#1769), which Windows draws as a bitmap: the squircle filled to its outer edge, the tracks
+    /// and the knobs' rings cut out, the holes inside the rings filled.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1769"))
+    func theBoostedGlyphCutsItsSlidersOutOfTheFill() {
+        let m = SiteControlsGlyph.box / 2, row = m - SiteControlsGlyph.trackOffset, knob = m + SiteControlsGlyph.knobOffset
+        #expect(SiteControlsGlyph.boostedInk(x: m, y: m))
+        #expect(SiteControlsGlyph.boostedInk(x: 1.2, y: m), "the fill reaches the stroke's outer edge, 1.05 pt in")
+        #expect(!SiteControlsGlyph.boostedInk(x: 0.8, y: m))
+        #expect(!SiteControlsGlyph.boostedInk(x: 1.5, y: 1.5), "the corner rounds off")
+        #expect(!SiteControlsGlyph.boostedInk(x: m - 3, y: row), "a track")
+        #expect(!SiteControlsGlyph.boostedInk(x: knob + SiteControlsGlyph.knobRadius, y: row), "a ring")
+        #expect(SiteControlsGlyph.boostedInk(x: knob, y: row), "inside a ring")
+        #expect(SiteControlsGlyph.boostedInk(x: m - 5.2, y: row), "past a track's end")
+    }
+
+    /// Its coverage bitmap: a square of the side times the scale, full in the middle, empty in the corners, partly
+    /// covered along the squircle's edge.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1769"))
+    func theBoostedCoverageIsASquareBitmap() {
+        let (width, coverage) = SiteControlsGlyph.boostedCoverage(side: 16, scale: 1.5)
+        #expect(width == 24)
+        #expect(coverage.count == 24 * 24)
+        #expect(coverage[12 * 24 + 12] == 255)
+        #expect(coverage[0] == 0 && coverage[23] == 0 && coverage[24 * 24 - 1] == 0)
+        #expect(coverage.contains { $0 > 0 && $0 < 255 })
+        let inked = coverage.filter { $0 > 127 }.count
+        #expect(inked > 24 * 24 / 2 && inked < 24 * 24 * 9 / 10)
+    }
+
+    /// A spark's four points, round from the top, with sides that curve in towards the middle.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1769"))
+    func aSparkHasFourPointsWithSidesCurvedIn() {
+        let star = BoostSparks.starCurves(radius: 2)
+        #expect(star.start == (x: 0, y: -2))
+        #expect(star.curves.count == 4)
+        #expect(star.curves.map(\.to.x) == [2, 0, -2, 0])
+        #expect(star.curves.map(\.to.y) == [0, 2, 0, -2])
+        for c in star.curves { #expect(abs(c.control.x) < 0.5 && abs(c.control.y) < 0.5) }
+    }
 }

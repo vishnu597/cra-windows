@@ -58,6 +58,8 @@ final class ToolbarView {
         var inSplit = false
         var focusedPane = true
         var hovered = false
+        /// A Boost of the user's own is on for the page: Arc's filled sliders and sparks (#1769).
+        var boosted = false
     }
 
     /// A pinned extension's button: its name (the tooltip) and its button icon.
@@ -75,6 +77,8 @@ final class ToolbarView {
     let root = Grid()
     /// The Site Control Center's sliders, which it and an extension's popup hang from.
     private(set) var sliders: Button?
+    /// The sliders' glyph, kept so its sparks keep twinkling.
+    private var slidersGlyph: SiteControlsGlyphView?
     /// Arc's translate button, for its popover to hang from.
     private(set) var translateButton: Button?
     /// A split pane's Split View Options button, which its menu hangs from.
@@ -118,6 +122,7 @@ final class ToolbarView {
         left.children.clear()
         right.children.clear()
         sliders = nil
+        slidersGlyph = nil
         translateButton = nil
         splitOptions = nil
         pinButtons = [:]
@@ -278,6 +283,12 @@ final class ToolbarView {
             // Arc's squircle sliders, as on the address field (#1742).
             let icon = SiteControlsGlyphView(side: 17)
             icon.ink = dim
+            if let shown, shown.boosted {
+                // Brighter than the plain glyph, as Arc's boosted one.
+                let colors = PeekLayout.BarColors(reported: shown.themeColor)
+                icon.showBoosted(UI.color(colors.ink, alpha: UI.byte(colors.inkAlpha)))
+            }
+            slidersGlyph = icon
             content = icon.root
         } else {
             content = glyph
