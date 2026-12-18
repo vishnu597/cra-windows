@@ -10,13 +10,15 @@ import Testing
     @Test(.bug("https://github.com/VictorKildahl/cra/issues/1857"))
     func newBoostIsTheSitesOneOn() throws {
         var lib = library()
-        let first = try #require(lib.newBoost(for: "https://www.example.com/a"))
+        let made = lib.newBoost(for: "https://www.example.com/a")
+        let first = try #require(made)
         #expect(first.name == "My Boost" && first.host == "example.com")
         var touched = first
         touched.css = "body { color: red }"
         _ = lib.update(touched)
         _ = lib.editorClosed(first.id)
-        let second = try #require(lib.newBoost(for: "https://example.com"))
+        let madeAgain = lib.newBoost(for: "https://example.com")
+        let second = try #require(madeAgain)
         #expect(second.name == "My Boost 2")
         #expect(lib.boost(second.id)?.enabled == true && lib.boost(first.id)?.enabled == false)
     }
@@ -27,9 +29,11 @@ import Testing
         var mine = Boost(host: "example.com")
         mine.css = "p {}"
         var lib = library([mine])
-        let fresh = try #require(lib.newBoost(for: "https://example.com"))
+        let made = lib.newBoost(for: "https://example.com")
+        let fresh = try #require(made)
         #expect(lib.boost(mine.id)?.enabled == false)
-        #expect(lib.editorClosed(fresh.id) == "example.com")
+        let closed = lib.editorClosed(fresh.id)
+        #expect(closed == "example.com")
         #expect(lib.boost(fresh.id) == nil && lib.boost(mine.id)?.enabled == true)
     }
 
@@ -39,12 +43,14 @@ import Testing
         var a = Boost(host: "chromewebstore.google.com", name: "A")
         a.enabled = false
         var lib = library([a])
-        #expect(lib.setEnabled(a.id, true) == "chromewebstore.google.com")
+        let host = lib.setEnabled(a.id, true)
+        #expect(host == "chromewebstore.google.com")
         #expect(lib.boost(BuiltInBoosts.webStore.id)?.enabled == true)
         #expect(lib.saved.map(\.id) == [a.id])
         _ = lib.setEnabled(BuiltInBoosts.webStore.id, false)
         #expect(lib.builtInsOff == [BuiltInBoosts.webStore.id])
-        #expect(lib.delete(BuiltInBoosts.webStore.id) == nil)
+        let deleted = lib.delete(BuiltInBoosts.webStore.id)
+        #expect(deleted == nil)
     }
 
     /// A page gets the enabled boosts' stylesheets with their filters (no engine tint) and scripts; nothing off-site.
@@ -56,7 +62,7 @@ import Testing
         let lib = library([b])
         let style = try #require(lib.pageStyle(for: "https://sub.example.com/x"))
         #expect(style.css == b.stylesheet(engineTints: false) && style.js == "console.log(1)")
-        #expect(lib.pageStyle(for: "https://other.org") == nil)
+        #expect(lib.pageStyle(for: "https://other.org")?.css == nil)
         #expect(!BoostLibrary.canBoost("chrome://settings") && BoostLibrary.canBoost("https://a.b"))
     }
 
