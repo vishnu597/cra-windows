@@ -92,10 +92,18 @@ public enum HomeBackgroundShapes {
     /// Ribbon `i` of the C as a polyline (`steps` segments), its ends to be drawn round.
     public static func ribbonPoints(_ i: Int, c: C, steps: Int = 48) -> [(x: Double, y: Double)] {
         let ribbon = ribbons[i % ribbons.count]
-        return (0...max(1, steps)).map { s in
-            let a = (ribbon.from + (ribbon.to - ribbon.from) * Double(s) / Double(max(1, steps))) * .pi / 180
-            return (c.centerX + c.radius * cos(a), c.centerY + c.radius * sin(a))
+        let n = max(1, steps)
+        let span: Double = ribbon.to - ribbon.from
+        var points: [(x: Double, y: Double)] = []
+        points.reserveCapacity(n + 1)
+        for s in 0...n {
+            let degrees: Double = ribbon.from + span * Double(s) / Double(n)
+            let a: Double = degrees * Double.pi / 180
+            let x: Double = c.centerX + c.radius * cos(a)
+            let y: Double = c.centerY + c.radius * sin(a)
+            points.append((x: x, y: y))
         }
+        return points
     }
 
     /// The gradient's colour at `t` (0...1) along it.
@@ -112,22 +120,26 @@ public enum HomeBackgroundShapes {
         let fx = layers.from.x * width, fy = layers.from.y * height
         let dx = layers.to.x * width - fx, dy = layers.to.y * height - fy
         let len = dx * dx + dy * dy
-        let t = len > 0 ? ((x - fx) * dx + (y - fy) * dy) / len : 0
+        let along: Double = (x - fx) * dx + (y - fy) * dy
+        let t: Double = len > 0 ? along / len : 0
         var color = gradientColor(layers.gradient, at: t)
         guard !layers.ribbonColors.isEmpty else { return color }
-        let c = c(width: width, height: height)
+        let c: C = Self.c(width: width, height: height)
         let half = c.lineWidth / 2
         for (i, ribbon) in ribbons.enumerated() {
             let px = x - c.centerX, py = y - c.centerY
-            var angle = atan2(py, px) * 180 / .pi
+            var angle: Double = atan2(py, px) * 180 / Double.pi
             if angle < 0 { angle += 360 }
             let distance: Double
             if angle >= ribbon.from && angle <= ribbon.to {
-                distance = abs((px * px + py * py).squareRoot() - c.radius)
+                let reach: Double = (px * px + py * py).squareRoot()
+                distance = abs(reach - c.radius)
             } else {
                 // The round ends.
                 func end(_ a: Double) -> Double {
-                    let ex = c.radius * cos(a * .pi / 180) - px, ey = c.radius * sin(a * .pi / 180) - py
+                    let radians: Double = a * Double.pi / 180
+                    let ex: Double = c.radius * cos(radians) - px
+                    let ey: Double = c.radius * sin(radians) - py
                     return (ex * ex + ey * ey).squareRoot()
                 }
                 distance = min(end(ribbon.from), end(ribbon.to))
@@ -142,8 +154,10 @@ public enum HomeBackgroundShapes {
     /// The mean colour of `kind` over a page of `width` × `height`'s shape, sampled on a grid 48 across: what
     /// HomeBackground.look reads it by. nil for a kind that isn't drawn.
     public static func mean(_ kind: HomeBackground.Kind, palette: [RGB], width: Double, height: Double) -> AskOnPageTone.RGB? {
-        guard let layers = layers(kind, palette: palette), width > 0, height > 0 else { return nil }
-        let w = 48, h = max(1, min(96, Int((48 * height / width).rounded())))
+        guard let layers = Self.layers(kind, palette: palette), width > 0, height > 0 else { return nil }
+        let w = 48
+        let rows: Double = (48 * height / width).rounded()
+        let h = max(1, min(96, Int(rows)))
         var r = 0.0, g = 0.0, b = 0.0
         for j in 0..<h {
             for i in 0..<w {
