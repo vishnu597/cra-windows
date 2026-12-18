@@ -594,6 +594,12 @@ int cra_browser_is_created(CraBrowser *browser);
 int cra_browser_is_loading(CraBrowser *browser);
 /// The main frame's current navigation has its answer (committed); 0 while it waits for one.
 int cra_browser_has_committed_load(CraBrowser *browser);
+/// The page's last left or middle press, as long as it is the last press in any page: its age in
+/// seconds (-1 for none) and its keys in `keys` (1 Shift, 2 Ctrl, 4 Alt, 8 the middle button). A
+/// tab, window or download Chromium asks for a moment after a click reads what the click meant (#1771).
+double cra_browser_last_click(CraBrowser *browser, int *keys);
+/// The click is used up: the next request reads none.
+void cra_browser_take_click(CraBrowser *browser);
 /// The main-frame navigations the page has started, redirects not counted.
 int cra_browser_navigation_starts(CraBrowser *browser);
 /// The address the main frame is navigating to (or last navigated to), redirects followed;

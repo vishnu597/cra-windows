@@ -3927,6 +3927,7 @@
 #1752  Tests/StoreTests.swift::aSplitPaneALinkOpensStaysInItsContainer  3e0792f04970
 #1753  Packages/CraCore/Tests/CraCoreTests/BrowsingDataClearTests.swift::webKitClearFollowsTheDialog  53642b5ca8ee
 #1753  Tests/Scenarios/tab-container-clear-data-webkit.scenario  2c6cd83395ba
+#1756  Packages/CraCore/Tests/CraCoreTests/DownloadOnlyTabsTests.swift::aPeeksPageHandedOverWaitsForItsDownload  fcbc69afa119
 #1756  Packages/CraCore/Tests/CraCoreTests/PeekDownloadTests.swift::aBlankPeekClosesAsItsDownloadStarts  5bf64db10fe3
 #1756  Tests/Scenarios/peek-download-closes.scenario  2bb7a2479923
 #1757  Packages/CraCore/Tests/CraCoreTests/PeekLayoutTests.swift::aPeekClosesAsFastAsArcsUnlessItCarriesOnFromASwipe  dc2c5ae50301
@@ -4016,6 +4017,11 @@
 #1771  Packages/CraCore/Tests/CraCoreTests/WindowLinkClickTests.swift::aShiftClickInAPeekOpensANewWindow  21f60bf95496
 #1771  Packages/CraCore/Tests/CraCoreTests/WindowLinkClickTests.swift::anOptionClickInAPeekSplitsWithItsTab  0909a0227d14
 #1771  Packages/CraCore/Tests/CraCoreTests/WindowLinkClickTests.swift::anOptionCommandClickInAPeekOpensALittleWindow  4a957646d876
+#1771  Packages/CraCore/Tests/CraCoreTests/WindowLinkClickWindowsTests.swift::aCtrlAltClicksTabOpensALittleWindow  d13e3bd5b2a8
+#1771  Packages/CraCore/Tests/CraCoreTests/WindowLinkClickWindowsTests.swift::aLittleWindowsTabClicksLoadInIt  63a7ad5d60af
+#1771  Packages/CraCore/Tests/CraCoreTests/WindowLinkClickWindowsTests.swift::theClicksKeysDecideOnWindows  25b90a6a3325
+#1771  Packages/CraCore/Tests/CraCoreTests/WindowLinkClickWindowsTests.swift::windowsKeysReadAsTheMacsClickKeys  5ae74b189932
+#1771  Packages/CraCore/Tests/CraCoreTests/WindowLinkClickWindowsTests.swift::withoutAFreshClickATabGoesAsBefore  07bad56e12be
 #1771  Tests/LinkPreviewBubbleHarnessTests.swift::theCapsuleTakesTheSpaceColour  7d803ff712d3
 #1771  Tests/Scenarios/link-option-click-split-full.scenario  7475ae156318
 #1771  Tests/Scenarios/link-option-shift-command-click-split.scenario  8d702f63805e

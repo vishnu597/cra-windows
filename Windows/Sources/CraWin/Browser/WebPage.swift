@@ -95,6 +95,11 @@ protocol WebPageDelegate: AnyObject {
     /// One of them, picked for the link at `url`, from inside Chromium's menu callback: a pane or
     /// a window that makes a page waits a turn.
     func page(_ page: WebPage, opensLink url: String, in extra: LinkMenuExtra)
+    /// A download Chromium wants to start a moment after a click in the page (an Alt-click is its download), with the
+    /// click's keys (`windowsKeys`: 1 Shift, 2 Ctrl, 4 Alt, 8 the middle button) and age in seconds (-1: none). True when
+    /// Cra opened the link instead (a Peek's or a Little Window's Alt-click, WindowLinkClick, #1771); false leaves it to
+    /// the page's Split View (LinkSplitClick), then to Chromium.
+    func page(_ page: WebPage, takesClickedDownloadOf url: String, windowsKeys: Int, clickAge: Double) -> Bool
     func pageDidReceiveFocus(_ page: WebPage)
     func pageDidClose(_ page: WebPage)
 }
@@ -124,6 +129,7 @@ extension WebPageDelegate {
     func page(_ page: WebPage, didChangeMediaCapture capturing: Bool) {}
     func linkMenuExtras(for page: WebPage) -> [LinkMenuExtra] { [] }
     func page(_ page: WebPage, opensLink url: String, in extra: LinkMenuExtra) {}
+    func page(_ page: WebPage, takesClickedDownloadOf url: String, windowsKeys: Int, clickAge: Double) -> Bool { false }
     func pageDidReceiveFocus(_ page: WebPage) {}
     func pageDidClose(_ page: WebPage) {}
 }
@@ -212,6 +218,17 @@ final class WebPage: @unchecked Sendable {
     /// The main frame's current navigation has its answer; false while it waits (the loading
     /// bar's waiting phase, LoadingIndicator.Phase).
     var hasCommittedLoad: Bool { handle.map { cra_browser_has_committed_load($0) != 0 } ?? false }
+    /// The page's last left or middle press, while it is the last press in any page (WindowLinkClick, #1771): its keys
+    /// in the Mac's terms (WindowLinkClick.modifiers(windowsKeys:)) and its age in seconds, -1 for none.
+    var lastClick: (modifiers: UInt, age: Double) {
+        guard let handle else { return (0, -1) }
+        var keys: Int32 = 0
+        let age = cra_browser_last_click(handle, &keys)
+        return (WindowLinkClick.modifiers(windowsKeys: Int(keys)), age)
+    }
+
+    /// The last click is used up: a later request reads none.
+    func takeClick() { if let handle { cra_browser_take_click(handle) } }
     /// The main-frame navigations the page started, redirects not counted (SlowResponseNotice).
     var navigationStarts: Int { handle.map { Int(cra_browser_navigation_starts($0)) } ?? 0 }
     /// Where the main frame is going, before the address changes.
@@ -581,6 +598,7 @@ final class WebPage: @unchecked Sendable {
         cb.download_opens_split = { ctx, url, keys, age in
             let url = string(url)
             return WebPage.with(ctx, Int32(0)) { page in
+                if page.delegate?.page(page, takesClickedDownloadOf: url, windowsKeys: Int(keys), clickAge: age) == true { return 1 }
                 guard LinkSplitClick.opensSplit(downloadOf: url, clickModifiers: LinkSplitClick.modifiers(windowsKeys: Int(keys)), clickAge: age),
                       page.delegate?.linkMenuExtras(for: page).contains(.splitView) == true else { return 0 }
                 page.delegate?.page(page, opensLink: url, in: .splitView)

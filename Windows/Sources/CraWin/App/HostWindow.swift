@@ -28,6 +28,9 @@ final class HostWindow {
     private var paneXaml: [DesktopWindowXamlSource] = []
     /// What each of them holds (the Swift objects given, whose WinRT wrappers aren't the same each read).
     private var paneXamlContent: [ObjectIdentifier?] = []
+    /// The home page's island over a card with nothing to show (BrowserWindow.syncHomePage), made when first needed.
+    private var cardXaml: DesktopWindowXamlSource?
+    private var cardXamlContent: ObjectIdentifier?
 
     /// The XAML column's width, in DIPs.
     var sidebarWidth: Double { didSet { layout() } }
@@ -352,6 +355,38 @@ final class HostWindow {
         }
     }
 
+    /// Shows `content` over the page area at `frame` (physical pixels relative to the client area), under everything
+    /// else there (the floating sidebar, the strips, a Peek): the home page in a card with no page. Nil hides it.
+    func setCard(_ content: UIElement?, frame: PixelRect?) {
+        guard !closed else { return }
+        guard let content, let frame, frame.width > 0, frame.height > 0 else {
+            if let bridge = cardXaml?.siteBridge, let island = HWND(bitPattern: UInt(bridge.windowId.value)) { _ = ShowWindow(island, SW_HIDE) }
+            return
+        }
+        if cardXaml == nil {
+            let source = DesktopWindowXamlSource()
+            guard (try? source.initialize(appWindow.id)) != nil else { return }
+            cardXaml = source
+        }
+        guard let source = cardXaml, let bridge = source.siteBridge, let island = HWND(bitPattern: UInt(bridge.windowId.value)) else { return }
+        let held = ObjectIdentifier(content)
+        if cardXamlContent != held {
+            source.content = content
+            cardXamlContent = held
+        }
+        try? bridge.moveAndResize(RectInt32(x: frame.x, y: frame.y, width: frame.width, height: frame.height))
+        _ = ShowWindow(island, SW_SHOWNA)
+        // Under its siblings: the sidebar floated out, the strips and the pane bars stay over it.
+        let noSize: UINT = 0x0001, noMove: UINT = 0x0002, noActivate: UINT = 0x0010
+        _ = SetWindowPos(island, HWND(bitPattern: 1), 0, 0, 0, 0, noSize | noMove | noActivate)
+    }
+
+    /// Moves Win32 focus into the card's island, for a programmatic XAML focus to take there.
+    func focusCard() {
+        guard let bridge = cardXaml?.siteBridge, let island = HWND(bitPattern: UInt(bridge.windowId.value)) else { return }
+        _ = SetFocus(island)
+    }
+
     /// Moves Win32 focus into the top strip's XAML, for a programmatic XAML focus to take.
     func focusTopBar() {
         guard let bridge = topXaml.siteBridge, let window = HWND(bitPattern: UInt(bridge.windowId.value)) else { return }
@@ -506,6 +541,8 @@ final class HostWindow {
         onClose?()
         for source in paneXaml { try? source.close() }
         paneXaml = []
+        try? cardXaml?.close()
+        cardXaml = nil
         paneXamlContent = []
         try? topXaml.close()
         try? xaml.close()
