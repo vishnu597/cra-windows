@@ -14,7 +14,8 @@ struct TypedHistoryImportTests {
     private func sqlite(_ file: URL, _ query: String) -> [[String: Any]] {
         guard let data = try? Data(contentsOf: file.appendingPathExtension("rows.json")),
               let result = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
-        return result[query == ImportedTypedHistory.columnsQuery ? "schema" : "rows"] as? [[String: Any]] ?? []
+        let key = query == ImportedTypedHistory.columnsQuery ? "schema" : query == ImportedVisitHistory.query ? "visited" : "rows"
+        return result[key] as? [[String: Any]] ?? []
     }
 
     @Test(.bug("https://github.com/VictorKildahl/cra/issues/809"))

@@ -392,7 +392,7 @@ struct FirefoxImportTests {
                      "last_visit_date": Int64(1_793_491_200_000_000), "typed_count": Int64(12)],
                     ["url": "https://untyped.example/", "title": "No count"]]
         }
-        #expect(asked == [profile.appendingPathComponent("places.sqlite").path])
+        #expect(Set(asked) == [profile.appendingPathComponent("places.sqlite").path], "only the default profile's places.sqlite is read")
         #expect(batches.count == 1 && batches[0].source == sources[0])
         #expect(batches.first?.rows.map(\.url) == ["https://www.youtube.com/"], "a row without a typed count is left out")
 
