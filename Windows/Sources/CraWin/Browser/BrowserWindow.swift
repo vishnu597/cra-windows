@@ -1564,6 +1564,9 @@ final class BrowserWindow {
         case "print": shownPage?.printPage()
         case "viewSource": shownPage?.viewSource()
         case "addSplitView": addSplitPane()
+        // The command bar's Replace Pin with Current Page (#1537), listed only while the tab in front has left its
+        // pinned page: that page becomes its pinned one, as the sidebar menu's Replace Pinned URL with Current.
+        case ReplacePinCommand.id: if let t = store.selectedTabID(window: windowID) { store.setPinnedHomeToCurrent(t) }
         case "addRightSplit": addSplitPane(on: .right)
         case "addBottomSplit": addSplitPane(on: .bottom)
         case "focusPaneLeft", "focusPaneRight", "focusPaneUp", "focusPaneDown":

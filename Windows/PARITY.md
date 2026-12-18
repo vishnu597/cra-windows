@@ -28,7 +28,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 |---|--:|--:|--:|--:|--:|
 | Window, pages and toolbar | 15 | 20 | 0 | 7 | 3 |
 | Sidebar | 13 | 27 | 0 | 3 | 1 |
-| Command bar and shortcuts | 5 | 7 | 0 | 4 | 0 |
+| Command bar and shortcuts | 6 | 7 | 0 | 3 | 0 |
 | Split view | 5 | 4 | 0 | 0 | 0 |
 | Little Windows, Peek and the Library | 1 | 7 | 0 | 3 | 0 |
 | Tabs and memory | 5 | 5 | 0 | 2 | 0 |
@@ -40,7 +40,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Import and onboarding | 0 | 7 | 0 | 0 | 1 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 7 |
 | System integration and release | 7 | 8 | 0 | 5 | 13 |
-| **All** | 67 | 108 | 0 | 34 | 27 |
+| **All** | 68 | 108 | 0 | 33 | 27 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -158,7 +158,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | File menu's Arc sections, Share… (`share`) and New Profile (`newProfile`) | 🟡 | `AppDelegate.swift` | `FileMenu` | Upstream 7f5759f. Sync #8 exposes the existing Windows profile/share capabilities as commands. The Windows shell still has no native File menu built from `FileMenu.sections`. |
 | Settings: Recent tabs and Results, how many rows ⌘T lists (#1333) | ✅ [#199](https://github.com/vishnu597/cra-windows/pull/199) | `TabsPane.swift` | `CommandBarRowWindow`, `SuggestionEngine` | Upstream e555c8fd (sync #43). The counts live in shared `SuggestionEngine`; Windows Settings ▸ Advanced ▸ Command bar has Recent tabs and Results pickers ([#199](https://github.com/vishnu597/cra-windows/pull/199)). |
 | Command bar: Arc's "Extension: <name>" rows run an extension's action (#1580) | ❌ | `CommandBarController.swift` | `ExtensionCommand`, `SuggestionEngine.extensionCommands` | Upstream c93a2356c (sync #46). Windows `SuggestionEngine` leaves `extensionCommands` empty for now. |
-| Command bar: Replace Pin with Current Page (#1537) | ❌ | `CommandBarController.swift` | `ReplacePinCommand` | Upstream 4d6489496 (sync #46). Not on Windows yet. |
+| Command bar: Replace Pin with Current Page (#1537) | ✅ [#250] | `CommandBarController.swift` | `ReplacePinCommand` | Upstream 4d6489496 (sync #46). Windows [#250]: the CraCore engine lists the row for a pin away from its page; Return makes that page its pinned one (`setPinnedHomeToCurrent`), as the sidebar menu does. |
 | Shortcuts: Arc's Exit (Esc) can take other keys, and the full-screen hint links to the shortcut (#1512) | ❌ | `KeyBindings.swift`, `ShortcutsPane.swift` | `ExitShortcut` | Upstream 500813d44 (sync #46). `ExitShortcut` is in CraCore `KeyBindingDefaults`; Windows' two-press Esc keeps its fixed key. |
 | Quick Actions: typed aliases that open a saved address (`quickActions`) | ❌ | `QuickActionsView.swift`, `CommandBarController.swift` | `QuickActions` | Sync #47: `SuggestionEngine` already lists an alias row from `SidebarStore.quickActions`, so Windows' bar shows it; the editor and `quickActions` command are missing. Buildable on CEF. |
 | Command bar type, IME composition and Copy URL of the row (⇧⌘C) | 🟡 | `CommandFieldEditor.swift`, `FieldEditorTint.swift`, `ArcArrowImage.swift`, `CommandBarView.swift` | `CommandBarType`, `CommandBarComposing`, `CopyURL` | Sync #47: Arc's 13 pt rows and arrow, rows following an input method's composition, ⇧⌘C copying the highlighted page. Windows: Ctrl+Shift+C with the bar open, and the TextBox's composition events. Buildable on CEF. |
