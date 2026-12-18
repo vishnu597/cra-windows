@@ -107,6 +107,8 @@ final class SidebarView {
     private let bottom = StackPanel()
     /// Arc's + at the dock's right end: a new space.
     let plusButton = UI.button("+") {}
+    /// Its hover fade and press (#1750).
+    private var plusMotion: SidebarPressMotion?
     /// The dock's cells as drawn, the space under the pointer, and Shift + wheel's running total.
     var dockCells: [SidebarDockCell] = []
     var dockHovered: UUID?
@@ -243,6 +245,7 @@ final class SidebarView {
         // Arc 1.172.1: + opens the creation menu, with no tooltip.
         plusButton.click.addHandler { [weak self] _, _ in self?.showCreationMenu() }
         try? AutomationProperties.setName(plusButton, "New")
+        plusMotion = SidebarPressMotion(plusButton) { [weak self] in self?.palette.isDark ?? true }
         footer.children.append(plusButton)
         // A narrower or wider sidebar can squeeze the dock into dots or give them room again.
         footer.sizeChanged.addHandler { [weak self] _, _ in self?.refreshDock() }
