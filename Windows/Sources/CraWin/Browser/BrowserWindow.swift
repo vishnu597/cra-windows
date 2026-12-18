@@ -165,6 +165,11 @@ final class BrowserWindow {
     private var homeSearchWaits = false
     /// The card the page is in, in physical pixels relative to the client area.
     private var homeFrame: PixelRect?
+    /// How often the page has come in: the shortcut tip turns over with it (the Mac's HomeExtrasState.shows).
+    private var homeShows = 0
+    /// Try It for a Week was pressed and Windows Settings is open on Default apps: the week starts once Cra is the
+    /// default (Windows says nothing back), with the browser that had the links before. App-wide: any window sees it.
+    private static var homeTrialPending: (previous: String?)?
     /// Ctrl+F: find in the shown page, in a window of its own at the page's top right.
     private let findBar = FindBarView()
     /// Right-click Back or Forward: the tab's pages that way (BackForwardMenu, #416). Kept here:
@@ -5584,6 +5589,8 @@ extension BrowserWindow {
         model.greeting = HomeGreeting.text(hour: Calendar.current.component(.hour, from: Date()))
         model.spaceTitle = [space.emoji, space.title].filter { !$0.isEmpty }.joined(separator: " ")
         model.isPrivate = isPrivate
+        if !wasShown { homeShows += 1 }
+        homeExtras(&model)
         let scale = window.scale
         homePage.show(model, width: Double(frame.width) / scale, height: Double(frame.height) / scale)
         window.setCard(homePage.root, frame: frame)
@@ -5685,9 +5692,66 @@ extension BrowserWindow {
         openHomeAddress(site.url)
     }
 
+    /// What's New, the Default Browser bar and the tip for the page now (the Mac's homeExtrasData).
+    private func homeExtras(_ model: inout HomePageView.Model) {
+        let now = Date()
+        // The version Cra just updated to: its What's New line stays until dismissed, past this launch and the sidebar's
+        // "Cra updated!" card.
+        if let updated = WinUpdater.shared.updatedTo, store.settings.homePage.whatsNewVersion != updated {
+            store.settings.homePage.noteUpdate(to: updated)
+        }
+        // Try It for a Week: the week starts once Windows has made Cra the default.
+        let isDefault = DefaultBrowser.isDefault
+        if let pending = Self.homeTrialPending, isDefault {
+            Self.homeTrialPending = nil
+            store.settings.homePage.defaultBrowserTrial = DefaultBrowserTrial(started: now, previousApp: pending.previous)
+        }
+        let choices = store.settings.homePage
+        model.choices = choices
+        model.whatsNewVersion = choices.whatsNew ? HomeWhatsNew.version(updatedTo: WinUpdater.shared.updatedTo, choices: choices) : nil
+        // An incognito or Blank Window asks nothing of the kind. On Windows the trial keeps the other browser's name
+        // (DefaultBrowser.currentName), not its app's path: Switch Back opens Default apps for the person to pick it.
+        model.defaultBar = model.isPrivate ? .none
+            : HomeDefaultBrowser.bar(isDefault: isDefault, snoozedUntil: choices.defaultBrowserSnoozedUntil, trial: choices.defaultBrowserTrial,
+                                     previousName: choices.defaultBrowserTrial?.previousApp ?? DefaultBrowser.currentName, now: now)
+        // The first showing gets the list's first tip.
+        model.tip = HomeTips.tip(max(0, homeShows - 1)) { WinKeyBindings.shared.action($0)?.primary?.windowsCaps }
+            .map { HomePageView.Tip(keys: $0.keys, text: $0.text) }
+    }
+
     /// The page's switches and its sites' menus (the Mac's homeExtra).
     private func homeAction(_ action: HomePageView.Action) {
         switch action {
+        case .whatsNew:
+            openHomeAddress(UpdatedCardRow.whatsNew.url)
+        case .dismissWhatsNew(let version):
+            store.settings.homePage.whatsNewDismissed = version
+        case .setDefault:
+            if commandBar.isOpen { commandBar.close() }
+            // Cra chosen outright: a week's try left from before ends with it.
+            Self.homeTrialPending = nil
+            store.settings.homePage.choseCraAsDefault()
+            if !DefaultBrowser.makeDefault() { _ = MessageBeep(0xFFFFFFFF) }
+        case .tryDefault:
+            if commandBar.isOpen { commandBar.close() }
+            Self.homeTrialPending = (previous: DefaultBrowser.currentName)
+            if !DefaultBrowser.makeDefault() {
+                Self.homeTrialPending = nil
+                _ = MessageBeep(0xFFFFFFFF)
+            }
+        case .dismissDefault:
+            // Away for a week, then it asks again: it can't be switched off.
+            Self.homeTrialPending = nil
+            store.settings.homePage.defaultBrowserSnoozedUntil = HomeDefaultBrowser.snooze(from: Date())
+            store.settings.homePage.defaultBrowserTrial = nil
+        case .keepDefault:
+            store.settings.homePage.defaultBrowserTrial = nil
+        case .switchBack:
+            store.settings.homePage.defaultBrowserTrial = nil
+            store.settings.homePage.defaultBrowserSnoozedUntil = HomeDefaultBrowser.snooze(from: Date())
+            // Windows lets only the person pick the default: its Default apps page, where they choose the other browser.
+            if commandBar.isOpen { commandBar.close() }
+            Shell.open("ms-settings:defaultapps")
         case .toggle(let extra):
             store.settings.homePage.set(extra, !store.settings.homePage.shows(extra))
         case .addWebsite(let url, let name):
