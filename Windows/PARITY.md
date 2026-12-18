@@ -26,7 +26,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 <!-- summary: parity.py summary --write -->
 | Area | ✅ | 🟡 | 🔜 | ❌ | ➖ |
 |---|--:|--:|--:|--:|--:|
-| Window, pages and toolbar | 22 | 17 | 0 | 3 | 3 |
+| Window, pages and toolbar | 23 | 17 | 0 | 2 | 3 |
 | Sidebar | 16 | 27 | 0 | 0 | 1 |
 | Command bar and shortcuts | 8 | 8 | 0 | 0 | 0 |
 | Split view | 5 | 4 | 0 | 0 | 0 |
@@ -40,7 +40,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Import and onboarding | 0 | 7 | 0 | 0 | 1 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 7 |
 | System integration and release | 7 | 8 | 0 | 5 | 13 |
-| **All** | 83 | 111 | 0 | 17 | 27 |
+| **All** | 84 | 111 | 0 | 16 | 27 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -88,7 +88,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Find in page: Arc's 32 pt bar, ↑ ↓ only once found, red NOT FOUND (#1812) | ✅ [#10] [#246](https://github.com/vishnu597/cra-windows/pull/246) | `Overlays.swift` | `FindBarLayout` | Windows [#246](https://github.com/vishnu597/cra-windows/pull/246): 300 × 32, "Find in page...", "1/27" semibold with ↑ ↓ only while the page has matches, red "NOT FOUND" when it has none, ↓ 6 DIPs before the ✕; the ↑ ↓ keys step and leave the caret. |
 | Toasts in Arc 1.177's look: the theme's colour at 80 % under a sheen, 12 pt corners (#1531) | ✅ [#17] [#246](https://github.com/vishnu597/cra-windows/pull/246) | `ShinyToast.swift` | `ToastTones` | Windows [#246](https://github.com/vishnu597/cra-windows/pull/246): the toast's window is opaque, so `ToastTones.opaque(over:)` paints what Arc's shows over the page's background (sheen top to bottom, 30 % black outline), semibold text, 12 DIP corners. Windows 11 rounds the window itself at 8 px. |
 | Link preview: Arc's capsule naming what a click on the hovered link does, in tabs, splits, Peeks and Little Windows (#1771) | ✅ [#246](https://github.com/vishnu597/cra-windows/pull/246) | `LittleLinkPreview.swift`, `BrowserManager.swift` | `LinkPreview`, `FrameLinkHover`, `WindowLinkClick`, `LinkPreview+Windows` | Windows [#246](https://github.com/vishnu597/cra-windows/pull/246): CEF's status message drives `LinkPreviewView`, a click-through layered window (`CraLinkPreview.cpp`, GDI+) at the page's (or the link's pane's) bottom left, in `LinkPreview.fill`; Shift, Ctrl and Alt read as ⇧ ⌘ ⌥ through `LinkPreview.modifiers(windowsKeys:)`, Ctrl+Alt as ⌘⌥ (a Little Window under its switch). Peeks and Little Windows use their surfaces. No ⌥⇧ group words: Windows has no group click. |
-| Design ▸ Tab size ▸ Corners: one slider from square to round for Cra's own shapes (#1755, #1779) | ❌ | `DesignPages.swift`, `Theme.swift` | `CornerRoundness` | Sync #47. Windows' rows, tiles and fills use fixed radii. Buildable on CEF. |
+| Design ▸ Tab size: Height, Text and Corners (Discussions #637, #1152; Ideas #1755, #1779) | ✅ | `DesignPages.swift`, `Theme.swift` | `CornerRoundness`, `TabSize`, `TabSize+Choices` | Windows: Settings ▸ Tabs ▸ Tab size, three pop-ups of the Mac sliders' stops (the pinned WinUI has no Slider; `TabSize.heightChoices`, `textChoices`, `CornerRoundness.percentChoices`). The sidebar reads `AppSettings.tabSize`: a row `rowHeight` tall with its fill 2 DIPs in (Arc's 36 on 40) and `tabFillCorner`, titles at `textSize`, the developer address line only where `fitsSubtitle`, favorite tiles `tileHeight` tall with `tileCorner`, folder cards through `SidebarFolderCards.cornerRadius(level:roundness:)`. Rows were about 30 DIPs with 6 DIP corners before; Arc's 40 is now the default, as on the Mac. |
 | A tab shown in another window says so, with Show Here (#1499) | ✅ [#246](https://github.com/vishnu597/cra-windows/pull/246) | `PageStandInCard.swift` | `PageElsewhere`, `PageElsewhere+Part` | Windows [#246](https://github.com/vishnu597/cra-windows/pull/246): one live page per tab across browser windows (`PageElsewhere.part`): the window in use takes it from the one holding it (`giveUpPage`, `adopt`), and another window showing the tab gets `ElsewhereCard`, a floating card with Show Here centred over the pane, where the Mac blurs a snapshot (Windows draws none). Private windows keep their own pages. |
 | Mac window plumbing: drawn outline and shadow, full-screen title bar backing, window raise and reopen order, pixel grid, page fill, tooltip gate, sidebar resize strip, Picture in Picture readouts | ➖ | `FullScreenTitleBarBacking.swift`, `ResizeHandleView.swift`, `PictureInPictureCursorReadouts.swift`, `PictureInPictureOrderWatch.swift` | `WindowOutline`, `FullScreenTitleBar`, `ChildWindowRaise`, `ReopenWindow`, `PixelGrid`, `PageFill`, `TooltipGate`, `IncognitoLook` | Sync #47: AppKit window behaviour (Mission Control outline, macOS 26/27 shadows, Raycast reopen). Windows' own window code covers its equivalents; `IncognitoLook` (an incognito window's empty card stays dark) applies to Windows' private window and can be adopted with the Settings/theme work. |
 | Pages keep URL escapes as written (#1660) | ✅ | `PageStyle.swift` | `SerializedURL` | Sync #47: shared parsing; Windows reads addresses through CraCore. `PageStyle.swift` gathers the Mac's per-page boosts, hiding and theme data for tabs, Little Windows and Peeks. |
