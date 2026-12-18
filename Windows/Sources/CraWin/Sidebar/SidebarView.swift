@@ -870,6 +870,7 @@ final class SidebarView {
                 self?.dragPressed(.item(item.id))
                 self?.clickTab(item.id, awayFromHome: away)
             }
+            if let hex = store.container(ofItem: item.id)?.color.hex { addContainerBar(hex, to: row) }
             addKeyRing(.item(item.id), to: row, element: row)
             let id = item.id
             // The row by its id: a weak capture of a WinRT wrapper made in Swift would come back nil.
@@ -1812,6 +1813,23 @@ final class SidebarView {
 
     /// Arc's ring round a Developer Mode site's open tab (CraCore's DeveloperTabRing): yellow
     /// under black dashes at 80 %, the dashes cut to the row's size.
+    /// A tab container's colour bar (#1535, the Mac's TabRowView containerBar): 3 DIPs wide at the row's leading edge,
+    /// 3 in, half the row's height, taking no clicks.
+    private func addContainerBar(_ hex: String, to row: Grid) {
+        let bar = Border()
+        bar.width = 3
+        bar.cornerRadius = CornerRadius(topLeft: 1.5, topRight: 1.5, bottomRight: 1.5, bottomLeft: 1.5)
+        bar.background = UI.brush(hex)
+        bar.horizontalAlignment = .left
+        bar.verticalAlignment = .center
+        bar.margin = Thickness(left: 3, top: 0, right: 0, bottom: 0)
+        bar.isHitTestVisible = false
+        // Half a one-line row (16 DIPs of icon and 5 of padding above and below); a row with a subtitle keeps it at that.
+        bar.height = 13
+        row.children.append(bar)
+        try? Grid.setColumnSpan(bar, 2)
+    }
+
     private func addDeveloperRing(to row: Grid) {
         let yellow = WinUI.Rectangle(), dashes = WinUI.Rectangle()  // not GDI's Rectangle
         yellow.stroke = UI.brush(255, 204, 0)
@@ -2007,6 +2025,7 @@ final class SidebarView {
             }
             menu.items.append(move)
         }
+        if item.isTab, let containers = containerMenu([id]) { menu.items.append(containers) }
         menu.items.append(MenuFlyoutSeparator())
         menu.items.append(UI.menuItem(pinned ? "Close (Unload)" : "Close Tab", action: "closeTab") { [weak self] in self?.actions?.closeTab(id) })
         // Arc's Today tab menu: Archive Tabs Below, when there are tabs below it.
@@ -2015,6 +2034,73 @@ final class SidebarView {
             menu.items.append(UI.menuItem("Archive Tabs Below") { [weak self] in self?.store.archiveTabsBelow(id) })
         }
         return menu
+    }
+
+    /// Move to Container ▸ (#1535, the Mac's SidebarMenus.containerItems; Firefox's and Ardia's tab containers, not
+    /// Arc's): No Container, each container with its colour's dot, ✓ on the tab's, then New Container. The page loads
+    /// again in the container's own cookies and storage (the window's refresh remakes a page in the wrong folder).
+    /// Only in a space on Default (SpaceContainerRule, Discussion #1749).
+    private func containerMenu(_ ids: [UUID]) -> MenuFlyoutSubItem? {
+        guard ids.contains(where: { store.offersContainers(item: $0) }) else { return nil }
+        let sub = MenuFlyoutSubItem()
+        sub.text = "Move to Container"
+        let own = ids.first.flatMap { store.container(ofItem: $0)?.id }
+        let offered = store.containersForMenu
+        sub.items.append(containerChoice("No Container", color: nil, on: own == nil) { [weak self] in
+            self?.store.moveTabs(ids, to: nil, offered: offered)
+        })
+        if !offered.isEmpty { sub.items.append(MenuFlyoutSeparator()) }
+        for c in offered {
+            sub.items.append(containerChoice(c.name, color: c.color, on: c.id == own) { [weak self] in
+                self?.store.moveTabs(ids, to: c, offered: offered)
+            })
+        }
+        sub.items.append(MenuFlyoutSeparator())
+        sub.items.append(UI.menuItem("New Container") { [weak self] in
+            guard let self else { return }
+            let used = Set(self.store.tabContainers.map(\.color))
+            let c = self.store.addContainer(name: "Container \(self.store.tabContainers.count + 1)",
+                                            color: TabContainer.Color.allCases.first { !used.contains($0) } ?? .blue)
+            self.store.setContainer(c.id, forTabs: ids)
+        })
+        return sub
+    }
+
+    /// A row of Move to Container ▸ or Default Container ▸: ✓ on the one in use, the container's colour as a dot
+    /// (the Mac's SidebarMenus.containerDot).
+    private func containerChoice(_ title: String, color: TabContainer.Color?, on: Bool,
+                                 _ action: @escaping @MainActor () -> Void) -> ToggleMenuFlyoutItem {
+        let entry = ToggleMenuFlyoutItem()
+        entry.text = title
+        entry.isChecked = on
+        if let color {
+            let dot = FontIcon()
+            dot.glyph = "\u{E91F}"  // Segoe Fluent Icons' filled circle
+            dot.foreground = UI.brush(color.hex)
+            entry.icon = dot
+        }
+        entry.click.addHandler { _, _ in action() }
+        return entry
+    }
+
+    /// Default Container ▸ on a space's menu (Discussion #1749, the Mac's SpaceMenu.addDefaultContainers): the container
+    /// new tabs in the space open in (Ctrl+T, the command bar, links from other apps), in Move to Container ▸'s form.
+    private func defaultContainerMenu(_ space: Space) -> MenuFlyoutSubItem {
+        let sub = MenuFlyoutSubItem()
+        sub.text = "Default Container"
+        let current = SpaceContainerRule.defaultContainer(space.defaultContainerID, spaceProfile: space.profileID,
+                                                         incognito: store.isIncognito(space: space.id), in: store.tabContainers)
+        let id = space.id
+        sub.items.append(containerChoice("No Container", color: nil, on: current == nil) { [weak self] in
+            self?.store.setDefaultContainer(nil, forSpace: id)
+        })
+        if !store.containersForMenu.isEmpty { sub.items.append(MenuFlyoutSeparator()) }
+        for c in store.containersForMenu {
+            sub.items.append(containerChoice(c.name, color: c.color, on: c.id == current) { [weak self] in
+                self?.store.setDefaultContainer(c.id, forSpace: id)
+            })
+        }
+        return sub
     }
 
     /// A favorite's Tile Color ▸ (the Mac's favorite menu): Default, the presets and its own
@@ -2163,6 +2249,11 @@ final class SidebarView {
         if !store.isIncognito(space: space.id) { menu.items.append(liveFoldersMenu(space)) }
         menu.items.append(UI.menuItem("Clear Today", action: "clearToday") { [weak self] in self.map { $0.store.clearToday(space.id, playing: $0.audibleTabIDs) } })
         if !store.isIncognito(space: space.id) { menu.items.append(profileMenu(space)) }
+        // After Set Profile, as SpaceMenuLayout puts it: only in a space on Default, with containers to pick.
+        if SpaceContainerRule.offers(spaceProfile: space.profileID, incognito: store.isIncognito(space: space.id)),
+           !store.tabContainers.isEmpty {
+            menu.items.append(defaultContainerMenu(space))
+        }
         menu.items.append(searchEngineMenu(space))
         if !store.isIncognito(space: space.id) {
             // Arc's group of Manage Spaces… and, with one space, Hide Space Header (SpaceMenuLayout).
