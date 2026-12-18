@@ -3946,6 +3946,10 @@
 #1762  Packages/CraCore/Tests/CraCoreTests/DevToolsHandleTests.swift::dockedRightTheStripSitsBetweenPageAndDevTools  11585848eda0
 #1762  Packages/CraCore/Tests/CraCoreTests/DevToolsHandleTests.swift::theStripFollowsTheDockSide  b7ba820a6aab
 #1762  Packages/CraCore/Tests/CraCoreTests/DevToolsHandleTests.swift::theStripHasArcsGreys  0c9acda85713
+#1762  Packages/CraCore/Tests/CraCoreTests/DevToolsHandleTopLeftTests.swift::dockedBottomPutsTheStripUnderThePage  02a4760dc8a8
+#1762  Packages/CraCore/Tests/CraCoreTests/DevToolsHandleTopLeftTests.swift::dockedLeftAndUndocked  08d4cf8c1bdf
+#1762  Packages/CraCore/Tests/CraCoreTests/DevToolsHandleTopLeftTests.swift::dockedRightGivesTheStripNinePointsOfThePage  0802f08e4c76
+#1762  Packages/CraCore/Tests/CraCoreTests/DevToolsHandleTopLeftTests.swift::dragSetsTheFrontendsOwnSplit  80392db05189
 #1762  Tests/Scenarios/devtools-handle.scenario  a21d7c6cb7a3
 #1763  Packages/CraCore/Tests/CraCoreTests/PixelGridTests.swift::aCentredIconGoesToTheNearestPixelNotDown  42ab3b3952b9
 #1763  Packages/CraCore/Tests/CraCoreTests/SidebarAddressFieldTests.swift::aPagesAddressStartsWhereArcsDoes  85b980aaa050

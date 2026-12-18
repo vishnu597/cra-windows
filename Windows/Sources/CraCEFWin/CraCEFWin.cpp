@@ -13,6 +13,7 @@
 
 #include <atomic>
 #include <climits>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -578,6 +579,14 @@ struct CraBrowser {
     bool devtools_relocating = false;  // closing to open again docked or undocked
     bool devtools_quiet = false;  // that reopening: Swift heard of neither the close nor the open
     std::string devtools_action;
+    // Arc's handle between the page and docked DevTools (#1762): a child window of `parent` that
+    // Swift's DevToolsHandle places (dev_tools_handle_split) and drags (dev_tools_handle_drag).
+    HWND devtools_handle = nullptr;
+    int devtools_handle_side = 0;  // 1 right, 2 left, 3 bottom, 4 top; 0 none
+    std::vector<std::pair<double, double>> handle_stops;  // (location, white level) across the strip
+    double handle_dot = 6, handle_dot_white = 1, handle_dot_alpha = 0.1;
+    bool handle_dragging = false;
+    POINT handle_press{};
 
     /// Physical pixels per DIP on the parent window's monitor.
     double Scale() const {
@@ -607,10 +616,44 @@ struct CraBrowser {
             bottom = std::clamp(bottom, y, frame.height);
             page = CefRect(frame.x + x, frame.y + y, right - x, bottom - y);
         }
+        // Arc's handle takes its share of the room the frontend left the page (Swift's DevToolsHandle).
+        int side = 0;
+        CefRect strip;
+        if (devtools && devtools_has_bounds && callbacks.dev_tools_handle_split) {
+            double s = Scale();
+            CraRectD room{(page.x - frame.x) / s, (page.y - frame.y) / s, page.width / s, page.height / s}, p{}, h{};
+            side = callbacks.dev_tools_handle_split(callbacks.context, &room, frame.width / s, frame.height / s, &p, &h);
+            if (side) {
+                page = Pixels(p);
+                strip = Pixels(h);
+            }
+        }
         // Above WinUI's content bridge window, which covers the whole client area.
         SetWindowPos(hwnd, HWND_TOP, page.x, page.y, page.width, page.height, flags);
-        // Docked DevTools fill the page's place, under the page.
-        if (devtools) SetWindowPos(devtools, hwnd, frame.x, frame.y, frame.width, frame.height, flags);
+        HWND below = PlaceDevToolsHandle(side, strip, hwnd, flags);
+        // Docked DevTools fill the page's place, under the page (and the handle).
+        if (devtools) SetWindowPos(devtools, below, frame.x, frame.y, frame.width, frame.height, flags);
+    }
+
+    /// A rectangle in DIPs from the frame's top left, in the parent's pixels.
+    CefRect Pixels(const CraRectD &r) const {
+        double s = Scale();
+        int x = static_cast<int>(r.x * s + 0.5), y = static_cast<int>(r.y * s + 0.5);
+        int right = static_cast<int>((r.x + r.width) * s + 0.5), bottom = static_cast<int>((r.y + r.height) * s + 0.5);
+        return CefRect(frame.x + x, frame.y + y, std::max(0, right - x), std::max(0, bottom - y));
+    }
+
+    /// Shows the handle at `strip` on `side` right under `page`, or hides it (side 0). Returns the
+    /// window DevTools go under.
+    HWND PlaceDevToolsHandle(int side, const CefRect &strip, HWND page, UINT flags);
+    void DestroyDevToolsHandle() {
+        if (devtools_handle && IsWindow(devtools_handle)) {
+            SetWindowLongPtrW(devtools_handle, GWLP_USERDATA, 0);
+            DestroyWindow(devtools_handle);
+        }
+        devtools_handle = nullptr;
+        devtools_handle_side = 0;
+        handle_dragging = false;
     }
 
     /// The frontend's own API, which Chrome's DevToolsWindow::DoAction calls through DevToolsAPI.
@@ -1873,6 +1916,7 @@ void CraBrowser::Finish() {
     if (!g_browsers.erase(this)) return;
     std::erase(g_pendingCreation, this);
     client->Detach();
+    DestroyDevToolsHandle();
     if (devtools_client) devtools_client->Detach();
     devtools_client = nullptr;
     devtools_browser = nullptr;
@@ -1884,6 +1928,156 @@ void CraBrowser::Finish() {
     if (devtools) devtools->FailAll();
     if (callbacks.closed) callbacks.closed(callbacks.context);
     delete this;
+}
+
+// MARK: - DevTools handle
+
+namespace {
+
+const wchar_t *kDevToolsHandleClass = L"CraDevToolsHandle";
+
+/// The grey at `t` across the strip, from stops that may share a location (a hard edge).
+double HandleGrey(const std::vector<std::pair<double, double>> &stops, double t) {
+    if (stops.empty()) return 0.5;
+    if (t <= stops.front().first) return stops.front().second;
+    for (size_t i = 1; i < stops.size(); ++i) {
+        if (t < stops[i].first) {
+            const auto &a = stops[i - 1], &b = stops[i];
+            double span = b.first - a.first;
+            return span <= 0 ? b.second : a.second + (b.second - a.second) * (t - a.first) / span;
+        }
+    }
+    return stops.back().second;
+}
+
+CraBrowser *HandleOwner(HWND hwnd) {
+    auto *o = reinterpret_cast<CraBrowser *>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    return o && g_browsers.count(o) ? o : nullptr;
+}
+
+/// The drag so far, in DIPs from the press.
+void HandleDrag(CraBrowser *o, int phase) {
+    POINT p{};
+    GetCursorPos(&p);
+    double s = o->Scale();
+    if (o->callbacks.dev_tools_handle_drag) {
+        o->callbacks.dev_tools_handle_drag(o->callbacks.context, phase, (p.x - o->handle_press.x) / s, (p.y - o->handle_press.y) / s);
+    }
+}
+
+LRESULT CALLBACK DevToolsHandleProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    CraBrowser *o = HandleOwner(hwnd);
+    switch (msg) {
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(hwnd, &ps);
+        RECT rc;
+        GetClientRect(hwnd, &rc);
+        int w = rc.right, h = rc.bottom;
+        if (o && w > 0 && h > 0) {
+            int side = o->devtools_handle_side;
+            bool across_x = side == 1 || side == 2;
+            double r = o->handle_dot * o->Scale() / 2, cx = w / 2.0, cy = h / 2.0;
+            std::vector<uint32_t> px(static_cast<size_t>(w) * h);
+            for (int y = 0; y < h; ++y) {
+                for (int x = 0; x < w; ++x) {
+                    // From the page's side (0) to DevTools' (1).
+                    double t = across_x ? (x + 0.5) / w : (y + 0.5) / h;
+                    if (side == 2 || side == 4) t = 1 - t;
+                    double grey = HandleGrey(o->handle_stops, t);
+                    double d = std::sqrt((x + 0.5 - cx) * (x + 0.5 - cx) + (y + 0.5 - cy) * (y + 0.5 - cy));
+                    double cover = std::clamp(r + 0.5 - d, 0.0, 1.0);
+                    grey += (o->handle_dot_white - grey) * o->handle_dot_alpha * cover;
+                    auto v = static_cast<uint32_t>(std::clamp(grey, 0.0, 1.0) * 255 + 0.5);
+                    px[static_cast<size_t>(y) * w + x] = (v << 16) | (v << 8) | v;
+                }
+            }
+            BITMAPINFO bi{};
+            bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+            bi.bmiHeader.biWidth = w;
+            bi.bmiHeader.biHeight = -h;  // top down
+            bi.bmiHeader.biPlanes = 1;
+            bi.bmiHeader.biBitCount = 32;
+            bi.bmiHeader.biCompression = BI_RGB;
+            SetDIBitsToDevice(dc, 0, 0, w, h, 0, 0, 0, h, px.data(), &bi, DIB_RGB_COLORS);
+        }
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    case WM_SETCURSOR:
+        if (o && LOWORD(lp) == HTCLIENT) {
+            bool across_x = o->devtools_handle_side == 1 || o->devtools_handle_side == 2;
+            SetCursor(LoadCursorW(nullptr, across_x ? IDC_SIZEWE : IDC_SIZENS));
+            return TRUE;
+        }
+        break;
+    case WM_MOUSEACTIVATE:
+        return MA_NOACTIVATE;
+    case WM_LBUTTONDOWN:
+        if (!o) return 0;
+        SetCapture(hwnd);
+        GetCursorPos(&o->handle_press);
+        o->handle_dragging = true;
+        HandleDrag(o, 0);
+        return 0;
+    case WM_MOUSEMOVE:
+        if (o && o->handle_dragging && GetCapture() == hwnd) HandleDrag(o, 1);
+        return 0;
+    case WM_LBUTTONUP:
+        if (o && o->handle_dragging) {
+            o->handle_dragging = false;
+            HandleDrag(o, 2);
+        }
+        if (GetCapture() == hwnd) ReleaseCapture();
+        return 0;
+    case WM_CAPTURECHANGED:
+        if (o && o->handle_dragging) {
+            o->handle_dragging = false;
+            HandleDrag(o, 2);
+        }
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+HWND CreateDevToolsHandle(CraBrowser *owner, HWND parent) {
+    static bool registered = false;
+    if (!registered) {
+        WNDCLASSEXW c{};
+        c.cbSize = sizeof(c);
+        c.lpfnWndProc = DevToolsHandleProc;
+        c.hInstance = GetModuleHandleW(nullptr);
+        c.lpszClassName = kDevToolsHandleClass;
+        c.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        registered = RegisterClassExW(&c) != 0;
+    }
+    HWND h = CreateWindowExW(WS_EX_NOPARENTNOTIFY, kDevToolsHandleClass, L"", WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 0, 0, parent,
+                             nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (h) SetWindowLongPtrW(h, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(owner));
+    return h;
+}
+
+}  // namespace
+
+HWND CraBrowser::PlaceDevToolsHandle(int side, const CefRect &strip, HWND page, UINT flags) {
+    bool changed = side != devtools_handle_side;
+    devtools_handle_side = side;
+    if (!side) {
+        if (devtools_handle && IsWindow(devtools_handle)) ShowWindow(devtools_handle, SW_HIDE);
+        handle_dragging = false;
+        return page;
+    }
+    if (!devtools_handle || !IsWindow(devtools_handle)) {
+        devtools_handle = CreateDevToolsHandle(this, parent);
+        if (!devtools_handle) return page;
+    } else if (GetParent(devtools_handle) != parent) {
+        SetParent(devtools_handle, parent);
+    }
+    SetWindowPos(devtools_handle, page, strip.x, strip.y, strip.width, strip.height, flags);
+    if (changed) InvalidateRect(devtools_handle, nullptr, FALSE);
+    return devtools_handle;
 }
 
 // MARK: - C surface: runtime
@@ -2336,6 +2530,7 @@ extern "C" void cra_browser_set_parent(CraBrowser *b, uintptr_t parent) {
     if (!b->browser) return;  // Create() uses the new parent
     if (HWND hwnd = b->browser->GetHost()->GetWindowHandle()) SetParent(hwnd, b->parent);
     if (HWND devtools = b->DockedDevToolsWindow()) SetParent(devtools, b->parent);
+    if (b->devtools_handle && IsWindow(b->devtools_handle)) SetParent(b->devtools_handle, b->parent);
     b->browser->GetHost()->NotifyMoveOrResizeStarted();
     b->ApplyFrame();
 }
@@ -2446,6 +2641,23 @@ extern "C" void cra_browser_answer_permission(CraBrowser *b, uint64_t request_id
         m->second.first->Continue(allowed ? m->second.second : CEF_MEDIA_PERMISSION_NONE);
         b->media_callbacks.erase(m);
     }
+}
+
+extern "C" void cra_browser_execute_javascript_in_dev_tools(CraBrowser *b, const char *script) {
+    if (!b || !b->devtools_browser || !script) return;
+    CefRefPtr<CefFrame> f = b->devtools_browser->GetMainFrame();
+    if (f) f->ExecuteJavaScript(Wide(script), f->GetURL(), 0);
+}
+
+extern "C" void cra_browser_set_dev_tools_handle_look(CraBrowser *b, const double *locations, const double *whites, int count,
+                                                      double dot_diameter, double dot_white, double dot_alpha) {
+    if (!b) return;
+    b->handle_stops.clear();
+    for (int i = 0; locations && whites && i < count; ++i) b->handle_stops.emplace_back(locations[i], whites[i]);
+    b->handle_dot = dot_diameter;
+    b->handle_dot_white = dot_white;
+    b->handle_dot_alpha = dot_alpha;
+    if (b->devtools_handle && IsWindow(b->devtools_handle)) InvalidateRect(b->devtools_handle, nullptr, FALSE);
 }
 
 extern "C" void cra_browser_execute_javascript(CraBrowser *b, const char *script) {
