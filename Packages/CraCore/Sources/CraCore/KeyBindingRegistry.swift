@@ -104,7 +104,10 @@ public final class KeyBindingRegistry {
     /// The first action one of whose shortcuts is `chord`.
     public func action(matching chord: KeyChord) -> KeyAction? {
         let held = chord.keys.intersection(KeyChord.Modifiers.held)
-        return actions.first { a in a.shortcuts.contains { $0.key == chord.key && $0.keys.intersection(.held) == held } }
+        // Exit's keys (#1512) belong to what they close, never to a lookup of commands by key.
+        return actions.first { a in
+            ExitShortcut.isLookedUpByKey(a.id) && a.shortcuts.contains { $0.key == chord.key && $0.keys.intersection(.held) == held }
+        }
     }
 
     public func setShortcuts(_ shortcuts: [KeyChord], for id: String) {

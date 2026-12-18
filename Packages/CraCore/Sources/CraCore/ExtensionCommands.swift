@@ -16,14 +16,16 @@ public enum ExtensionCommands {
         public let modifiers: KeyChord.Modifiers
     }
 
-    /// The Mac bindings in Chromium's extensions.commands pref (JSON).
-    public static func bindings(prefJSON: String) -> [Binding] {
+    /// The Mac bindings in Chromium's extensions.commands pref (JSON). `platform`: the prefix Chromium keys them by,
+    /// "windows" on Windows, where "Ctrl" is the Ctrl key (`.control`) and "Alt" the Alt key (`.option`).
+    public static func bindings(prefJSON: String, platform: String = "mac") -> [Binding] {
         guard let data = prefJSON.data(using: .utf8),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
+        let prefix = platform + ":"
         return root.compactMap { name, value in
-            guard name.hasPrefix("mac:"), let entry = value as? [String: Any],
+            guard name.hasPrefix(prefix), let entry = value as? [String: Any],
                   let id = entry["extension"] as? String, let command = entry["command_name"] as? String else { return nil }
-            var parts = name.dropFirst(4).split(separator: "+").map(String.init)
+            var parts = name.dropFirst(prefix.count).split(separator: "+").map(String.init)
             guard let key = parts.popLast(), !key.isEmpty else { return nil }
             var modifiers: KeyChord.Modifiers = []
             for p in parts {
@@ -52,6 +54,25 @@ public enum ExtensionCommands {
         let held = KeyChord.Modifiers(rawValue: modifiers).intersection([.shift, .control, .option, .command])
         guard !held.isDisjoint(with: [.control, .option, .command]) else { return nil }
         let key = keyNames[keyCode] ?? characters.uppercased()
+        return bindings.first { !$0.global && $0.key == key && $0.modifiers == held }
+    }
+
+    /// Chromium's names for keys that aren't a letter or digit, by Windows virtual-key code.
+    static let windowsKeyNames: [Int32: String] = [
+        0xBC: "Comma", 0xBE: "Period", 0x20: "Space", 0x09: "Tab", 0x26: "Up", 0x28: "Down", 0x25: "Left", 0x27: "Right",
+        0x24: "Home", 0x23: "End", 0x21: "PageUp", 0x22: "PageDown", 0x2D: "Insert", 0x2E: "Delete",
+    ]
+
+    /// The binding a Windows key press is, outside Global scope: a letter or digit by its virtual-key code (its ASCII
+    /// value), else a key Chromium names; Ctrl or Alt held, as on the Mac.
+    public static func binding(in bindings: [Binding], windowsVirtualKey vk: Int32, control: Bool, shift: Bool, alt: Bool) -> Binding? {
+        guard control || alt else { return nil }
+        let isLetterOrDigit = (0x41...0x5A).contains(vk) || (0x30...0x39).contains(vk)
+        guard let key = isLetterOrDigit ? String(Character(UnicodeScalar(UInt8(vk)))) : windowsKeyNames[vk] else { return nil }
+        var held: KeyChord.Modifiers = []
+        if control { held.insert(.control) }
+        if shift { held.insert(.shift) }
+        if alt { held.insert(.option) }
         return bindings.first { !$0.global && $0.key == key && $0.modifiers == held }
     }
 
