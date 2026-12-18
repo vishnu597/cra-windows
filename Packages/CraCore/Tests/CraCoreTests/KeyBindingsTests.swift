@@ -249,7 +249,7 @@ struct KeyBindingsTests {
         #expect(all.reduce(0) { $0 + $1.actions.count } == KeyBindingDefaults.windows.filter { listed.contains($0.section) }.count)
         #expect(!all.flatMap(\.actions).contains { $0.id == "openExtensions" })
         #expect(ShortcutsList.groups(in: r, query: "  SPLIT ").flatMap(\.actions).map(\.id)
-            == ["addSplitView", "closeSplitPane", "separateFromSplit", "expandSplitPane", "flipSplitOrientation", "nextSplitPane",
+            == ["addSplitView", "addRightSplit", "addBottomSplit", "closeSplitPane", "separateFromSplit", "expandSplitPane", "flipSplitOrientation", "nextSplitPane",
                 "previousSplitPane"])
         #expect(ShortcutsList.groups(in: r, query: "nothing like this").isEmpty)
         // Search by keys (#374's pane): Windows' Ctrl is the chord's control.
