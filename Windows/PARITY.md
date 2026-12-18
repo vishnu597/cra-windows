@@ -28,8 +28,8 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 |---|--:|--:|--:|--:|--:|
 | Window, pages and toolbar | 15 | 20 | 0 | 7 | 3 |
 | Sidebar | 14 | 26 | 0 | 3 | 1 |
-| Command bar and shortcuts | 5 | 7 | 0 | 4 | 0 |
-| Split view | 5 | 3 | 0 | 1 | 0 |
+| Command bar and shortcuts | 7 | 8 | 0 | 1 | 0 |
+| Split view | 5 | 4 | 0 | 0 | 0 |
 | Little Windows, Peek and the Library | 1 | 8 | 0 | 2 | 0 |
 | Tabs and memory | 6 | 5 | 0 | 1 | 0 |
 | Media and capture | 1 | 4 | 0 | 1 | 2 |
@@ -40,7 +40,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Import and onboarding | 0 | 7 | 0 | 0 | 1 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 7 |
 | System integration and release | 7 | 8 | 0 | 5 | 13 |
-| **All** | 69 | 108 | 0 | 32 | 27 |
+| **All** | 71 | 110 | 0 | 28 | 27 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -158,10 +158,10 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | File menu's Arc sections, Share… (`share`) and New Profile (`newProfile`) | 🟡 | `AppDelegate.swift` | `FileMenu` | Upstream 7f5759f. Sync #8 exposes the existing Windows profile/share capabilities as commands. The Windows shell still has no native File menu built from `FileMenu.sections`. |
 | Settings: Recent tabs and Results, how many rows ⌘T lists (#1333) | ✅ [#199](https://github.com/vishnu597/cra-windows/pull/199) | `TabsPane.swift` | `CommandBarRowWindow`, `SuggestionEngine` | Upstream e555c8fd (sync #43). The counts live in shared `SuggestionEngine`; Windows Settings ▸ Advanced ▸ Command bar has Recent tabs and Results pickers ([#199](https://github.com/vishnu597/cra-windows/pull/199)). |
 | Command bar: Arc's "Extension: <name>" rows run an extension's action (#1580) | ❌ | `CommandBarController.swift` | `ExtensionCommand`, `SuggestionEngine.extensionCommands` | Upstream c93a2356c (sync #46). Windows `SuggestionEngine` leaves `extensionCommands` empty for now. |
-| Command bar: Replace Pin with Current Page (#1537) | ❌ | `CommandBarController.swift` | `ReplacePinCommand` | Upstream 4d6489496 (sync #46). Not on Windows yet. |
-| Shortcuts: Arc's Exit (Esc) can take other keys, and the full-screen hint links to the shortcut (#1512) | ❌ | `KeyBindings.swift`, `ShortcutsPane.swift` | `ExitShortcut` | Upstream 500813d44 (sync #46). `ExitShortcut` is in CraCore `KeyBindingDefaults`; Windows' two-press Esc keeps its fixed key. |
-| Quick Actions: typed aliases that open a saved address (`quickActions`) | ❌ | `QuickActionsView.swift`, `CommandBarController.swift` | `QuickActions` | Sync #47: `SuggestionEngine` already lists an alias row from `SidebarStore.quickActions`, so Windows' bar shows it; the editor and `quickActions` command are missing. Buildable on CEF. |
-| Command bar type, IME composition and Copy URL of the row (⇧⌘C) | 🟡 | `CommandFieldEditor.swift`, `FieldEditorTint.swift`, `ArcArrowImage.swift`, `CommandBarView.swift` | `CommandBarType`, `CommandBarComposing`, `CopyURL` | Sync #47: Arc's 13 pt rows and arrow, rows following an input method's composition, ⇧⌘C copying the highlighted page. Windows: Ctrl+Shift+C with the bar open, and the TextBox's composition events. Buildable on CEF. |
+| Command bar: Replace Pin with Current Page (#1537) | ✅ [#250] | `CommandBarController.swift` | `ReplacePinCommand` | Upstream 4d6489496 (sync #46). Windows [#250]: the CraCore engine lists the row for a pin away from its page; Return makes that page its pinned one (`setPinnedHomeToCurrent`), as the sidebar menu does. |
+| Shortcuts: Arc's Exit (Esc) can take other keys, and the full-screen hint links to the shortcut (#1512) | ✅ [#250] | `KeyBindings.swift`, `ShortcutsPane.swift` | `ExitShortcut` | Upstream 500813d44 (sync #46). Windows [#250]: Exit (Esc) is in Windows' table and Settings ▸ Shortcuts; a Peek and the window's full screen read its keys (`WinShortcutRouting.isExit`), the registry never looks it up by key, and the full-screen toasts show its keys with Arc's "Edit the shortcut" (Settings ▸ Shortcuts). |
+| Quick Actions: typed aliases that open a saved address (`quickActions`) | 🟡 [#250] | `QuickActionsView.swift`, `CommandBarController.swift` | `QuickActions` | Sync #47: `SuggestionEngine` lists an alias row from `SidebarStore.quickActions`. Windows [#250]: the Quick Actions… command opens the card (`CommandBar/QuickActionsDialog.swift`: Alias, URL, Add/Save, Cancel, the store's refusal, Edit and Remove per alias) over the browser window. Left: Settings' Quick Actions… row (the Mac's sheet over Settings ▸ Design). |
+| Command bar type, IME composition and Copy URL of the row (⇧⌘C) | 🟡 [#250] | `CommandFieldEditor.swift`, `FieldEditorTint.swift`, `ArcArrowImage.swift`, `CommandBarView.swift` | `CommandBarType`, `CommandBarComposing`, `CopyURL` | Sync #47: Arc's 13 pt rows and arrow, rows following an input method's composition, ⇧⌘C copying the highlighted page. Windows [#250]: 13 pt medium titles, pill names and trailing words, an 18 pt medium field (`CommandBarType`); the field lists while an input method composes and completes only once it confirms (`CommandBarComposing`, TextBox composition events); Ctrl+Shift+C with the bar on a page's row copies that page and closes the bar (`CopyURL.source`). Left: Arc's drawn arrow on the trailing tile. |
 
 ## Split view
 
@@ -175,7 +175,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Four panes as a grid (Settings ▸ Links ▸ "Show four panes as a grid", off by default, Discussion #1050) | ✅ [#202](https://github.com/vishnu597/cra-windows/pull/202) | `SplitPaneLayout.swift`, `PaneCardView.swift` | `SplitGridLayout`, `SplitPaneLayout` (`dividers`), `SidebarStore` (`setSplitGridFactors`), `SplitArrangement` | Upstream ace98ff7 (sync #40). Windows [#202](https://github.com/vishnu597/cra-windows/pull/202): Settings ▸ Links ▸ Split View has the switch; a split of four or more panes lays out from `SplitGridLayout` through CraCore's `SplitArrangement` (the Mac ShellView's order: stacks, then the grid, then a row; mirrored to y down), both kinds of divider drag along their own axis with their own cursor and pill, a double-click evens the grid (`saveSplitArrangement`), and a tab dragged over a split of three previews the fourth pane in the grid. |
 | Stack panes in a split (Links ▸ Stack panes in a split, on by default): layouts with pictures in a pane's split menu and labels on the drop region | 🟡 [#202](https://github.com/vishnu597/cra-windows/pull/202) | `SplitLayoutMenu.swift` | `SplitStackLayout`, `SplitLayoutPreset`, `SidebarStore.setSplitStacks`, `SplitArrangement` (`previewing`, `SidebarStore.applySplitLayout`) | Upstream 92025db5, 2aa6f9c3, b6f695ce, c1046ed4 (sync #44). Windows [#202](https://github.com/vishnu597/cra-windows/pull/202): the switch in Settings ▸ Links ▸ Split View; a stacked split lays out from `SplitStackLayout` (through `SplitArrangement`), each stack's dividers drag on their own axis, a tab dropped on a pane's top or bottom fifth stacks with it (`SplitDropProposal` with `stacking`/`lines`, the region previewed by `SplitArrangement.previewing`, `SplitDrop` stores it), and a pane's Split View Options menu opens with a Layout section (each `SplitLayoutPreset` for the split's size, the current one ticked; a click runs the shared `applySplitLayout`, which the Mac's could call too). Left: the menu rows' pictures (WinUI menu rows show the names only) and the region's label (Windows' tinted overlay has no text). |
 | Swap Panes in a pane's menu, a pane dragged by its bar swaps, the divider ticks at 50/50 (#1417) | ✅ [#202](https://github.com/vishnu597/cra-windows/pull/202) | `SplitView` | `SplitPaneSwap`, `SidebarStore.swapSplitPanes` | Upstream 4843be07 (sync #45). Windows [#202](https://github.com/vishnu597/cra-windows/pull/202): a pane's Split View Options menu has Swap Panes (two panes) or Swap With ▸ the other panes by name after Separate Tab from Split, and pressing a pane bar's ground and dragging it past `SplitPaneSwap.dragThreshold` moves the pane: it takes the focus, and over another pane (`SplitPaneSwap.dropTarget` on the laid-out frames) the two trade places. The 50/50 tick is the Mac's haptic; Windows has none (➖). |
-| Add Right Split (`addRightSplit`), Add Bottom Split (`addBottomSplit`), focus a pane by direction (`focusPaneLeft`, `focusPaneRight`, `focusPaneUp`, `focusPaneDown`), panes' 32 pt bars | ❌ | `MainWindowController.swift`, `KeyBindings.swift` | `SplitPaneFocus`, `PaneBar` | Sync #47. Windows has Add Split View and the pane bars; these commands need keys (Ctrl+Shift+Up/Down, Ctrl+Alt+arrows). Buildable on CEF. |
+| Add Right Split (`addRightSplit`), Add Bottom Split (`addBottomSplit`), focus a pane by direction (`focusPaneLeft`, `focusPaneRight`, `focusPaneUp`, `focusPaneDown`), panes' 32 pt bars | 🟡 [#250] | `MainWindowController.swift`, `KeyBindings.swift` | `SplitPaneFocus`, `PaneBar` | Sync #47. Windows [#250]: Add Right Split (Ctrl+Shift+Up) and Add Bottom Split (Ctrl+Shift+Down) put an empty pane on that side through `SplitDropProposal.beside` + `SplitDrop.drop` and open the bar for it; Focus Pane Left/Right/Up/Down are Ctrl+Alt+Shift and an arrow (Ctrl+Alt+Left/Right step through spaces here), by `SplitPaneFocus.neighbor` over the panes as shown. Left: the panes' 32 pt bars (`PaneBar`). |
 
 ## Little Windows, Peek and the Library
 
@@ -3941,3 +3941,4 @@ Fork ports: `KeyBindingDefaults` gains `addRightSplit`, `addBottomSplit`, the fo
 [#232]: https://github.com/vishnu597/cra-windows/pull/232
 [#238]: https://github.com/vishnu597/cra-windows/pull/238
 [#249]: https://github.com/vishnu597/cra-windows/pull/249
+[#250]: https://github.com/vishnu597/cra-windows/pull/250
