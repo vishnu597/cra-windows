@@ -143,7 +143,8 @@ struct SidebarStoreTests {
         JSONStore<SidebarDocument>("sidebar.json", in: dir).saveNow(doc)
         JSONStore<WindowPrefs>("windows.json", in: dir).saveNow(WindowPrefs(
             expandedFolders: [folder.id],
-            windows: [WindowSession(focusedSpaceID: first.id, selectedTabPerSpace: [second.space.id: mail.id])]))
+            windows: [WindowSession(focusedSpaceID: first.id, selectedTabPerSpace: [second.space.id: mail.id],
+                                    folders: FolderState(expandedFolders: [folder.id]))]))
         let f = StoreFixture(directory: dir)
         #expect(f.favorites(first) == [mail.id, folder.id], "the focused space keeps the original tabs")
         let copies = f.favorites(second.space)

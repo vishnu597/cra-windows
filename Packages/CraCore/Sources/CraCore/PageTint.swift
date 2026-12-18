@@ -21,7 +21,12 @@ public enum PageTint {
     /// left out and shows its theme. Empty with the switch off.
     public static func colors(enabled: Bool, fronts: [UUID: (reported: String?, remembered: String?)]) -> [UUID: String] {
         guard enabled else { return [:] }
-        return fronts.compactMapValues { ToolbarColor.hex(reported: $0.reported, remembered: $0.remembered) }
+        // A plain loop: Swift 6.1 on Windows crashed optimising compactMapValues over the tuple (sync #47).
+        var out: [UUID: String] = [:]
+        for (id, front) in fronts {
+            if let hex = ToolbarColor.hex(reported: front.reported, remembered: front.remembered) { out[id] = hex }
+        }
+        return out
     }
 
     /// Under "Translucent sidebar" the page's colour at the glass's thin opacity read as another colour than the opaque

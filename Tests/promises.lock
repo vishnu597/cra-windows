@@ -2131,7 +2131,7 @@
 #899   Packages/CraCore/Tests/CraCoreTests/DownloadListTests.swift::incognitoDownloadsAreNeverSaved  820772f70163
 #899   Packages/CraCore/Tests/CraCoreTests/DownloadListTests.swift::incognitoDownloadsStayInIncognitoWindows  0f2318080ad7
 #899   Packages/CraCore/Tests/CraCoreTests/PrivateDownloadHistoryTests.swift::aWatchdogRetainsTheSourcePrivacyAfterTheTabIsGone  f0a4e23dd9ea
-#899   Packages/CraCore/Tests/CraCoreTests/PrivateDownloadHistoryTests.swift::mixedDownloadStatesStayInTheirSessionListsAndProgress  cb4f99e36d94
+#899   Packages/CraCore/Tests/CraCoreTests/PrivateDownloadHistoryTests.swift::mixedDownloadStatesStayInTheirSessionListsAndProgress  b5e29d5c7a49
 #899   Packages/CraCore/Tests/CraCoreTests/PrivateDownloadHistoryTests.swift::privateRowsNeverReachJSONOrBackupAndRelaunchLeavesTheirFiles  1f3b76838b4a
 #899   Tests/Scenarios/download-incognito-stays.scenario  48bd18230ba8
 #900   Packages/CraCore/Tests/CraCoreTests/MobileTests.swift::filePathsStaySearchesOnTheIPhone  276578e52b48
@@ -3693,7 +3693,7 @@
 #1670  Packages/CraCore/Tests/CraCoreTests/CloudSyncTests.swift::whatThisMacHasIsCopiedForTheIPhoneAndOlderCra  8df636ead050
 #1670  Packages/CraCore/Tests/CraCoreTests/CloudSyncTests.swift::withICloudDriveOffTheLinePointsAtTheSwitch  b525f4073e79
 #1670  Packages/CraCore/Tests/CraCoreTests/ICloudSyncContainerTests.swift::cloudKitIsClaimedWhenTheProfileAllowsIt  c4620d81a160
-#1670  Packages/CraCore/Tests/CraCoreTests/ModelFixtureTests.swift::syncStateLoadsAsRecordedWithTheCloudKitSwitch  5427e91b3cf1
+#1670  Packages/CraCore/Tests/CraCoreTests/ModelFixtureTests.swift::syncStateLoadsAsRecordedWithTheCloudKitSwitch  20191deddf86
 #1670  Packages/CraCore/Tests/CraCoreTests/PhonePinsTests.swift::aRequestReadFromTwoFoldersIsCarriedOutOnce  e9bce1841db3
 #1670  Tests/CloudSyncMirrorTests.swift::aBuildWithoutTheEntitlementMakesNoContainer  c765266d9398
 #1670  Tests/CloudSyncMirrorTests.swift::aFirstUploadOfMoreThan400RecordsGoesInChunks  43555c078102
