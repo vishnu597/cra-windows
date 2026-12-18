@@ -30,8 +30,14 @@ struct RefreshButtonDrawingTests {
     @Test func theSwapEasesOutOverItsDuration() {
         #expect(RefreshButton.swapProgress(at: 0) == 0)
         #expect(RefreshButton.swapProgress(at: RefreshButton.swapDuration) == 1)
-        // Ease-out: well over halfway by a third of the way in, as Arc's 58 % at 34 ms.
-        #expect(RefreshButton.swapProgress(at: RefreshButton.swapDuration / 3) > 0.5)
+        // The Mac's swap curve (`RefreshButton.swapCurve`, CSS ease-out): ahead of linear all the way through.
+        #expect(RefreshButton.swapCurve == [0, 0, 0.58, 1])
+        for step in 1..<10 {
+            let x = Double(step) / 10
+            let p = RefreshButton.swapProgress(at: RefreshButton.swapDuration * x)
+            #expect(p > x)
+            #expect(abs(p - LoadingIndicator.Ease.easeOut(x)) < 1e-9)
+        }
         let start = RefreshButton.incoming(at: 0)
         #expect(start.scale == RefreshButton.swapScale && start.opacity == 0)
         let end = RefreshButton.incoming(at: 1)
