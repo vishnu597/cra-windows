@@ -13,18 +13,19 @@ public struct DeletedProfiles {
         self.chromiumCache = chromiumCache
     }
 
-    /// `directoryName` ("Profile <id>") goes at the next launch.
+    /// `directoryName` ("Profile <id>", or a removed tab container's "Container <id>") goes at the next launch.
     public func schedule(_ directoryName: String) {
         file.saveNow(Array(Set(file.load(or: { [] }) + [directoryName])).sorted())
     }
 
     /// Removes the scheduled folders and empties the list; call before Chromium initializes.
-    /// Only "Profile …" folders are ever removed, never Default. Returns the names removed.
+    /// Only a profile's "Profile …" and a tab container's "Container …" folders are ever removed
+    /// (ChromiumProfileFolder.removable, #1535), never Default. Returns the names removed.
     @discardableResult
     public func run() -> [String] {
         let names = file.load(or: { [] })
         guard !names.isEmpty else { return [] }
-        let removed = names.filter { $0.hasPrefix("Profile ") && !$0.contains("/") && !$0.contains("\\") && !$0.contains("..") }
+        let removed = names.filter { ChromiumProfileFolder.removable($0) && !$0.contains("/") && !$0.contains("\\") && !$0.contains("..") }
         for name in removed {
             try? FileManager.default.removeItem(at: chromiumCache.appendingPathComponent(name, isDirectory: true))
         }

@@ -61,6 +61,8 @@ final class SettingsWindow {
     /// Profiles ▸ Languages…: Chromium's page for that profile (nil: Default), in a tab of one of
     /// its spaces.
     var onOpenProfilePage: (String, UUID?) -> Void = { _, _ in }
+    /// Tabs ▸ Containers ▸ Clear Data… (#1535): Chrome's Delete browsing data in a tab in that container.
+    var onClearContainerData: (UUID) -> Void = { _ in }
 
     init(store: SidebarStore) throws {
         self.store = store
@@ -313,7 +315,8 @@ final class SettingsWindow {
         case .tabs:
             built = SettingsPanes.tabs(store: store, palette: palette,
                                        keepActiveSites: { [weak self] button in self?.keepActiveSites.show(from: button) },
-                                       keptLightSites: { [weak self] button in self?.keptLightSites.show(from: button) })
+                                       keptLightSites: { [weak self] button in self?.keptLightSites.show(from: button) },
+                                       clearContainerData: { [weak self] id in self?.onClearContainerData(id) })
         case .links:
             built = SettingsPanes.links(store: store, palette: palette) { [weak self] button in self?.airTrafficControl.show(from: button) }
         case .privacy:

@@ -65,6 +65,23 @@ enum DefaultBrowser {
         if !values.allSatisfy({ WinRegistry.setString($0.0, $0.1, $0.2) }) { print("Cra: cra:// links could not be registered") }
     }
 
+    private static let containerScheme = #"Software\Classes\ext+container"#
+
+    /// `ext+container:` links (#1716), the Firefox extension's format for a page in a named tab container: registered for
+    /// this user like cra://, so `start "ext+container:name=work&url=…"` and other apps' links reach Cra. Cra asks
+    /// before opening one (WindowList.offerContainerLink).
+    static func registerContainerScheme() {
+        guard let exe = LaunchAtLogin.executablePath,
+              WinRegistry.string(containerScheme + #"\shell\open\command"#, "") != openCommand(exe) else { return }
+        let values: [(String, String, String)] = [
+            (containerScheme, "", "URL:Cra container link"),
+            (containerScheme, "URL Protocol", ""),
+            (containerScheme + #"\DefaultIcon"#, "", "\"\(exe)\",0"),
+            (containerScheme + #"\shell\open\command"#, "", openCommand(exe)),
+        ]
+        if !values.allSatisfy({ WinRegistry.setString($0.0, $0.1, $0.2) }) { print("Cra: ext+container: links could not be registered") }
+    }
+
     @discardableResult
     private static func register() -> Bool {
         guard let exe = LaunchAtLogin.executablePath else { return false }
