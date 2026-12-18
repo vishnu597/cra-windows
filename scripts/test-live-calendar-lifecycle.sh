@@ -14,6 +14,7 @@ xcrun swiftc -swift-version 5 -parse-as-library ${CRA_TEST_SWIFTC_FLAGS:-} -I "$
   Packages/CraCore/Sources/CraCore/DataFolderPath.swift \
   Packages/CraCore/Sources/CraCore/Perf/*.swift \
   Sources/Cra/Perf/Perf.swift \
+  Packages/CraCore/Sources/CraCore/JSONStore.swift \
   Sources/Cra/Services/Persistence.swift \
   Packages/CraCore/Sources/CraCore/TabContainer.swift \
   Sources/Cra/Services/CraLog.swift \

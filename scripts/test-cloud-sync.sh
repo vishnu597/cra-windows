@@ -22,7 +22,7 @@ xcrun swiftc "${swift_flags[@]}" "${CRACORE[@]}" \
 # in-memory zone (Tests/CloudSyncServiceTests.swift).
 xcrun swiftc "${swift_flags[@]}" "${CRACORE[@]}" Sources/Cra/Perf/Perf.swift \
   Sources/Cra/Services/Import/*.swift \
-  Sources/Cra/Services/SidebarStore.swift Sources/Cra/Services/SidebarIntegrity.swift Sources/Cra/Services/Persistence.swift \
+  Sources/Cra/Services/SidebarStore+App.swift Sources/Cra/Services/Persistence.swift \
   Sources/Cra/Services/SettingsSyncService.swift Sources/Cra/Services/CloudSyncMirror.swift Sources/Cra/Services/CloudSyncTransport.swift \
   Sources/Cra/Services/EaselFolder.swift Sources/Cra/Services/BundleDirectory.swift \
   Sources/Cra/Services/FaviconCache.swift Sources/Cra/Services/SafeStorage.swift Sources/Cra/App/EngineFramework.swift \

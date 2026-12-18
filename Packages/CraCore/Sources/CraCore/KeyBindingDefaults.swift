@@ -609,6 +609,7 @@ public enum ShortcutDescriptions {
         "addSplitView": "Open another page beside this one.",
         "addRightSplit": "Open another page to the right of the focused pane.",
         "addBottomSplit": "Open another page below the focused pane.",
+        "quickActions": "Open Quick Actions: short aliases you type in the command bar to go to a page.",
         "closeSplitPane": "Close the focused split pane.",
         "separateFromSplit": "Move the page out of the split view into its own tab.",
         "expandSplitPane": "Give the focused split pane the window, leaving the other panes narrow.",
