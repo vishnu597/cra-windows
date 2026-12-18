@@ -829,7 +829,11 @@ final class SidebarView {
             let live = item.tab.flatMap { $0.liveItemURL != nil && $0.customIconKey == nil ? item.parentID : nil }
                 .flatMap { store.liveFolder(containing: $0)?.liveFolder }
                 .flatMap { LiveFolderPluginStore.shared.entry(for: $0) != nil ? $0 : nil }
-            let row = appendRow(icon: live.map { .plugin($0) } ?? .favicon(item.tab?.iconKey), title: item.displayTitle,
+            // "Renamed pinned tabs show the page you're on" (RenamedTabTitle, #1560): away from its pinned page a renamed
+            // pinned tab shows the page's title; off, as in Arc, it keeps its name.
+            let title = RenamedTabTitle.showsPage(enabled: settings.renamedPinnedTabsShowPage, renamed: item.title != nil,
+                                                  pinned: store.isPinned(item.id), navigatedAway: away) ? item.pageTitle : item.displayTitle
+            let row = appendRow(icon: live.map { .plugin($0) } ?? .favicon(item.tab?.iconKey), title: title,
                       subtitle: item.tab?.sidebarSubtitle(developerMode: developer),
                       depth: depth, selected: selected, ring: developer && selected, unread: item.isUnread, closable: closable, fade: fade,
                       sound: TabSound.button(muted: item.tab?.muted ?? false, audible: audibleTabIDs.contains(item.id), editing: renaming.itemID == item.id).map { (item.id, $0) },
@@ -865,7 +869,7 @@ final class SidebarView {
     /// with its symbol (Change Icon…) and colour (Icon Color ▸). A closed folder still lists the
     /// open tab, and any tab peeked out of it, under itself (FolderPeek, #85).
     private func addFolderRow(_ folder: SidebarItem, depth: Int) {
-        let open = store.isExpanded(folder.id)
+        let open = store.isExpanded(folder.id, window: windowID)
         let id = folder.id
         // Open folders on cards (SidebarFolderCards, #971): an open folder and its rows sit on
         // Dia's card, a folder open inside it on one of its own; the header is Dia's.
@@ -888,7 +892,7 @@ final class SidebarView {
         // On cards a group's menu is Dia's (a live folder's keeps Arc's, under Color ▸).
         let menu = folder.isLiveFolder ? liveFolderMenu(folder, cards: cards)
             : cards ? cardsGroupMenu(folder, group: group) : arcFolderMenu(folder, open: open, cards: cards)
-        let peeked = open ? [] : store.peekedTabs(in: id)
+        let peeked = open ? [] : store.peekedTabs(in: id, window: windowID)
         let tones = color.tones(dark: palette.isDark)
         let row = appendRow(icon: .folder(open: open, look: FolderIconLook.drawn(folder, enabled: store.settings.moreFolderIcons),
                                          style: folder.folderIcon, peeking: header.peekDots && !peeked.isEmpty, plugin: folder.liveFolder),
@@ -897,8 +901,8 @@ final class SidebarView {
                   header: cards ? (semibold: header.semibold, chevron: header.chevron, color: tones.title.map { UI.brush($0) }) : nil,
                   restFill: header.showsBox(color: color, hovered: false) ? UI.brush(tones.box, alpha: UI.byte(tones.boxAlpha)) : nil) { [weak self] in
             // A drag that starts here leaves the folder as it was.
-            self?.dragPressed(.item(id)) { [weak self] in self?.store.setExpanded(id, open) }
-            self?.store.setExpanded(id, FolderPeek.clickOpens(expanded: open))
+            self?.dragPressed(.item(id)) { [weak self] in self?.setExpanded(id, open) }
+            self?.setExpanded(id, FolderPeek.clickOpens(expanded: open))
         }
         noteRow(folder, depth: depth, at: rowsHost.children.count - 1)
         addKeyRing(.item(id), to: row, element: row)
@@ -920,6 +924,11 @@ final class SidebarView {
             rowsHost.children.append(empty)
         }
         for child in children { addRow(child, depth: depth + 1) }
+    }
+
+    /// Opens or closes a folder in this window only, as in Arc (#1664): another window keeps its own.
+    private func setExpanded(_ id: UUID, _ open: Bool) {
+        store.setExpanded(id, open, window: windowID)
     }
 
     /// Dia's tab group card under an open folder (the Mac's SpaceListView.paintCard): the color's
@@ -955,7 +964,7 @@ final class SidebarView {
         let id = folder.id
         let menu = MenuFlyout()
         if cards { appendColorMenu(to: menu, folder) }
-        menu.items.append(UI.menuItem(open ? "Collapse" : "Expand") { [weak self] in self?.store.setExpanded(id, !open) })
+        menu.items.append(UI.menuItem(open ? "Collapse" : "Expand") { [weak self] in self?.setExpanded(id, !open) })
         if !folder.isLiveFolder {
             menu.items.append(UI.menuItem("Change Icon…") { [weak self] in self?.showFolderIconPicker(id) })
             menu.items.append(UI.menuItem("Rename…") { [weak self] in self?.beginRename(item: id) })
@@ -963,7 +972,7 @@ final class SidebarView {
                 guard let self else { return }
                 // Arc names a new folder at once, first inside the folder, which opens.
                 let inner = self.store.createFolder(named: "New Folder", in: id, index: 0)
-                self.store.setExpanded(id, true)
+                self.setExpanded(id, true)
                 self.beginRename(item: inner.id)
             })
             menu.items.append(folderIconColorMenu(folder))

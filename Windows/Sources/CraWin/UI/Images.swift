@@ -70,6 +70,11 @@ struct Pixels: Sendable {
     }
 
     /// The same picture desaturated to `saturation` (DockIconFade, the Mac's CIColorControls).
+    /// Drawn like a symbol in `ink`: every pixel the ink at its own coverage (SpaceIconTint.tinted).
+    func tinted(_ ink: RGB) -> Pixels {
+        Pixels(width: width, height: height, bgra: SpaceIconTint.tinted(bgra, ink: (ink.b, ink.g, ink.r)))
+    }
+
     func desaturated(_ saturation: Double) -> Pixels {
         Pixels(width: width, height: height, bgra: DockIconFade.desaturate(bgra: bgra, saturation: saturation))
     }

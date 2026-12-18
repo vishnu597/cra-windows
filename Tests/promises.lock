@@ -3606,6 +3606,7 @@
 #1581  Packages/CraCore/Tests/CraCoreTests/ArcThreeColourTests.swift::theOverlayFitsArcsPixels  1fe427c58237
 #1581  Packages/CraCore/Tests/CraCoreTests/ArcThreeColourTests.swift::theOverlayIsClearAtTheTopAndStrongestAtTheBottom  aa3f586b0ee1
 #1581  Packages/CraCore/Tests/CraCoreTests/ArcThreeColourTests.swift::threeColoursAreABaseAndAnOverlay  dd155cf5ff95
+#1581  Packages/CraCore/Tests/CraCoreTests/WindowGradientSliceTests.swift::aThirdColourIsTheOverlayFromTheTopDown  e4ade4157573
 #1581  Tests/Scenarios/space-three-colours-overlay.scenario  712bd4b99a1f
 #1582  Packages/CraCore/Tests/CraCoreTests/ExtensionPopupPlacementTests.swift::aWindowHoldsAnAnchorOnItsEdge  0ae90e29e3bc
 #1582  Tests/Scenarios/extension-popup-slow-page.scenario  2a64d710f377
@@ -3661,6 +3662,7 @@
 #1664  Packages/CraCore/Tests/CraCoreTests/WindowFoldersTests.swift::aFileFromBeforeGivesEveryWindowTheSharedFolders  53b6ffa455bf
 #1664  Packages/CraCore/Tests/CraCoreTests/WindowFoldersTests.swift::aFolderClosedInOneWindowStaysOpenInTheOther  2d711b42ce67
 #1664  Packages/CraCore/Tests/CraCoreTests/WindowFoldersTests.swift::eachWindowsFoldersAreSaved  a0e02daa0699
+#1664  Packages/CraCore/Tests/CraCoreTests/WindowsFolderWindowsTests.swift::aWindowBehindChangesOnlyItsOwnFolders  35594edea0b4
 #1664  Tests/Scenarios/folder-per-window.scenario  3527a443b156
 #1664  Tests/StoreTests.swift::foldersArePerWindow  a7f1d9fd55f0
 #1666  Packages/CraCore/Tests/CraCoreTests/NowPlayingIslandTests.swift::openCardWithoutProgressHasNoGap  a7084c466f1b
@@ -3878,8 +3880,12 @@
 #1740  Packages/CraCore/Tests/CraCoreTests/BoostTests.swift::theScriptRunsOnItsSite  344000da6520
 #1740  Packages/CraCore/Tests/CraCoreTests/BoostTests.swift::theScriptStaysOffAnotherSite  4c331af05b48
 #1740  Tests/Scenarios/boost-script-next-site.scenario  1d543876b333
+#1741  Packages/CraCore/Tests/CraCoreTests/BoostLibraryTests.swift::thePageScriptAdoptsAndClears  9e4d5a40b63d
 #1741  Tests/BrowserManagerLifecycleTests.swift::canvasFallbackAfterBoostOffCase  3bd075cd3b75
 #1741  Tests/Scenarios/boost-canvas-switched-off.scenario  2a7b981e7e5c
+#1742  Packages/CraCore/Tests/CraCoreTests/SiteControlsGlyphPointsTests.swift::itsCornersReachFurtherThanACircle  147ae7945723
+#1742  Packages/CraCore/Tests/CraCoreTests/SiteControlsGlyphPointsTests.swift::theSquircleIsSquareRoundTheMiddle  696dfcf4ce20
+#1742  Packages/CraCore/Tests/CraCoreTests/SiteControlsGlyphPointsTests.swift::twoSlidersWithRingKnobs  3f7e0ca93e51
 #1742  Packages/CraCore/Tests/CraCoreTests/SiteControlsGlyphTests.swift::itScales  64c251e11dcb
 #1742  Packages/CraCore/Tests/CraCoreTests/SiteControlsGlyphTests.swift::theGlyphIsASixteenPointSquare  98e67e1f7a43
 #1742  Packages/CraCore/Tests/CraCoreTests/SiteControlsGlyphTests.swift::theOutlineIsASquircle  f3348332e426
@@ -3970,6 +3976,9 @@
 #1769  Packages/CraCore/Tests/CraCoreTests/BoostSparksTests.swift::theSparksTwinkleInArcsOrderAndComeBack  fc77e9a04799
 #1769  Packages/CraCore/Tests/CraCoreTests/ExtensionActionMenuTests.swift::anUnpinnedExtensionsMenuOffersPin  b5295ed2f5fb
 #1769  Packages/CraCore/Tests/CraCoreTests/SiteControlCenterTonesTests.swift::theDarkFootersButtonsAreFourPercentWhite  80859c175fe2
+#1769  Packages/CraCore/Tests/CraCoreTests/SiteControlsGlyphPointsTests.swift::aSparkHasFourPointsWithSidesCurvedIn  0e0f1b79e58c
+#1769  Packages/CraCore/Tests/CraCoreTests/SiteControlsGlyphPointsTests.swift::theBoostedCoverageIsASquareBitmap  bbed62c3218a
+#1769  Packages/CraCore/Tests/CraCoreTests/SiteControlsGlyphPointsTests.swift::theBoostedGlyphCutsItsSlidersOutOfTheFill  41037a650eaf
 #1769  Tests/Scenarios/sidebar-site-controls-boosted.scenario  75f9a84fccdc
 #1769  Tests/Scenarios/sidebar-site-controls-tip.scenario  5f2f6eb150ef
 #1769  Tests/Scenarios/site-controls-extension-menu.scenario  62241468e2a5
@@ -4062,6 +4071,8 @@
 #1812  Packages/CraCore/Tests/CraCoreTests/FindBarLayoutTests.swift::theBarIsArcs32PointsWithEvenPadding  86c939c58da9
 #1812  Packages/CraCore/Tests/CraCoreTests/FindBarLayoutTests.swift::upAndDownKeysStepThroughTheMatches  7450e5ab00a3
 #1812  Tests/Scenarios/find-bar-arc-parts.scenario  d369fc8a37ca
+#1815  Packages/CraCore/Tests/CraCoreTests/SiteControlCenterHeadersTests.swift::theSettingsHeaderOffersMoreForTheSite  2f9f769d9370
+#1815  Packages/CraCore/Tests/CraCoreTests/SiteControlCenterHeadersTests.swift::theWordFadesOverATenthOfASecond  664a85988fbd
 #1815  Packages/CraCore/Tests/CraCoreTests/SiteSettingsPageTests.swift::theSitesSettingsOpenInAPeekForItsOrigin  b17c73a92816
 #1815  Tests/Scenarios/site-controls-settings-peek.scenario  bd294881d947
 #1817  Packages/CraCore/Tests/CraCoreTests/SplitRowSeparatorTests.swift::theLineIsAsTallAsTheIcons  aa43b517df13
@@ -4096,11 +4107,15 @@
 #1841  Tests/FloatingSidebarTests.swift::aSheetSendsTheSidebarAway  5105cc1865f9
 #1841  Tests/Scenarios/floating-sidebar-quit-sheet-hides.scenario  44c6467717bd
 #1841  Tests/Scenarios/floating-sidebar-sheet-dims.scenario  44f69679d285
+#1847  Packages/CraCore/Tests/CraCoreTests/SpaceIconTintTests.swift::aTintedPictureTakesTheInkAtItsCoverage  a6034f74a0ae
 #1850  Packages/CraCore/Tests/CraCoreTests/PageTintTests.swift::everyPagedSpaceTakesItsFrontPagesColour  8866ef85f37c
 #1850  Tests/Scenarios/sidebar-follows-page-space-swipe.scenario  ff80b2e067a5
 #1853  Tests/Scenarios/zen-import-workspaces.scenario  49422edd9c26
 #1853  Tests/StoreTests.swift::zenWorkspacesComeAsTheirOwnSpaces  26812dda52df
 #1854  Tests/Scenarios/extension-tab-index.scenario  51017f363cb3
+#1857  Packages/CraCore/Tests/CraCoreTests/BoostLibraryTests.swift::anUntouchedNewBoostGoesAgain  03961f0c3304
+#1857  Packages/CraCore/Tests/CraCoreTests/BoostLibraryTests.swift::newBoostIsTheSitesOneOn  2d6a97dc910c
+#1857  Packages/CraCore/Tests/CraCoreTests/BoostLibraryTests.swift::oneOnAtATimeBuiltInsKept  953fee025abe
 #1857  Packages/CraCore/Tests/CraCoreTests/BoostTests.swift::aSiteHasOneBoostOnAtATime  473108c116ed
 #1857  Packages/CraCore/Tests/CraCoreTests/BoostTests.swift::theFilterAsOneMatrixMatchesTheStylesheet  195421e8d00b
 #1857  Tests/Scenarios/boost-editor.scenario  649531746768
