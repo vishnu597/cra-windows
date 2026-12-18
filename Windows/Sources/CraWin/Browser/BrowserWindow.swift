@@ -220,6 +220,7 @@ final class BrowserWindow {
     private var quitSheet: AppDialog?
     /// Edit Pinned Page ▸ Edit… on a pinned tab or favorite.
     private lazy var editPinnedDialog = EditPinnedURLDialog()
+    private lazy var quickActionsDialog = QuickActionsDialog(store: store)
     private var profileWindow: FloatingWindow?
     private var profileDialogHeight = 400.0
     private let importDialog = ImportDialogView()
@@ -1566,6 +1567,7 @@ final class BrowserWindow {
         case "addSplitView": addSplitPane()
         // The command bar's Replace Pin with Current Page (#1537), listed only while the tab in front has left its
         // pinned page: that page becomes its pinned one, as the sidebar menu's Replace Pinned URL with Current.
+        case "quickActions": showQuickActions()
         case ReplacePinCommand.id: if let t = store.selectedTabID(window: windowID) { store.setPinnedHomeToCurrent(t) }
         case "addRightSplit": addSplitPane(on: .right)
         case "addBottomSplit": addSplitPane(on: .bottom)
@@ -4254,6 +4256,20 @@ extension BrowserWindow: SidebarActions {
                       before.url == before.savedURL, before.url != url else { return }
                 self.pages[id]?.loadURL(url)
             }, onDone: { [weak self] in
+                guard let self else { return }
+                if let host = HWND(bitPattern: self.hwnd) { _ = SetForegroundWindow(host) }
+                self.focusContent()
+            })
+        }
+    }
+
+    /// Quick Actions… (Discussion #1686): the aliases' card over this window (the Mac opens it over Settings).
+    func showQuickActions() {
+        guard !closing, let window else { return }
+        if commandBar.isOpen { commandBar.close() }
+        _ = try? dispatcher.tryEnqueue { [weak self] in
+            guard let self, !self.closing else { return }
+            self.quickActionsDialog.present(over: window, onDone: { [weak self] in
                 guard let self else { return }
                 if let host = HWND(bitPattern: self.hwnd) { _ = SetForegroundWindow(host) }
                 self.focusContent()

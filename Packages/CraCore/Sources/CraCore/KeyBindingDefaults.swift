@@ -379,6 +379,8 @@ public enum KeyBindingDefaults {
             "focusPaneRight": [KeyChord(KeyChord.right, [.control, .option, .shift])],
             "focusPaneUp": [KeyChord(KeyChord.up, [.control, .option, .shift])],
             "focusPaneDown": [KeyChord(KeyChord.down, [.control, .option, .shift])],
+            // Quick Actions… from the command bar, as on the Mac (no key there either).
+            "quickActions": [],
             "separateFromSplit": [],
             "flipSplitOrientation": [],
             "nextSplitPane": [],
