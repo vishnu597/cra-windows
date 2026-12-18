@@ -26,6 +26,8 @@ final class SiteControlCenterView {
         var togglePin: (String) -> Void = { _ in }
         /// A Boost's row: on turns the site's others off (BoostLibrary, #1857).
         var toggleBoost: (UUID) -> Void = { _ in }
+        /// A Boost row's pencil: its editor.
+        var editBoost: (UUID) -> Void = { _ in }
         /// A section header's hover word: Manage (Extensions) or More (Settings, #1815).
         var header: (SiteControlCenterHeaders.Section) -> Void = { _ in }
         /// A row of a tile's right-click menu (ExtensionActionMenu, #1769).
@@ -44,6 +46,8 @@ final class SiteControlCenterView {
     private var firstTile: Button?
     /// The page's profile runs extensions: the More menu offers Manage and Add Extension.
     private var showsExtensions = false
+    /// The page is a website with Boosts on: the More menu offers New Boost.
+    private var offersBoosts = false
 
     init() {
         root.previewKeyDown.addHandler { [weak self] _, args in
@@ -74,7 +78,8 @@ final class SiteControlCenterView {
     /// Arc's popover follows macOS rather than the space (#171). `extensions`: the page's
     /// profile's, in order; nil leaves the section out (a private window's page runs none).
     func build(url: String, secure: Bool, rows: [SiteControlCenter.SettingRow], extensions: [ExtensionTile]?,
-               boosts: [Boost] = [], dark: Bool) {
+               boosts: [Boost] = [], offersBoosts: Bool = false, dark: Bool) {
+        self.offersBoosts = offersBoosts
         let colors = Colors(dark: dark)
         root.children.clear()
         root.rowDefinitions.clear()
@@ -257,8 +262,27 @@ final class SiteControlCenterView {
         section.children.append(title)
         for b in boosts {
             let id = b.id
-            section.children.append(switchRow(symbol: "paintbrush.fill", title: b.name, subtitle: b.enabled ? "Enabled" : "Disabled",
-                                              on: b.enabled, colors) { [weak self] in self?.actions.toggleBoost(id) })
+            let row = switchRow(symbol: "paintbrush.fill", title: b.name, subtitle: b.enabled ? "Enabled" : "Disabled",
+                                on: b.enabled, colors) { [weak self] in self?.actions.toggleBoost(id) }
+            // A built-in has no editor: only its switch is kept (BuiltInBoosts).
+            guard !BuiltInBoosts.isBuiltIn(id) else { section.children.append(row); continue }
+            let line = Grid()
+            line.children.append(row)
+            let pencil = FontIcon()
+            pencil.glyph = WinGlyph.code("pencil")
+            pencil.fontSize = 12
+            pencil.foreground = colors.secondary
+            let edit = UI.button(pencil, fill: UI.clear, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) { [weak self] in
+                self?.actions.editBoost(id)
+            }
+            edit.width = 28
+            edit.height = 28
+            edit.horizontalAlignment = .right
+            edit.verticalAlignment = .center
+            ArcTip.set(edit, "Edit Boost")
+            try? AutomationProperties.setName(edit, "Edit \(b.name)")
+            line.children.append(edit)
+            section.children.append(line)
         }
         return section
     }
@@ -390,9 +414,10 @@ final class SiteControlCenterView {
     /// cut off at the edges of this small window).
     private func showMoreMenu() {
         var items: [SiteControlCenter.MoreItem?] = []
-        for (i, group) in SiteControlCenter.moreMenu(extensions: showsExtensions).enumerated() {
+        for (i, group) in SiteControlCenter.moreMenu(extensions: showsExtensions, boosts: offersBoosts).enumerated() {
             if i > 0 { items.append(nil) }
-            items += group.map { $0 }
+            // Windows has no Library ▸ Boosts yet: New Boost alone.
+            items += group.filter { $0 != .manageBoosts }.map { $0 }
         }
         guard let chosen = WinShell.popupMenu(owner: ownerWindow(), items.map { $0?.title }), let item = items[chosen] else { return }
         actions.more(item)

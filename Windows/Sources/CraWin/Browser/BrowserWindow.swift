@@ -2442,6 +2442,21 @@ final class BrowserWindow {
         return perform(action.id)
     }
 
+    /// The Boost editor's Refresh this Page, for a changed script.
+    func reloadShownPage() { reload(ignoringCache: false) }
+
+    /// The Boost editor over this window: `id`'s Boost, else a new one for the page on screen
+    /// (Arc's New Boost: the site's one on, #1857).
+    func openBoostEditor(_ id: UUID? = nil) {
+        hideSiteControlCenter()
+        guard let window else { return }
+        let url = store.selectedTab(window: windowID)?.tab?.url ?? ""
+        guard let boost = id.flatMap(WinBoosts.shared.boost) ?? WinBoosts.shared.newBoost(for: url) else {
+            return showToast("Boosts Work on Websites")
+        }
+        BoostEditorWin.shared.open(boost, over: self, host: window)
+    }
+
     private func reload(ignoringCache: Bool) {
         shownPage?.refresh(settings: store.settings, ignoringCache: ignoringCache)
     }
@@ -3458,13 +3473,16 @@ final class BrowserWindow {
         // Windows has these switches: no automatic Picture-in-Picture yet. Dark Website shows while
         // Dark websites is on (#1452).
         let switches: Set<SiteControlCenter.Setting> = [.developerMode, .blockAdsAndTrackers, .darkWebsite]
+        // Arc's New Boost, where the page is a website and Boosts are on (#478).
+        let offersBoosts = store.settings.boostsEnabled && BoostLibrary.canBoost(url) && !isIncognito
+        actions.editBoost = { [weak self] id in self?.openBoostEditor(id) }
         actions.toggle = { [weak self] setting in
             guard let self else { return }
             SiteControlCenter.toggle(setting, in: &self.store.settings, url: url)
             // The row shows its new state (the same rows, so the same height and place).
             guard self.siteControlShown, let window = self.window else { return }
             self.siteControl.build(url: url, secure: secure, rows: SiteControlCenter.settingRows(self.store.settings, url: url, available: switches),
-                                   extensions: self.extensionTiles(scale: window.scale), boosts: self.siteBoosts(url),
+                                   extensions: self.extensionTiles(scale: window.scale), boosts: self.siteBoosts(url), offersBoosts: offersBoosts,
                                    dark: WinAppearance.isDark)
             self.siteControl.focus()
         }
@@ -3481,7 +3499,7 @@ final class BrowserWindow {
             WinBoosts.shared.setEnabled(id, !b.enabled)
             guard self.siteControlShown, let window = self.window else { return }
             self.siteControl.build(url: url, secure: secure, rows: SiteControlCenter.settingRows(self.store.settings, url: url, available: switches),
-                                   extensions: self.extensionTiles(scale: window.scale), boosts: self.siteBoosts(url),
+                                   extensions: self.extensionTiles(scale: window.scale), boosts: self.siteBoosts(url), offersBoosts: offersBoosts,
                                    dark: WinAppearance.isDark)
             self.siteControl.focus()
         }
@@ -3498,7 +3516,7 @@ final class BrowserWindow {
         }
         siteControl.actions = actions
         siteControl.build(url: url, secure: secure, rows: SiteControlCenter.settingRows(store.settings, url: url, available: switches),
-                          extensions: extensionTiles(scale: window.scale), boosts: siteBoosts(url), dark: WinAppearance.isDark)
+                          extensions: extensionTiles(scale: window.scale), boosts: siteBoosts(url), offersBoosts: offersBoosts, dark: WinAppearance.isDark)
         // Under the sliders, its right edge at theirs, kept on the window.
         let scale = window.scale
         let width = Int32((Double(SiteControlCenter.Metrics.width) * scale).rounded())
@@ -3735,7 +3753,9 @@ final class BrowserWindow {
         case .manageExtensions: store.createTab(url: SiteControlCenter.manageExtensionsURL, window: windowID)
         case .addExtension: store.createTab(url: SiteControlCenter.addExtensionURL, window: windowID)
         // The shared Mac menu can offer Boosts; Windows does not request that group yet.
-        case .manageBoosts, .newBoost: break
+        case .newBoost: openBoostEditor()
+        // Windows has no Library ▸ Boosts yet; the menu leaves it out.
+        case .manageBoosts: break
         }
     }
 
