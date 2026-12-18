@@ -28,7 +28,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 |---|--:|--:|--:|--:|--:|
 | Window, pages and toolbar | 15 | 20 | 0 | 7 | 3 |
 | Sidebar | 13 | 27 | 0 | 3 | 1 |
-| Command bar and shortcuts | 6 | 8 | 0 | 2 | 0 |
+| Command bar and shortcuts | 7 | 8 | 0 | 1 | 0 |
 | Split view | 5 | 4 | 0 | 0 | 0 |
 | Little Windows, Peek and the Library | 1 | 7 | 0 | 3 | 0 |
 | Tabs and memory | 5 | 5 | 0 | 2 | 0 |
@@ -40,7 +40,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Import and onboarding | 0 | 7 | 0 | 0 | 1 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 7 |
 | System integration and release | 7 | 8 | 0 | 5 | 13 |
-| **All** | 68 | 109 | 0 | 32 | 27 |
+| **All** | 69 | 109 | 0 | 31 | 27 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -159,7 +159,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Settings: Recent tabs and Results, how many rows ⌘T lists (#1333) | ✅ [#199](https://github.com/vishnu597/cra-windows/pull/199) | `TabsPane.swift` | `CommandBarRowWindow`, `SuggestionEngine` | Upstream e555c8fd (sync #43). The counts live in shared `SuggestionEngine`; Windows Settings ▸ Advanced ▸ Command bar has Recent tabs and Results pickers ([#199](https://github.com/vishnu597/cra-windows/pull/199)). |
 | Command bar: Arc's "Extension: <name>" rows run an extension's action (#1580) | ❌ | `CommandBarController.swift` | `ExtensionCommand`, `SuggestionEngine.extensionCommands` | Upstream c93a2356c (sync #46). Windows `SuggestionEngine` leaves `extensionCommands` empty for now. |
 | Command bar: Replace Pin with Current Page (#1537) | ✅ [#250] | `CommandBarController.swift` | `ReplacePinCommand` | Upstream 4d6489496 (sync #46). Windows [#250]: the CraCore engine lists the row for a pin away from its page; Return makes that page its pinned one (`setPinnedHomeToCurrent`), as the sidebar menu does. |
-| Shortcuts: Arc's Exit (Esc) can take other keys, and the full-screen hint links to the shortcut (#1512) | ❌ | `KeyBindings.swift`, `ShortcutsPane.swift` | `ExitShortcut` | Upstream 500813d44 (sync #46). `ExitShortcut` is in CraCore `KeyBindingDefaults`; Windows' two-press Esc keeps its fixed key. |
+| Shortcuts: Arc's Exit (Esc) can take other keys, and the full-screen hint links to the shortcut (#1512) | ✅ [#250] | `KeyBindings.swift`, `ShortcutsPane.swift` | `ExitShortcut` | Upstream 500813d44 (sync #46). Windows [#250]: Exit (Esc) is in Windows' table and Settings ▸ Shortcuts; a Peek and the window's full screen read its keys (`WinShortcutRouting.isExit`), the registry never looks it up by key, and the full-screen toasts show its keys with Arc's "Edit the shortcut" (Settings ▸ Shortcuts). |
 | Quick Actions: typed aliases that open a saved address (`quickActions`) | 🟡 [#250] | `QuickActionsView.swift`, `CommandBarController.swift` | `QuickActions` | Sync #47: `SuggestionEngine` lists an alias row from `SidebarStore.quickActions`. Windows [#250]: the Quick Actions… command opens the card (`CommandBar/QuickActionsDialog.swift`: Alias, URL, Add/Save, Cancel, the store's refusal, Edit and Remove per alias) over the browser window. Left: Settings' Quick Actions… row (the Mac's sheet over Settings ▸ Design). |
 | Command bar type, IME composition and Copy URL of the row (⇧⌘C) | 🟡 [#250] | `CommandFieldEditor.swift`, `FieldEditorTint.swift`, `ArcArrowImage.swift`, `CommandBarView.swift` | `CommandBarType`, `CommandBarComposing`, `CopyURL` | Sync #47: Arc's 13 pt rows and arrow, rows following an input method's composition, ⇧⌘C copying the highlighted page. Windows [#250]: 13 pt medium titles, pill names and trailing words, an 18 pt medium field (`CommandBarType`); the field lists while an input method composes and completes only once it confirms (`CommandBarComposing`, TextBox composition events); Ctrl+Shift+C with the bar on a page's row copies that page and closes the bar (`CopyURL.source`). Left: Arc's drawn arrow on the trailing tile. |
 

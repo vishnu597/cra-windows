@@ -18,6 +18,15 @@ struct KeyBindingsTests {
 
     // MARK: Defaults
 
+    /// Arc's Exit (#1512) keeps its keys (Esc) but a lookup of commands by key never finds it: they belong to a Peek and
+    /// the window's full screen, which read them (Windows too, where it now has its row).
+    @MainActor @Test func exitIsNeverLookedUpByItsKeys() throws {
+        let windows = Self.registry(KeyBindingDefaults.windows, in: try Self.folder())
+        #expect(windows.action(ExitShortcut.id)?.shortcuts == [ExitShortcut.defaultChord])
+        #expect(windows.action(matching: ExitShortcut.defaultChord) == nil)
+        #expect(windows.action(matching: Self.chord("t", .control))?.id == "newTab")
+    }
+
     @Test func actionIdsAreUnique() {
         for table in [KeyBindingDefaults.mac, KeyBindingDefaults.windows] {
             #expect(Set(table.map(\.id)).count == table.count)

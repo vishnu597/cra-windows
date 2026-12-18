@@ -3878,9 +3878,13 @@ final class BrowserWindow {
         guard window.isFullscreen == entering else { return }
         windowFullscreenEscape.reset()
         if entering {
-            if let notice = WindowFullscreenEscape.entryToast(enteredForPage: false, restored: false) { showToast(notice.text) }
+            // With Exit's own keys (#1512), and Arc's "Edit the shortcut"; none when Exit has no keys.
+            if WindowFullscreenEscape.entryToast(enteredForPage: false, restored: false) != nil, let keys = WinShortcutRouting.exitKeys {
+                showToast(ExitShortcut.entryText(keys: keys), action: editExitShortcut)
+            }
         } else if let text = toast.shownText,
-                  text == WindowFullscreenKey.againLine || text == ExclusiveAccessNotice.Toast.exitFullscreen.text {
+                  text == fullscreenAgainLine || text == ExclusiveAccessNotice.Toast.exitFullscreen.text
+                    || text.hasPrefix("To exit full screen, press") {
             toast.hide()
         }
     }
@@ -3890,12 +3894,11 @@ final class BrowserWindow {
     /// over a page closes first, and with no page open its Esc leaves at once. A press on its way to the page
     /// (`.reachingPage`) only notes that the page has it. `true`: the press is used up.
     private func fullscreenEscape(_ key: KeyPress, origin: WindowFullscreenEscape.Origin, editingText: Bool = false) -> Bool {
-        guard !closing, let window, WindowFullscreenKey.isEscape(key: key.keyCode, control: key.control, shift: key.shift, alt: key.alt)
-        else { return false }
+        guard !closing, let window, WinShortcutRouting.isExit(key) else { return false }
         let pageFullscreen = shownPage.map { fullscreenPages.contains(ObjectIdentifier($0)) } ?? false
         let shown = WindowFullscreenEscape.Window(fullscreen: window.isFullscreen, pageFullscreen: pageFullscreen,
                                                   libraryShown: libraryPage != nil, pageShown: shownPage != nil,
-                                                  editingText: editingText, hintShown: toast.shownText == WindowFullscreenKey.againLine)
+                                                  editingText: editingText, hintShown: toast.shownText == fullscreenAgainLine)
         switch windowFullscreenEscape.press(at: clock.now.timeIntervalSinceReferenceDate, offerTime: ToastStyle.visibleFor,
                                             isRepeat: key.isRepeat, origin: origin, window: shown) {
         case .notMine:
@@ -3903,7 +3906,10 @@ final class BrowserWindow {
         case .ignore:
             return true
         case .offerAgain:
-            _ = try? dispatcher.tryEnqueue { [weak self] in self?.showToast(WindowFullscreenKey.againLine) }
+            _ = try? dispatcher.tryEnqueue { [weak self] in
+                guard let self else { return }
+                self.showToast(self.fullscreenAgainLine, action: self.editExitShortcut)
+            }
             return true
         case .exitFullscreen:
             _ = try? dispatcher.tryEnqueue { [weak self] in
@@ -3912,6 +3918,17 @@ final class BrowserWindow {
             }
             return true
         }
+    }
+
+    /// "⎋ again to exit fullscreen", with Exit's keys when Settings ▸ Shortcuts changed them (#1512).
+    private var fullscreenAgainLine: String {
+        guard let keys = WinShortcutRouting.exitKeys, keys != WindowFullscreenEscape.againKeys else { return WindowFullscreenKey.againLine }
+        return "\(keys) \(WindowFullscreenEscape.againText)"
+    }
+
+    /// Arc's toast accessory on the full-screen hints: Settings ▸ Shortcuts, where Exit's keys are changed.
+    private var editExitShortcut: ToastView.Action {
+        ToastView.Action(title: ExitShortcut.editTitle) { [weak self] in self?.openSettings(pane: .shortcuts) }
     }
 
     func showToast(_ text: String, action: ToastView.Action? = nil) {

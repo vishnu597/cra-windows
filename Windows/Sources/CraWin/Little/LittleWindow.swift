@@ -983,9 +983,9 @@ extension LittleWindow: WebPageDelegate {
         }
     }
 
-    /// Escape closes a Peek, a turn later (not inside the key's own handler).
+    /// Exit (Esc unless Settings ▸ Shortcuts changed it, #1512) closes a Peek, a turn later (not inside the key's own handler).
     private func exitPeek(on key: KeyPress) -> Bool {
-        guard isPeek, key.keyCode == 0x1B, !key.control, !key.shift, !key.alt, !key.isRepeat else { return false }
+        guard isPeek, !key.isRepeat, WinShortcutRouting.isExit(key) else { return false }
         _ = try? dispatcher.tryEnqueue { [weak self] in self?.attemptPeekClose(.escape(prefersConfirmation: false)) }
         return true
     }
