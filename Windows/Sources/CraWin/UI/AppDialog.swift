@@ -27,6 +27,9 @@ final class AppDialog {
     /// The text field's text, nil for a sheet without one.
     private(set) var input: String?
     let placeholder: String
+    /// A second field over the first (the home page's Add Website…: Name over URL), nil for none.
+    private(set) var nameInput: String?
+    let namePlaceholder: String
     let requiresInput: Bool
     let suppressionTitle: String?
     /// The "Don’t ask again" box, ticked.
@@ -46,7 +49,10 @@ final class AppDialog {
 
     init(title: String, message: String = "", actions: [DialogAction] = [DialogAction("OK")],
          input: String? = nil, placeholder: String = "", requiresInput: Bool = false, suppressionTitle: String? = nil,
+         nameInput: String? = nil, namePlaceholder: String = "",
          width: Double = 450, buttonSpacing: Double = 38, buttonOutset: Double = 10.5) {
+        self.nameInput = nameInput
+        self.namePlaceholder = namePlaceholder
         self.title = title
         self.message = message
         self.actions = DialogActions(actions)
@@ -164,6 +170,15 @@ final class AppDialog {
             body.margin = Thickness(left: 0, top: 16, right: 0, bottom: 0)
             stack.children.append(body)
         }
+        if let nameInput {
+            let name = Self.field(nameInput, placeholder: namePlaceholder, title: title)
+            name.textChanged.addHandler { [weak self, weak name] _, _ in
+                guard let self, let name else { return }
+                self.nameInput = name.text
+            }
+            stack.children.append(name)
+            kept.append(name)
+        }
         if let input {
             // The Mac's field: 37 DIPs, #383E4F with a #737884 rim and 6 DIP corners, 18 under the message.
             let field = TextBox()
@@ -224,6 +239,24 @@ final class AppDialog {
             default: break
             }
         }
+    }
+
+    /// A field in the Mac's look, for the second one (`nameInput`).
+    private static func field(_ text: String, placeholder: String, title: String) -> TextBox {
+        let field = TextBox()
+        field.text = text
+        field.placeholderText = placeholder
+        field.fontSize = 14
+        field.minHeight = 37
+        field.foreground = UI.brush(255, 255, 255)
+        field.background = UI.brush("#383E4F")
+        field.borderBrush = UI.brush("#737884")
+        field.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        field.cornerRadius = CornerRadius(topLeft: 6, topRight: 6, bottomRight: 6, bottomLeft: 6)
+        field.verticalContentAlignment = .center
+        field.margin = Thickness(left: 0, top: 18, right: 0, bottom: 0)
+        try? AutomationProperties.setName(field, placeholder.isEmpty ? title : placeholder)
+        return field
     }
 
     private func buttons(_ order: [Int]) -> StackPanel {

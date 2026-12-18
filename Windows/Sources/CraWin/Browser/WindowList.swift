@@ -103,6 +103,21 @@ final class WindowList: BrowserWindowHost {
         openNewWindow(incognito: incognito, blank: false)
     }
 
+    /// A Shift-clicked link from a Peek or a Little Window (WindowLinkClick.newWindow, #1771): a new browser window in
+    /// front on `space`, cascaded off the one in use, with the link as its tab (AppDelegate.openLink(in: .new) on the
+    /// Mac). A private page's opens a private window.
+    func openLinkInNewWindow(_ url: String, space: UUID, incognito: Bool) {
+        let current = windows.first { $0.windowID == store.activeWindowID } ?? windows.last
+        var frame: WindowFrame?
+        if let current, let area = current.workArea {
+            frame = current.frame.cascaded(step: Self.cascadeStep * current.scale, within: area)
+        }
+        let target = store.space(space) != nil && !store.isStandalone(space: space) ? space : store.focusedSpaceID(window: store.lastNormalWindowID)
+        let session = incognito ? store.addIncognitoWindow(frame: frame?.string) : store.addWindow(spaceID: target, frame: frame?.string)
+        _ = store.createTab(url: url, in: incognito ? nil : target, window: session.id)
+        open(session, frame: frame, newWindow: false)?.activate()
+    }
+
     func openBlankWindow() {
         openNewWindow(incognito: false, blank: true)
     }
