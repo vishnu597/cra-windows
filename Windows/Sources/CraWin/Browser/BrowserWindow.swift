@@ -170,6 +170,8 @@ final class BrowserWindow {
     /// Try It for a Week was pressed and Windows Settings is open on Default apps: the week starts once Cra is the
     /// default (Windows says nothing back), with the browser that had the links before. App-wide: any window sees it.
     private static var homeTrialPending: PendingTrial?
+    /// The home page's pictures no space keeps are cleared once a launch (HomeBackgroundFiles.removeUnused).
+    private static var homeBackgroundsTidied = false
     private struct PendingTrial { let previous: String? }
     /// Ctrl+F: find in the shown page, in a window of its own at the page's top right.
     private let findBar = FindBarView()
@@ -5491,6 +5493,10 @@ extension BrowserWindow {
 extension BrowserWindow {
     /// The page's callbacks: its search is this window's command bar, its sites open here.
     private func makeHomePage() {
+        if !Self.homeBackgroundsTidied {
+            Self.homeBackgroundsTidied = true
+            HomeBackgroundFiles.removeUnused(spaces: Array(store.spaces.values))
+        }
         homePage.onSearch = { [weak self] in self?.openHomeSearchFromPage() }
         homePage.onType = { [weak self] text in
             guard let self else { return }
@@ -5592,6 +5598,8 @@ extension BrowserWindow {
         model.isPrivate = isPrivate
         if !wasShown { homeShows += 1 }
         homeExtras(&model)
+        model.backgroundChoice = space.homeBackground
+        model.background = homeBackgroundSource(space: space, isPrivate: isPrivate)
         let scale = window.scale
         homePage.show(model, width: Double(frame.width) / scale, height: Double(frame.height) / scale)
         window.setCard(homePage.root, frame: frame)
@@ -5693,6 +5701,38 @@ extension BrowserWindow {
         openHomeAddress(site.url)
     }
 
+    /// What the space's page draws behind it (#1684): nothing in an incognito or Blank Window (the Mac's
+    /// homeBackgroundSource).
+    private func homeBackgroundSource(space: Space, isPrivate: Bool) -> HomeBackgroundLayer.Source? {
+        guard !isPrivate, let kind = space.homeBackground?.shown else { return nil }
+        switch kind {
+        case .picture:
+            return .init(kind: kind, file: HomeBackgroundFiles.path(space.homeBackground?.file), palette: [])
+        case .wallpaper:
+            return .init(kind: kind, file: HomeBackgroundFiles.wallpaper, palette: [])
+        case .spaceColors:
+            let palette = space.theme.resolved(systemDark: WinAppearance.isDark).colors.compactMap(HexColor.components).map { RGB($0.r, $0.g, $0.b) }
+            return .init(kind: kind, file: nil, palette: palette)
+        default:
+            return .init(kind: kind, file: nil, palette: [])
+        }
+    }
+
+    /// Background ▸ Choose a Picture…: an image file, copied into the data folder for the space.
+    private func chooseHomeBackgroundPicture() {
+        if commandBar.isOpen { commandBar.close() }
+        let id = store.focusedSpaceID(window: windowID)
+        guard let url = WinShell.pickPicture(owner: hwnd) else { return }
+        guard let name = HomeBackgroundFiles.copy(url) else {
+            _ = MessageBeep(0xFFFFFFFF)
+            return
+        }
+        let chosen = HomeBackground.choosingPicture(name, over: store.space(id)?.homeBackground)
+        store.setHomeBackground(chosen.background, forSpace: id)
+        if chosen.replaced != nil { HomeBackgroundFiles.removeUnused(spaces: Array(store.spaces.values)) }
+        refresh()
+    }
+
     /// What's New, the Default Browser bar and the tip for the page now (the Mac's homeExtrasData).
     private func homeExtras(_ model: inout HomePageView.Model) {
         let now = Date()
@@ -5747,6 +5787,16 @@ extension BrowserWindow {
             store.settings.homePage.defaultBrowserTrial = nil
         case .keepDefault:
             store.settings.homePage.defaultBrowserTrial = nil
+        case .editTheme:
+            if commandBar.isOpen { commandBar.close() }
+            sidebar.showStyleEditor(space: store.focusedSpaceID(window: windowID))
+            return
+        case .background(let kind):
+            let id = store.focusedSpaceID(window: windowID)
+            store.setHomeBackground(HomeBackground.choosing(kind, over: store.space(id)?.homeBackground), forSpace: id)
+        case .chooseBackgroundPicture:
+            chooseHomeBackgroundPicture()
+            return
         case .switchBack:
             store.settings.homePage.defaultBrowserTrial = nil
             store.settings.homePage.defaultBrowserSnoozedUntil = HomeDefaultBrowser.snooze(from: Date())

@@ -335,6 +335,11 @@ int cra_image_decode_fit(const uint8_t *bytes, size_t length, int max_side, CraI
 /// Capture in Portrait Mode's 5088 px image, which CraCore's stored-deflate PNGFile would leave
 /// tens of megabytes. A buffer to free with cra_data_free and its length, or NULL. Any thread.
 uint8_t *cra_png_encode(const uint8_t *rgba, int width, int height, size_t *out_length);
+/// Premultiplied BGRA, top-down, `width * 4` bytes a row (a decoded CraImage), laid on white and
+/// written as a JPEG at `quality` (0...1; WIC's encoder): the home page's background pictures
+/// copied into the data folder. A buffer to free with cra_data_free and its length, or NULL.
+/// Any thread.
+uint8_t *cra_jpeg_encode(const uint8_t *bgra, int width, int height, float quality, size_t *out_length);
 /// Explorer's picture of a file, fitting `side` × `side` pixels: a preview of a picture or a
 /// document when it has one, else its icon; for a path that doesn't exist (yet), the icon of
 /// its file type. 1 on success. Any thread, and slow for a big file: not the UI thread.

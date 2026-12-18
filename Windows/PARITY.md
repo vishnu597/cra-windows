@@ -39,8 +39,8 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Settings | 4 | 10 | 0 | 1 | 0 |
 | Import and onboarding | 0 | 7 | 0 | 0 | 1 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 7 |
-| System integration and release | 7 | 8 | 0 | 5 | 13 |
-| **All** | 76 | 113 | 0 | 22 | 27 |
+| System integration and release | 7 | 9 | 0 | 4 | 13 |
+| **All** | 76 | 114 | 0 | 21 | 27 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -351,7 +351,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Sync through CloudKit (#1670) | ➖ | `CloudKitSyncTransport.swift`, `CloudSyncMirror.swift`, `CloudSyncTransport.swift`, `CloudSyncDetailsSheet.swift` | `CloudSync`, `SyncState` | Sync #47: Apple's iCloud. See the Sync row for a folder-based Windows sync. |
 | One-time code AutoFill from Messages (#1801) | ➖ | `AppDelegate+VerificationCode.swift`, `VerificationField.swift` | | macOS AutoFill. |
 | Agents: header overrides, hand-off, blockers, snapshot scopes | ➖ | `BrowserHeadersService.swift`, `ChromiumFilterLists+HeaderBridge.swift`, `MCPServer+Handoff.swift`, `PageAccessibilityProbe.swift`, `HeaderOverrideBanner.swift` | `BrowserHeaders`, `BrowserHeadersDNR`, `MCPAgentWorking`, `MCPBlocker`, `MCPHandoff`, `MCPSnapshotSubtree`, `MCPTargetVisibility` | Sync #47: see the Agents row. |
-| Home page background picture per space (#1684) | ❌ | `HomeBackgroundView.swift`, `HomeDialogButton.swift` | `HomeBackground` | Sync #47; waits for the home page row. Buildable on CEF. |
+| Home page background picture per space (#1684) | 🟡 [#NEW] | `HomeBackgroundView.swift`, `HomeDialogButton.swift` | `HomeBackground`, `HomeBackgroundShapes` | Sync #47. Windows [#NEW]: the page's corner button (Customize New Tab) has Edit Theme… (the sidebar's theme editor), Background ▸ (None, Sand, Ribbons, Dusk, Space Colors, Desktop Wallpaper, Your Picture, Choose a Picture…) and the page's switches. Cra's pictures are drawn in XAML from `HomeBackgroundShapes` (gradient corner to corner, the C's ribbons; Dusk's glow as a soft halo); the wallpaper is Windows' own file (HKCU Control Panel\Desktop); Choose a Picture… copies the file into the data folder as a JPEG (WIC, `cra_jpeg_encode`), at most `HomeBackground.longestSide`, and unused copies go at launch and on replace. The page reads light or dark on the picture with the veil `HomeBackground.look` asks for, from the mean (`HomeBackgroundShapes.mean`). Left: the Mac's grain over Sand/Space Colors/Dusk, EXIF rotation of a chosen photo, `HomeDialogButton`'s look. |
 | iPhone app additions: side rail, space tabs, spaces row look | ➖ | `iOS/Cra` | `MobileSideRail`, `MobileSpaceTabs`, `MobileSpacesRowLook` | Sync #47: iPhone only. |
 
 The #31 PC test also reproduced black text on a dark background on an unstyled page, over
