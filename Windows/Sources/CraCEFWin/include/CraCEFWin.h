@@ -473,6 +473,11 @@ typedef struct CraSSLStatus {
 /// A DevTools protocol answer: `success` and the result (or the error) as JSON, `length` bytes.
 typedef void (*CraDevToolsResult)(void *context, int success, const char *json, size_t length);
 
+/// A rectangle in DIPs.
+typedef struct CraRectD {
+    double x, y, width, height;
+} CraRectD;
+
 /// Every member may be NULL. `context` is passed back to each.
 typedef struct CraBrowserCallbacks {
     void *context;
@@ -542,6 +547,15 @@ typedef struct CraBrowserCallbacks {
     /// 4 Alt) and how long ago it was in seconds (-1 when the last press was in another page).
     /// Return nonzero when Cra opened the link instead; the download then doesn't start.
     int (*download_opens_split)(void *context, const char *url, int keys, double click_age);
+    /// Docked DevTools left the page `room` (DIPs from the top left of the page's place, which is
+    /// `frontend_width` × `frontend_height`): Arc's handle between them (#1762) takes its share.
+    /// Fill `page` and `handle` the same way and return the side DevTools are on (1 right, 2 left,
+    /// 3 bottom, 4 top), or 0 for no handle (the page keeps all of `room`).
+    int (*dev_tools_handle_split)(void *context, const CraRectD *room, double frontend_width, double frontend_height,
+                                  CraRectD *page, CraRectD *handle);
+    /// The handle is dragged: `phase` 0 pressed, 1 moved, 2 let go; `dx`, `dy` DIPs from the press,
+    /// y growing down.
+    void (*dev_tools_handle_drag)(void *context, int phase, double dx, double dy);
 } CraBrowserCallbacks;
 
 // MARK: - Browser
@@ -624,6 +638,13 @@ int cra_browser_has_dev_tools(CraBrowser *browser);
 void cra_browser_set_dev_tools_action(CraBrowser *browser, const char *action);
 /// Runs the pending action in DevTools already open, without bringing them forward.
 void cra_browser_apply_dev_tools_action(CraBrowser *browser);
+/// Runs `script` in the page's DevTools frontend while they are open.
+void cra_browser_execute_javascript_in_dev_tools(CraBrowser *browser, const char *script);
+/// The look of the handle beside docked DevTools (#1762): `count` grey stops across it from the
+/// page's side (location 0) to DevTools' (1), each a white level from 0 to 1, and its dot, centred:
+/// its diameter in DIPs, and the white level and alpha it lays over the fill.
+void cra_browser_set_dev_tools_handle_look(CraBrowser *browser, const double *locations, const double *whites, int count,
+                                           double dot_diameter, double dot_white, double dot_alpha);
 void cra_browser_print(CraBrowser *browser);
 /// Asks view_source_requested for this page's URL; it never opens a temporary file in Windows.
 void cra_browser_view_source(CraBrowser *browser);

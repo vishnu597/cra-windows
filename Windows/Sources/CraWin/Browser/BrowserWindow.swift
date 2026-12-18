@@ -149,6 +149,9 @@ final class BrowserWindow {
     private var historyTitles: [UUID: HistoryTitle] = [:]
     /// The address panel's width in DIPs while the bar opened from the sidebar's address shows (#663).
     private var commandBarPanelWidth = SidebarAddressPanel.fieldMin + SidebarAddressPanel.chrome
+    /// The bar is the developer bar's suggestions, over the bar (#1736), and whether it committed.
+    private var commandBarOverDeveloperBar = false
+    private var commandBarCommitted = false
     /// The bar closed because another window came to the front: that window keeps the keyboard.
     private var commandBarDeactivated = false
     /// Cra's home page (CraCore HomePage) in the card with nothing to show, on an island of its own.
@@ -876,7 +879,9 @@ final class BrowserWindow {
         toolbar.children.append(reload)
         let selector = UI.button("\u{2304}") { [weak self] in
             guard let self, let button = self.headerButtons?.selector else { return }
-            try? self.reloadSelector.menu.showAt(button)
+            // Its menu's top left where the pointer pressed, as Arc's (RefreshMenuChevron, #1733).
+            let at = RefreshMenuChevron.menuOrigin(click: self.pointer(in: button), height: button.actualHeight)
+            try? self.reloadSelector.menu.showAt(button, WindowsFoundation.Point(x: Float(at.x), y: Float(at.y)))
         }
         ArcTip.set(selector, "Refresh Options")
         try? AutomationProperties.setName(selector, "Refresh Options")
@@ -1219,7 +1224,10 @@ final class BrowserWindow {
     }
 
     private func makeCommandBar() {
-        commandBar.onCommit = { [weak self] row, typed, mode in self?.handleCommit(row, typed: typed, mode: mode) }
+        commandBar.onCommit = { [weak self] row, typed, mode in
+            self?.commandBarCommitted = true
+            self?.handleCommit(row, typed: typed, mode: mode)
+        }
         commandBar.onOpenInBackground = { [weak self] row, typed in self?.openInBackground(row, typed: typed) ?? false }
         commandBar.onOpenInSplit = { [weak self] row, typed in self?.openInSplit(row, typed: typed) ?? false }
         // The search-suggestions notice: Search Settings… is Settings ▸ Profiles (the engine), "here" Cra's privacy page.
@@ -1239,6 +1247,14 @@ final class BrowserWindow {
         commandBar.onClose = { [weak self] in
             guard let self else { return }
             self.commandWindow?.hide()
+            // The developer bar's suggestions: a pick loads, Escape puts the address back, a click
+            // away keeps what was typed on the bar (DeveloperAddressEdit, #1736).
+            if self.commandBarOverDeveloperBar {
+                self.commandBarOverDeveloperBar = false
+                let ending: DeveloperAddressEdit.Ending = self.commandBarCommitted ? .commit : self.commandBarDeactivated ? .blur : .cancel
+                self.developerBar.developerPanelClosed(ending, text: self.commandBar.query)
+            }
+            self.commandBarCommitted = false
             if self.homeBarClosed(escaped: self.commandBar.closedByEscape, typed: self.commandBar.query) { return }
             // Back to the page, unless another window took the front. Hiding the bar doesn't
             // always hand the front back to this window by itself.
@@ -1314,8 +1330,38 @@ final class BrowserWindow {
     private var pendingBarGroup: UUID?
     private var commandBarGroup: UUID?
 
-    private func presentCommandBar(_ mode: CommandBarMode, fromSidebarAddress: Bool = false) {
+    /// Arc's developer bar (#1736): its first edit opens the suggestions over the bar, as wide as
+    /// it, with what was typed and the caret where it was; Return loads in the tab.
+    private func openDeveloperSuggestions(_ text: String, caret: Int) {
+        commandBarOpenings += 1
+        _ = try? dispatcher.tryEnqueue { [weak self] in
+            guard let self, !self.closing, self.topBar == .developer else {
+                self?.developerBar.developerPanelClosed(.cancel, text: text)
+                return
+            }
+            self.presentCommandBar(.editURL, overDeveloperBar: true)
+            guard self.commandBar.isOpen else { return self.developerBar.developerPanelClosed(.cancel, text: text) }
+            self.commandBar.setQuery(text, caret: caret)
+        }
+    }
+
+    /// The developer bar's top left on screen, and its width in DIPs.
+    private func developerBarOnScreen() -> (x: Int32, y: Int32, width: Double)? {
+        guard let window, let host = HWND(bitPattern: hwnd), developerBar.root.visibility == .visible, developerBar.root.actualWidth > 0,
+              let transform = try? developerBar.root.transformToVisual(nil),
+              let origin = try? transform.transformPoint(WindowsFoundation.Point(x: 0, y: 0)) else { return nil }
+        var corner = POINT(x: Int32((Double(origin.x) * window.scale).rounded()) + window.contentFrame.x,
+                           y: Int32((Double(origin.y) * window.scale).rounded()))
+        _ = ClientToScreen(host, &corner)
+        return (corner.x, corner.y, developerBar.root.actualWidth)
+    }
+
+    private func presentCommandBar(_ mode: CommandBarMode, fromSidebarAddress: Bool = false, overDeveloperBar: Bool = false) {
         guard !closing, let commandWindow else { return }
+        // Another bar over the developer bar's suggestions: its edit goes.
+        if commandBarOverDeveloperBar, commandBar.isOpen { developerBar.developerPanelClosed(.cancel, text: commandBar.query) }
+        commandBarOverDeveloperBar = overDeveloperBar && developerBarOnScreen() != nil
+        commandBarCommitted = false
         // An empty pane gets Arc's "Search or Enter URL…" bar; the result fills the pane.
         let fillingEmptyPane = store.selectedTab(window: windowID)?.isEmptyTab == true
         let prefill = mode == .editURL && !fillingEmptyPane ? store.selectedTab(window: windowID)?.tab?.url : nil
@@ -1326,22 +1372,24 @@ final class BrowserWindow {
         pendingBarGroup = nil
         // From the sidebar's address, Arc's panel over the top of the sidebar, as wide as the address
         // (#663, SidebarAddressPanel); the centred bar when the address isn't on screen.
-        let anchor = fromSidebarAddress ? addressOnScreen() : nil
-        commandBar.compact = anchor != nil
+        let anchor = fromSidebarAddress && !commandBarOverDeveloperBar ? addressOnScreen() : nil
+        commandBar.compact = anchor != nil || commandBarOverDeveloperBar
         // On the home page the bar opens on its box (CraCore HomePage), except from the sidebar's address and a group's
         // New Tab: Arc's bar over the page then.
         let arcBarOverPage = effective == .newTab && !homeSearchFromPage
             && HomePage.newTab(opens: store.settings.newTabOpens, homeShown: homeShown, forGroup: commandBarGroup != nil,
                                standalone: isStandalone) == .bar
-        commandBarOnHome = homeShown && anchor == nil && !arcBarOverPage && homeBoxOnScreen() != nil
+        commandBarOnHome = homeShown && anchor == nil && !commandBarOverDeveloperBar && !arcBarOverPage && homeBoxOnScreen() != nil
         if commandBarOnHome { homeSearchWaits = false }
         commandBar.quietUntilTyped = commandBarOnHome
-        if let anchor, let window {
+        if commandBarOverDeveloperBar, let bar = developerBarOnScreen() {
+            commandBarPanelWidth = bar.width
+        } else if let anchor, let window {
             let shown = prefill ?? ""
             let available = Double(window.appWindow.position.x + window.appWindow.size.width - anchor.x) / window.scale
             commandBarPanelWidth = CommandBarView.addressPanelWidth(for: shown, available: available)
         }
-        commandBar.open(mode: effective, prefill: prefill, theme: store.focusedSpace(window: windowID).theme)
+        commandBar.open(mode: effective, prefill: commandBarOverDeveloperBar ? nil : prefill, theme: store.focusedSpace(window: windowID).theme)
         placeCommandBar()
         commandWindow.show { [weak self] in self?.commandBar.focusField() }
     }
@@ -1351,6 +1399,13 @@ final class BrowserWindow {
     private func placeCommandBar() {
         guard let commandWindow, commandBar.isOpen, let window else { return }
         let scale = window.scale
+        if commandBar.compact, commandBarOverDeveloperBar, let bar = developerBarOnScreen() {
+            // Across the page's card from the bar's top, as Arc's panel (DeveloperBarPanel, #1736).
+            commandWindow.place(origin: PointInt32(x: bar.x, y: bar.y),
+                                size: SizeInt32(width: Int32((commandBarPanelWidth * scale).rounded()),
+                                                height: Int32((commandBarHeight * scale).rounded())))
+            return
+        }
         if commandBarOnHome, let box = homeBoxOnScreen() {
             // Its field on the home page's box; the rows hang below it, over the row of sites.
             commandWindow.place(origin: PointInt32(x: box.x, y: box.y),
@@ -2323,6 +2378,7 @@ final class BrowserWindow {
         developerBar.onAction = { [weak self] id in self?.perform(id) }
         developerBar.onKey = { [weak self] key in self?.handleShortcut(key) ?? false }
         developerBar.onEditEnded = { [weak self] in self?.focusContent() }
+        developerBar.onSuggest = { [weak self] text, caret in self?.openDeveloperSuggestions(text, caret: caret) }
         // Arc's developer bar edits its full URL in place (ContentPanelTextField): what's typed
         // loads in the tab, or searches.
         developerBar.onCommit = { [weak self] typed in
@@ -2351,11 +2407,13 @@ final class BrowserWindow {
         // An edit ends without loading when the bar goes or shows another tab (as on the Mac):
         // the keyboard goes back to the page.
         if developerBar.isEditing, !on || tab?.id != developerTabID {
-            developerBar.resignEditing()
+            developerBar.cancelEditing()
             focusContent()
         }
+        // The bar's suggestions go with it, or with its tab (#1736).
+        if developerBar.isHandedOff, commandBarOverDeveloperBar, !on || tab?.id != developerTabID { commandBar.close() }
         developerTabID = on ? tab?.id : nil
-        if on { developerBar.show(url: url, theme: store.focusedSpace(window: windowID).theme) }
+        if on { developerBar.show(url: url, tabID: tab?.id, theme: store.focusedSpace(window: windowID).theme) }
         developerBar.root.visibility = on ? .visible : .collapsed
         pageToolbar.root.visibility = bar == .toolbar ? .visible : .collapsed
         if bar == .toolbar { syncToolbar() }
@@ -2442,8 +2500,17 @@ final class BrowserWindow {
             button.height = size
             button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         }
-        b.selector.width = 12
-        b.selector.height = size
+        // A Developer Mode site's ↻ ⌄ are Arc's split button, 19 and 14 DIPs touching, 2 after →
+        // (SidebarHeaderLayout.developerButtons, #1730).
+        let devRow = SidebarHeaderLayout.developerButtons(width: 262)
+        let splitReload = b.selector.visibility == .visible
+        if splitReload {
+            b.reload.width = devRow[2].width
+            b.reload.height = SidebarHeaderLayout.developerButtonHeight
+        }
+        b.selector.width = devRow[3].width
+        b.selector.height = SidebarHeaderLayout.developerButtonHeight
+        b.selector.margin = Thickness(left: splitReload ? -row.spacing : 0, top: 0, right: 0, bottom: 0)
         b.selector.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         let state = ReloadControl(isLoading: shownPage?.isLoading ?? false, ignoresCache: store.settings.refreshesIgnoringCache(url: url))
         reloadIcon.show(state, ink: sidebar.palette.text)
@@ -3682,6 +3749,20 @@ final class BrowserWindow {
                            y: Int32((Double(origin.y) * window.scale).rounded()) + column.y)
         _ = ClientToScreen(host, &corner)
         return (corner.x, corner.y)
+    }
+
+    /// The pointer in `element`'s DIPs (y down) when it is over it; nil otherwise (a key press).
+    private func pointer(in element: FrameworkElement) -> (x: Double, y: Double)? {
+        guard let window, let host = HWND(bitPattern: hwnd), let transform = try? element.transformToVisual(nil),
+              let origin = try? transform.transformPoint(WindowsFoundation.Point(x: 0, y: 0)) else { return nil }
+        var p = POINT()
+        guard GetCursorPos(&p) else { return nil }
+        _ = ScreenToClient(host, &p)
+        let column = window.columnOrigin
+        let x = Double(p.x - column.x) / window.scale - Double(origin.x)
+        let y = Double(p.y - column.y) / window.scale - Double(origin.y)
+        guard x >= 0, y >= 0, x <= element.actualWidth, y <= element.actualHeight else { return nil }
+        return (x, y)
     }
 
     /// Under the sliders, on screen: their right edge, 4 DIPs below them (where the Site Control
