@@ -27,6 +27,23 @@ public enum WindowGradientSlice {
         return SpaceGradient.samples(stops, count: count).map { RGB($0.r, $0.g, $0.b) }
     }
 
+    /// A three-colour theme's third colour as the column draws it (#1581): Arc's overlay, laid over the gradient from the
+    /// window's top down. `color` is shifted as the gradient is (OpaqueThemeInactive), and `opacities` run from the
+    /// window's top to its bottom, `count` of them for a straight-blending brush: the Mac's `overlaySamples`, each at
+    /// `SpaceGradient.overlayLayerOpacity` over the base's opacity there, so over the flattened base the third colour
+    /// shows as it does over the Mac's material. nil for one or two colours.
+    public static func overlay(_ surface: SidebarSurface, shift: Double = 0, count: Int = sampleCount)
+        -> (color: RGB, opacities: [Double])? {
+        guard let third = surface.overlay else { return nil }
+        let n = max(2, count)
+        let opacities = (0..<n).map { i -> Double in
+            let t = Double(i) / Double(n - 1)
+            let base = min(1, surface.alphaTop + (surface.alphaBottom - surface.alphaTop) * t)
+            return SpaceGradient.overlayLayerOpacity(at: t, baseOpacity: base)
+        }
+        return (OpaqueThemeInactive.apply([third], shift: shift)[0], opacities)
+    }
+
     /// The end of a relative (unit-space) brush across a frame with no window around it (a Manage Spaces
     /// card): 45° in points from its top left, as `SpaceGradient.unitEnd`.
     public static func unitEnd(width: Double, height: Double) -> (x: Double, y: Double) {

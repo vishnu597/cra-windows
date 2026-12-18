@@ -450,6 +450,11 @@ final class LittleWindow {
         // Stay On Top for the Little Window itself (the Mac's keyLittleWindow.staysOnTop); a Peek
         // is owned by its browser window and goes with it.
         case "stayOnTop": if !isPeek { window.staysOnTop.toggle() }
+        // This window's site, as the Mac's keyLittleWindow answers for it (stock CEF: kept light while Dark websites is on).
+        case "toggleDarkWebsiteForSite":
+            if !store.settings.toggleDarkWebsiteWithoutAdaptive(url: hasPage ? currentURL : nil) {
+                showToast(store.settings.darkWebsiteForSiteMiss)
+            }
         case "share":
             if hasPage { share(url: currentURL, title: title) }
         case "viewSource": page?.viewSource()
@@ -471,8 +476,9 @@ final class LittleWindow {
         // window behind it, as on the Mac.
         case "find", "findNext", "findPrevious", "useSelectionForFind", "capturePage", "toggleSidebar", "pinTab", "favoriteTab", "renameTab",
              "duplicateTab", "resetTab", "muteTab", "unloadTab", "clearToday", "nextTab", "previousTab", "recentTab", "recentTabBackward",
-             "toggleDeveloperMode", "addSplitView", "closeSplitPane", "separateFromSplit", "flipSplitOrientation",
-             "nextSplitPane", "previousSplitPane", "changeProfile":
+             "toggleDeveloperMode", "addSplitView", "addRightSplit", "addBottomSplit", "closeSplitPane", "separateFromSplit",
+             "flipSplitOrientation", "nextSplitPane", "previousSplitPane", "focusPaneLeft", "focusPaneRight", "focusPaneUp",
+             "focusPaneDown", "changeProfile":
             break
         default:
             return false
@@ -1017,9 +1023,9 @@ extension LittleWindow: WebPageDelegate {
         }
     }
 
-    /// Escape closes a Peek, a turn later (not inside the key's own handler).
+    /// Exit (Esc unless Settings ▸ Shortcuts changed it, #1512) closes a Peek, a turn later (not inside the key's own handler).
     private func exitPeek(on key: KeyPress) -> Bool {
-        guard isPeek, key.keyCode == 0x1B, !key.control, !key.shift, !key.alt, !key.isRepeat else { return false }
+        guard isPeek, !key.isRepeat, WinShortcutRouting.isExit(key) else { return false }
         _ = try? dispatcher.tryEnqueue { [weak self] in self?.attemptPeekClose(.escape(prefersConfirmation: false)) }
         return true
     }

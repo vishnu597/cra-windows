@@ -173,3 +173,30 @@ struct DarkWebsitesTests {
         #expect(!UsageStats.reportedSettings.contains("adaptiveDarkSites"))
     }
 }
+
+/// Windows (fork): Dark Website for This Site on stock CEF, which has only the global pref and the light list.
+struct DarkWebsiteForSiteWithoutAdaptiveTests {
+    @Test func runsOnlyWhileDarkWebsitesIsOnOnAWebPage() {
+        var settings = AppSettings()
+        settings.darkenWebsites = false
+        let ran1 = settings.toggleDarkWebsiteWithoutAdaptive(url: "https://www.example.com/a")
+        #expect(!ran1)
+        #expect(settings.lightWebsites == nil && settings.adaptiveDarkSites == nil, "nothing changes with the switch off")
+        #expect(settings.darkWebsiteForSiteMiss == "Dark Websites Is Off")
+        settings.darkenWebsites = true
+        #expect(settings.darkWebsiteForSiteMiss == "Dark Website Works on Websites")
+        let ran2 = settings.toggleDarkWebsiteWithoutAdaptive(url: nil)
+        #expect(!ran2)
+        let ran3 = settings.toggleDarkWebsiteWithoutAdaptive(url: "cra://settings")
+        #expect(!ran3)
+        #expect(settings.lightWebsites == nil)
+        // On a site: kept light (without www., with subdomains), then dark again.
+        let ran4 = settings.toggleDarkWebsiteWithoutAdaptive(url: "https://www.example.com/a")
+        #expect(ran4)
+        #expect(settings.lightWebsites?.map(\.host) == ["example.com"])
+        #expect(settings.lightWebsites?.first?.includesSubdomains == true)
+        let ran5 = settings.toggleDarkWebsiteWithoutAdaptive(url: "https://news.example.com/")
+        #expect(ran5)
+        #expect(settings.lightWebsites == nil)
+    }
+}

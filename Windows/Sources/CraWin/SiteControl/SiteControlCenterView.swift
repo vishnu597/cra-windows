@@ -1,6 +1,7 @@
 import CraCore
 import Foundation
 import UWP
+import WindowsFoundation
 import WinUI
 
 /// Arc's Site Control Center (the Mac's SiteControlCenterView), in a window of its own under
@@ -23,6 +24,14 @@ final class SiteControlCenterView {
         var addExtension: () -> Void = {}
         /// A tile's badge: pins the extension to the toolbar, or unpins it.
         var togglePin: (String) -> Void = { _ in }
+        /// A Boost's row: on turns the site's others off (BoostLibrary, #1857).
+        var toggleBoost: (UUID) -> Void = { _ in }
+        /// A Boost row's pencil: its editor.
+        var editBoost: (UUID) -> Void = { _ in }
+        /// A section header's hover word: Manage (Extensions) or More (Settings, #1815).
+        var header: (SiteControlCenterHeaders.Section) -> Void = { _ in }
+        /// A row of a tile's right-click menu (ExtensionActionMenu, #1769).
+        var extensionMenu: (String, ExtensionActionMenu.Row) -> Void = { _, _ in }
         /// The connection pill: the page's certificate. nil without one.
         var showCertificate: (() -> Void)?
     }
@@ -37,6 +46,8 @@ final class SiteControlCenterView {
     private var firstTile: Button?
     /// The page's profile runs extensions: the More menu offers Manage and Add Extension.
     private var showsExtensions = false
+    /// The page is a website with Boosts on: the More menu offers New Boost.
+    private var offersBoosts = false
 
     init() {
         root.previewKeyDown.addHandler { [weak self] _, args in
@@ -58,12 +69,17 @@ final class SiteControlCenterView {
         let name: String
         let icon: WriteableBitmap?
         var pinned = false
+        /// For its right-click menu: an options page, and whether the Chrome Web Store has its page.
+        var hasOptions = false
+        var fromWebStore = false
     }
 
     /// Builds the contents for the page at `url`. `dark` is Windows' own light or dark mode, as
     /// Arc's popover follows macOS rather than the space (#171). `extensions`: the page's
     /// profile's, in order; nil leaves the section out (a private window's page runs none).
-    func build(url: String, secure: Bool, rows: [SiteControlCenter.SettingRow], extensions: [ExtensionTile]?, dark: Bool) {
+    func build(url: String, secure: Bool, rows: [SiteControlCenter.SettingRow], extensions: [ExtensionTile]?,
+               boosts: [Boost] = [], offersBoosts: Bool = false, dark: Bool) {
+        self.offersBoosts = offersBoosts
         let colors = Colors(dark: dark)
         root.children.clear()
         root.rowDefinitions.clear()
@@ -73,6 +89,7 @@ final class SiteControlCenterView {
         var parts: [FrameworkElement] = [actionRow(colors)]
         showsExtensions = extensions != nil
         if let extensions { parts.append(extensionsSection(extensions, colors)) }
+        if !boosts.isEmpty { parts.append(boostsSection(boosts, colors)) }
         if !rows.isEmpty { parts.append(settingsSection(rows, colors)) }
         parts.append(divider(colors))
         parts.append(footer(secure: secure, colors))
@@ -81,7 +98,7 @@ final class SiteControlCenterView {
             root.children.append(part)
             try? Grid.setRow(part, Int32(i))
         }
-        height = Double(M.height(extensions: extensions?.count, settingRows: rows.count))
+        height = Double(M.height(extensions: extensions?.count, boostRows: boosts.count, settingRows: rows.count))
     }
 
     // MARK: Parts
@@ -119,10 +136,7 @@ final class SiteControlCenterView {
     private func extensionsSection(_ tiles: [ExtensionTile], _ colors: Colors) -> FrameworkElement {
         let section = StackPanel()
         section.margin = Thickness(left: 0, top: 0, right: 0, bottom: Double(M.afterExtensions))
-        let title = UI.text("Extensions", size: 12, color: colors.header)
-        title.fontWeight = UWP.FontWeight(weight: 600)
-        title.height = Double(M.sectionHeader)
-        section.children.append(title)
+        section.children.append(header(.extensions, height: Double(M.sectionHeader), in: section, colors))
         let grid = Grid()
         grid.rowSpacing = Double(M.gap)
         grid.columnSpacing = Double(M.gap)
@@ -146,6 +160,11 @@ final class SiteControlCenterView {
             }
             ArcTip.set(b, tile.name)
             try? AutomationProperties.setName(b, tile.name)
+            // A right-click opens the extension's menu, as in Arc (#1769).
+            b.contextRequested.addHandler { [weak self] _, args in
+                args?.handled = true
+                self?.showExtensionMenu(tile)
+            }
             badges[cells.count] = pinBadge(tile, tile: b, colors)
             cells.append(b)
         }
@@ -222,38 +241,114 @@ final class SiteControlCenterView {
         let section = StackPanel()
         section.spacing = Double(M.settingRowGap)
         section.margin = Thickness(left: 0, top: 0, right: 0, bottom: Double(M.afterSettings))
-        let title = UI.text("Settings", size: 12, color: colors.header)
+        section.children.append(header(.settings, height: Double(M.sectionHeader - M.settingRowGap), in: section, colors))
+        for r in rows {
+            let setting = r.setting
+            section.children.append(switchRow(symbol: r.symbol, title: r.title, subtitle: r.subtitle, on: r.isOn, colors) { [weak self] in
+                self?.actions.toggle(setting)
+            })
+        }
+        return section
+    }
+
+    /// "Boosts": the site's own and Cra's built-in ones, a switch row each, the Mac's section (#478).
+    private func boostsSection(_ boosts: [Boost], _ colors: Colors) -> FrameworkElement {
+        let section = StackPanel()
+        section.spacing = Double(M.settingRowGap)
+        section.margin = Thickness(left: 0, top: 0, right: 0, bottom: Double(M.afterExtensions))
+        let title = UI.text("Boosts", size: 12, color: colors.header)
         title.fontWeight = UWP.FontWeight(weight: 600)
         title.height = Double(M.sectionHeader - M.settingRowGap)
         section.children.append(title)
-        for r in rows {
-            let circle = Border()
-            circle.width = 26
-            circle.height = 26
-            circle.cornerRadius = CornerRadius(topLeft: 13, topRight: 13, bottomRight: 13, bottomLeft: 13)
-            circle.background = r.isOn ? colors.accent : colors.inactive
-            let glyph = FontIcon()
-            glyph.glyph = WinGlyph.code(r.symbol)
-            glyph.fontSize = 12
-            glyph.foreground = r.isOn ? colors.glyphOnAccent : colors.glyphOnInactive
-            circle.child = glyph
-            let words = StackPanel()
-            words.verticalAlignment = .center
-            words.children.append(UI.text(r.title, size: 13, color: colors.text))
-            words.children.append(UI.text(r.subtitle, size: 11, color: colors.secondary))
-            let line = StackPanel()
-            line.orientation = .horizontal
-            line.spacing = 9
-            line.children.append(circle)
-            line.children.append(words)
-            let setting = r.setting
-            let b = UI.button(line, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) { [weak self] in self?.actions.toggle(setting) }
-            b.width = Double(M.settingRow.width)
-            b.height = Double(M.settingRow.height)
-            b.horizontalContentAlignment = .left
-            section.children.append(b)
+        for b in boosts {
+            let id = b.id
+            let row = switchRow(symbol: "paintbrush.fill", title: b.name, subtitle: b.enabled ? "Enabled" : "Disabled",
+                                on: b.enabled, colors) { [weak self] in self?.actions.toggleBoost(id) }
+            // A built-in has no editor: only its switch is kept (BuiltInBoosts).
+            guard !BuiltInBoosts.isBuiltIn(id) else { section.children.append(row); continue }
+            let line = Grid()
+            line.children.append(row)
+            let pencil = FontIcon()
+            pencil.glyph = WinGlyph.code("pencil")
+            pencil.fontSize = 12
+            pencil.foreground = colors.secondary
+            let edit = UI.button(pencil, fill: UI.clear, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) { [weak self] in
+                self?.actions.editBoost(id)
+            }
+            edit.width = 28
+            edit.height = 28
+            edit.horizontalAlignment = .right
+            edit.verticalAlignment = .center
+            ArcTip.set(edit, "Edit Boost")
+            try? AutomationProperties.setName(edit, "Edit \(b.name)")
+            line.children.append(edit)
+            section.children.append(line)
         }
         return section
+    }
+
+    /// A circle with the switch's glyph, its title and state: a click flips it.
+    private func switchRow(symbol: String, title: String, subtitle: String, on: Bool, _ colors: Colors,
+                           action: @escaping @MainActor () -> Void) -> Button {
+        let circle = Border()
+        circle.width = 26
+        circle.height = 26
+        circle.cornerRadius = CornerRadius(topLeft: 13, topRight: 13, bottomRight: 13, bottomLeft: 13)
+        circle.background = on ? colors.accent : colors.inactive
+        let glyph = FontIcon()
+        glyph.glyph = WinGlyph.code(symbol)
+        glyph.fontSize = 12
+        glyph.foreground = on ? colors.glyphOnAccent : colors.glyphOnInactive
+        circle.child = glyph
+        let words = StackPanel()
+        words.verticalAlignment = .center
+        words.children.append(UI.text(title, size: 13, color: colors.text))
+        words.children.append(UI.text(subtitle, size: 11, color: colors.secondary))
+        let line = StackPanel()
+        line.orientation = .horizontal
+        line.spacing = 9
+        line.children.append(circle)
+        line.children.append(words)
+        let b = UI.button(line, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0), action)
+        b.width = Double(M.settingRow.width)
+        b.height = Double(M.settingRow.height)
+        b.horizontalContentAlignment = .left
+        return b
+    }
+
+    /// A section's title, and the word a hover on the section shows at its right end, fading in
+    /// and out over Arc's 0.1 s (SiteControlCenterHeaders, #1815); a click on the word opens its page.
+    private func header(_ kind: SiteControlCenterHeaders.Section, height: Double, in section: Panel, _ colors: Colors) -> FrameworkElement {
+        let row = Grid()
+        row.height = height
+        row.columnDefinitions.append(UI.column(UI.star))
+        row.columnDefinitions.append(UI.column(UI.auto))
+        let title = UI.text(SiteControlCenterHeaders.title(kind), size: 12, color: colors.header)
+        title.fontWeight = UWP.FontWeight(weight: 600)
+        row.children.append(title)
+        try? Grid.setColumn(title, 0)
+        let word = UI.text(SiteControlCenterHeaders.hoverText(kind), size: 12, color: colors.secondary)
+        word.fontWeight = UWP.FontWeight(weight: 600)
+        word.opacity = 0
+        let fade = ScalarTransition()
+        fade.duration = TimeSpan(duration: Int64(SiteControlCenterHeaders.fadeDuration * 10_000_000))
+        word.opacityTransition = fade
+        // Shared by the handlers: a click counts only while the word shows.
+        var hovered = false
+        word.tapped.addHandler { [weak self] _, args in
+            guard hovered else { return }
+            args?.handled = true
+            self?.actions.header(kind)
+        }
+        try? AutomationProperties.setName(word, SiteControlCenterHeaders.hoverText(kind))
+        row.children.append(word)
+        try? Grid.setColumn(word, 1)
+        // Hit-testable over its gaps, so the hover holds across them. The section's handlers hold
+        // the word's wrapper (one made from Swift is freed with its last Swift reference).
+        section.background = UI.clear
+        section.pointerEntered.addHandler { _, _ in hovered = true; word.opacity = 1 }
+        section.pointerExited.addHandler { _, _ in hovered = false; word.opacity = 0 }
+        return row
     }
 
     private func divider(_ colors: Colors) -> FrameworkElement {
@@ -319,12 +414,30 @@ final class SiteControlCenterView {
     /// cut off at the edges of this small window).
     private func showMoreMenu() {
         var items: [SiteControlCenter.MoreItem?] = []
-        for (i, group) in SiteControlCenter.moreMenu(extensions: showsExtensions).enumerated() {
+        for (i, group) in SiteControlCenter.moreMenu(extensions: showsExtensions, boosts: offersBoosts).enumerated() {
             if i > 0 { items.append(nil) }
-            items += group.map { $0 }
+            // Windows has no Library ▸ Boosts yet: New Boost alone.
+            items += group.filter { $0 != .manageBoosts }.map { $0 }
         }
         guard let chosen = WinShell.popupMenu(owner: ownerWindow(), items.map { $0?.title }), let item = items[chosen] else { return }
         actions.more(item)
+    }
+
+    /// An extension tile's menu: Arc's (ExtensionActionMenu), Pin where a pinned one's says Unpin,
+    /// as a native menu like "…". The rows only Chrome's own action fills (the extension's items,
+    /// site access) and the Mac's Icon choices are left out on Windows.
+    private func showExtensionMenu(_ tile: ExtensionTile) {
+        var rows = ExtensionActionMenu.rows(name: tile.name, hasOptions: tile.hasOptions, fromWebStore: tile.fromWebStore,
+                                            pinned: tile.pinned)
+            .filter { ![.ownItems, .siteAccess, .icon].contains($0) }
+        // No separator first, last or twice.
+        rows = rows.enumerated().filter { i, row in
+            row != .separator || (i > 0 && i < rows.count - 1 && rows[i - 1] != .separator)
+        }.map(\.element)
+        guard let chosen = WinShell.popupMenu(owner: ownerWindow(), rows.map { $0 == .separator ? nil : $0.title }) else { return }
+        let row = rows[chosen]
+        if case .name(_, let opens) = row, !opens { return }
+        actions.extensionMenu(tile.id, row)
     }
 
     /// A WinUI button paints its own hover and press fills over `background`; these keep the
@@ -352,10 +465,13 @@ final class SiteControlCenterView {
                 header = UI.brush("#D4D4D5")
                 secondary = UI.brush("#979798")
                 divider = UI.brush(255, 255, 255, alpha: 26)
-                footerFill = UI.brush("#363536")
-                footerHover = UI.brush("#403F40")
-                moreFill = UI.brush("#403F40")
-                moreHover = UI.brush("#4A494A")
+                // Arc lays 4 % white over the popover for the Secure pill and "…" alike, 8 % on
+                // hover (SiteControlCenterTones, #1769); they were opaque greys.
+                let fill = UI.byte(SiteControlCenterTones.darkFooterWhite), hover = UI.byte(SiteControlCenterTones.darkFooterHoverWhite)
+                footerFill = UI.brush(255, 255, 255, alpha: fill)
+                footerHover = UI.brush(255, 255, 255, alpha: hover)
+                moreFill = UI.brush(255, 255, 255, alpha: fill)
+                moreHover = UI.brush(255, 255, 255, alpha: hover)
                 accent = UI.brush("#F0F1FE")
                 inactive = UI.brush("#6A6A6F")
                 glyphOnAccent = UI.brush("#232325")

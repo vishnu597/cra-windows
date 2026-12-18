@@ -84,3 +84,30 @@ struct ExtensionCommandsTests {
         #expect(!ExtensionCommands.extensionTakesBeforePage(craRowCanRun: false, craRowHidden: true))
     }
 }
+
+/// Windows (fork): Chromium keeps a profile's extension shortcuts under "windows:<accelerator>", Ctrl being the Ctrl key.
+struct WindowsExtensionCommandsTests {
+    static let pref = #"{"windows:Alt+Shift+Y":{"command_name":"_execute_action","extension":"popup","global":false},"windows:Ctrl+Shift+Period":{"command_name":"lock","extension":"own","global":false},"windows:Ctrl+Shift+5":{"command_name":"_execute_action","extension":"digit","global":false},"windows:Ctrl+Up":{"command_name":"_execute_action","extension":"global","global":true},"mac:Command+Shift+L":{"command_name":"_execute_action","extension":"mac","global":false}}"#
+
+    @Test func readsOnlyTheWindowsBindings() {
+        let b = ExtensionCommands.bindings(prefJSON: Self.pref, platform: "windows")
+        #expect(Set(b.map(\.extensionID)) == ["popup", "own", "digit", "global"])
+        #expect(b.first { $0.extensionID == "own" }?.modifiers == [.control, .shift])
+        #expect(b.first { $0.extensionID == "popup" }?.modifiers == [.option, .shift])
+        #expect(ExtensionCommands.bindings(prefJSON: Self.pref).map(\.extensionID) == ["mac"])
+    }
+
+    @Test func aWindowsKeyPressFindsItsShortcut() {
+        let b = ExtensionCommands.bindings(prefJSON: Self.pref, platform: "windows")
+        // Alt+Shift+Y by its virtual-key code ('Y').
+        #expect(ExtensionCommands.binding(in: b, windowsVirtualKey: 0x59, control: false, shift: true, alt: true)?.extensionID == "popup")
+        // Ctrl+Shift+. (VK_OEM_PERIOD) and Ctrl+Shift+5.
+        #expect(ExtensionCommands.binding(in: b, windowsVirtualKey: 0xBE, control: true, shift: true, alt: false)?.command == "lock")
+        #expect(ExtensionCommands.binding(in: b, windowsVirtualKey: 0x35, control: true, shift: true, alt: false)?.extensionID == "digit")
+        // Other modifiers, none held, a Global one, or a key Chromium has no name for: not one.
+        #expect(ExtensionCommands.binding(in: b, windowsVirtualKey: 0x59, control: false, shift: false, alt: true) == nil)
+        #expect(ExtensionCommands.binding(in: b, windowsVirtualKey: 0x59, control: false, shift: true, alt: false) == nil)
+        #expect(ExtensionCommands.binding(in: b, windowsVirtualKey: 0x26, control: true, shift: false, alt: false) == nil)
+        #expect(ExtensionCommands.binding(in: b, windowsVirtualKey: 0x70, control: true, shift: false, alt: false) == nil)
+    }
+}
