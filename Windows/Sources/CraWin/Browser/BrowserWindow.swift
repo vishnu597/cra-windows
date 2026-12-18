@@ -169,7 +169,8 @@ final class BrowserWindow {
     private var homeShows = 0
     /// Try It for a Week was pressed and Windows Settings is open on Default apps: the week starts once Cra is the
     /// default (Windows says nothing back), with the browser that had the links before. App-wide: any window sees it.
-    private static var homeTrialPending: (previous: String?)?
+    private static var homeTrialPending: PendingTrial?
+    private struct PendingTrial { let previous: String? }
     /// Ctrl+F: find in the shown page, in a window of its own at the page's top right.
     private let findBar = FindBarView()
     /// Right-click Back or Forward: the tab's pages that way (BackForwardMenu, #416). Kept here:
@@ -5734,7 +5735,7 @@ extension BrowserWindow {
             if !DefaultBrowser.makeDefault() { _ = MessageBeep(0xFFFFFFFF) }
         case .tryDefault:
             if commandBar.isOpen { commandBar.close() }
-            Self.homeTrialPending = (previous: DefaultBrowser.currentName)
+            Self.homeTrialPending = PendingTrial(previous: DefaultBrowser.currentName)
             if !DefaultBrowser.makeDefault() {
                 Self.homeTrialPending = nil
                 _ = MessageBeep(0xFFFFFFFF)
