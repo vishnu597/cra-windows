@@ -5,6 +5,7 @@ import Testing
 /// The Windows sidebar opens and closes folders through `SidebarStore` with its own window's id (#1664): each browser
 /// window draws and changes its own folders, whichever window is in front. Before, it passed none, so a sidebar read
 /// and changed the folders of the window in front (`activeWindowID`).
+@MainActor
 struct WindowsFolderWindowsTests {
     @Test(.bug("https://github.com/VictorKildahl/cra/issues/1664"))
     func aWindowBehindChangesOnlyItsOwnFolders() {
