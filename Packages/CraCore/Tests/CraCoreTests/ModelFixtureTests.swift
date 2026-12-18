@@ -403,7 +403,9 @@ struct ModelFixtureTests {
         #expect(try Self.roundTrips(loaded))
         let saved = try #require(JSONSerialization.jsonObject(with: Self.encoder.encode(loaded)) as? [String: Any])
         let file = try #require(JSONSerialization.jsonObject(with: Self.data("recorded", "sync.json")) as? [String: Any])
-        #expect(NSDictionary(dictionary: saved).isEqual(to: file))
+        // Sorted JSON: on Linux a decoded true (Bool) and the file's 1 (NSNumber) aren't isEqual.
+        #expect(try JSONSerialization.data(withJSONObject: saved, options: .sortedKeys)
+            == JSONSerialization.data(withJSONObject: file, options: .sortedKeys))
 
         let older = try Self.decoder.decode(OlderSyncState.self, from: Self.encoder.encode(loaded))
         #expect(older.location == .iCloud && older.lastWritten == loaded.lastWritten && older.devices == loaded.devices,
