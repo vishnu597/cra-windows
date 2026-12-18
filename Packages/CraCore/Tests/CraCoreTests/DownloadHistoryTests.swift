@@ -94,14 +94,14 @@ struct DownloadHistoryTests {
         #expect(h.live.isEmpty && h.library(query: "").isEmpty)
     }
 
-    @Test func listsTheNewestFiveStillOnDiskOldestFirst() {
+    @Test func listsTheNewestFourStillOnDiskOldestFirst() {
         let h = history(onDisk: ["/d/1", "/d/3", "/d/4", "/d/5", "/d/6", "/d/7"])
         for i in 1...7 { h.add(path: "/d/\(i)", now: t0.addingTimeInterval(Double(i))) }
-        // /d/2 is gone; seven left on disk but the list shows five.
-        #expect(h.recent.map(\.name) == ["3", "4", "5", "6", "7"])
+        // /d/2 is gone; six left on disk but the list shows the tray's four rows.
+        #expect(h.recent.map(\.name) == ["4", "5", "6", "7"])
         h.report(id: 9, name: "new.bin", path: "", received: 0, total: 0, percent: -1, complete: false, cancelled: false, failed: false,
                  now: t0.addingTimeInterval(8))
-        #expect(h.recent.map(\.name) == ["4", "5", "6", "7", "new.bin"])
+        #expect(h.recent.map(\.name) == ["5", "6", "7", "new.bin"])
     }
 
     @Test func quietDownloadsAreSettledFromTheDisk() {
