@@ -1564,6 +1564,10 @@ final class BrowserWindow {
         case "print": shownPage?.printPage()
         case "viewSource": shownPage?.viewSource()
         case "addSplitView": addSplitPane()
+        case "addRightSplit": addSplitPane(on: .right)
+        case "addBottomSplit": addSplitPane(on: .bottom)
+        case "focusPaneLeft", "focusPaneRight", "focusPaneUp", "focusPaneDown":
+            if let direction = SplitPaneFocus.Direction(action: id) { focusSplitPane(direction) }
         case "closeSplitPane": if let t = store.selectedTabID(window: windowID) { closeSplitPane(t) }
         case "separateFromSplit": if let t = store.selectedTabID(window: windowID) { separatePane(t) }
         case "flipSplitOrientation": if let t = store.selectedTabID(window: windowID), let split = store.splitContaining(t) { store.flipSplitOrientation(split.id) }
@@ -2469,6 +2473,35 @@ final class BrowserWindow {
         guard store.paneTabIDs(for: current).count < SplitPaneLayout.Constants.maximumPanes else { return }
         guard store.addEmptyPane(nextTo: current, placement: .end) != nil else { return }
         // syncPages sees the empty pane selected and opens the bar.
+    }
+
+    /// Add Right Split and Add Bottom Split (Ctrl+Shift+Up, Ctrl+Shift+Down; the Mac's ⇧⌘↑ ⇧⌘↓): a new empty pane
+    /// beside the focused one, where a page dropped on that edge of it would go (the Mac's addSplitPane(on:)), and
+    /// syncPages opens the bar for it as for Add Split View.
+    private func addSplitPane(on side: SplitDropProposal.Side) {
+        guard let current = store.selectedTabID(window: windowID) else { return beginNewTab() }
+        let panes = store.paneTabIDs(for: current)
+        let orientation = store.splitContaining(current)?.split?.orientation ?? .horizontal
+        let arrangement = paneArrangement()
+        var lines: [[UUID]]?
+        if case .stacks(let stacks) = arrangement { lines = stacks.lines }
+        guard let index = panes.firstIndex(of: current),
+              let target = SplitDropProposal.beside(index, on: side, ids: panes, orientation: orientation, paneLimit: store.splitPaneLimit,
+                                                    stacking: store.settings.splitStacks && !arrangement.isGrid, lines: lines),
+              SplitDrop.drop(.link(.init(url: "", title: "")), at: target, panes: panes, splitOrientation: orientation,
+                             store: store, window: windowID) != nil else {
+            return showToast("Cannot Add New Pane")
+        }
+        refresh()
+    }
+
+    /// Focus Pane Left, Right, Up and Down (Ctrl+Alt+Shift and an arrow; the Mac's ⌃⌘ and an arrow): the pane on that
+    /// side of the focused one as the split shows (CraCore's SplitPaneFocus), none past the split's edge.
+    private func focusSplitPane(_ direction: SplitPaneFocus.Direction) {
+        guard let current = store.selectedTabID(window: windowID), paneIDs.count > 1, paneIDs.contains(current),
+              let next = SplitPaneFocus.neighbor(of: current, direction, frames: splitPaneFrames(),
+                                                 recent: store.recentlyShownTabs(window: windowID)) else { return }
+        store.selectTab(next, window: windowID)
     }
 
     /// Arc's "Close this Split Pane" (Ctrl+Shift+-): the pane's tab closes like any tab and the
@@ -4937,6 +4970,9 @@ extension BrowserWindow {
     /// as it shows, a row, a grid or stacks: SplitArrangement.previewing, as the Mac's ShellView lays
     /// out its preview). `flipped` false: from the page area's bottom left, y up (the proposal's
     /// coordinates); true: from its top left, as the window places things.
+    /// The panes' frames as they show, y up (SplitPaneFocus's coordinates).
+    func splitPaneFrames() -> [UUID: CGRect] { splitDropFrames(nil, flipped: false) }
+
     private func splitDropFrames(_ target: SplitDropProposal.Target?, flipped: Bool) -> [UUID: CGRect] {
         let split = paneIDs.first.flatMap { store.splitContaining($0) }
         let grid = store.settings.splitGrid ? (split?.split?.grid ?? SplitGridFactors()) : nil

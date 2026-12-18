@@ -467,8 +467,9 @@ final class LittleWindow {
         // window behind it, as on the Mac.
         case "find", "findNext", "findPrevious", "useSelectionForFind", "capturePage", "toggleSidebar", "pinTab", "favoriteTab", "renameTab",
              "duplicateTab", "resetTab", "muteTab", "unloadTab", "clearToday", "nextTab", "previousTab", "recentTab", "recentTabBackward",
-             "toggleDeveloperMode", "addSplitView", "closeSplitPane", "separateFromSplit", "flipSplitOrientation",
-             "nextSplitPane", "previousSplitPane", "changeProfile":
+             "toggleDeveloperMode", "addSplitView", "addRightSplit", "addBottomSplit", "closeSplitPane", "separateFromSplit",
+             "flipSplitOrientation", "nextSplitPane", "previousSplitPane", "focusPaneLeft", "focusPaneRight", "focusPaneUp",
+             "focusPaneDown", "changeProfile":
             break
         default:
             return false

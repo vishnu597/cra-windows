@@ -72,6 +72,10 @@ struct KeyBindingsTests {
         #expect(win["item9"]?.primary?.windowsDisplay == "Ctrl+9")
         #expect(win["space3"]?.primary?.windowsDisplay == "Alt+3")
         #expect(win["importData"]?.name == "Import from Another Browser…" && win["importData"]?.shortcuts == [])
+        // Sync #47's split keys: Shift joins the pane focus keys, as Ctrl+Alt+Left/Right step through spaces.
+        #expect(win["addRightSplit"]?.shortcuts == [Self.chord(KeyChord.up, [.control, .shift])])
+        #expect(win["focusPaneLeft"]?.shortcuts == [Self.chord(KeyChord.left, [.control, .option, .shift])])
+        #expect(win["previousSpace"]?.shortcuts == [Self.chord(KeyChord.left, [.control, .option])])
         #expect(ShortcutDescriptions.text(for: try #require(win["importData"])).contains("Chrome"))
         #expect(ShortcutDescriptions.text(for: try #require(KeyBindingDefaults.mac.first { $0.id == "importData" })).contains("Dia"),
                 "the Mac's command keeps its own name and description")
