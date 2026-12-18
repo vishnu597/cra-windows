@@ -54,4 +54,14 @@ struct FavoritePeekBadgeMotionTests {
         #expect(a == .backToPinnedPage)
         #expect(a.closesPeeks)
     }
+
+    /// Windows steps the spring itself: from the middle, past the corner, settled about 0.35 s in as Arc's is.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1767"))
+    func theSpringInOvershootsAndSettles() {
+        #expect(FavoritePeekBadgeMotion.springProgress(at: 0) == 0)
+        let peak = (1...100).map { FavoritePeekBadgeMotion.springProgress(at: Double($0) / 200) }.max() ?? 0
+        #expect(peak > 1.05 && peak < 1.2, "it overshoots the corner, \(peak)")
+        #expect(abs(FavoritePeekBadgeMotion.springProgress(at: 1) - 1) < 0.005)
+        #expect(FavoritePeekBadgeMotion.springSettles > 0.25 && FavoritePeekBadgeMotion.springSettles < 0.6)
+    }
 }

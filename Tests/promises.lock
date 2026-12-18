@@ -3919,6 +3919,8 @@
 #1750  Packages/CraCore/Tests/CraCoreTests/SidebarButtonPressTests.swift::draggedOffTheButtonTheFillGrowsBack  76ceb1a62db8
 #1750  Packages/CraCore/Tests/CraCoreTests/SidebarButtonPressTests.swift::itTakesTheReportersHundredFiftyMilliseconds  d609d5c11bec
 #1750  Packages/CraCore/Tests/CraCoreTests/SidebarButtonPressTests.swift::theFillShrinksWhileHeldAndGrowsBack  2539f4ac76ea
+#1750  Packages/CraCore/Tests/CraCoreTests/WindowsSidebarPressTests.swift::hoverAndPressRunOnTheMacsClock  5b015d9b0eda
+#1750  Packages/CraCore/Tests/CraCoreTests/WindowsSidebarPressTests.swift::theButtonFillIsTheMacsHoverFill  fff23974f718
 #1750  Tests/Scenarios/sidebar-button-press-arc.scenario  9d9dcb37cd41
 #1751  Tests/Scenarios/peek-option-command-click-little-window.scenario  b0003ddb7bcf
 #1751  Tests/Scenarios/tab-container-split-little.scenario  4e55a1052288
@@ -3972,6 +3974,7 @@
 #1767  Packages/CraCore/Tests/CraCoreTests/FavoritePeekBadgeMotionTests.swift::itSpringsInAndEasesOutQuickly  e9e3222907ad
 #1767  Packages/CraCore/Tests/CraCoreTests/FavoritePeekBadgeMotionTests.swift::itStartsAndEndsAtTheTilesMiddle  9895bdafe7c5
 #1767  Packages/CraCore/Tests/CraCoreTests/FavoritePeekBadgeMotionTests.swift::theIconFollowsThePeeksPage  9735af3fecc6
+#1767  Packages/CraCore/Tests/CraCoreTests/FavoritePeekBadgeMotionTests.swift::theSpringInOvershootsAndSettles  f22bdf1a96a0
 #1767  Packages/CraCore/Tests/CraCoreTests/FavoritePeekBadgeMotionTests.swift::withoutAnIconItHoldsAGreySquare  e50a5dd827ec
 #1767  Tests/Scenarios/favorite-peek-badge-motion.scenario  17250876105f
 #1768  Packages/CraCore/Tests/CraCoreTests/ChromePageAddressTests.swift::arcAddressesOpenTheChromiumPage  7eb0c92c4d9f
