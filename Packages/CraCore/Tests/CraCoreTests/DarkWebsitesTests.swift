@@ -179,19 +179,24 @@ struct DarkWebsiteForSiteWithoutAdaptiveTests {
     @Test func runsOnlyWhileDarkWebsitesIsOnOnAWebPage() {
         var settings = AppSettings()
         settings.darkenWebsites = false
-        #expect(!settings.toggleDarkWebsiteWithoutAdaptive(url: "https://www.example.com/a"))
+        let ran1 = settings.toggleDarkWebsiteWithoutAdaptive(url: "https://www.example.com/a")
+        #expect(!ran1)
         #expect(settings.lightWebsites == nil && settings.adaptiveDarkSites == nil, "nothing changes with the switch off")
         #expect(settings.darkWebsiteForSiteMiss == "Dark Websites Is Off")
         settings.darkenWebsites = true
         #expect(settings.darkWebsiteForSiteMiss == "Dark Website Works on Websites")
-        #expect(!settings.toggleDarkWebsiteWithoutAdaptive(url: nil))
-        #expect(!settings.toggleDarkWebsiteWithoutAdaptive(url: "cra://settings"))
+        let ran2 = settings.toggleDarkWebsiteWithoutAdaptive(url: nil)
+        #expect(!ran2)
+        let ran3 = settings.toggleDarkWebsiteWithoutAdaptive(url: "cra://settings")
+        #expect(!ran3)
         #expect(settings.lightWebsites == nil)
         // On a site: kept light (without www., with subdomains), then dark again.
-        #expect(settings.toggleDarkWebsiteWithoutAdaptive(url: "https://www.example.com/a"))
+        let ran4 = settings.toggleDarkWebsiteWithoutAdaptive(url: "https://www.example.com/a")
+        #expect(ran4)
         #expect(settings.lightWebsites?.map(\.host) == ["example.com"])
         #expect(settings.lightWebsites?.first?.includesSubdomains == true)
-        #expect(settings.toggleDarkWebsiteWithoutAdaptive(url: "https://news.example.com/"))
+        let ran5 = settings.toggleDarkWebsiteWithoutAdaptive(url: "https://news.example.com/")
+        #expect(ran5)
         #expect(settings.lightWebsites == nil)
     }
 }
