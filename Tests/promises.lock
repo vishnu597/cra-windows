@@ -3969,6 +3969,7 @@
 #1767  Packages/CraCore/Tests/CraCoreTests/FavoritePeekBadgeMotionTests.swift::itSpringsInAndEasesOutQuickly  e9e3222907ad
 #1767  Packages/CraCore/Tests/CraCoreTests/FavoritePeekBadgeMotionTests.swift::itStartsAndEndsAtTheTilesMiddle  9895bdafe7c5
 #1767  Packages/CraCore/Tests/CraCoreTests/FavoritePeekBadgeMotionTests.swift::theIconFollowsThePeeksPage  9735af3fecc6
+#1767  Packages/CraCore/Tests/CraCoreTests/FavoritePeekBadgeMotionTests.swift::theSpringInOvershootsAndSettles  f22bdf1a96a0
 #1767  Packages/CraCore/Tests/CraCoreTests/FavoritePeekBadgeMotionTests.swift::withoutAnIconItHoldsAGreySquare  e50a5dd827ec
 #1767  Tests/Scenarios/favorite-peek-badge-motion.scenario  17250876105f
 #1768  Packages/CraCore/Tests/CraCoreTests/ChromePageAddressTests.swift::arcAddressesOpenTheChromiumPage  7eb0c92c4d9f

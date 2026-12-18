@@ -144,6 +144,9 @@ final class SidebarView {
     /// Arc badges the tab a Peek came from with the peeked page's favicon (modalIcon), at the
     /// row's end. Set by the browser window, which builds the sidebar again.
     var peekBadge: (tabID: UUID, iconKey: String?)?
+    /// The badge on a favorite's tile, and the tile it's on (or leaving).
+    let favoritePeek = FavoritePeekBadgeWin()
+    var favoritePeekCell: (id: UUID, row: Int, column: Int)?
     /// The tabs whose page makes sound, or did in the last 2 s (the Mac's audibleTabIDs): their
     /// row shows the speaker and Clear keeps them. Set by the browser window.
     var audibleTabIDs: Set<UUID> = []
@@ -550,6 +553,24 @@ final class SidebarView {
             addKeyRing(.item(item.id), to: favorites, element: tile, row: i / perRow, column: i % perRow)
             addMusicNotes(item, dark: dark, row: i / perRow, column: i % perRow)
         }
+        placePeekBadge(items, perRow: perRow)
+    }
+
+    /// Arc's Peek badge on the favorite a Peek opened from (FavoritePeekBadgeWin, #1767): put on, kept,
+    /// or on its way back into the tile it was on.
+    private func placePeekBadge(_ items: [SidebarItem], perRow: Int) {
+        let on = peekBadge.flatMap { b in items.firstIndex { $0.id == b.tabID || ($0.isSplit && $0.children.contains(b.tabID)) } }
+        if let i = on { favoritePeekCell = (items[i].id, i / perRow, i % perRow) }
+        guard let cell = favoritePeekCell, let i = items.firstIndex(where: { $0.id == cell.id }) else {
+            favoritePeekCell = nil
+            return
+        }
+        let tile = favoriteTiles.first { $0.id == cell.id }?.element
+        let tileColor = items[i].isSplit ? nil : items[i].tab?.tileColor
+        let dark = FavoriteTileColors.isDark(tileColor: tileColor, spaceIsDark: palette.isDark)
+        favoritePeek.place(on: on == nil ? nil : cell.id, tile: tile, row: i / perRow, column: i % perRow,
+                           iconKey: peekBadge?.iconKey, dark: dark, favicons: favicons, in: favorites)
+        if favoritePeek.tileID == nil { favoritePeekCell = nil }
     }
 
     /// Arc's Top App badge (FavoriteBadge): a 5 DIP dot in the tile's bottom right corner while a

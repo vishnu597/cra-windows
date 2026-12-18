@@ -27,6 +27,28 @@ public enum FavoritePeekBadgeMotion {
     public static var inStiffness: Double { pow(2 * .pi / inResponse, 2) }
     public static var inDamping: Double { 4 * .pi * inDampingRatio / inResponse }
 
+    /// How far along the spring in is `t` seconds after it starts, 0 at the tile's middle and 1 at the corner: an
+    /// underdamped unit spring from rest (CASpringAnimation with `inStiffness` and `inDamping`), for a shell that steps
+    /// it itself (Windows). It passes 1 and comes back, Arc's overshoot.
+    public static func springProgress(at t: Double) -> Double {
+        guard t > 0 else { return 0 }
+        let w0 = 2 * Double.pi / inResponse, z = inDampingRatio
+        let wd = w0 * (1 - z * z).squareRoot()
+        return 1 - exp(-z * w0 * t) * (cos(wd * t) + z * w0 / wd * sin(wd * t))
+    }
+
+    /// When the spring in has settled within half a percent, in seconds.
+    public static var springSettles: Double {
+        var t = 0.0
+        var last = 0.0
+        for i in 1...400 {
+            let time = Double(i) / 200
+            if abs(springProgress(at: time) - 1) > 0.005 { last = time }
+            t = time
+        }
+        return min(t, last + 0.005)
+    }
+
     /// Arc's badge before the peeked page has an icon (#1767): the 16 pt place the icon takes, a rounded square in the
     /// badge's opposite colour at 13 % (#222222 on the dark badge's black, measured), 4 pt corners, where Cra drew a globe.
     public static let placeholderSide: CGFloat = 16

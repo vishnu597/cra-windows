@@ -27,7 +27,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Area | ✅ | 🟡 | 🔜 | ❌ | ➖ |
 |---|--:|--:|--:|--:|--:|
 | Window, pages and toolbar | 16 | 20 | 0 | 6 | 3 |
-| Sidebar | 16 | 26 | 0 | 1 | 1 |
+| Sidebar | 16 | 27 | 0 | 0 | 1 |
 | Command bar and shortcuts | 8 | 8 | 0 | 0 | 0 |
 | Split view | 5 | 4 | 0 | 0 | 0 |
 | Little Windows, Peek and the Library | 1 | 8 | 0 | 2 | 0 |
@@ -40,7 +40,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Import and onboarding | 0 | 7 | 0 | 0 | 1 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 7 |
 | System integration and release | 7 | 8 | 0 | 5 | 13 |
-| **All** | 75 | 110 | 0 | 24 | 27 |
+| **All** | 75 | 111 | 0 | 23 | 27 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -137,7 +137,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Sidebar motion as Arc's: hover fades, held-button fill, rows still under a drag, hover reveal timing, split row separator | 🟡 [#MOTION] | `SidebarHoverFade.swift`, `SidebarPressFill.swift`, `SidebarRowViews.swift` | `SidebarButtonPress`, `SidebarDragStill`, `SidebarHoverReveal`, `SidebarHoverTiming`, `SplitRowSeparator`, `TimingCurve` | Sync #47. Windows [#MOTION]: the sidebar toggle, ← → ↻, ••• and + draw the Mac's hover fill (`SidebarTones.buttonHover`) under their glyph, fading over 0.15 s on the Mac's button curve; held, it shrinks to 0.93 about its middle and grows back on release or when dragged off, and ← → push their arrow 1.5 DIPs the way it points (`SidebarPressMotion`, 0.15 s ease out). Left: tab rows' and the dock's fade timings, the URL field's and Today's two-step reveal (`SidebarHoverReveal`), rows held still under a drag (`SidebarDragStill`) and the split row's separator (`SplitRowSeparator`). |
 | Jump back to the open tab: Arc's round button (#1747) | ✅ [#101] [#255] | `SidebarJumpPill.swift` | `SidebarJumpButton`, `JumpPillLayout`, `TimingCurve` | Sync #47: the Mac's pill became a round button (`SidebarJumpButton`). Windows [#255]: the 28 DIP #EDEDF0 disc with its #252528 arrow, 7 DIPs inside the edge the open tab's row is past (`JumpPillLayout.edge`); it rises 4 DIPs and grows in from 0.75 as it appears, grows to 30.2 DIPs under the pointer in 0.12 s and shrinks to 26.1 while pressed in 0.08 s (ease out, stepped by `Tween` on CraCore's `TimingCurve`); its tip is the open tab's title; a click hides it at once and scrolls the row to the list's middle in 0.2 s. The Mac's appearing spring is an ease out here. |
 | Folders open and close per window, as in Arc (#1664) | ✅ [#249] | `SidebarView.swift` | `WindowFolders` | Sync #47: `SidebarStore.isExpanded`/`setExpanded` take a window. Windows [#249]: each browser window's sidebar, Spaces page, folder previews, key ring and Reveal Tab read and change the folders of their own window (`windowID`), so a folder opened or closed in one window stays as it was in the others, and a new window opens with the folders of the one it came from. |
-| Favorites: the Peek badge springs out of the tile, icons on whole pixels (#1763) | ❌ | `SpaceColumnView.swift` | `FavoritePeekBadgeMotion` | Sync #47. Buildable on CEF. |
+| Favorites: the Peek badge springs out of the tile, icons on whole pixels (#1763) | 🟡 [#MOTION] | `SpaceColumnView.swift` | `FavoritePeekBadgeMotion` | Sync #47. Windows [#MOTION]: a Peek opened from a favorite badges its tile (`Sidebar/FavoritePeekBadgeWin.swift`): the 20 DIP square, white or black by the tile, 16 DIPs in from its right edge and 4 above its top, with the peeked page's favicon or Arc's grey square; it springs out of the tile's middle from a tenth of its size (`FavoritePeekBadgeMotion.springProgress`, overshooting the corner) and eases back in 0.1 s when the Peek ends. Left: the badge's shadow, and its icon following the Peek from page to page (`PeekBadgeIcon`). |
 | Three-colour themes: Arc's two-colour gradient with the third laid over it from the top down (#1581) | ✅ [#253] | `Theme.swift` | `SpaceGradient`, `SidebarSurface`, `WindowGradientSlice` | Sync #47: `SidebarSurface.overlay` carries the third colour. Windows [#253]: the sidebar column lays the third colour over its slice of the gradient from the window's top (clear) to its bottom (`WindowGradientSlice.overlay`: the Mac's `overlaySamples`, shifted with the gradient in an inactive window), under the grain; on a space switch it fades in with the new gradient. The Spaces page's cards still show the two-colour diagonal. |
 | A space's one-colour picture takes the theme's ink (#1847) | 🟡 [#253] | `MainWindowController+Library.swift` | `SpaceIconTint` | Sync #47: `SidebarStore.createSpace(tintsIconImage:)`, `finishSpaceCreation(tintsIconImage:)`. Windows [#253]: a space whose picture is tinted (`Space.tintsIconImage`, set on the Mac or synced) shows it in the dock in the theme's ink, white on a dark theme (`SpaceIconTint.tinted`). Left: Windows' icon picker has no Image tab yet, so it can't pick a picture or switch its tint. |
 | Liquid Glass favorites, selected tab glow and Clear glass | ➖ | `ClearTileIconArt.swift`, `SidebarControlGlass.swift` | `ClearGlass` | Sync #47: macOS 26 Liquid Glass. Windows has no Liquid Glass; Mica/acrylic is its own design question. |
