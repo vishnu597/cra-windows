@@ -37,6 +37,15 @@ public struct DownloadOnlyTabs<Page: Hashable> {
         return .holdAndCloseTab
     }
 
+    /// A page that only downloaded and has no tab here, handed over to wait for `download` (a blank Peek closing for
+    /// its download, PeekDownload, #1756): `.none` while it runs and the page is held, `.closePage` when it already
+    /// ended. Its later reports come to `report` as a held page's.
+    public mutating func hold(_ page: Page, download: UInt32, running: Bool) -> Step {
+        guard running else { return held[page] == nil ? .closePage : .none }
+        held[page, default: []].insert(download)
+        return .none
+    }
+
     /// The page went (it closed, or its window did).
     public mutating func forget(_ page: Page) { held[page] = nil }
 }

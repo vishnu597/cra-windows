@@ -151,6 +151,26 @@ final class BrowserWindow {
     private var commandBarPanelWidth = SidebarAddressPanel.fieldMin + SidebarAddressPanel.chrome
     /// The bar closed because another window came to the front: that window keeps the keyboard.
     private var commandBarDeactivated = false
+    /// Cra's home page (CraCore HomePage) in the card with nothing to show, on an island of its own.
+    private let homePage = HomePageView()
+    /// The page is in a card now.
+    private var homeShown = false
+    /// The New Tab Ctrl+T made with New tab opens ▸ Home Page: it closes when left still empty, and Escape closes it.
+    private var homeTabID: UUID?
+    /// The bar is open on the page's box, field over field.
+    private var commandBarOnHome = false
+    /// The page itself (its box, a key) opened its search: Arc's bar over it doesn't apply.
+    private var homeSearchFromPage = false
+    /// The page just came in: its search opens on the box once the window is in use (startHomeSearch).
+    private var homeSearchWaits = false
+    /// The card the page is in, in physical pixels relative to the client area.
+    private var homeFrame: PixelRect?
+    /// How often the page has come in: the shortcut tip turns over with it (the Mac's HomeExtrasState.shows).
+    private var homeShows = 0
+    /// Try It for a Week was pressed and Windows Settings is open on Default apps: the week starts once Cra is the
+    /// default (Windows says nothing back), with the browser that had the links before. App-wide: any window sees it.
+    private static var homeTrialPending: PendingTrial?
+    private struct PendingTrial { let previous: String? }
     /// Ctrl+F: find in the shown page, in a window of its own at the page's top right.
     private let findBar = FindBarView()
     /// Right-click Back or Forward: the tab's pages that way (BackForwardMenu, #416). Kept here:
@@ -412,6 +432,7 @@ final class BrowserWindow {
         makeFloatingSidebar()
         wireSidebarEdge()
         makeCommandBar()
+        makeHomePage()
         makeFindBar()
         makeDeveloperBar()
         makeToolbar()
@@ -792,8 +813,8 @@ final class BrowserWindow {
         guard changed else { return }
         pictureInPictureOnTabChange(from: left, to: id)
         showAddress(page.map { _ in store.item(id ?? UUID())?.tab?.url ?? "" } ?? "")
-        // An empty tab (a new pane) waits for an address.
-        if id != nil && page == nil { openCommandBar(.editURL) }
+        // An empty tab (a new pane) waits for an address; on the home page its search does (startHomeSearch).
+        if id != nil && page == nil && !homeShown { openCommandBar(.editURL) }
     }
 
     /// Arc's "Enable Picture in Picture when you leave a video tab" (Settings ▸ Advanced; the Site
@@ -1225,6 +1246,8 @@ final class BrowserWindow {
             library.focusSearch()
         } else if let page = shownPage {
             page.setFocused(true)
+        } else if homeShown {
+            focusHomePage()
         } else {
             focusSidebar()
         }
@@ -1294,6 +1317,7 @@ final class BrowserWindow {
         commandBar.onClose = { [weak self] in
             guard let self else { return }
             self.commandWindow?.hide()
+            if self.homeBarClosed(escaped: self.commandBar.closedByEscape, typed: self.commandBar.query) { return }
             // Back to the page, unless another window took the front. Hiding the bar doesn't
             // always hand the front back to this window by itself.
             guard !self.commandBarDeactivated else { return }
@@ -1382,6 +1406,14 @@ final class BrowserWindow {
         // (#663, SidebarAddressPanel); the centred bar when the address isn't on screen.
         let anchor = fromSidebarAddress ? addressOnScreen() : nil
         commandBar.compact = anchor != nil
+        // On the home page the bar opens on its box (CraCore HomePage), except from the sidebar's address and a group's
+        // New Tab: Arc's bar over the page then.
+        let arcBarOverPage = effective == .newTab && !homeSearchFromPage
+            && HomePage.newTab(opens: store.settings.newTabOpens, homeShown: homeShown, forGroup: commandBarGroup != nil,
+                               standalone: isStandalone) == .bar
+        commandBarOnHome = homeShown && anchor == nil && !arcBarOverPage && homeBoxOnScreen() != nil
+        if commandBarOnHome { homeSearchWaits = false }
+        commandBar.quietUntilTyped = commandBarOnHome
         if let anchor, let window {
             let shown = prefill ?? ""
             let available = Double(window.appWindow.position.x + window.appWindow.size.width - anchor.x) / window.scale
@@ -1397,6 +1429,12 @@ final class BrowserWindow {
     private func placeCommandBar() {
         guard let commandWindow, commandBar.isOpen, let window else { return }
         let scale = window.scale
+        if commandBarOnHome, let box = homeBoxOnScreen() {
+            // Its field on the home page's box; the rows hang below it, over the row of sites.
+            commandWindow.place(origin: PointInt32(x: box.x, y: box.y),
+                                size: SizeInt32(width: box.width, height: Int32((commandBarHeight * scale).rounded())))
+            return
+        }
         if commandBar.compact, let anchor = addressOnScreen() {
             // Its top left on the address field's, where the field is now; the rows hang below (#663).
             commandWindow.place(origin: PointInt32(x: anchor.x, y: anchor.y),
@@ -2107,7 +2145,8 @@ final class BrowserWindow {
         floatingSidebar.presentation = { [weak self] in
             guard let self else { return SidebarPresentation(sidebarVisible: true, hasSelectedTab: true) }
             return SidebarPresentation(sidebarVisible: self.store.window(self.windowID).sidebarVisible,
-                                       hasSelectedTab: self.store.selectedTab(window: self.windowID) != nil)
+                                       hasSelectedTab: self.store.selectedTab(window: self.windowID) != nil,
+                                       homePageFillsWindow: HomePage.fillsEmptyWindow(opens: self.store.settings.newTabOpens))
         }
         // The Library and a name being edited keep it out, as a folder's preview does on the Mac.
         floatingSidebar.keptOut = { [weak self] in
@@ -2820,6 +2859,8 @@ final class BrowserWindow {
         }
         placeFindBar()
         syncReaders()
+        // The home page in the card with nothing to show, at the card's new size.
+        syncHomePage(panes: paneIDs)
     }
 
     /// Shows a bar over each pane of a split (none over a lone page, whose bar is the window's).
@@ -3969,13 +4010,24 @@ final class BrowserWindow {
         switch item {
         case .clearCache: shownPage?.clearSiteDataAndReload(cookies: false)
         case .clearCookies: shownPage?.clearSiteDataAndReload(cookies: true)
-        case .siteSettings: if let settings = SiteControlCenter.siteSettingsURL(for: url) { store.createTab(url: settings, window: windowID) }
+        case .siteSettings: openSiteSettings(for: url)
         case .manageExtensions: store.createTab(url: SiteControlCenter.manageExtensionsURL, window: windowID)
         case .addExtension: store.createTab(url: SiteControlCenter.addExtensionURL, window: windowID)
         // The shared Mac menu can offer Boosts; Windows does not request that group yet.
         case .newBoost: openBoostEditor()
         // Windows has no Library ▸ Boosts yet; the menu leaves it out.
         case .manageBoosts: break
+        }
+    }
+
+    /// Chromium's settings page for the site `url` is on, in a Peek over the page as in Arc (SiteSettingsPage, #1815);
+    /// a private window, which has no Peek, opens it in a tab.
+    func openSiteSettings(for url: String) {
+        guard let settings = SiteSettingsPage.url(for: url) else { return }
+        if SiteSettingsPage.opensInPeek, !isIncognito {
+            host?.openPeek(url: settings, over: self, fromTab: store.selectedTabID(window: windowID))
+        } else {
+            store.createTab(url: settings, window: windowID)
         }
     }
 
@@ -4606,6 +4658,12 @@ extension BrowserWindow: SidebarActions {
 
     /// "+ New Tab", Ctrl+T: the command bar, making a new tab.
     func beginNewTab() {
+        // New tab opens ▸ Home Page: a New Tab showing the page, the bar on its box (CraCore HomePage.newTab).
+        if HomePage.newTab(opens: store.settings.newTabOpens, homeShown: homeShown, forGroup: false, standalone: isStandalone) == .homeTab {
+            if commandBar.isOpen { commandBar.close() }
+            openHomeTab()
+            return
+        }
         openCommandBar(.newTab)
     }
 
@@ -5073,19 +5131,50 @@ extension BrowserWindow: WebPageDelegate {
     func page(_ page: WebPage, opensLink url: String, in extra: LinkMenuExtra) {
         // cra:// is Cra's scripting scheme; a page must not drive it.
         guard !url.isEmpty, !url.lowercased().hasPrefix("cra:"), let id = tabID(of: page), store.item(id) != nil else { return }
+        // Arc's Ctrl+Alt-click (Chromium's split view, LittleWindowTrigger): a Little Window with Settings ▸ Tabs ▸ "Open
+        // Little Window when clicking on links with Ctrl+Alt held", not from a private window. The page menu's Open Link
+        // in Split View comes with no click of the page's, and stays a split.
+        let click = page.lastClick
+        let littleWindow = extra == .splitView
+            && LittleWindowTrigger.opens(url, clickModifiers: click.modifiers, clickAge: click.age,
+                                         enabled: store.settings.littleWindowOnOptionCommandClick && !isIncognito)
+        if littleWindow { page.takeClick() }
         _ = try? dispatcher.tryEnqueue { [weak self] in
             guard let self, !self.closing else { return }
-            switch extra {
+            switch littleWindow ? LinkMenuExtra.littleWindow : extra {
             case .splitView:
-                guard self.store.openLinkInSplit(url, from: id, window: self.windowID) != nil else {
-                    self.showToast("Cannot Add New Pane")
-                    return
-                }
-                self.refresh()
+                self.openLinkInSplit(url, fromTab: id)
             case .littleWindow:
                 self.host?.openLinkInLittleWindow(url, space: self.store.spaceID(ofItem: id))
             }
         }
+    }
+
+    /// The link in Split View beside tab `id`, the link focused; "Cannot Add New Pane" when the split is full (an
+    /// Alt-click, the page menu, a Peek's Alt-click closing into the split).
+    func openLinkInSplit(_ url: String, fromTab id: UUID) {
+        guard !closing else { return }
+        guard store.openLinkInSplit(url, from: id, window: windowID) != nil else {
+            showToast("Cannot Add New Pane")
+            return
+        }
+        refresh()
+    }
+
+    /// A blank Peek's page that only downloaded (PeekDownload, #1756), its Peek closing: kept out of sight here until
+    /// its download ends, as a tab's that only downloaded (DownloadOnlyTabs), since Chromium reports the download only
+    /// to it.
+    func holdForDownload(_ page: WebPage, download: DownloadInfo) {
+        guard !closing else { return page.close() }
+        let key = ObjectIdentifier(page)
+        page.delegate = self
+        page.isVisible = false
+        page.move(toParent: hwnd, frame: contentFrame())
+        livePages.insert(key)
+        let step = downloadOnly.hold(key, download: download.identifier, running: download.state == .inProgress)
+        if step == .none { downloadOnlyPages[key] = page }
+        self.page(page, didUpdateDownload: download)
+        if step == .closePage { _ = try? dispatcher.tryEnqueue { page.close() } }
     }
 
     /// Arc's Peek (PeekTrigger, Settings ▸ Tabs ▸ Links): the link opens over the window and the
@@ -5489,3 +5578,301 @@ extension BrowserWindow {
     }
 }
 
+
+// MARK: - The home page (CraCore HomePage)
+
+extension BrowserWindow {
+    /// The page's callbacks: its search is this window's command bar, its sites open here.
+    private func makeHomePage() {
+        homePage.onSearch = { [weak self] in self?.openHomeSearchFromPage() }
+        homePage.onType = { [weak self] text in
+            guard let self else { return }
+            self.homeSearchFromPage = true
+            defer { self.homeSearchFromPage = false }
+            self.openCommandBar(.newTab, query: text)
+        }
+        homePage.onKey = { [weak self] key in self?.handleShortcut(key) ?? false }
+        homePage.onOpen = { [weak self] site, behind in self?.openHomeSite(site, behind: behind) }
+        homePage.onAction = { [weak self] action in self?.homeAction(action) }
+        homePage.otherTabs = { [weak self] in
+            guard let self else { return [] }
+            let selected = self.store.selectedTabID(window: self.windowID)
+            return self.store.recentTabs(in: self.store.focusedSpaceID(window: self.windowID), limit: 13, window: self.windowID)
+                .filter { $0 != selected }
+                .compactMap { id in
+                    guard let item = self.store.item(id), !item.isEmptyTab, let tab = item.tab else { return nil }
+                    return (id, item.displayTitle, tab.iconKey)
+                }
+        }
+        homePage.onSwitchTab = { [weak self] id in
+            guard let self else { return }
+            if self.commandBar.isOpen { self.commandBar.close() }
+            self.store.selectTab(id, window: self.windowID)
+        }
+        homePage.onOpenFile = { [weak self] in
+            guard let self else { return }
+            if self.commandBar.isOpen { self.commandBar.close() }
+            guard let url = WinShell.pickFile(owner: self.hwnd, title: "Open File") else { return }
+            self.openHomeAddress(url.absoluteString)
+        }
+        homePage.askSite = { [weak self] title, button, url, name, done in
+            guard let self, let window = self.window else { return }
+            if self.commandBar.isOpen { self.commandBar.close() }
+            let dialog = AppDialog(title: title, message: "It shows in the row of sites under the search.",
+                                   actions: [DialogAction(button), .cancel], input: url, placeholder: "example.com",
+                                   requiresInput: true, nameInput: name, namePlaceholder: "Name (optional)")
+            dialog.present(over: window) { [weak dialog] index in
+                guard let dialog, index == 0 else { return }
+                done(dialog.input ?? "", dialog.nameInput ?? "")
+            }
+        }
+    }
+
+    /// After the panes are set: the page goes in the card that has nothing to show, or comes out of it. A New Tab
+    /// Ctrl+T made and the person left while it was still empty closes (the Mac's syncHomePage).
+    private func syncHomePage(panes: [UUID]) {
+        guard let window, !closing else { return }
+        let opens = store.settings.newTabOpens
+        let selected = store.selectedTabID(window: windowID)
+        let inSplit = panes.count > 1 || panes.first.flatMap { store.splitContaining($0) } != nil
+        // An empty tab on its own restored from before quitting is a New Tab all the same, unless it was named or given
+        // an icon (HomePage.adoptsRestoredEmptyTab).
+        if homeTabID == nil, let id = selected, let item = store.item(id),
+           HomePage.adoptsRestoredEmptyTab(opens: opens, inSplit: inSplit, lone: panes == [id], emptyTab: item.isEmptyTab,
+                                           named: item.title?.isEmpty == false, customIcon: item.tab?.customIconKey != nil) {
+            homeTabID = id
+        }
+        if let id = homeTabID {
+            if store.item(id)?.isEmptyTab != true || store.splitContaining(id) != nil {
+                homeTabID = nil
+            } else if HomePage.closesLeftTab(homeTab: id, selected: selected, stillEmpty: true) {
+                homeTabID = nil
+                _ = try? dispatcher.tryEnqueue { [weak self] in
+                    guard let self, !self.closing, self.store.item(id)?.isEmptyTab == true,
+                          self.store.selectedTabID(window: self.windowID) != id, self.store.splitContaining(id) == nil else { return }
+                    self.closeTab(id)
+                }
+            }
+        }
+        let lone = panes.count == 1 ? store.item(panes[0]) : nil
+        let shows = HomePage.shows(opens: opens, panes: panes.count, noTab: panes.isEmpty, emptyTab: lone?.isEmptyTab == true, inSplit: inSplit)
+        let wasShown = homeShown
+        homeShown = shows
+        guard shows else {
+            homeFrame = nil
+            window.setCard(nil, frame: nil)
+            // The page went (a site loaded, another space): its search goes with it.
+            if wasShown, commandBarOnHome, commandBar.isOpen { commandBar.close() }
+            return
+        }
+        let frame = panes.first.flatMap { paneFrames[$0] } ?? window.contentFrame
+        homeFrame = frame
+        let space = store.focusedSpace(window: windowID)
+        let colors = space.theme.resolved(systemDark: WinAppearance.isDark).colors
+        let appearanceLight = !sidebar.isDark
+        let dimmed = HomePage.dimsCard(newTabPage: opens == .homePage, onTab: !panes.isEmpty, appearanceLight: appearanceLight)
+        let ground = HomePage.ground(colors: colors, appearanceLight: appearanceLight, dimmed: dimmed)
+        let isPrivate = isStandalone || store.isIncognito(space: space.id)
+        var model = HomePageView.Model()
+        model.light = HomePage.drawsLight(appearanceLight: appearanceLight, colors: colors, dimmed: dimmed)
+        model.fill = RGB(ground.r, ground.g, ground.b)
+        let accent = colors.first.flatMap(HexColor.components) ?? (r: 0.71, g: 0.33, b: 0.42)
+        model.accent = RGB(accent.r, accent.g, accent.b)
+        model.choices = store.settings.homePage
+        model.sites = isPrivate || !model.choices.sites ? [] : HomeSites.row(added: model.choices.pinnedSites, order: model.choices.siteOrder)
+        model.greeting = HomeGreeting.text(hour: Calendar.current.component(.hour, from: Date()))
+        model.spaceTitle = [space.emoji, space.title].filter { !$0.isEmpty }.joined(separator: " ")
+        model.isPrivate = isPrivate
+        if !wasShown { homeShows += 1 }
+        homeExtras(&model)
+        let scale = window.scale
+        homePage.show(model, width: Double(frame.width) / scale, height: Double(frame.height) / scale)
+        window.setCard(homePage.root, frame: frame)
+        if commandBarOnHome, commandBar.isOpen { placeCommandBar() }
+        if !wasShown {
+            // The page just came in: its search opens on the box once the window is in use, so the caret is where typing
+            // goes (the Mac's startHomeSearch); meanwhile it takes the keys.
+            homeSearchWaits = true
+            if !commandBar.isOpen, GetForegroundWindow() == HWND(bitPattern: hwnd) { focusHomePage() }
+            _ = try? dispatcher.tryEnqueue { [weak self] in self?.startHomeSearch() }
+        }
+    }
+
+    /// The page that just came in opens its search on the box, once per showing, in the window in front with nothing
+    /// else holding its keys.
+    private func startHomeSearch() {
+        guard homeSearchWaits, !closing else { return }
+        guard homeShown else { homeSearchWaits = false; return }
+        guard !commandBar.isOpen, libraryPage == nil, GetForegroundWindow() == HWND(bitPattern: hwnd) else { return }
+        homeSearchWaits = false
+        openHomeSearchFromPage()
+    }
+
+    /// The page's own box or a key opened its search: not Arc's bar over it.
+    private func openHomeSearchFromPage() {
+        if commandBar.isOpen, commandBarOnHome {
+            commandBar.focusField()
+            return
+        }
+        homeSearchFromPage = true
+        defer { homeSearchFromPage = false }
+        openCommandBar(.newTab)
+    }
+
+    /// Keys to the page (with no page to take them), so typing starts its search.
+    private func focusHomePage() {
+        window.focusCard()
+        homePage.focus()
+    }
+
+    /// The page's box on screen, in physical pixels.
+    private func homeBoxOnScreen() -> (x: Int32, y: Int32, width: Int32)? {
+        guard homeShown, let frame = homeFrame, let window, let host = HWND(bitPattern: hwnd) else { return nil }
+        let box = homePage.boxOnCard
+        guard box.width > 0 else { return nil }
+        let scale = window.scale
+        var corner = POINT(x: frame.x + Int32((Double(box.minX) * scale).rounded()), y: frame.y + Int32((Double(box.minY) * scale).rounded()))
+        _ = ClientToScreen(host, &corner)
+        return (corner.x, corner.y, Int32((Double(box.width) * scale).rounded()))
+    }
+
+    /// Ctrl+T with Home Page chosen: a New Tab, selected; the bar opens on its box once the card shows it.
+    private func openHomeTab() {
+        let tab = store.createTab(url: "", window: windowID, fresh: true)
+        homeTabID = tab.id
+        homeSearchWaits = false
+        refresh()
+        _ = try? dispatcher.tryEnqueue { [weak self] in
+            guard let self, !self.closing, self.store.selectedTabID(window: self.windowID) == tab.id else { return }
+            self.openHomeSearchFromPage()
+        }
+    }
+
+    /// The bar closed. Escape with nothing typed on the New Tab closes the tab, so Ctrl+T then Escape leaves things as
+    /// they were; otherwise the page takes the keys back. True when it handled the keys.
+    private func homeBarClosed(escaped: Bool, typed: String) -> Bool {
+        let wasOnHome = commandBarOnHome
+        commandBarOnHome = false
+        guard wasOnHome else { return false }
+        if escaped, let id = homeTabID, store.selectedTabID(window: windowID) == id, store.item(id)?.isEmptyTab == true,
+           HomePage.escapeClosesTab(onHomeTab: true, typed: typed) {
+            homeTabID = nil
+            closeTab(id)
+            return false
+        }
+        guard homeShown, !commandBarDeactivated else { return false }
+        if let host = HWND(bitPattern: hwnd) { _ = SetForegroundWindow(host) }
+        focusHomePage()
+        return true
+    }
+
+    /// A site, or a file: in the New Tab on screen, else in a new tab.
+    private func openHomeAddress(_ url: String) {
+        if store.selectedTab(window: windowID)?.isEmptyTab == true {
+            if store.selectedTabID(window: windowID) == homeTabID { homeTabID = nil }
+            loadInSelectedTab(url)
+        } else {
+            store.createTab(url: url, window: windowID, fresh: true)
+        }
+    }
+
+    /// A tile: the site in the New Tab on screen, else in a new tab; Ctrl (or Open in New Tab) behind.
+    private func openHomeSite(_ site: FrequentSites.Site, behind: Bool) {
+        if commandBar.isOpen { commandBar.close() }
+        if behind {
+            store.createTab(url: site.url, select: false, window: windowID, fresh: true)
+            return
+        }
+        openHomeAddress(site.url)
+    }
+
+    /// What's New, the Default Browser bar and the tip for the page now (the Mac's homeExtrasData).
+    private func homeExtras(_ model: inout HomePageView.Model) {
+        let now = Date()
+        // The version Cra just updated to: its What's New line stays until dismissed, past this launch and the sidebar's
+        // "Cra updated!" card.
+        if let updated = WinUpdater.shared.updatedTo, store.settings.homePage.whatsNewVersion != updated {
+            store.settings.homePage.noteUpdate(to: updated)
+        }
+        // Try It for a Week: the week starts once Windows has made Cra the default.
+        let isDefault = DefaultBrowser.isDefault
+        if let pending = Self.homeTrialPending, isDefault {
+            Self.homeTrialPending = nil
+            store.settings.homePage.defaultBrowserTrial = DefaultBrowserTrial(started: now, previousApp: pending.previous)
+        }
+        let choices = store.settings.homePage
+        model.choices = choices
+        model.whatsNewVersion = choices.whatsNew ? HomeWhatsNew.version(updatedTo: WinUpdater.shared.updatedTo, choices: choices) : nil
+        // An incognito or Blank Window asks nothing of the kind. On Windows the trial keeps the other browser's name
+        // (DefaultBrowser.currentName), not its app's path: Switch Back opens Default apps for the person to pick it.
+        model.defaultBar = model.isPrivate ? .none
+            : HomeDefaultBrowser.bar(isDefault: isDefault, snoozedUntil: choices.defaultBrowserSnoozedUntil, trial: choices.defaultBrowserTrial,
+                                     previousName: choices.defaultBrowserTrial?.previousApp ?? DefaultBrowser.currentName, now: now)
+        // The first showing gets the list's first tip.
+        model.tip = HomeTips.tip(max(0, homeShows - 1)) { WinKeyBindings.shared.action($0)?.primary?.windowsCaps }
+            .map { HomePageView.Tip(keys: $0.keys, text: $0.text) }
+    }
+
+    /// The page's switches and its sites' menus (the Mac's homeExtra).
+    private func homeAction(_ action: HomePageView.Action) {
+        switch action {
+        case .whatsNew:
+            openHomeAddress(UpdatedCardRow.whatsNew.url)
+        case .dismissWhatsNew(let version):
+            store.settings.homePage.whatsNewDismissed = version
+        case .setDefault:
+            if commandBar.isOpen { commandBar.close() }
+            // Cra chosen outright: a week's try left from before ends with it.
+            Self.homeTrialPending = nil
+            store.settings.homePage.choseCraAsDefault()
+            if !DefaultBrowser.makeDefault() { _ = MessageBeep(0xFFFFFFFF) }
+        case .tryDefault:
+            if commandBar.isOpen { commandBar.close() }
+            Self.homeTrialPending = PendingTrial(previous: DefaultBrowser.currentName)
+            if !DefaultBrowser.makeDefault() {
+                Self.homeTrialPending = nil
+                _ = MessageBeep(0xFFFFFFFF)
+            }
+        case .dismissDefault:
+            // Away for a week, then it asks again: it can't be switched off.
+            Self.homeTrialPending = nil
+            store.settings.homePage.defaultBrowserSnoozedUntil = HomeDefaultBrowser.snooze(from: Date())
+            store.settings.homePage.defaultBrowserTrial = nil
+        case .keepDefault:
+            store.settings.homePage.defaultBrowserTrial = nil
+        case .switchBack:
+            store.settings.homePage.defaultBrowserTrial = nil
+            store.settings.homePage.defaultBrowserSnoozedUntil = HomeDefaultBrowser.snooze(from: Date())
+            // Windows lets only the person pick the default: its Default apps page, where they choose the other browser.
+            if commandBar.isOpen { commandBar.close() }
+            Shell.open("ms-settings:defaultapps")
+        case .toggle(let extra):
+            store.settings.homePage.set(extra, !store.settings.homePage.shows(extra))
+        case .addWebsite(let url, let name):
+            guard let site = HomePage.site(typed: url, name: name), store.settings.homePage.canAdd(site) else {
+                _ = MessageBeep(0xFFFFFFFF)
+                return
+            }
+            store.settings.homePage.add(site)
+            store.settings.homeHiddenSites.removeAll { $0 == site.host }
+        case .editSite(let old, let url, let name):
+            guard let site = HomePage.site(typed: url, name: name) else {
+                _ = MessageBeep(0xFFFFFFFF)
+                return
+            }
+            let e = HomeSites.edit(old, to: site, row: homePage.model.sites.map(\.host), pinned: store.settings.homePage.pinnedSites,
+                                   hidden: store.settings.homeHiddenSites)
+            store.settings.homePage.pinnedSites = e.pinned
+            store.settings.homePage.siteOrder = e.order
+            store.settings.homeHiddenSites = e.hidden
+        case .removeSite(let site):
+            let r = HomeSites.remove(site, pinned: store.settings.homePage.pinnedSites, hidden: store.settings.homeHiddenSites)
+            store.settings.homePage.pinnedSites = r.pinned
+            store.settings.homeHiddenSites = r.hidden
+        case .moveSite(let host, let step):
+            guard let order = HomeSites.move(host, by: step, in: homePage.model.sites.map(\.host)) else { return }
+            store.settings.homePage.siteOrder = order
+        }
+        refresh()
+    }
+}

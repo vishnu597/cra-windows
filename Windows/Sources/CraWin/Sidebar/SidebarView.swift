@@ -835,7 +835,9 @@ final class SidebarView {
             // pinned tab shows the page's title; off, as in Arc, it keeps its name.
             let title = RenamedTabTitle.showsPage(enabled: settings.renamedPinnedTabsShowPage, renamed: item.title != nil,
                                                   pinned: store.isPinned(item.id), navigatedAway: away) ? item.pageTitle : item.displayTitle
-            let row = appendRow(icon: live.map { .plugin($0) } ?? .favicon(item.tab?.iconKey), title: title,
+            // A New Tab's row wears the Cra mark where a favicon goes, with New tab opens ▸ Home Page (HomePage.rowShowsMark).
+            let homeMark = HomePage.rowShowsMark(opens: settings.newTabOpens, emptyTab: item.isEmptyTab, customIcon: item.tab?.customIconKey != nil)
+            let row = appendRow(icon: live.map { .plugin($0) } ?? (homeMark ? .homeMark : .favicon(item.tab?.iconKey)), title: title,
                       subtitle: item.tab?.sidebarSubtitle(developerMode: developer),
                       depth: depth, selected: selected, ring: developer && selected, unread: item.isUnread, closable: closable, fade: fade,
                       sound: TabSound.button(muted: item.tab?.muted ?? false, audible: audibleTabIDs.contains(item.id), editing: renaming.itemID == item.id).map { (item.id, $0) },
@@ -1475,6 +1477,8 @@ final class SidebarView {
         case folder(open: Bool, look: FolderIconLook, style: FolderIconStyle?, peeking: Bool, plugin: LiveFolderData? = nil)
         /// A live folder plugin's mark in the glyph colour, in place of a tab's favicon (the Mac's showPluginMark).
         case plugin(LiveFolderData)
+        /// A New Tab's Cra mark in the icon colour (the Mac's HomeRowMark).
+        case homeMark
     }
 
     /// A plugin's icon (LiveFolderPluginIcons) in `style`'s colour, the glyph colour without one: nil
@@ -1497,6 +1501,11 @@ final class SidebarView {
         case .plugin(let live):
             if let mark = pluginMark(live, style: nil, size: 16) { return mark }
             return rowIcon(.favicon(nil))
+        case .homeMark:
+            // The icon colour: the secondary text's white at 0.6 on a dark theme, black at 0.5 on a light one.
+            let mark = HomeMarkGlyph.small(size: 16, ink: palette.isDark ? .white : .black, alpha: palette.isDark ? 0.6 : 0.5)
+            mark.verticalAlignment = .center
+            return mark
         case .folder(let open, let look, let style, let peeking, let plugin):
             let ink: Brush = switch style {
             case .white?: UI.brush(255, 255, 255)
