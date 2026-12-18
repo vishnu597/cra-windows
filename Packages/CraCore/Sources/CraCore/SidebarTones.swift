@@ -33,6 +33,13 @@ public enum SidebarTones {
         Tone(white: dark, alpha: dark ? 0.145 : 0.09)
     }
 
+    /// A sidebar button under the pointer (sidebar toggle, Back, Forward, Refresh, +): the Mac's SpacePalette.hoverFill,
+    /// white 0.07 on dark themes and black 0.045 on light ones, which Windows draws under its buttons' glyphs so a press
+    /// can shrink it (SidebarButtonPress, #1750).
+    public static func buttonHover(dark: Bool) -> Tone {
+        Tone(white: dark, alpha: dark ? 0.07 : 0.045)
+    }
+
     /// A tab row's ✕ and its speaker. Dark themes: Arc's row ✕ measured at white 0.6, its other glyphs 0.55 (29 Oct,
     /// with Arc in front). Light themes: Cra drew them at black 0.26, the tone Arc's header glyphs take only while Arc is
     /// in the background, which read faint on a selected row (#1790). Proposed: black 0.59, the tone the same glyphs

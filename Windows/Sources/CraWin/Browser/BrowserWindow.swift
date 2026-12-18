@@ -39,6 +39,8 @@ final class BrowserWindow {
     /// A three-colour theme's third colour over the column, from the window's top down (#1581).
     private let themeOverlay = Border()
     private var overlayKey: [Double] = []
+    /// The sidebar header's buttons' hover and press (SidebarPressMotion).
+    private var pressMotions: [SidebarPressMotion] = []
     /// The theme's grain over the sidebar's gradient (ThemeGrain, the Mac's ThemeNoiseView): a black or white layer,
     /// made for the widest column and tallest window so far, and what it was made for.
     private let grainImage = WinUI.Image()
@@ -870,6 +872,10 @@ final class BrowserWindow {
         toolbar.children.append(more)
         headerRow = toolbar
         headerButtons = (back, forward, reload, selector, more)
+        // Arc's hover fade and press (#1750): the fill shrinks while held, Back and Forward push their arrow.
+        let dark: @MainActor () -> Bool = { [weak self] in self?.sidebar.palette.isDark ?? true }
+        pressMotions = [(sidebarButton, .other), (back, .back), (forward, .forward), (reload, .other), (more, .other)]
+            .map { SidebarPressMotion($0.0, kind: $0.1, dark: dark) }
 
         address.fontSize = 13
         address.textTrimming = .characterEllipsis
