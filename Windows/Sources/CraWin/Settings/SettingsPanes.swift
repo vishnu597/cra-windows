@@ -113,6 +113,20 @@ enum SettingsPanes {
         stack.children.append(hint)
         stack.children.append(footnote)
 
+        // The Mac's General ▸ New tab opens (Victor, 4 Dec 2026, after Dia; CraCore HomePage): what Ctrl+T opens. Only
+        // Home Page shows Cra's home page, in a window with no tab too; Command Bar is Arc throughout.
+        let newTab = header("New tab opens", palette: palette)
+        newTab.margin = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 20, right: 0, bottom: 8)
+        stack.children.append(newTab)
+        stack.children.append(card([
+            pickerRow("New tab opens",
+                      detail: "With Home Page, a window or space with no tab shows the home page too: a search that works as the command bar does. "
+                          + "Right-click the page to add your own sites under it. With Command Bar, a window with no tab stays empty, as in Arc.",
+                      choices: NewTabOpens.allCases, label: { $0 == .homePage ? "Home Page" : "Command Bar" },
+                      get: { store.settings.newTabOpens }, set: { store.settings.newTabOpens = $0 },
+                      palette: palette, syncs: &syncs),
+        ], palette: palette))
+
         let data = header("Your data", palette: palette)
         data.margin = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 20, right: 0, bottom: 8)
         stack.children.append(data)
@@ -723,6 +737,8 @@ enum SettingsPanes {
             blurb("Little Window is a smaller, simpler window. It’s perfect for quick lookups and reading funny tweets your friends send you."),
             // Arc: "Open Little Arc when I press ⌥⌘N in any app" (#195).
             checkbox("Open Little Window when I press \(littleKey) in any app", \.littleWindowShortcutEverywhere),
+            // Arc: "Open Little Arc when clicking on links with ⌥⌘ held" (#1771); Ctrl+Alt on Windows, as Arc for Windows.
+            checkbox("Open Little Window when clicking on links with Ctrl+Alt held", \.littleWindowOnOptionCommandClick),
             checkbox("Links from other apps open in Little Window", \.openExternalLinksInLittleWindow),
         ])
         let otherSitesNote = note("Note: This only affects Favorites and Pinned tabs", palette: palette)

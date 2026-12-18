@@ -550,8 +550,8 @@ struct CraBrowser {
     bool can_go_forward = false;
     bool capturing_media = false;
     bool fullscreen = false;  // the page is in HTML fullscreen (a video): no window drag from its top
-    ULONGLONG last_press_tick = 0;  // the last left press in the page (GetTickCount64), 0 for none yet
-    int last_press_keys = 0;        // the keys held then: 1 Shift, 2 Ctrl, 4 Alt
+    ULONGLONG last_press_tick = 0;  // the last left or middle press in the page (GetTickCount64), 0 for none yet
+    int last_press_keys = 0;        // the keys held then: 1 Shift, 2 Ctrl, 4 Alt; 8 a middle press
     bool audio_muted = false;  // Cra's mute, kept across the page's navigations and its creation
     std::string current_url;
     std::string current_title;
@@ -1988,13 +1988,15 @@ LRESULT CALLBACK ClickHook(int code, WPARAM wParam, LPARAM lParam) {
             }
         }
         g_pageTopPress = {};
-        // An Alt-click's download asks a moment later whether it is a split instead (#298).
-        if (wParam == WM_LBUTTONDOWN) {
+        // An Alt-click's download asks a moment later whether it is a split instead (#298); a Peek's
+        // or a Little Window's tab, window or download asks what its click's keys meant (#1771). A
+        // middle press counts too, with its own bit: a middle-clicked link is a tab behind.
+        if (wParam == WM_LBUTTONDOWN || wParam == WM_MBUTTONDOWN) {
             for (CraBrowser *b : g_browsers) b->last_press_tick = 0;
             if (clicked) {
                 clicked->last_press_tick = GetTickCount64();
                 clicked->last_press_keys = (GetKeyState(VK_SHIFT) < 0 ? 1 : 0) | (GetKeyState(VK_CONTROL) < 0 ? 2 : 0)
-                    | (GetKeyState(VK_MENU) < 0 ? 4 : 0);
+                    | (GetKeyState(VK_MENU) < 0 ? 4 : 0) | (wParam == WM_MBUTTONDOWN ? 8 : 0);
             }
         }
         if (clicked && wParam == WM_LBUTTONDOWN && !clicked->is_popup_host && !clicked->fullscreen) {
@@ -2390,6 +2392,16 @@ extern "C" void cra_browser_exit_fullscreen(CraBrowser *b) {
 extern "C" int cra_browser_is_created(CraBrowser *b) { return b && b->browser ? 1 : 0; }
 extern "C" int cra_browser_is_loading(CraBrowser *b) { return b && b->loading ? 1 : 0; }
 extern "C" int cra_browser_has_committed_load(CraBrowser *b) { return b && b->committed ? 1 : 0; }
+
+extern "C" double cra_browser_last_click(CraBrowser *b, int *keys) {
+    if (keys) *keys = b ? b->last_press_keys : 0;
+    if (!b || !b->last_press_tick) return -1;
+    return (GetTickCount64() - b->last_press_tick) / 1000.0;
+}
+
+extern "C" void cra_browser_take_click(CraBrowser *b) {
+    if (b) b->last_press_tick = 0;
+}
 extern "C" int cra_browser_navigation_starts(CraBrowser *b) { return b ? b->navigation_starts : 0; }
 
 extern "C" const char *cra_browser_navigating_url(CraBrowser *b) {
