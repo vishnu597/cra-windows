@@ -1,21 +1,19 @@
 # Fetches what the Windows build needs into Windows/vendor. Safe to re-run; skips what is
 # already there.
 #   vendor/cef      CEF's Windows binary distribution (Spotify's stock build at the version
-#                   scripts/fetch-cef.sh pins for macOS), with libcef_dll_wrapper built /MD
+#                   pinned below), with libcef_dll_wrapper built /MD
 #   vendor/winrt/*  The Browser Company's Swift/WinRT projections at pinned commits
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $vendor = Join-Path $root 'vendor'
 New-Item -ItemType Directory -Force $vendor | Out-Null
 
-# Spotify's stock .27 has the Mac's CEF revision but Chromium .88 rather than the Mac's
-# custom .96 build. The single .26 -> .27 change, a10dae3 (CEF #4353), keeps the browser
+# Windows owns its CEF pin: upstream's Mac moved to its own Chromium build and removed
+# scripts/fetch-cef.sh (sync #47). Spotify's stock .27 (a10dae3, CEF #4353) keeps the browser
 # process alive while our external message loop still has pages after a Chrome window closes.
-# Clear $stockPin once Spotify publishes the exact version read from fetch-cef.sh.
 $stockPin = '156.0.27+ga10dae3+chromium-156.0.8078.88'
 $stockSHA1 = 'f3bac43e0e5a8ead78532bbc8f1de5c19f97d569' # Spotify's official build manifest.
-$pin = Select-String -Path (Join-Path $root '..\scripts\fetch-cef.sh') -Pattern 'CEF_VERSION="\$\{CEF_VERSION:-(.+)\}"'
-$cefVersion = if ($env:CEF_VERSION) { $env:CEF_VERSION } elseif ($stockPin) { $stockPin } else { $pin.Matches[0].Groups[1].Value }
+$cefVersion = if ($env:CEF_VERSION) { $env:CEF_VERSION } else { $stockPin }
 $name = "cef_binary_${cefVersion}_windows64_minimal"
 $cef = Join-Path $vendor 'cef'
 . (Join-Path $PSScriptRoot 'cef-cache-version.ps1')

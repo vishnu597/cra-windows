@@ -162,7 +162,7 @@ public final class SidebarStore {
 
     // MARK: Persistence
 
-    private let sidebarFile: JSONStore<SidebarDocument>, archiveFile: JSONStore<[ArchivedItem]>, prefsStore: JSONStore<WindowPrefs>
+    private let quickActionsFile: JSONStore<[String: String]>, sidebarFile: JSONStore<SidebarDocument>, archiveFile: JSONStore<[ArchivedItem]>, prefsStore: JSONStore<WindowPrefs>
     private let settingsStore: JSONStore<AppSettings>, historyFile: JSONStore<[HistoryEntry]>, rankingFile: JSONStore<RankingData>
     /// Every date the store stamps or compares (AppComposition passes the app's clock).
     @ObservationIgnored public let clock: Scheduler
@@ -178,7 +178,8 @@ public final class SidebarStore {
     public init(directory: URL, chromiumCache: URL, clock: Scheduler, arcShowsToolbar: () -> Bool? = { nil },
                 onProfileDeleted: @escaping (String) -> Void = { _ in }) {
         sidebarFile = JSONStore("sidebar.json", in: directory); archiveFile = JSONStore("archive.json", in: directory)
-        prefsStore = JSONStore("windows.json", in: directory); settingsStore = JSONStore("settings.json", in: directory)
+        quickActionsFile = JSONStore("quick-actions.json", in: directory); prefsStore = JSONStore("windows.json", in: directory)
+        settingsStore = JSONStore("settings.json", in: directory)
         historyFile = JSONStore("history.json", in: directory); rankingFile = JSONStore("commandbar.json", in: directory)
         self.clock = clock
         sessionStart = clock.now
@@ -211,7 +212,7 @@ public final class SidebarStore {
         if settings.resetPinnedTabsOnLaunch { for it in PinnedLaunchReset.reset(doc.items) { items[it.id] = it } }
         for h in historyFile.load(or: { [] }) { history[h.url] = h }
         ranking = rankingFile.load(or: { RankingData() })
-        quickActions = QuickActions(Self.quickActionsFile.load(or: { [:] }))
+        quickActions = QuickActions(quickActionsFile.load(or: { [:] }))
         // A Blank Window's space without its window goes; repair drops what was in it.
         for sid in BlankWindow.orphans(spaces: Array(spaces.values), windows: prefs.windows) {
             spaces[sid] = nil
@@ -4504,7 +4505,7 @@ extension SidebarStore {
 
     /// Its Chromium folder, beside Default and the spaces' profiles.
     public func containerPath(_ c: TabContainer) -> String {
-        AppPaths.chromiumCache.appendingPathComponent(c.directoryName, isDirectory: true).path
+        chromiumCache.appendingPathComponent(c.directoryName, isDirectory: true).path
     }
 
     /// Every container's Chromium folder name; none while the starters are untouched, as none of them has a folder yet.
@@ -4516,7 +4517,7 @@ extension SidebarStore {
 
     /// Default (nil), then `chromiumFolders` as paths.
     public var chromiumProfilePaths: [String?] {
-        [nil] + chromiumFolders.map { AppPaths.chromiumCache.appendingPathComponent($0, isDirectory: true).path }
+        [nil] + chromiumFolders.map { chromiumCache.appendingPathComponent($0, isDirectory: true).path }
     }
 
     /// The containers Move to Container ▸ lists: Firefox's four from the start, as Ardia starts out too.
@@ -4634,7 +4635,7 @@ extension SidebarStore {
         }
         tabContainers = TabContainerRule.removing(id, from: tabContainers)
         tabContainersChanged = true
-        ProfileCleanup.schedule(c.directoryName)
+        onProfileDeleted(c.directoryName)
         touch()
     }
 }
@@ -4645,7 +4646,6 @@ extension SidebarStore {
 
     /// Quick Actions (Discussion #1686) are kept in quick-actions.json, apart from settings.json, which syncs to other Macs:
     /// aliases belong to this one. Written as each edit is made; they change only by hand, in Settings.
-    public static var quickActionsFile: JSONStore<[String: String]> { JSONStore("quick-actions.json") }
 
     /// Saves an alias for `url`, in place of `replacing` when one is being edited; the message to show when it can't.
     public func saveQuickAction(alias: String, url: String, replacing old: String? = nil) -> String? {
@@ -4664,6 +4664,6 @@ extension SidebarStore {
     private func setQuickActions(_ actions: QuickActions) {
         guard actions != quickActions else { return }
         quickActions = actions
-        _ = Self.quickActionsFile.saveNow(actions.destinations)
+        _ = quickActionsFile.saveNow(actions.destinations)
     }
 }
