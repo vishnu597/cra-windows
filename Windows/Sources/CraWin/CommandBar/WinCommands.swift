@@ -128,6 +128,13 @@ enum WinGlyph {
         case "printer.fill": return "\u{E749}"  // Print
         case "scissors": return "\u{E8C6}"  // Cut
         case "pencil": return "\u{E70F}"  // Edit
+        // The Boost editor's (Segoe Fluent Icons).
+        case "xmark.circle.fill": return "\u{EB90}"  // StatusErrorFull
+        case "chevron.down": return "\u{E70D}"  // ChevronDown
+        case "arrow.counterclockwise": return "\u{E7A7}"  // Undo
+        case "lightbulb": return "\u{EA80}"  // Lightbulb
+        case "nosign": return "\u{F140}"  // Blocked2
+        case "curlybraces": return "\u{E943}"  // Code
         case "puzzlepiece.fill": return "\u{EA86}"  // Puzzle
         case "clock.fill": return "\u{E823}"  // Recent
         case "magnifyingglass": return "\u{E721}"  // Search
