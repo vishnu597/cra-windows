@@ -373,8 +373,8 @@ extern "C" uint8_t *cra_jpeg_encode(const uint8_t *bgra, int width, int height, 
             name.dwType = PROPBAG2_TYPE_DATA;
             name.vt = VT_R4;
             name.pstrName = const_cast<LPOLESTR>(L"ImageQuality");
-            VARIANT value;
-            VariantInit(&value);
+            // Zeroed by hand: VariantInit lives in oleaut32, which the bridge doesn't link.
+            VARIANT value = {};
             value.vt = VT_R4;
             value.fltVal = quality < 0 ? 0.0f : quality > 1 ? 1.0f : quality;
             options->Write(1, &name, &value);
