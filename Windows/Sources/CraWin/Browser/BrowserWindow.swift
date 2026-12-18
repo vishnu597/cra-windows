@@ -874,8 +874,10 @@ final class BrowserWindow {
         headerButtons = (back, forward, reload, selector, more)
         // Arc's hover fade and press (#1750): the fill shrinks while held, Back and Forward push their arrow.
         let dark: @MainActor () -> Bool = { [weak self] in self?.sidebar.palette.isDark ?? true }
-        pressMotions = [(sidebarButton, .other), (back, .back), (forward, .forward), (reload, .other), (more, .other)]
-            .map { SidebarPressMotion($0.0, kind: $0.1, dark: dark) }
+        let pressed: [(Button, SidebarButtonPress.Kind)] = [
+            (sidebarButton, .other), (back, .back), (forward, .forward), (reload, .other), (more, .other),
+        ]
+        pressMotions = pressed.map { SidebarPressMotion($0.0, kind: $0.1, dark: dark) }
 
         address.fontSize = 13
         address.textTrimming = .characterEllipsis
