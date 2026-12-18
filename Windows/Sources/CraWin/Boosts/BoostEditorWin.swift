@@ -278,20 +278,15 @@ final class BoostEditorWin {
                                                                 ("Original Saturation", \.saturation)]
         for (title, key) in rows {
             panel.children.append(UI.text(title, size: 12, color: Self.ink))
-            let slider = Slider()
-            slider.minimum = 0
-            slider.maximum = 100
-            slider.value = boost[keyPath: key]
             var first = true
-            slider.valueChanged.addHandler { [weak self] _, args in
-                guard let self, let args else { return }
-                let v = args.newValue
+            let slider = BoostSlider(value: boost[keyPath: key] / 100) { [weak self] v in
+                guard let self else { return }
                 if first { self.history.append(self.boost); first = false }
-                self.boost[keyPath: key] = v
+                self.boost[keyPath: key] = v * 100
                 WinBoosts.shared.update(self.boost)
             }
             kept.append(slider)
-            panel.children.append(slider)
+            panel.children.append(slider.root)
         }
         return panel
     }
@@ -449,5 +444,77 @@ final class BoostEditorWin {
         b.horizontalContentAlignment = .stretch
         b.cornerRadius = CornerRadius(topLeft: 9, topRight: 9, bottomRight: 9, bottomLeft: 9)
         return b
+    }
+}
+
+/// A plain 0…1 slider (this WinUI binding has no Slider): a track, its fill and a round thumb; a
+/// press or drag sets the value where the pointer is.
+@MainActor
+final class BoostSlider {
+    let root = Grid()
+    private let fill = Border()
+    private let thumb = WinUI.Ellipse()
+    private var value: Double
+    private var held = false
+    private let width = 147.0
+    private let changed: (Double) -> Void
+
+    init(value: Double, changed: @escaping (Double) -> Void) {
+        self.value = min(1, max(0, value))
+        self.changed = changed
+        root.width = width
+        root.height = 20
+        root.background = UI.clear
+        let track = Border()
+        track.height = 4
+        track.cornerRadius = CornerRadius(topLeft: 2, topRight: 2, bottomRight: 2, bottomLeft: 2)
+        track.background = UI.brush(200, 200, 204)
+        track.verticalAlignment = .center
+        fill.height = 4
+        fill.cornerRadius = CornerRadius(topLeft: 2, topRight: 2, bottomRight: 2, bottomLeft: 2)
+        fill.background = UI.brush(242, 164, 86)
+        fill.horizontalAlignment = .left
+        fill.verticalAlignment = .center
+        thumb.width = 16
+        thumb.height = 16
+        thumb.fill = UI.brush(255, 255, 255)
+        thumb.stroke = UI.brush(180, 180, 184)
+        thumb.strokeThickness = 1
+        thumb.horizontalAlignment = .left
+        thumb.verticalAlignment = .center
+        for part: FrameworkElement in [track, fill, thumb] {
+            part.isHitTestVisible = false
+            root.children.append(part)
+        }
+        root.pointerPressed.addHandler { [weak self] _, args in
+            guard let self, let args, let p = try? args.getCurrentPoint(self.root),
+                  (try? self.root.capturePointer(args.pointer)) == true else { return }
+            args.handled = true
+            self.held = true
+            self.set(Double(p.position.x))
+        }
+        root.pointerMoved.addHandler { [weak self] _, args in
+            guard let self, self.held, let args, let p = try? args.getCurrentPoint(self.root) else { return }
+            args.handled = true
+            self.set(Double(p.position.x))
+        }
+        root.pointerReleased.addHandler { [weak self] _, args in
+            args?.handled = true
+            self?.held = false
+        }
+        root.pointerCaptureLost.addHandler { [weak self] _, _ in self?.held = false }
+        layout()
+    }
+
+    private func set(_ x: Double) {
+        value = min(1, max(0, (x - 8) / (width - 16)))
+        layout()
+        changed(value)
+    }
+
+    private func layout() {
+        let x = value * (width - 16)
+        fill.width = x + 8
+        thumb.margin = Thickness(left: x, top: 0, right: 0, bottom: 0)
     }
 }
