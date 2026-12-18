@@ -1,6 +1,8 @@
 import CraCore
 import Foundation
+#if canImport(JavaScriptCore)
 import JavaScriptCore
+#endif
 import Testing
 
 /// Arc's Boosts (Arc 1.172.1): per-site restyles from the editor's controls.
@@ -188,6 +190,7 @@ struct BoostEditorMotionTests {
     }
 }
 
+#if canImport(JavaScriptCore)
 /// A boost's JavaScript runs only on its own site (`Boost.script(_:forPageAt:)`, GitHub #1740), checked by running it.
 struct BoostScriptSiteTests {
     /// Runs `script` as a page at `hostname` would, and says whether the boost's own line ran.
@@ -248,3 +251,4 @@ struct BoostScriptSiteTests {
         #expect(white.allSatisfy { abs($0 - 0.25) < 0.001 })
     }
 }
+#endif
