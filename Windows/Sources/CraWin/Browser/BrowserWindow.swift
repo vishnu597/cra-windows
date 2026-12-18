@@ -1201,6 +1201,8 @@ final class BrowserWindow {
         }
         // Ctrl+Tab, Ctrl+1, Ctrl+Y and the rest work with the bar open, and close it when they move the tab (#1428).
         commandBar.onKey = { [weak self] key in self?.handleShortcut(key, editingText: true) ?? false }
+        // Arc's "Extension: <name>" rows (#1580): the extensions of the page's profile.
+        engine.extensionCommands = { [weak self] in self?.extensionCommandItems ?? [] }
         commandBar.onClose = { [weak self] in
             guard let self else { return }
             self.commandWindow?.hide()
@@ -1225,6 +1227,9 @@ final class BrowserWindow {
     /// How many times something asked for the bar, so a command can tell it opened the bar itself (#1428): the bar
     /// opens a turn later, after perform has returned.
     private var commandBarOpenings = 0
+    /// The extension whose popup was open as the bar came up and took its focus (`shownExtensionPopup`, read then):
+    /// running it from its "Extension: <name>" row closes it (#1654).
+    private var popupUnderCommandBar: (id: String, profile: String?)?
 
     /// Ctrl+T (`newTab`) or Ctrl+L (`editURL`): the bar over the page, as MainWindowController opens it.
     /// After the event that asks for it: its window taking the front inside a click handler (a
@@ -1282,6 +1287,7 @@ final class BrowserWindow {
         let prefill = mode == .editURL && !fillingEmptyPane ? store.selectedTab(window: windowID)?.tab?.url : nil
         let effective: CommandBarMode = mode == .editURL && (store.selectedTab(window: windowID) == nil || fillingEmptyPane) ? .newTab : mode
         commandBarDeactivated = false
+        popupUnderCommandBar = shownExtensionPopup
         commandBarGroup = effective == .newTab && !fillingEmptyPane ? pendingBarGroup : nil
         pendingBarGroup = nil
         // From the sidebar's address, Arc's panel over the top of the sidebar, as wide as the address
@@ -1373,7 +1379,13 @@ final class BrowserWindow {
         case .history, .topDomain:
             open(s.url ?? "", address: true)
         case .command(let id):
-            perform(id)
+            // Arc's "Extension: <name>" (#1580): its action, at the window's top left as its shortcut runs it.
+            if let ext = ExtensionCommand.extensionID(commandID: id) {
+                store.recordCommandUse(id)
+                runExtension(ext, withoutButton: true, shownBefore: popupUnderCommandBar)
+            } else {
+                perform(id)
+            }
         case .switchSpace(let id):
             store.focusSpace(id, window: windowID)
         case .moveToSpace(let id):
@@ -1577,6 +1589,12 @@ final class BrowserWindow {
         // The command bar's Replace Pin with Current Page (#1537), listed only while the tab in front has left its
         // pinned page: that page becomes its pinned one, as the sidebar menu's Replace Pinned URL with Current.
         case "quickActions": showQuickActions()
+        case "toggleDarkWebsites": store.settings.darkenWebsites.toggle()
+        // Stock CEF has only the light list: the site kept light, or dark again, while Dark websites is on.
+        case "toggleDarkWebsiteForSite":
+            if !store.settings.toggleDarkWebsiteWithoutAdaptive(url: store.selectedTab(window: windowID)?.tab?.url) {
+                showDarkWebsiteForSiteMiss()
+            }
         case ReplacePinCommand.id: if let t = store.selectedTabID(window: windowID) { store.setPinnedHomeToCurrent(t) }
         case "addRightSplit": addSplitPane(on: .right)
         case "addBottomSplit": addSplitPane(on: .bottom)
@@ -2449,10 +2467,19 @@ final class BrowserWindow {
     private func handleShortcut(_ key: KeyPress, editingText: Bool = false) -> Bool {
         if case .move = commandBar.routeSelectionKey(key, visible: commandBarHasFront) { return true }
         if fullscreenKey(key) || fullscreenEscape(key, origin: .window, editingText: editingText) { return true }
-        guard !WinKeyboard.typesCharacter(key),
-              let chord = KeyChord(windowsVirtualKey: key.keyCode, control: key.control, shift: key.shift, alt: key.alt),
-              let action = WinKeyBindings.shared.action(matching: chord) else { return false }
+        guard !WinKeyboard.typesCharacter(key) else { return false }
+        guard let chord = KeyChord(windowsVirtualKey: key.keyCode, control: key.control, shift: key.shift, alt: key.alt),
+              let action = WinKeyBindings.shared.action(matching: chord) else { return runExtensionShortcut(key) }
         return perform(action.id)
+    }
+
+    /// Dark Website for This Site where it changed nothing: Dark websites is off (the toast turns it on), or the page
+    /// isn't a website.
+    func showDarkWebsiteForSiteMiss() {
+        let off = !store.settings.darkenWebsites
+        showToast(store.settings.darkWebsiteForSiteMiss, action: off ? ToastView.Action(title: "Turn On") { [weak self] in
+            self?.store.settings.darkenWebsites = true
+        } : nil)
     }
 
     /// The Boost editor's Refresh this Page, for a changed script.
@@ -3625,6 +3652,45 @@ final class BrowserWindow {
     /// The profile the page on screen runs in (its extensions are that profile's); nil is Default.
     private var shownProfilePath: String? {
         store.selectedTabID(window: windowID).flatMap { store.profilePath(item: $0) }
+    }
+
+    /// The command bar's "Extension: <name>" rows (ExtensionCommand, #1580): the extensions of the page's profile,
+    /// with whether each is turned on; each one's button icon is kept for its row (in memory only). None in a private
+    /// window, whose off-the-record profile runs none here.
+    var extensionCommandItems: [ExtensionCommand.Item] {
+        guard !isIncognito else { return [] }
+        return ExtensionList.shared.entries(profilePath: shownProfilePath, chromiumCache: store.chromiumCache).map { e in
+            let key = ExtensionCommand.iconKey(e.id)
+            if !Favicons.shared.has(key), let file = e.manifest.iconFiles(points: 16, scales: [1, 2]).last,
+               let data = try? Data(contentsOf: e.folder.appendingPathComponent(file)) {
+                Favicons.shared.store(png: data, forKey: key, persist: false)
+            }
+            return ExtensionCommand.Item(extensionID: e.id, name: e.name, enabled: e.isEnabled)
+        }
+    }
+
+    /// An extension's keyboard shortcut (chrome://extensions/shortcuts, CraCore ExtensionCommands, #701) on a key
+    /// none of Cra's commands has: one that opens its popup runs as its command bar row does, at the window's top
+    /// left (#1703), closing the popup if it is open (#1654). Chromium catches them only on its own browser window,
+    /// which Cra never shows. Stock CEF can't hand an extension its own commands (chrome.commands.onCommand), so
+    /// those keys go on to the page.
+    private func runExtensionShortcut(_ key: KeyPress) -> Bool {
+        guard !key.isRepeat, key.control || key.alt, !isIncognito, !WinKeyboard.typesCharacter(key) else { return false }
+        // chrome://extensions/shortcuts records a key by its press.
+        if store.selectedTab(window: windowID)?.tab?.url.hasPrefix("chrome://extensions") == true { return false }
+        guard let json = cra_cef_preference_json(shownProfilePath, "extensions.commands") else { return false }
+        defer { cra_data_free(json) }
+        let bindings = ExtensionCommands.bindings(prefJSON: String(cString: json), platform: "windows")
+        guard let binding = ExtensionCommands.binding(in: bindings, windowsVirtualKey: key.keyCode, control: key.control,
+                                                      shift: key.shift, alt: key.alt),
+              ExtensionCommands.opensPopup(binding.command) else { return false }
+        // After the key's callback: a window taking the front inside it takes the rest of the input with it.
+        let shown = shownExtensionPopup
+        _ = try? dispatcher.tryEnqueue { [weak self] in
+            guard let self, !self.closing else { return }
+            self.runExtension(binding.extensionID, withoutButton: true, shownBefore: shown)
+        }
+        return true
     }
 
     /// The Site Control Center's extension tiles: the page's profile's turned-on extensions, the
@@ -4945,6 +5011,8 @@ extension BrowserWindow: WebPageDelegate {
         case .pass: return false
         case .shortcuts: break
         }
+        // An extension's shortcut on a key Cra has no command for comes before the page, as in Chrome (#744).
+        if WinShortcutRouting.action(for: key) == nil, runExtensionShortcut(key) { return true }
         let action = WinShortcutRouting.beforePage(key) { [weak self] action, at in self?.watchUseBoth(action, pressedAt: at) }
         guard let action else { return false }
         return perform(action.id)

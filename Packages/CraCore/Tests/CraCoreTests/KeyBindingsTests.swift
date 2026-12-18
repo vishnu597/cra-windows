@@ -27,6 +27,18 @@ struct KeyBindingsTests {
         #expect(windows.action(matching: Self.chord("t", .control))?.id == "newTab")
     }
 
+    /// Windows lists Dark Websites and Dark Website for This Site in its command bar, without keys as on the Mac; the
+    /// site's row says what it does on stock CEF (keeps the site light while Dark websites is on).
+    @Test func windowsListsTheDarkWebsitesCommands() {
+        let windows = Dictionary(uniqueKeysWithValues: KeyBindingDefaults.windows.map { ($0.id, $0) })
+        for id in ["toggleDarkWebsites", "toggleDarkWebsiteForSite"] {
+            #expect(windows[id]?.shortcuts == [])
+            #expect(windows[id]?.inCommandBar == true)
+        }
+        #expect(windows["toggleDarkWebsiteForSite"]?.name == "Dark Website for This Site")
+        #expect(KeyBindingDefaults.windowsText["toggleDarkWebsiteForSite"]?.description.contains("light") == true)
+    }
+
     @Test func actionIdsAreUnique() {
         for table in [KeyBindingDefaults.mac, KeyBindingDefaults.windows] {
             #expect(Set(table.map(\.id)).count == table.count)
