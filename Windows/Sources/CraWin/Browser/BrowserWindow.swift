@@ -3695,6 +3695,18 @@ final class BrowserWindow {
 
     /// Ctrl+Shift+C (Arc's ⇧⌘C): the page's address; with Alt, as a Markdown link.
     private func copyURL(markdown: Bool) {
+        // With the command bar open on a page's row, that page's address, and the bar closes, as Arc's (#1758).
+        let row = commandBar.isOpen ? commandBar.selectedRow : nil
+        if !markdown, case .commandBarRow(let address) = CopyURL.source(commandBarOpen: commandBar.isOpen, rowURL: row?.url,
+                                                                       rowIsPage: row?.isPage == true) {
+            let url = CleanURL.withoutTrackers(address), title = row?.title ?? url
+            guard WinShell.copy(url) else { return }
+            commandBar.close()
+            showToast("Copied Current URL", action: ToastView.Action(title: "Share") { [weak self] in
+                self?.share(url: url, title: title)
+            })
+            return
+        }
         // Arc: "Copy the current tab's URL without trackers" (utm_* and click ids go).
         guard let tab = store.selectedTab(window: windowID), let address = tab.tab?.url, !address.isEmpty else { return }
         let url = CleanURL.withoutTrackers(address)
