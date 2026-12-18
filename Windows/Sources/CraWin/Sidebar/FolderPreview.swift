@@ -65,7 +65,7 @@ final class FolderPreview {
     /// Only a closed folder with tabs previews, while the setting is on.
     private func previewable(_ id: UUID) -> Bool {
         guard sidebar.store.settings.folderPreviews, let folder = sidebar.store.item(id), folder.isFolder,
-              !sidebar.store.isExpanded(id), sidebar.renaming.itemID != id else { return false }
+              !sidebar.store.isExpanded(id, window: sidebar.windowID), sidebar.renaming.itemID != id else { return false }
         return !sidebar.store.tabs(under: id).isEmpty
     }
 
