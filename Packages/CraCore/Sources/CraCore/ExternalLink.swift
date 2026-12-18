@@ -55,7 +55,8 @@ public enum ExternalLink {
         arguments.compactMap(link)
     }
 
-    private static let schemes = ["http://", "https://", "file://", "cra://"]
+    /// `ext+container:` links (#1716, ContainerLink) come along too: the app asks before opening one.
+    private static let schemes = ["http://", "https://", "file://", "cra://", ContainerLink.scheme + ":"]
 
     private static func link(_ argument: String) -> String? {
         let s = argument.trimmingCharacters(in: .whitespacesAndNewlines)

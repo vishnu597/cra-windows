@@ -595,6 +595,7 @@ final class BrowserWindow {
             syncTopBar()
             syncLoadingBarMotion()
             showAddress(store.selectedTab(window: windowID)?.tab?.url ?? "")
+            askAboutContainerTabsSoon()
         } onChange: { [weak self] in
             // Called inside the change, on the main thread: draw once it is done.
             onMain { self?.queueRefresh() }
@@ -1452,9 +1453,10 @@ final class BrowserWindow {
                 // An address typed for the tab stays in it and its space (#868).
                 if let selected { redirectStates[selected] = nil }
                 loadInSelectedTab(url)
-            case .routed(let space): store.createTab(url: url, in: space, window: windowID)
+            // A tab from nothing opens in the space's default container (Discussion #1749).
+            case .routed(let space): store.createTab(url: url, in: space, window: windowID, fresh: true)
             case .newTab:
-                let tab = store.createTab(url: url, window: windowID)
+                let tab = store.createTab(url: url, window: windowID, fresh: true)
                 beginRedirectRouting(for: tab.id, space: focused)
             case .group(let id):
                 let tab = store.createTab(url: url, in: store.spaceID(ofItem: id), parent: id, index: store.item(id)?.children.count,
@@ -1507,7 +1509,7 @@ final class BrowserWindow {
         guard let url = CommandBarRowPage.url(row: s, typed: typed, query: query, searchURL: { engine.searchURL($0) })
         else { return false }
         store.recordQuerySelection(query: query, url: url)
-        let tab = store.createTab(url: url, select: false, window: windowID)
+        let tab = store.createTab(url: url, select: false, window: windowID, fresh: true)
         store.markUnread(tab.id, false)  // Arc saves these read, unlike a link opened in the background
         return true
     }
@@ -2354,6 +2356,9 @@ final class BrowserWindow {
             else { return }
             self.store.createTab(url: url, in: space, window: self.windowID)
             self.activate()
+        }
+        Self.settingsWindow?.onClearContainerData = { [weak self] id in
+            self?.host?.openInContainer(TabContainerRule.clearDataPage, container: id)
         }
         if let pane { Self.settingsWindow?.show(over: window, pane: pane) } else { Self.settingsWindow?.show(over: window) }
     }
@@ -4089,9 +4094,9 @@ final class BrowserWindow {
         let url = SuggestionEngine.looksLikeURL(text) ? SuggestionEngine.urlFromInput(text) : engine.searchURL(text)
         if !isStandalone, let space = store.settings.space(forTypedURL: url), space != store.focusedSpaceID(window: windowID),
            store.orderedSpaces.contains(where: { $0.id == space }) {
-            store.createTab(url: url, in: space, window: windowID)
+            store.createTab(url: url, in: space, window: windowID, fresh: true)
         } else {
-            store.createTab(url: url, window: windowID)
+            store.createTab(url: url, window: windowID, fresh: true)
         }
     }
 
@@ -4393,6 +4398,44 @@ extension BrowserWindow: SpacesManagerActions {
                 dialog.present(over: self.window, completion: done)
             }
         }
+    }
+
+    /// Each space uses a profile or tab containers, never both (Discussion #1749, the Mac's
+    /// MainWindowController+SpaceContainers). A space on a profile that still holds tabs in containers (from before it got
+    /// the profile, or one just dragged or moved there) asks once, after the refresh that showed it: move them to a space
+    /// on Default, where they keep their containers and sign-ins, or keep them here with the space's sign-ins.
+    private func askAboutContainerTabsSoon() {
+        guard !isStandalone, store.spaceToAskAboutContainers(window: windowID) != nil else { return }
+        _ = try? dispatcher.tryEnqueue { [weak self] in self?.askAboutContainerTabs() }
+    }
+
+    private func askAboutContainerTabs() {
+        guard !closing, !AppDialog.isShowing(over: window),
+              let sid = store.spaceToAskAboutContainers(window: windowID), let space = store.space(sid) else { return }
+        // Another space's question (a drag) comes from the window in use only.
+        guard sid == store.focusedSpaceID(window: windowID) || store.activeWindowID == windowID else { return }
+        store.containerQuestionAsked.insert(sid)
+        store.containerQuestionDue.remove(sid)
+        let tabs = store.containerTabs(inSpace: sid).count
+        let target = store.spaceForContainerTab(window: windowID, make: false).flatMap { store.space($0)?.title }
+        let q = SpaceContainerRule.question(space: space.title, profile: store.profileName(space.profileID), tabs: tabs, target: target)
+        print("Cra: container question \(space.title): asked tabs=\(tabs) target=\(target ?? "new")")
+        AppDialog(title: q.title, message: q.message, actions: [DialogAction(q.move), DialogAction(q.keep, role: .secondary)])
+            .present(over: window) { [weak self] picked in
+                guard let self else { return }
+                switch picked {
+                case 0:
+                    // The window stays on the space it was asked in; the tabs are in the other one's sidebar.
+                    let to = self.store.moveContainerTabs(ofSpace: sid, window: self.windowID).flatMap { self.store.space($0) }
+                    print("Cra: container question \(space.title): moved \(tabs) to \(to?.title ?? "none")")
+                case 1:
+                    self.store.keepContainerTabs(inSpace: sid)
+                    print("Cra: container question \(space.title): kept \(tabs)")
+                default:
+                    print("Cra: container question \(space.title): not answered")
+                }
+                self.focusContent()
+            }
     }
 
     /// Delete Space…: Arc's question first, since the space's tabs and folders are archived; the
@@ -4999,7 +5042,11 @@ extension BrowserWindow: WebPageDelegate {
         guard let id = tabID(of: page), !store.isIncognito(item: id) else { return }
         historyTitles[id, default: HistoryTitle()].finished(at: Date(), visit: url)
         for gone in Array(historyTitles.keys) where store.item(gone) == nil { historyTitles[gone] = nil }
-        if url.hasPrefix("chrome://settings") { watchClearBrowsingData(page) }
+        // Not in a container's tab (#1535): Cra's history isn't kept per container, so emptying one container would
+        // take every space's pages out of the command bar (TabContainerRule.clearsCommandBarHistory).
+        if url.hasPrefix("chrome://settings"), TabContainerRule.clearsCommandBarHistory(inContainer: store.container(ofItem: id)) {
+            watchClearBrowsingData(page)
+        }
         store.recordVisit(url: url, title: page.currentTitle, profile: store.profileID(item: id))
     }
 
