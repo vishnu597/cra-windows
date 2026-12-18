@@ -3057,7 +3057,7 @@
 #1339  Tests/TidyGroupNamesServiceTests.swift::aPanesLateTitleNamesTheGroup  5e12a15c80db
 #1339  Tests/TidyGroupNamesServiceTests.swift::aSplitsPanesCountForTheName  bfd14fc5c89f
 #1340  iOS/CraUITests/ClearDataTests.swift::testTheClearDataSheetIsReadableInDarkMode  f665ebfe5e14
-#1341  Packages/CraCore/Tests/CraCoreTests/FirefoxImportTests.swift::windowsFirefoxBringsTypedAddresses  1680bd3cefb6
+#1341  Packages/CraCore/Tests/CraCoreTests/FirefoxImportTests.swift::windowsFirefoxBringsTypedAddresses  f5d68e5a163e
 #1341  Packages/CraCore/Tests/CraCoreTests/ImportedTypedHistoryTests.swift::zenAndFirefoxBringWhatWasTypedInTheirAddressBar  1b202c4b9434
 #1341  Tests/StoreTests.swift::zenAndFirefoxBringTypedAddresses  93c62be7572a
 #1343  Packages/CraCore/Tests/CraCoreTests/PageHostMoveTests.swift::aHostLeftOnScreenByAnotherWindowGoesOutBeforeJoining  2f234d6cff79
@@ -3825,6 +3825,7 @@
 #1726  Packages/CraCore/Tests/CraCoreTests/ImportedCommandBarPicksTests.swift::keyMatchesRecordQuerySelection  edd8bed64193
 #1726  Packages/CraCore/Tests/CraCoreTests/ImportedCommandBarPicksTests.swift::picksComeInOneOrder  ace757d43a24
 #1726  Packages/CraCore/Tests/CraCoreTests/ImportedCommandBarPicksTests.swift::picksReadFromArcFile  a51bab73bfc1
+#1726  Packages/CraCore/Tests/CraCoreTests/WindowsImportExtrasTests.swift::arcForWindowsBringsItsCommandBarPicks  825790c413a9
 #1726  Tests/StoreTests.swift::arcArchiveBeyondTheArchiveLimitIsListed  f1c7f274de37
 #1726  Tests/StoreTests.swift::arcImportBringsArcsSwitches  965ac37d099c
 #1726  Tests/StoreTests.swift::arcImportBringsCommandBarPicks  4f6846ed9909
@@ -3948,6 +3949,8 @@
 #1761  Packages/CraCore/Tests/CraCoreTests/ImportedVisitHistoryTests.swift::importingTwiceChangesNothingAndCraKeepsItsOwnCounts  3c8fa2498dee
 #1761  Packages/CraCore/Tests/CraCoreTests/ImportedVisitHistoryTests.swift::onlyWebPagesAndTheLastVisitedComeOver  2354f54fb4d7
 #1761  Packages/CraCore/Tests/CraCoreTests/ImportedVisitHistoryTests.swift::typedCompletionStillLeadsOnlyToTypedAddresses  6787b67874f5
+#1761  Packages/CraCore/Tests/CraCoreTests/WindowsImportExtrasTests.swift::chromiumOnWindowsBringsTheVisitedPages  cc41c8ccb3d2
+#1761  Packages/CraCore/Tests/CraCoreTests/WindowsImportExtrasTests.swift::firefoxOnWindowsBringsTheVisitedPages  b8f3786d3754
 #1761  Tests/StoreTests.swift::importBringsTypedAddresses  038172e0db30
 #1761  Tests/StoreTests.swift::zenAndFirefoxBringTypedAddresses  93c62be7572a
 #1762  Packages/CraCore/Tests/CraCoreTests/DevToolsHandleTests.swift::dockedRightTheStripSitsBetweenPageAndDevTools  11585848eda0
