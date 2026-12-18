@@ -58,6 +58,8 @@ final class CommandBarView {
     private(set) var query = ""
     private var result = SuggestionResult()
     private var selectedIndex = 0
+    /// The highlighted row, for Copy URL with the bar open (#1758).
+    var selectedRow: Suggestion? { result.items.indices.contains(selectedIndex) ? result.items[selectedIndex] : nil }
     /// Arrowed onto a row other than the top: the field shows that row (fieldText).
     private var previewing = false
     /// The arrows moved the selection since the text last changed: a late answer leaves the rows as they
@@ -187,10 +189,16 @@ final class CommandBarView {
         pendingSets = 0
         setText = nil
         let deleting = text.count < lastTyped.count || (pendingCompletion != nil && text == lastTyped)
-        lastTyped = text
+        // An input method's text still being composed lists as it goes but neither completes (a selected suffix would
+        // end the composition) nor counts as typed until it is confirmed (CraCore CommandBarComposing, #1803).
+        let change = CommandBarComposing.change(composing: composing, deleting: deleting)
+        if change.settles { lastTyped = text }
         pendingCompletion = nil
-        update(query: text, allowCompletion: !deleting)
+        update(query: text, allowCompletion: change.completes)
     }
+
+    /// An input method is composing text in the field (between its composition's start and end).
+    private var composing = false
 
     private func update(query newQuery: String, allowCompletion: Bool) {
         query = newQuery
@@ -562,6 +570,13 @@ final class CommandBarView {
             _ = field.resources.insert(key, UI.clear)
         }
         field.textChanged.addHandler { [weak self] _, _ in self?.textChanged() }
+        field.textCompositionStarted.addHandler { [weak self] _, _ in self?.composing = true }
+        // The confirmed text lists, completes and counts as typed now.
+        field.textCompositionEnded.addHandler { [weak self] _, _ in
+            guard let self, self.composing else { return }
+            self.composing = false
+            self.textChanged()
+        }
         field.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args else { return }
             self.keyDown(args)
@@ -716,7 +731,7 @@ final class CommandBarView {
     private func applyCompact() {
         fieldRow.height = UI.pixels(compact ? SidebarAddressPanel.inputHeight : Self.fieldHeight)
         field.fontSize = compact ? SidebarAddressPanel.fontSize : 18
-        field.fontWeight = UWP.FontWeight(weight: compact ? 500 : 400)
+        field.fontWeight = compact ? UWP.FontWeight(weight: 500) : commandBarWeight(CommandBarType.fieldWeight)
         rowsPanel.padding = Thickness(left: CommandBarLayout.rowInset, top: CommandBarLayout.rowsTop, right: CommandBarLayout.rowInset,
                                       bottom: compact ? SidebarAddressPanel.bottomPadding : CommandBarLayout.rowsBottom)
     }
@@ -918,15 +933,17 @@ final class CommandBarView {
             favicon.verticalAlignment = .center
             favicon.horizontalAlignment = .left
             grid.children.append(favicon)
-            title.fontSize = 14
-            title.fontWeight = UWP.FontWeight(weight: 600)
+            // Arc's type (CraCore CommandBarType, #1759): 13 pt medium titles, pill names and trailing words.
+            title.fontSize = Double(CommandBarType.titleSize)
+            title.fontWeight = commandBarWeight(CommandBarType.titleWeight)
             title.textTrimming = .characterEllipsis
             title.verticalAlignment = .center
             title.maxWidth = 420
             subtitle.fontSize = 13
             subtitle.textTrimming = .characterEllipsis
             subtitle.verticalAlignment = .center
-            trailing.fontSize = 13
+            trailing.fontSize = Double(CommandBarType.trailingSize)
+            trailing.fontWeight = commandBarWeight(CommandBarType.trailingWeight)
             trailing.verticalAlignment = .center
             trailing.margin = Thickness(left: 6, top: 0, right: 0, bottom: 0)
             trailingStack.orientation = .horizontal
@@ -941,8 +958,8 @@ final class CommandBarView {
             pill.margin = Thickness(left: Double(CommandBarSpaceRow.pillGap), top: 0, right: 0, bottom: 0)
             pill.horizontalAlignment = .left
             pill.verticalAlignment = .center
-            pillName.fontSize = 14
-            pillName.fontWeight = UWP.FontWeight(weight: 600)
+            pillName.fontSize = Double(CommandBarType.titleSize)
+            pillName.fontWeight = commandBarWeight(CommandBarType.titleWeight)
             pillName.textTrimming = .characterEllipsis
             pillName.verticalAlignment = .center
             let inPill = StackPanel()
@@ -976,7 +993,7 @@ final class CommandBarView {
             title.foreground = ink
             subtitle.text = s.subtitle.isEmpty || pillName != nil ? "" : "  —  \(s.subtitle)"
             subtitle.visibility = pillName == nil && !compact ? .visible : .collapsed
-            title.fontSize = compact ? SidebarAddressPanel.fontSize : 14
+            title.fontSize = compact ? SidebarAddressPanel.fontSize : Double(CommandBarType.titleSize)
             // The panel is as narrow as 350: its titles take the star column (the subtitle's, which it
             // doesn't show) and trim there, so what Return does stays in sight.
             try? Grid.setColumn(title, compact && pillName == nil ? 2 : 1)
@@ -1034,5 +1051,14 @@ final class CommandBarView {
             isShown = symbol != nil || !text.isEmpty
             root.visibility = isShown ? .visible : .collapsed
         }
+    }
+}
+
+/// CraCore's CommandBarType weights as WinUI's.
+private func commandBarWeight(_ weight: CommandBarType.Weight) -> UWP.FontWeight {
+    switch weight {
+    case .regular: UWP.FontWeight(weight: 400)
+    case .medium: UWP.FontWeight(weight: 500)
+    case .semibold: UWP.FontWeight(weight: 600)
     }
 }

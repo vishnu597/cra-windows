@@ -27,6 +27,22 @@ enum WinShortcutRouting {
         return WinKeyBindings.shared.action(matching: chord)
     }
 
+    /// A press of Arc's Exit (#1512, CraCore ExitShortcut): Esc unless Settings ▸ Shortcuts gave it other keys or none.
+    /// Its keys are read where they act (a Peek, the window's full screen), never looked up as a command's.
+    static func isExit(_ key: KeyPress) -> Bool {
+        guard let chord = KeyChord(windowsVirtualKey: key.keyCode, control: key.control, shift: key.shift, alt: key.alt) else { return false }
+        let held = chord.keys.intersection(KeyChord.Modifiers.held)
+        return exitChords.contains { $0.key == chord.key && $0.keys.intersection(.held) == held }
+    }
+
+    static var exitChords: [KeyChord] { WinKeyBindings.shared.action(ExitShortcut.id)?.shortcuts ?? [] }
+
+    /// Exit's keys as the full-screen toasts show them: "⎋" for plain Esc, as before; nil when it has none.
+    static var exitKeys: String? {
+        guard let first = exitChords.first else { return nil }
+        return first.key == KeyChord.escape && first.keys.intersection(.held).isEmpty ? WindowFullscreenEscape.againKeys : first.windowsDisplay
+    }
+
     /// Before the page: the action Cra runs now, nil when the page gets the press. `watch` runs for a
     /// Use Both first press, to be called back `UseBothPresses.answerTime` later.
     static func beforePage(_ key: KeyPress, watch: (KeyAction, TimeInterval) -> Void) -> KeyAction? {

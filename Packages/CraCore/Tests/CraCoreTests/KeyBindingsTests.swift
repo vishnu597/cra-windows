@@ -18,6 +18,27 @@ struct KeyBindingsTests {
 
     // MARK: Defaults
 
+    /// Arc's Exit (#1512) keeps its keys (Esc) but a lookup of commands by key never finds it: they belong to a Peek and
+    /// the window's full screen, which read them (Windows too, where it now has its row).
+    @MainActor @Test func exitIsNeverLookedUpByItsKeys() throws {
+        let windows = Self.registry(KeyBindingDefaults.windows, in: try Self.folder())
+        #expect(windows.action(ExitShortcut.id)?.shortcuts == [ExitShortcut.defaultChord])
+        #expect(windows.action(matching: ExitShortcut.defaultChord) == nil)
+        #expect(windows.action(matching: Self.chord("t", .control))?.id == "newTab")
+    }
+
+    /// Windows lists Dark Websites and Dark Website for This Site in its command bar, without keys as on the Mac; the
+    /// site's row says what it does on stock CEF (keeps the site light while Dark websites is on).
+    @Test func windowsListsTheDarkWebsitesCommands() {
+        let windows = Dictionary(uniqueKeysWithValues: KeyBindingDefaults.windows.map { ($0.id, $0) })
+        for id in ["toggleDarkWebsites", "toggleDarkWebsiteForSite"] {
+            #expect(windows[id]?.shortcuts == [])
+            #expect(windows[id]?.inCommandBar == true)
+        }
+        #expect(windows["toggleDarkWebsiteForSite"]?.name == "Dark Website for This Site")
+        #expect(KeyBindingDefaults.windowsText["toggleDarkWebsiteForSite"]?.description.contains("light") == true)
+    }
+
     @Test func actionIdsAreUnique() {
         for table in [KeyBindingDefaults.mac, KeyBindingDefaults.windows] {
             #expect(Set(table.map(\.id)).count == table.count)
@@ -72,6 +93,10 @@ struct KeyBindingsTests {
         #expect(win["item9"]?.primary?.windowsDisplay == "Ctrl+9")
         #expect(win["space3"]?.primary?.windowsDisplay == "Alt+3")
         #expect(win["importData"]?.name == "Import from Another Browser…" && win["importData"]?.shortcuts == [])
+        // Sync #47's split keys: Shift joins the pane focus keys, as Ctrl+Alt+Left/Right step through spaces.
+        #expect(win["addRightSplit"]?.shortcuts == [Self.chord(KeyChord.up, [.control, .shift])])
+        #expect(win["focusPaneLeft"]?.shortcuts == [Self.chord(KeyChord.left, [.control, .option, .shift])])
+        #expect(win["previousSpace"]?.shortcuts == [Self.chord(KeyChord.left, [.control, .option])])
         #expect(ShortcutDescriptions.text(for: try #require(win["importData"])).contains("Chrome"))
         #expect(ShortcutDescriptions.text(for: try #require(KeyBindingDefaults.mac.first { $0.id == "importData" })).contains("Dia"),
                 "the Mac's command keeps its own name and description")
@@ -236,7 +261,7 @@ struct KeyBindingsTests {
         #expect(all.reduce(0) { $0 + $1.actions.count } == KeyBindingDefaults.windows.filter { listed.contains($0.section) }.count)
         #expect(!all.flatMap(\.actions).contains { $0.id == "openExtensions" })
         #expect(ShortcutsList.groups(in: r, query: "  SPLIT ").flatMap(\.actions).map(\.id)
-            == ["addSplitView", "closeSplitPane", "separateFromSplit", "expandSplitPane", "flipSplitOrientation", "nextSplitPane",
+            == ["addSplitView", "addRightSplit", "addBottomSplit", "closeSplitPane", "separateFromSplit", "expandSplitPane", "flipSplitOrientation", "nextSplitPane",
                 "previousSplitPane"])
         #expect(ShortcutsList.groups(in: r, query: "nothing like this").isEmpty)
         // Search by keys (#374's pane): Windows' Ctrl is the chord's control.
