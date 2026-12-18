@@ -225,6 +225,7 @@ final class BrowserWindow {
     private var quitSheet: AppDialog?
     /// Edit Pinned Page ▸ Edit… on a pinned tab or favorite.
     private lazy var editPinnedDialog = EditPinnedURLDialog()
+    private lazy var quickActionsDialog = QuickActionsDialog(store: store)
     private var profileWindow: FloatingWindow?
     private var profileDialogHeight = 400.0
     private let importDialog = ImportDialogView()
@@ -1582,6 +1583,14 @@ final class BrowserWindow {
         case "print": shownPage?.printPage()
         case "viewSource": shownPage?.viewSource()
         case "addSplitView": addSplitPane()
+        // The command bar's Replace Pin with Current Page (#1537), listed only while the tab in front has left its
+        // pinned page: that page becomes its pinned one, as the sidebar menu's Replace Pinned URL with Current.
+        case "quickActions": showQuickActions()
+        case ReplacePinCommand.id: if let t = store.selectedTabID(window: windowID) { store.setPinnedHomeToCurrent(t) }
+        case "addRightSplit": addSplitPane(on: .right)
+        case "addBottomSplit": addSplitPane(on: .bottom)
+        case "focusPaneLeft", "focusPaneRight", "focusPaneUp", "focusPaneDown":
+            if let direction = SplitPaneFocus.Direction(action: id) { focusSplitPane(direction) }
         case "closeSplitPane": if let t = store.selectedTabID(window: windowID) { closeSplitPane(t) }
         case "separateFromSplit": if let t = store.selectedTabID(window: windowID) { separatePane(t) }
         case "flipSplitOrientation": if let t = store.selectedTabID(window: windowID), let split = store.splitContaining(t) { store.flipSplitOrientation(split.id) }
@@ -2503,6 +2512,35 @@ final class BrowserWindow {
         guard store.paneTabIDs(for: current).count < SplitPaneLayout.Constants.maximumPanes else { return }
         guard store.addEmptyPane(nextTo: current, placement: .end) != nil else { return }
         // syncPages sees the empty pane selected and opens the bar.
+    }
+
+    /// Add Right Split and Add Bottom Split (Ctrl+Shift+Up, Ctrl+Shift+Down; the Mac's ⇧⌘↑ ⇧⌘↓): a new empty pane
+    /// beside the focused one, where a page dropped on that edge of it would go (the Mac's addSplitPane(on:)), and
+    /// syncPages opens the bar for it as for Add Split View.
+    private func addSplitPane(on side: SplitDropProposal.Side) {
+        guard let current = store.selectedTabID(window: windowID) else { return beginNewTab() }
+        let panes = store.paneTabIDs(for: current)
+        let orientation = store.splitContaining(current)?.split?.orientation ?? .horizontal
+        let arrangement = paneArrangement()
+        var lines: [[UUID]]?
+        if case .stacks(let stacks) = arrangement { lines = stacks.lines }
+        guard let index = panes.firstIndex(of: current),
+              let target = SplitDropProposal.beside(index, on: side, ids: panes, orientation: orientation, paneLimit: store.splitPaneLimit,
+                                                    stacking: store.settings.splitStacks && !arrangement.isGrid, lines: lines),
+              SplitDrop.drop(.link(.init(url: "", title: "")), at: target, panes: panes, splitOrientation: orientation,
+                             store: store, window: windowID) != nil else {
+            return showToast("Cannot Add New Pane")
+        }
+        refresh()
+    }
+
+    /// Focus Pane Left, Right, Up and Down (Ctrl+Alt+Shift and an arrow; the Mac's ⌃⌘ and an arrow): the pane on that
+    /// side of the focused one as the split shows (CraCore's SplitPaneFocus), none past the split's edge.
+    private func focusSplitPane(_ direction: SplitPaneFocus.Direction) {
+        guard let current = store.selectedTabID(window: windowID), paneIDs.count > 1, paneIDs.contains(current),
+              let next = SplitPaneFocus.neighbor(of: current, direction, frames: splitPaneFrames(),
+                                                 recent: store.recentlyShownTabs(window: windowID)) else { return }
+        store.selectTab(next, window: windowID)
     }
 
     /// Arc's "Close this Split Pane" (Ctrl+Shift+-): the pane's tab closes like any tab and the
@@ -3813,6 +3851,18 @@ final class BrowserWindow {
 
     /// Ctrl+Shift+C (Arc's ⇧⌘C): the page's address; with Alt, as a Markdown link.
     private func copyURL(markdown: Bool) {
+        // With the command bar open on a page's row, that page's address, and the bar closes, as Arc's (#1758).
+        let row = commandBar.isOpen ? commandBar.selectedRow : nil
+        if !markdown, case .commandBarRow(let address) = CopyURL.source(commandBarOpen: commandBar.isOpen, rowURL: row?.url,
+                                                                       rowIsPage: row?.isPage == true) {
+            let url = CleanURL.withoutTrackers(address), title = row?.title ?? url
+            guard WinShell.copy(url) else { return }
+            commandBar.close()
+            showToast("Copied Current URL", action: ToastView.Action(title: "Share") { [weak self] in
+                self?.share(url: url, title: title)
+            })
+            return
+        }
         // Arc: "Copy the current tab's URL without trackers" (utm_* and click ids go).
         guard let tab = store.selectedTab(window: windowID), let address = tab.tab?.url, !address.isEmpty else { return }
         let url = CleanURL.withoutTrackers(address)
@@ -3984,9 +4034,13 @@ final class BrowserWindow {
         guard window.isFullscreen == entering else { return }
         windowFullscreenEscape.reset()
         if entering {
-            if let notice = WindowFullscreenEscape.entryToast(enteredForPage: false, restored: false) { showToast(notice.text) }
+            // With Exit's own keys (#1512), and Arc's "Edit the shortcut"; none when Exit has no keys.
+            if WindowFullscreenEscape.entryToast(enteredForPage: false, restored: false) != nil, let keys = WinShortcutRouting.exitKeys {
+                showToast(ExitShortcut.entryText(keys: keys), action: editExitShortcut)
+            }
         } else if let text = toast.shownText,
-                  text == WindowFullscreenKey.againLine || text == ExclusiveAccessNotice.Toast.exitFullscreen.text {
+                  text == fullscreenAgainLine || text == ExclusiveAccessNotice.Toast.exitFullscreen.text
+                    || text.hasPrefix("To exit full screen, press") {
             toast.hide()
         }
     }
@@ -3996,12 +4050,11 @@ final class BrowserWindow {
     /// over a page closes first, and with no page open its Esc leaves at once. A press on its way to the page
     /// (`.reachingPage`) only notes that the page has it. `true`: the press is used up.
     private func fullscreenEscape(_ key: KeyPress, origin: WindowFullscreenEscape.Origin, editingText: Bool = false) -> Bool {
-        guard !closing, let window, WindowFullscreenKey.isEscape(key: key.keyCode, control: key.control, shift: key.shift, alt: key.alt)
-        else { return false }
+        guard !closing, let window, WinShortcutRouting.isExit(key) else { return false }
         let pageFullscreen = shownPage.map { fullscreenPages.contains(ObjectIdentifier($0)) } ?? false
         let shown = WindowFullscreenEscape.Window(fullscreen: window.isFullscreen, pageFullscreen: pageFullscreen,
                                                   libraryShown: libraryPage != nil, pageShown: shownPage != nil,
-                                                  editingText: editingText, hintShown: toast.shownText == WindowFullscreenKey.againLine)
+                                                  editingText: editingText, hintShown: toast.shownText == fullscreenAgainLine)
         switch windowFullscreenEscape.press(at: clock.now.timeIntervalSinceReferenceDate, offerTime: ToastStyle.visibleFor,
                                             isRepeat: key.isRepeat, origin: origin, window: shown) {
         case .notMine:
@@ -4009,7 +4062,10 @@ final class BrowserWindow {
         case .ignore:
             return true
         case .offerAgain:
-            _ = try? dispatcher.tryEnqueue { [weak self] in self?.showToast(WindowFullscreenKey.againLine) }
+            _ = try? dispatcher.tryEnqueue { [weak self] in
+                guard let self else { return }
+                self.showToast(self.fullscreenAgainLine, action: self.editExitShortcut)
+            }
             return true
         case .exitFullscreen:
             _ = try? dispatcher.tryEnqueue { [weak self] in
@@ -4018,6 +4074,17 @@ final class BrowserWindow {
             }
             return true
         }
+    }
+
+    /// "⎋ again to exit fullscreen", with Exit's keys when Settings ▸ Shortcuts changed them (#1512).
+    private var fullscreenAgainLine: String {
+        guard let keys = WinShortcutRouting.exitKeys, keys != WindowFullscreenEscape.againKeys else { return WindowFullscreenKey.againLine }
+        return "\(keys) \(WindowFullscreenEscape.againText)"
+    }
+
+    /// Arc's toast accessory on the full-screen hints: Settings ▸ Shortcuts, where Exit's keys are changed.
+    private var editExitShortcut: ToastView.Action {
+        ToastView.Action(title: ExitShortcut.editTitle) { [weak self] in self?.openSettings(pane: .shortcuts) }
     }
 
     func showToast(_ text: String, action: ToastView.Action? = nil) {
@@ -4374,6 +4441,20 @@ extension BrowserWindow: SidebarActions {
                       before.url == before.savedURL, before.url != url else { return }
                 self.pages[id]?.loadURL(url)
             }, onDone: { [weak self] in
+                guard let self else { return }
+                if let host = HWND(bitPattern: self.hwnd) { _ = SetForegroundWindow(host) }
+                self.focusContent()
+            })
+        }
+    }
+
+    /// Quick Actions… (Discussion #1686): the aliases' card over this window (the Mac opens it over Settings).
+    func showQuickActions() {
+        guard !closing, let window else { return }
+        if commandBar.isOpen { commandBar.close() }
+        _ = try? dispatcher.tryEnqueue { [weak self] in
+            guard let self, !self.closing else { return }
+            self.quickActionsDialog.present(over: window, onDone: { [weak self] in
                 guard let self else { return }
                 if let host = HWND(bitPattern: self.hwnd) { _ = SetForegroundWindow(host) }
                 self.focusContent()
@@ -5129,6 +5210,9 @@ extension BrowserWindow {
     /// as it shows, a row, a grid or stacks: SplitArrangement.previewing, as the Mac's ShellView lays
     /// out its preview). `flipped` false: from the page area's bottom left, y up (the proposal's
     /// coordinates); true: from its top left, as the window places things.
+    /// The panes' frames as they show, y up (SplitPaneFocus's coordinates).
+    func splitPaneFrames() -> [UUID: CGRect] { splitDropFrames(nil, flipped: false) }
+
     private func splitDropFrames(_ target: SplitDropProposal.Target?, flipped: Bool) -> [UUID: CGRect] {
         let split = paneIDs.first.flatMap { store.splitContaining($0) }
         let grid = store.settings.splitGrid ? (split?.split?.grid ?? SplitGridFactors()) : nil

@@ -467,8 +467,9 @@ final class LittleWindow {
         // window behind it, as on the Mac.
         case "find", "findNext", "findPrevious", "useSelectionForFind", "capturePage", "toggleSidebar", "pinTab", "favoriteTab", "renameTab",
              "duplicateTab", "resetTab", "muteTab", "unloadTab", "clearToday", "nextTab", "previousTab", "recentTab", "recentTabBackward",
-             "toggleDeveloperMode", "addSplitView", "closeSplitPane", "separateFromSplit", "flipSplitOrientation",
-             "nextSplitPane", "previousSplitPane", "changeProfile":
+             "toggleDeveloperMode", "addSplitView", "addRightSplit", "addBottomSplit", "closeSplitPane", "separateFromSplit",
+             "flipSplitOrientation", "nextSplitPane", "previousSplitPane", "focusPaneLeft", "focusPaneRight", "focusPaneUp",
+             "focusPaneDown", "changeProfile":
             break
         default:
             return false
@@ -982,9 +983,9 @@ extension LittleWindow: WebPageDelegate {
         }
     }
 
-    /// Escape closes a Peek, a turn later (not inside the key's own handler).
+    /// Exit (Esc unless Settings ▸ Shortcuts changed it, #1512) closes a Peek, a turn later (not inside the key's own handler).
     private func exitPeek(on key: KeyPress) -> Bool {
-        guard isPeek, key.keyCode == 0x1B, !key.control, !key.shift, !key.alt, !key.isRepeat else { return false }
+        guard isPeek, !key.isRepeat, WinShortcutRouting.isExit(key) else { return false }
         _ = try? dispatcher.tryEnqueue { [weak self] in self?.attemptPeekClose(.escape(prefersConfirmation: false)) }
         return true
     }

@@ -371,6 +371,18 @@ public enum KeyBindingDefaults {
             "hardReload": [KeyChord("r", ctrlShift), KeyChord(KeyChord.function(5), ctrl)],
             "addSplitView": [KeyChord("=", ctrlShift)],
             "closeSplitPane": [KeyChord("-", ctrlShift)],
+            // The Mac's ⇧⌘↑ ⇧⌘↓; its ⌃⌘ arrows would take the Windows key, and Ctrl+Alt+Left/Right step through
+            // spaces here, so the pane focus keys add Shift.
+            "addRightSplit": [KeyChord(KeyChord.up, ctrlShift)],
+            "addBottomSplit": [KeyChord(KeyChord.down, ctrlShift)],
+            "focusPaneLeft": [KeyChord(KeyChord.left, [.control, .option, .shift])],
+            "focusPaneRight": [KeyChord(KeyChord.right, [.control, .option, .shift])],
+            "focusPaneUp": [KeyChord(KeyChord.up, [.control, .option, .shift])],
+            "focusPaneDown": [KeyChord(KeyChord.down, [.control, .option, .shift])],
+            // Arc's Exit (#1512): Esc closes a Peek and leaves the window's full screen; Settings ▸ Shortcuts can change it.
+            "exit": [KeyChord(KeyChord.escape, [] as KeyChord.Modifiers)],
+            // Quick Actions… from the command bar, as on the Mac (no key there either).
+            "quickActions": [],
             "separateFromSplit": [],
             "flipSplitOrientation": [],
             "nextSplitPane": [],
