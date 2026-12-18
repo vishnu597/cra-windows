@@ -36,6 +36,9 @@ final class BrowserWindow {
     /// What the sidebar's gradient was last painted for (paintSidebarGradient).
     private var gradientKey: [Double] = []
     private var gradientColors: [RGB] = []
+    /// A three-colour theme's third colour over the column, from the window's top down (#1581).
+    private let themeOverlay = Border()
+    private var overlayKey: [Double] = []
     /// The theme's grain over the sidebar's gradient (ThemeGrain, the Mac's ThemeNoiseView): a black or white layer,
     /// made for the widest column and tallest window so far, and what it was made for.
     private let grainImage = WinUI.Image()
@@ -938,6 +941,12 @@ final class BrowserWindow {
         grainImage.verticalAlignment = .top
         grainImage.margin = Thickness(left: -10, top: -10, right: 0, bottom: 0)
         grainImage.visibility = .collapsed
+        // A three-colour theme's overlay over the gradient (#1581), under the grain, past the padding.
+        themeOverlay.isHitTestVisible = false
+        themeOverlay.margin = Thickness(left: -10, top: -10, right: -10, bottom: -10)
+        themeOverlay.visibility = .collapsed
+        sidebarPanel.children.append(themeOverlay)
+        try? Grid.setRowSpan(themeOverlay, 3)
         sidebarPanel.children.append(grainImage)
         try? Grid.setRowSpan(grainImage, 3)
         let parts: [FrameworkElement] = [toolbar, pill, sidebar.root]
@@ -3018,12 +3027,31 @@ final class BrowserWindow {
         let key = [size.width, size.height, origin.x, origin.y].map(Double.init) + [scale]
         // Mid-switch, the colours on their way from the last space's to this one's (slideTick).
         let colors = slide.map { SpaceSwitchSlide.colors($0.from, sidebar.palette.colors, blend: $0.blend) } ?? sidebar.palette.colors
+        paintThemeOverlay(key: key, height: Double(size.height) / scale, originY: Double(origin.y) / scale)
         guard key != gradientKey || colors != gradientColors else { return }
         gradientKey = key
         gradientColors = colors
         sidebarPanel.background = sidebar.palette.windowFill(width: Double(size.width) / scale, height: Double(size.height) / scale,
                                                              originX: Double(origin.x) / scale, originY: Double(origin.y) / scale,
                                                              colors: colors)
+    }
+
+    /// A three-colour theme's third colour from the window's top down over the column (#1581, the Mac's
+    /// overlay layer). Mid-switch it fades in with the new space's gradient.
+    private func paintThemeOverlay(key: [Double], height: Double, originY: Double) {
+        guard let overlay = sidebar.palette.overlay else {
+            themeOverlay.visibility = .collapsed
+            themeOverlay.background = nil
+            overlayKey = []
+            return
+        }
+        themeOverlay.opacity = slide?.blend ?? 1
+        let c = overlay.color
+        let k = key + [c.r, c.g, c.b] + overlay.opacities
+        themeOverlay.visibility = .visible
+        guard k != overlayKey else { return }
+        overlayKey = k
+        themeOverlay.background = sidebar.palette.windowOverlay(height: height, originY: originY)
     }
 
     /// A switch to another space slides its part of the sidebar in from its side of the dock on Arc's

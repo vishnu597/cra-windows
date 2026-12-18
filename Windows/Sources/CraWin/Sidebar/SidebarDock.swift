@@ -55,8 +55,9 @@ final class SidebarDockCell {
     }
 
     /// Draws `mark` in a cell `width` DIPs wide. `lit`: full ink (SpaceDock.isLit); `filled`:
-    /// Arc's hovered or pressed fill, which a squeezed dock never shows.
-    func apply(width: Double, mark: SpaceDockMark, lit: Bool, filled: Bool, palette: SidebarPalette) {
+    /// Arc's hovered or pressed fill, which a squeezed dock never shows. `tinted`: a picture is
+    /// drawn like a symbol, in the theme's ink (Space.iconImageTinted, #1847).
+    func apply(width: Double, mark: SpaceDockMark, lit: Bool, filled: Bool, palette: SidebarPalette, tinted: Bool = false) {
         button.width = width
         let dark = palette.isDark
         fill.background = filled ? (dark ? UI.brush(255, 255, 255, alpha: 20) : UI.brush(0, 0, 0, alpha: 13)) : UI.clear
@@ -82,8 +83,9 @@ final class SidebarDockCell {
             glyph.opacity = look.alpha
             glyph.visibility = .visible
         case .image(let data):
-            let id = "image:\(data.count):\(data.hashValue)"
-            if let bitmap = Self.bitmap(id, lit: lit, make: { Pixels.decode(data, side: 32) }) {
+            let ink = palette.ink
+            let id = "image:\(data.count):\(data.hashValue)" + (tinted ? ":ink:\(ink.r),\(ink.g),\(ink.b)" : "")
+            if let bitmap = Self.bitmap(id, lit: lit, make: { Pixels.decode(data, side: 32).map { tinted ? $0.tinted(ink) : $0 } }) {
                 show(bitmap, key: "\(id):\(lit)", side: 16, alpha: look.alpha)
             }
         case .dot(let diameter):
@@ -199,7 +201,8 @@ extension SidebarView {
             let lit = SpaceDock.isLit(isOpen: isOpen, hovered: isHovered, pressed: false, isWide: isWide, squeezed: squeezed)
             let mark = cell.id == Self.pendingSpaceID ? (pending?.dockMark ?? .dot(diameter: SpaceDock.dotDiameter))
                 : SpaceDock.mark(for: cell.icon, isOpen: isWide, squeezed: squeezed)
-            cell.apply(width: Double(widths[i]), mark: mark, lit: lit, filled: isHovered && !squeezed, palette: palette)
+            cell.apply(width: Double(widths[i]), mark: mark, lit: lit, filled: isHovered && !squeezed, palette: palette,
+                       tinted: store.space(cell.id)?.tintsIconImage == true)
         }
     }
 
