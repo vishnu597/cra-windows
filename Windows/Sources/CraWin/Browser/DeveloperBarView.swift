@@ -107,6 +107,9 @@ final class DeveloperBarView {
     /// Whether the suggestions over the bar are editing its address.
     var isHandedOff: Bool { handedOff }
 
+    /// The glyph before the URL: the Site Control Center hangs from it (#1731).
+    var siteButton: Button { glyphButton }
+
     // MARK: Build
 
     private func build() {

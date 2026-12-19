@@ -2464,7 +2464,11 @@ final class BrowserWindow {
     // MARK: Developer Mode
 
     private func makeDeveloperBar() {
-        developerBar.onAction = { [weak self] id in self?.perform(id) }
+        // The glyph's "siteControls" isn't a command: perform dropped it, so the glyph opened nothing (PC test, 18 Dec 2026).
+        developerBar.onAction = { [weak self] id in
+            guard let self else { return }
+            if id == "siteControls" { self.toggleSiteControlCenter() } else { _ = self.perform(id) }
+        }
         developerBar.onKey = { [weak self] key in self?.handleShortcut(key) ?? false }
         developerBar.onEditEnded = { [weak self] in self?.focusContent() }
         developerBar.onSuggest = { [weak self] text, caret in self?.openDeveloperSuggestions(text, caret: caret) }
@@ -3469,7 +3473,11 @@ final class BrowserWindow {
             guard let self else { return }
             self.showImportOutcome(self.importBookmarksFile(owner: self.importWindow?.hwnd ?? self.hwnd))
         }
-        importDialog.onCancel = { [weak self] in self?.hideImportDialog() }
+        // A dispatcher turn later: hidden inside Done's press, the button took the keyboard focus after it, in the
+        // hidden window, so Ctrl+L and the rest did nothing until a click (PC test, 18 Dec 2026).
+        importDialog.onCancel = { [weak self] in
+            _ = try? self?.dispatcher.tryEnqueue { [weak self] in self?.hideImportDialog() }
+        }
         importDialog.extensionsOf = { [weak self] source in self?.importableExtensions(source) ?? ([], []) }
         importDialog.onHeightChange = { [weak self] height in
             self?.importDialogHeight = height
@@ -3826,7 +3834,9 @@ final class BrowserWindow {
         let width = Int32((Double(SiteControlCenter.Metrics.width) * scale).rounded())
         let height = Int32((siteControl.height * scale).rounded())
         var corner = slidersCorner(host: host, scale: scale)
-        corner.x = max(0, corner.x - width)
+        // From the developer bar's glyph, its left edge at the glyph's, as Arc's; else its right edge at the sliders'.
+        let fromGlyph = topBar == .developer ? (developerBar.siteButton.actualWidth * scale).rounded() : nil
+        corner.x = max(0, fromGlyph.map { corner.x - Int32($0) } ?? corner.x - width)
         siteControlWindow.place(origin: PointInt32(x: corner.x, y: corner.y), size: SizeInt32(width: width, height: height))
         siteControlWindow.show { [weak self] in self?.siteControl.focus() }
     }
@@ -3863,7 +3873,7 @@ final class BrowserWindow {
     /// Center and an extension's popup hang).
     private func slidersCorner(host: HWND, scale: Double) -> POINT {
         // The toolbar's sliders while it shows.
-        let onToolbar = topBar == .toolbar ? pageToolbar.sliders : nil
+        let onToolbar = topBar == .toolbar ? pageToolbar.sliders : topBar == .developer ? developerBar.siteButton : nil
         return corner(under: onToolbar ?? sliders, onToolbar: onToolbar != nil, host: host, scale: scale)
     }
 

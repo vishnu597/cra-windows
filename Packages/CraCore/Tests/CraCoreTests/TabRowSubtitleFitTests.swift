@@ -19,6 +19,22 @@ struct TabRowSubtitleFitTests {
         #expect(!TabSize.fitsSubtitle(rowHeight: 28, titleLine: title14, subtitleLine: address))
     }
 
+    /// Windows (PC test, 18 Dec 2026): wherever the address line is kept, both Segoe lines and the fill's padding fit
+    /// inside the fill, at every Tab height and Text size; Arc's 40 and 14 keep it.
+    @Test func windowsKeptLinesFitInsideTheFill() {
+        let address = TabSize.segoeLine(11)
+        #expect(TabSize.fitsSubtitle(rowHeight: CGFloat(TabSize.arcHeight), titleLine: TabSize.segoeLine(CGFloat(TabSize.arcText)), subtitleLine: address))
+        for height in TabSize.heightChoices {
+            for text in TabSize.textChoices {
+                let size = TabSize(height: height, text: text)
+                let title = TabSize.segoeLine(size.textSize)
+                guard TabSize.fitsSubtitle(rowHeight: size.rowHeight, titleLine: title, subtitleLine: address) else { continue }
+                let used = title + address + 2 * TabSize.fillVerticalPadding(twoLines: true)
+                #expect(used <= size.rowHeight - 2 * TabSize.fillInset, "height \(height), text \(text)")
+            }
+        }
+    }
+
     /// A smaller title leaves room lower down, with the same space round the lines as at 36 pt; at 28 pt even an
     /// 11 pt title has none.
     @Test(.bug("https://github.com/VictorKildahl/cra/issues/1174"))
