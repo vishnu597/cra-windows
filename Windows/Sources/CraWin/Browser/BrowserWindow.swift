@@ -213,6 +213,13 @@ final class BrowserWindow {
     private var closeTimer: WinAppSDK.DispatcherQueueTimer?
     /// Arc's loading bar at the window's top middle, for the page in front.
     private var loadingBar: LoadingBar?
+    /// The panes whose tab another window shows (PageElsewhere, #1499), and the card over them.
+    private var elsewhereTabs: [UUID] = []
+    private var elsewhereCard: ElsewhereCard?
+    /// Arc's link preview at the bottom left of the page with the hovered link (#689, #1771).
+    private var linkPreview: LinkPreviewView?
+    /// The tab whose page the link preview names.
+    private var linkPreviewTab: UUID?
     /// The docked sidebar's edge, which a drag resizes (`SidebarResize`).
     private var sidebarEdge: SidebarEdge?
     private var sidebarResize: SidebarResize?
@@ -305,11 +312,10 @@ final class BrowserWindow {
     private let nowPlayingTray = NowPlayingTray()
     /// Arc's Ctrl+Tab switcher over the space's recent tabs.
     private var tabSwitcher: TabSwitcherWindow!
-    /// Each tab's wait for its first response, and the tab whose "Still waiting" toast is up
-    /// (SlowResponseNotice, the Mac's MainWindowController).
-    private var slowResponses = SlowResponseNotices()
-    private var slowResponseToastTab: UUID?
-    private var slowResponseCheck: ScheduledWork?
+    /// When each page's load started (LoadingIndicator.Clock): the bar's pill widens into the
+    /// track 3 s in, as Arc's, and says what the "Still waiting" toast did (#942, #256).
+    private var loadClocks: [ObjectIdentifier: LoadingIndicator.Clock] = [:]
+    private var loadingBarCheck: ScheduledWork?
     private lazy var clock = WinScheduler(queue: dispatcher)
     /// A full-page capture is running.
     private var capturing = false
@@ -373,10 +379,12 @@ final class BrowserWindow {
         window.title = Self.title(nil, incognito: isIncognito)
         hwnd = window.hwnd
         loadingBar = LoadingBar(owner: hwnd, dispatcher: dispatcher)
+        makeLinkPreview()
         sidebarEdge = SidebarEdge(owner: hwnd)
         window.onLayout = { [weak self] _ in
             self?.paintSidebarGradient()
             self?.placeLoadingBar()
+            self?.placeElsewhereCard()
             self?.placeSidebarEdge()
             self?.syncLibraryWidth()
             self?.repositionPeeks()
@@ -395,6 +403,8 @@ final class BrowserWindow {
             self?.placePermissionPrompt()
             self?.hideSiteControlCenter()
             self?.toast?.ownerMoved()
+            self?.linkPreview?.place()
+            self?.placeElsewhereCard()
         }
         window.onMouse = { [weak self] event in self?.handlePaneMouse(event) }
         window.cursor = { [weak self] x, y in self?.paneCursor(x: x, y: y) }
@@ -593,7 +603,6 @@ final class BrowserWindow {
             syncBoosts()
             syncReaders()
             syncNowPlaying()
-            syncSlowResponse()
             syncTopBar()
             syncLoadingBarMotion()
             showAddress(store.selectedTab(window: windowID)?.tab?.url ?? "")
@@ -623,10 +632,26 @@ final class BrowserWindow {
         let selected = store.selectedTab(window: windowID)
         let panes = selected.map { store.paneTabIDs(for: $0.id) } ?? []
         var shown: [UUID: WebPage] = [:]
+        var standIns: [UUID] = []
         for id in panes {
             guard let tab = store.item(id)?.tab, !tab.url.isEmpty else { continue }
+            // A tab's page is on screen in one window at a time (PageElsewhere, #1499): the
+            // window in use has it, the others show the card.
+            switch PageElsewhere.part(in: windowID, windows: elsewhereWindows(for: id), activeWindow: store.activeWindowID) {
+            case .standIn:
+                standIns.append(id)
+                continue
+            case .take(let from):
+                if let other = host?.browserWindows.first(where: { $0.windowID == from }), let page = other.giveUpPage(id),
+                   inRightProfile(page, tab: id) {
+                    adopt(page, for: id)
+                }
+            case .own:
+                break
+            }
             shown[id] = pages[id] ?? makePage(for: id, url: tab.url)
         }
+        elsewhereTabs = standIns
         paneIDs = panes
         layoutPanes()
         for (id, page) in pages where shown[id] == nil { page.isVisible = false }
@@ -635,6 +660,51 @@ final class BrowserWindow {
         if !permissions.isEmpty { askNextPermission() }
         show(selected.flatMap { shown[$0.id] }, tab: selected?.id)
         window.title = Self.title(selected?.displayTitle, incognito: isIncognito)
+        placeElsewhereCard()
+    }
+
+    /// Each window of this kind's part in tab `id` (PageElsewhere.Window): whether it shows it, from
+    /// the store, and whether it holds its live page. Private windows keep their own pages.
+    private func elsewhereWindows(for id: UUID) -> [PageElsewhere.Window] {
+        let windows = (host?.browserWindows ?? [self]).filter { !$0.closing && $0.isIncognito == isIncognito }
+        return windows.map { w in
+            let selected = store.selectedTab(window: w.windowID)
+            let shows = selected.map { store.paneTabIDs(for: $0.id).contains(id) } ?? false
+            return PageElsewhere.Window(id: w.windowID, shows: shows, holdsPage: w.pages[id] != nil)
+        }
+    }
+
+    /// Tab `id`'s page, given up to the window now in use (PageElsewhere): this window draws
+    /// again, with the card where the page was.
+    func giveUpPage(_ id: UUID) -> WebPage? {
+        guard let page = releasePage(id) else { return nil }
+        page.isVisible = false
+        queueRefresh()
+        return page
+    }
+
+    /// The card over the first pane whose page another window has, or none.
+    private func placeElsewhereCard() {
+        guard let id = elsewhereTabs.first, let window, let host = HWND(bitPattern: hwnd), !IsIconic(host) else {
+            elsewhereCard?.hide()
+            return
+        }
+        if elsewhereCard == nil {
+            let card = ElsewhereCard(owner: window)
+            // Show Here: this becomes the window in use, as a click on it does, and the page comes over.
+            card.onShowHere = { [weak self] in
+                guard let self, !self.closing else { return }
+                if let owner = HWND(bitPattern: self.hwnd) { _ = SetForegroundWindow(owner) }
+                self.store.activeWindowID = self.windowID
+                self.queueRefresh()
+            }
+            elsewhereCard = card
+        }
+        let frame = paneFrames[id] ?? window.contentFrame
+        var topLeft = POINT(x: frame.x, y: frame.y)
+        _ = ClientToScreen(host, &topLeft)
+        elsewhereCard?.show(pane: (topLeft.x, topLeft.y, frame.width, frame.height), scale: window.scale,
+                            dark: store.focusedSpace(window: windowID).theme.isDark)
     }
 
     private func inRightProfile(_ page: WebPage, tab id: UUID) -> Bool {
@@ -725,6 +795,11 @@ final class BrowserWindow {
     /// Focuses the selected tab's page (the panes are already on screen, syncPages).
     private func show(_ page: WebPage?, tab id: UUID?) {
         let changed = id != shownTabID
+        // A link preview of a page that's no longer on screen goes with it.
+        if changed, let shown = linkPreviewTab, shown != id, !paneIDs.contains(shown) {
+            linkPreviewTab = nil
+            linkPreview?.hide()
+        }
         if shownPage !== page {
             shownPage = page
             if libraryPage != nil {
@@ -776,6 +851,10 @@ final class BrowserWindow {
         portraitPopover?.close()
         loadingBar?.close()
         loadingBar = nil
+        linkPreview?.close()
+        linkPreview = nil
+        elsewhereCard?.close()
+        elsewhereCard = nil
         sidebarEdge?.close()
         sidebarEdge = nil
         extensionPopup?.close()
@@ -2521,7 +2600,9 @@ final class BrowserWindow {
         b.selector.margin = Thickness(left: splitReload ? -row.spacing : 0, top: 0, right: 0, bottom: 0)
         b.selector.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         let state = ReloadControl(isLoading: shownPage?.isLoading ?? false, ignoresCache: store.settings.refreshesIgnoringCache(url: url))
-        reloadIcon.show(state, ink: sidebar.palette.text)
+        // Arc's timing (#1733): ✕ only half a second into a load, never in Developer Mode or with Refresh (Ignore Cache).
+        reloadIcon.show(key: shownTabID?.uuidString ?? "", isLoading: state.isLoading, ignoresCache: state.ignoresCache,
+                        developerMode: developer, ink: sidebar.palette.text)
         reloadIcon.root.opacity = shownPage == nil ? 0.4 : 1
         let keys = WinKeyBindings.shared.action(state.isLoading ? "stop" : "reload")?.primary.map { " (\($0.windowsDisplay))" } ?? ""
         ArcTip.set(b.reload, state.name + keys)
@@ -2540,6 +2621,8 @@ final class BrowserWindow {
             state.kind = .normal
             state.url = t.url
             state.ignoresCache = store.settings.refreshesIgnoringCache(url: t.url)
+            state.developerMode = store.settings.isDeveloperMode(url: t.url)
+            state.pageKey = item.id.uuidString
             state.easelTitle = item.displayTitle
             state.themeColor = ToolbarColor.hex(reported: nil, remembered: t.themeColor)
         }
@@ -2856,7 +2939,6 @@ final class BrowserWindow {
         }
         placeFindBar()
         syncReaders()
-        if slowResponseToastTab != nil { toast?.ownerMoved() }
         // The home page in the card with nothing to show, at the card's new size.
         syncHomePage(panes: paneIDs)
     }
@@ -2906,6 +2988,8 @@ final class BrowserWindow {
                 state.kind = .normal
                 state.url = t.url
                 state.ignoresCache = store.settings.refreshesIgnoringCache(url: t.url)
+                state.developerMode = store.settings.isDeveloperMode(url: t.url)
+                state.pageKey = item.id.uuidString
                 state.easelTitle = item.displayTitle
                 state.themeColor = ToolbarColor.hex(reported: nil, remembered: t.themeColor)
             }
@@ -4301,9 +4385,7 @@ final class BrowserWindow {
 
     func showToast(_ text: String, action: ToastView.Action? = nil) {
         guard !closing else { return }
-        // It takes the slow-response notice's place, which comes back with the next navigation.
-        slowResponseToastTab = nil
-        toast.show(text, action: action, theme: store.focusedSpace(window: windowID).theme)
+        toast.show(text, action: action, theme: store.focusedSpace(window: windowID).theme, pageBackground: shownPage?.backgroundColor)
     }
 
     /// The global archive count stays pending while no browser can display it, or onboarding
@@ -4318,56 +4400,10 @@ final class BrowserWindow {
         return toast.isShown
     }
 
-    /// A visible pane still waiting for its first response after ten seconds says so in the
-    /// toast, with Stop Loading (SlowResponseNotice, GitHub #256). Runs on every page and store
-    /// change and when any visible pane's notice falls due.
-    private func syncSlowResponse() {
-        guard !closing else { return }
-        let now = clock.now
-        let live = pages.mapValues { page in
-            SlowResponseNotices.Page(phase: LoadingIndicator.Phase(isLoading: page.isLoading, committed: page.hasCommittedLoad),
-                                     navigation: page.navigationStarts)
-        }
-        let state = slowResponses.update(live, visible: paneIDs, focused: shownTabID, now: now)
-        slowResponseCheck?.cancel()
-        slowResponseCheck = nil
-        if let due = state.checkAt {
-            slowResponseCheck = clock.after(due.timeIntervalSince(now)) { [weak self] in self?.syncSlowResponse() }
-        }
-        if let id = state.shown {
-            if slowResponseToastTab != id { showSlowResponse(id) }
-        } else if slowResponseToastTab != nil {
-            slowResponseToastTab = nil
-            toast.hide()
-        }
-    }
-
-    private func showSlowResponse(_ id: UUID) {
-        guard let page = pages[id] else { return }
-        let url = page.navigatingURL.isEmpty ? store.item(id)?.tab?.url ?? "" : page.navigatingURL
-        // The notice belongs to this pane, even while another pane has the keyboard. Set the
-        // anchor before ToastView asks pageOnScreen for its position.
-        slowResponseToastTab = id
-        toast.show(SlowResponseNotice.message(for: url),
-                   action: ToastView.Action(title: "Stop Loading") { [weak self] in self?.pages[id]?.stopLoading() },
-                   theme: store.focusedSpace(window: windowID).theme,
-                   onClose: { [weak self] in
-                       // ✕: the page goes on waiting, without the notice.
-                       guard let self else { return }
-                       self.slowResponses.close(id)
-                       if self.slowResponseToastTab == id { self.slowResponseToastTab = nil }
-                       // Another pane may already be due, with no further loading event to
-                       // wake it. Leave this Close button's input callback before showing it.
-                       _ = try? self.dispatcher.tryEnqueue { [weak self] in self?.syncSlowResponse() }
-                   })
-        // Shown only when the page area is on screen.
-        slowResponseToastTab = toast.isShown ? id : nil
-    }
-
-    /// The notice's pane, else the focused pane, on screen (the whole page area without a split).
+    /// The focused pane on screen (the whole page area without a split).
     private func pageOnScreen() -> (left: Int32, top: Int32, right: Int32, scale: Double)? {
         guard let window, let host = HWND(bitPattern: hwnd) else { return nil }
-        let frame = (slowResponseToastTab ?? shownTabID).flatMap { paneFrames[$0] } ?? window.contentFrame
+        let frame = shownTabID.flatMap { paneFrames[$0] } ?? window.contentFrame
         var topLeft = POINT(x: frame.x, y: frame.y)
         _ = ClientToScreen(host, &topLeft)
         return (topLeft.x, topLeft.y, topLeft.x + frame.width, window.scale)
@@ -4799,20 +4835,78 @@ extension BrowserWindow: WebPageDelegate {
             if loading { historyTitles[id, default: HistoryTitle()].started() } else { historyTitles[id]?.stopped() }
         }
         if !loading { savePageList(page) }
-        syncSlowResponse()
+        // Every page's clock, shown or not: a tab the window comes to mid-load shows the bar as far along.
+        _ = loadClocks[ObjectIdentifier(page), default: LoadingIndicator.Clock()].update(isLoading: loading, now: clock.now)
         if page === shownPage { syncToolbar() } else { syncPaneBars() }
         if page === shownPage { syncLoadingBar(animated: true) }
+    }
+
+    /// The link under the pointer, or "" as it leaves (CEF's OnStatusMessage): the preview over
+    /// that page's pane, as the Mac's sits over the pane of the link in a split.
+    func page(_ page: WebPage, didChangeStatusMessage message: String) {
+        guard !closing, let id = tabID(of: page), pages[id] === page else { return }
+        if message.isEmpty {
+            guard linkPreviewTab == id else { return }
+            linkPreviewTab = nil
+            linkPreview?.hide()
+            return
+        }
+        guard paneIDs.contains(id) || id == shownTabID else { return }
+        linkPreviewTab = id
+        linkPreview?.show(status: message)
+    }
+
+    private func makeLinkPreview() {
+        let preview = LinkPreviewView(owner: hwnd)
+        // ⇧ says "in Peek" only where a Shift-click peeks: never in a private window, which has none.
+        preview.peekOnShiftClick = { [weak self] in
+            guard let self else { return false }
+            return !self.isIncognito && self.store.settings.peekOnShiftClick
+        }
+        preview.optionCommandOpensLittleWindow = { [weak self] in
+            guard let self else { return false }
+            return !self.isIncognito && self.store.settings.littleWindowOnOptionCommandClick
+        }
+        // A dark shade of the focused space's colour, as Arc's (#1771).
+        preview.themeColor = { [weak self] in
+            guard let self else { return nil }
+            return self.store.focusedSpace(window: self.windowID).theme.resolved(systemDark: WinAppearance.isDark).paletteSource
+        }
+        preview.page = { [weak self] in
+            guard let self, let window = self.window, let host = HWND(bitPattern: self.hwnd), !IsIconic(host) else { return nil }
+            let frame = self.linkPreviewTab.flatMap { self.paneFrames[$0] } ?? window.contentFrame
+            var bottomLeft = POINT(x: frame.x, y: frame.y + frame.height)
+            _ = ClientToScreen(host, &bottomLeft)
+            return (bottomLeft.x, bottomLeft.y, frame.width, window.scale)
+        }
+        linkPreview = preview
     }
 
     func page(_ page: WebPage, didReportBackgroundColor hex: String) {
         if page === shownPage { placeLoadingBar() }
     }
 
-    /// Arc's loading bar follows the page in front (LoadingIndicator.Phase): a pulsing pill
-    /// before the server answers, the sweep while the page loads, the flash once it has.
+    /// Arc's loading bar follows the page in front (LoadingIndicator.Clock): a pulsing pill for
+    /// a load's first 3 s, then the sweeping track, whether or not the page answered (#942), and
+    /// the flash once it's done.
     private func syncLoadingBar(animated: Bool) {
         guard let loadingBar, !closing else { return }
-        let phase = shownPage.map { LoadingIndicator.Phase(isLoading: $0.isLoading, committed: $0.hasCommittedLoad) } ?? .hidden
+        loadingBarCheck?.cancel()
+        loadingBarCheck = nil
+        // Pages that went take their clocks along.
+        var live = Set(pages.values.map(ObjectIdentifier.init))
+        if let page = shownPage { live.insert(ObjectIdentifier(page)) }
+        loadClocks = loadClocks.filter { live.contains($0.key) }
+        var phase = LoadingIndicator.Phase.hidden
+        if let page = shownPage {
+            let update = loadClocks[ObjectIdentifier(page), default: LoadingIndicator.Clock()]
+                .update(isLoading: page.isLoading, now: clock.now)
+            phase = update.phase
+            // The pill widens on its own 3 s in, with no event from the page.
+            if let after = update.recheck {
+                loadingBarCheck = clock.after(after) { [weak self] in self?.syncLoadingBar(animated: true) }
+            }
+        }
         placeLoadingBar()
         loadingBar.set(phase, animated: animated)
     }
@@ -5015,7 +5109,6 @@ extension BrowserWindow: WebPageDelegate {
     func page(_ page: WebPage, didChangeCommittedLoad committed: Bool) {
         // Another page starts: its titles wait for its own visit.
         if !committed, let id = tabID(of: page) { historyTitles[id]?.leaves() }
-        syncSlowResponse()
         if page === shownPage { syncLoadingBar(animated: true) }
     }
 

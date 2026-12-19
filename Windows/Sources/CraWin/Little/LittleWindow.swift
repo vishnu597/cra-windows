@@ -75,6 +75,8 @@ final class LittleWindow {
     private var commandBarHeight = CommandBarView.height(forRows: 0)
     private var commandBarDeactivated = false
     private var toast: ToastView!
+    /// Arc's link preview at the page's bottom left (#1771), with a Peek's or a Little Window's click words.
+    private var linkPreview: LinkPreviewView?
     /// The page's wait for its first response, as in a browser window (SlowResponseNotice).
     private var slowResponse = SlowResponseNotice()
     private var slowResponseShown = false
@@ -161,6 +163,7 @@ final class LittleWindow {
             self?.placeCommandBar()
             self?.placePermissionPrompt()
             self?.toast?.ownerMoved()
+            self?.linkPreview?.place()
         }
         window.onFocus = { [weak self] in
             guard let self, !self.closing, !self.commandBar.isOpen else { return }
@@ -202,6 +205,7 @@ final class LittleWindow {
         makeCommandBar()
         makePermissionPrompt()
         toast = ToastView(owner: window) { [weak self] in self?.pageOnScreen() }
+        makeLinkPreview()
 
         let frame = window.contentFrame
         let made: WebPage
@@ -506,7 +510,7 @@ final class LittleWindow {
     /// It takes the slow-response notice's place, which comes back with the next navigation.
     private func showToast(_ text: String, action: ToastView.Action? = nil) {
         slowResponseShown = false
-        toast.show(text, action: action, theme: toastTheme)
+        toast.show(text, action: action, theme: toastTheme, pageBackground: page?.backgroundColor)
     }
 
     /// As in a browser window (BrowserWindow.syncSlowResponse): ten seconds without the page's
@@ -554,6 +558,30 @@ final class LittleWindow {
                 self?.share(url: url, title: title)
             })
         }
+    }
+
+    private func makeLinkPreview() {
+        let preview = LinkPreviewView(owner: window.hwnd)
+        preview.surface = { [weak self] in self?.isPeek == true ? .peek : .littleWindow }
+        preview.peekOnShiftClick = { [weak self] in
+            guard let self, let page = self.page else { return false }
+            return !page.isIncognito && self.store.settings.peekOnShiftClick
+        }
+        preview.optionCommandOpensLittleWindow = { [weak self] in
+            guard let self, let page = self.page else { return false }
+            return !page.isIncognito && self.store.settings.littleWindowOnOptionCommandClick
+        }
+        preview.themeColor = { [weak self] in
+            self?.toastTheme.resolved(systemDark: WinAppearance.isDark).paletteSource
+        }
+        preview.page = { [weak self] in
+            guard let self, let window = self.window, let host = HWND(bitPattern: window.hwnd), !IsIconic(host) else { return nil }
+            let frame = window.contentFrame
+            var bottomLeft = POINT(x: frame.x, y: frame.y + frame.height)
+            _ = ClientToScreen(host, &bottomLeft)
+            return (bottomLeft.x, bottomLeft.y, frame.width, window.scale)
+        }
+        linkPreview = preview
     }
 
     private func pageOnScreen() -> (left: Int32, top: Int32, right: Int32, scale: Double)? {
@@ -835,6 +863,8 @@ final class LittleWindow {
         commandBar.close()
         slowResponseCheck?.cancel()
         toast.hide()
+        linkPreview?.close()
+        linkPreview = nil
         permissionWindow?.hide()
         for request in permissionQueue { request.answer(false) }
         permissionQueue.removeAll()
@@ -870,6 +900,11 @@ extension LittleWindow: WebPageDelegate {
         guard page === self.page else { return }
         self.title = title
         drawStrip()
+    }
+
+    func page(_ page: WebPage, didChangeStatusMessage message: String) {
+        guard page === self.page, !closing else { return }
+        linkPreview?.show(status: message)
     }
 
     func page(_ page: WebPage, didChangeURL url: String) {

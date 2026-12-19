@@ -7,8 +7,9 @@ import WindowsFoundation
 import WinUI
 
 /// Arc's toast (the Mac's ShinyToast): a short confirmation at the top right of the page,
-/// "Copied Current URL" or "Screenshot Copied to Clipboard" with a Save button, in the space's
-/// colours (CraCore's ToastStyle). It floats in a window of its own that never takes the
+/// "Copied Current URL" or "Screenshot Copied to Clipboard" with a Save button, in Arc 1.177's
+/// look (CraCore's ToastTones, #1531): the space's colours at 80 % under a sheen, semibold text.
+/// Its window is opaque, so it paints what Arc's shows over the page's background. It floats in a window of its own that never takes the
 /// keyboard, and goes 4.85 s after the last message, or once the pointer leaves it. One shown
 /// with `onClose` (the slow-response notice) stays until its ✕ is pressed or it is hidden.
 @MainActor
@@ -31,7 +32,7 @@ final class ToastView {
     /// The ✕'s: set while the toast stays until it is closed.
     private var onClose: (() -> Void)?
     /// What is up, to place again when the window moves.
-    private var shown: (text: String, theme: SpaceTheme)?
+    private var shown: (text: String, theme: SpaceTheme, page: String?)?
     private var window: FloatingWindow?
     private var timer: WinAppSDK.DispatcherQueueTimer?
     /// The page's frame on screen in physical pixels, and the scale: where the toast goes.
@@ -63,29 +64,41 @@ final class ToastView {
     var isPersistent: Bool { isShown && onClose != nil }
 
     /// `onClose`: the toast stays up, with a ✕ that hides it and calls this.
-    func show(_ text: String, action: Action? = nil, theme: SpaceTheme, onClose: (() -> Void)? = nil) {
+    /// `pageBackground`: the page's colour (`#RRGGBB`), which Arc's toast shows through.
+    func show(_ text: String, action: Action? = nil, theme: SpaceTheme, pageBackground: String? = nil,
+              onClose: (() -> Void)? = nil) {
         guard let window, let page = page() else { return }
         self.action = action
         self.onClose = onClose
-        shown = (text, theme)
-        let colors = ToastStyle.colors(theme)
+        shown = (text, theme, pageBackground)
+        let tones = ToastTones(colors: theme.resolved(systemDark: WinAppearance.isDark).colors)
+        let paint = tones.opaque(over: pageBackground)
         func brush(_ c: RGB, alpha: UInt8 = 255) -> SolidColorBrush {
             UI.brush(UI.byte(c.r), UI.byte(c.g), UI.byte(c.b), alpha: alpha)
         }
-        // The Mac's vertical gradient, as its middle.
-        root.background = brush(colors.top.mixed(with: colors.bottom, 0.5))
-        root.borderBrush = brush(colors.outline)
+        // Arc's sheen, top to bottom, over the fill as the page shows it.
+        let fill = LinearGradientBrush()
+        fill.startPoint = WindowsFoundation.Point(x: 0, y: 0)
+        fill.endPoint = WindowsFoundation.Point(x: 0, y: 1)
+        for (offset, color) in [(0.0, paint.top), (1.0, paint.bottom)] {
+            let stop = GradientStop()
+            stop.color = brush(color).color
+            stop.offset = offset
+            fill.gradientStops.append(stop)
+        }
+        root.background = fill
+        root.borderBrush = brush(paint.outline)
         label.text = text
-        label.foreground = brush(colors.text)
-        buttonLabel.foreground = brush(colors.text)
-        button.background = brush(colors.text, alpha: 40)
-        _ = button.resources.insert("ButtonBackgroundPointerOver", brush(colors.text, alpha: 60))
-        _ = button.resources.insert("ButtonBackgroundPressed", brush(colors.text, alpha: 80))
+        label.foreground = brush(tones.text)
+        buttonLabel.foreground = brush(tones.text)
+        button.background = brush(tones.text, alpha: 40)
+        _ = button.resources.insert("ButtonBackgroundPointerOver", brush(tones.text, alpha: 60))
+        _ = button.resources.insert("ButtonBackgroundPressed", brush(tones.text, alpha: 80))
         buttonLabel.text = action?.title ?? ""
         button.visibility = action == nil ? .collapsed : .visible
-        closeGlyph.foreground = brush(colors.text)
-        _ = closeButton.resources.insert("ButtonBackgroundPointerOver", brush(colors.text, alpha: 30))
-        _ = closeButton.resources.insert("ButtonBackgroundPressed", brush(colors.text, alpha: 50))
+        closeGlyph.foreground = brush(tones.text)
+        _ = closeButton.resources.insert("ButtonBackgroundPointerOver", brush(tones.text, alpha: 30))
+        _ = closeButton.resources.insert("ButtonBackgroundPressed", brush(tones.text, alpha: 50))
         closeButton.visibility = onClose == nil ? .collapsed : .visible
 
         // Its text's width decides its own: 12 either side, then the button and 8 around it.
@@ -133,7 +146,7 @@ final class ToastView {
     /// The window moved: a toast that stays goes along, a passing one goes.
     func ownerMoved() {
         guard let shown, isPersistent else { return hide() }
-        show(shown.text, action: action, theme: shown.theme, onClose: onClose)
+        show(shown.text, action: action, theme: shown.theme, pageBackground: shown.page, onClose: onClose)
     }
 
     private func restartTimer(after seconds: TimeInterval = ToastStyle.visibleFor) {
@@ -151,15 +164,15 @@ final class ToastView {
 
     private func build() {
         root.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        root.cornerRadius = CornerRadius(topLeft: Double(ToastStyle.cornerRadius), topRight: Double(ToastStyle.cornerRadius),
-                                         bottomRight: Double(ToastStyle.cornerRadius), bottomLeft: Double(ToastStyle.cornerRadius))
+        let corner = ToastTones.cornerRadius
+        root.cornerRadius = CornerRadius(topLeft: corner, topRight: corner, bottomRight: corner, bottomLeft: corner)
         let row = StackPanel()
         row.orientation = .horizontal
         row.spacing = 0
         row.verticalAlignment = .center
         row.horizontalAlignment = .center
         label.fontSize = Double(ToastStyle.fontSize)
-        label.fontWeight = UWP.FontWeight(weight: 500)
+        label.fontWeight = UWP.FontWeight(weight: UInt16(ToastTones.textWeight))
         label.verticalAlignment = .center
         row.children.append(label)
         buttonLabel.fontSize = Double(ToastStyle.buttonFontSize)

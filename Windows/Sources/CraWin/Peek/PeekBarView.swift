@@ -64,7 +64,8 @@ final class PeekBarView {
         backGlyph.opacity = canGoBack ? 1 : 0.4
         forwardGlyph.opacity = canGoForward ? 1 : 0.4
         let control = ReloadControl(isLoading: isLoading, ignoresCache: ignoresCache)
-        reloadIcon.show(control, ink: dim)
+        // Each Peek has its bar: a load it opens with still turns ↻ into ✕ only half a second in (#1733).
+        reloadIcon.show(key: "peek", isLoading: isLoading, ignoresCache: ignoresCache, developerMode: false, ink: dim)
         paintStates(reload, hover: hot, ink: dim)
         ArcTip.set(reload, control.name + (isLoading ? "" : keyHint("reload")))
         try? AutomationProperties.setName(reload, control.name)

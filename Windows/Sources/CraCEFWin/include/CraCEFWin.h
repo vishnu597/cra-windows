@@ -268,6 +268,20 @@ void cra_loading_bar_draw(uintptr_t bar, int x, int y, int width, int height, do
 void cra_loading_bar_hide(uintptr_t bar);
 void cra_loading_bar_destroy(uintptr_t bar);
 
+// MARK: - Link preview
+
+/// Arc's link preview at a page's bottom left (CraLinkPreview.cpp): a borderless layered window
+/// owned by `owner` (an HWND) that the mouse goes through. Hidden until shown.
+uintptr_t cra_link_preview_create(uintptr_t owner);
+/// The capsule with its bottom left at `left, bottom` (screen pixels), at most `max_width` DIPs
+/// wide at `scale` pixels a DIP: `lead`, `emphasis` and `trail` (UTF-8) side by side, the first
+/// and last in `dim`, `emphasis` in `bright`, on `fill` (0xRRGGBB); an address too long is cut
+/// in its middle. Shows the window.
+void cra_link_preview_show(uintptr_t preview, int left, int bottom, double max_width, double scale, const char *lead,
+                           const char *emphasis, const char *trail, uint32_t fill, uint32_t dim, uint32_t bright);
+void cra_link_preview_hide(uintptr_t preview);
+void cra_link_preview_destroy(uintptr_t preview);
+
 // MARK: - Resize strip
 
 /// The docked sidebar's edge (CraResizeStrip.cpp): an unseen window owned by `owner` (an HWND)
