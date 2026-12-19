@@ -125,6 +125,7 @@ public final class CraApp: SwiftApplication {
             WinUpdater.shared.start(windows: windows, store: store, clock: clock)
             DefaultBrowser.updateRegistrationIfMoved()
             DefaultBrowser.registerScheme()
+            DefaultBrowser.registerContainerScheme()
         }
     }
 

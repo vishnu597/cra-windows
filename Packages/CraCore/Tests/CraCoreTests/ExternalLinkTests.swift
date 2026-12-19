@@ -11,6 +11,14 @@ struct ExternalLinkTests {
             == ["https://example.com/a?b=1#c", "HTTP://EXAMPLE.ORG", "cra://commandbar", "file:///C:/x.html"])
     }
 
+    /// `Cra.exe --single-argument ext+container:…` (#1716): the link reaches the app, which asks before opening it.
+    @Test func commandLineKeepsContainerLinks() {
+        let link = "ext+container:name=Work&url=https%3A%2F%2Fexample.com"
+        #expect(ExternalLink.links(inArguments: ["--single-argument", link]) == [link])
+        #expect(ExternalLink.links(inArguments: ["EXT+CONTAINER:name=a&url=https://a.example"]) == ["EXT+CONTAINER:name=a&url=https://a.example"])
+        #expect(ExternalLink.links(inArguments: ["ext+containers:name=a"]).isEmpty)
+    }
+
     @Test func windowsPathsBecomeFileURLs() {
         #expect(ExternalLink.links(inArguments: [#"C:\Users\me\My Page.html"#]) == ["file:///C:/Users/me/My%20Page.html"])
         #expect(ExternalLink.fileURL(windowsPath: #"d:/docs/a#1?.htm"#) == "file:///d:/docs/a%231%3F.htm")

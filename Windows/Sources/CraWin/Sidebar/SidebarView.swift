@@ -107,6 +107,8 @@ final class SidebarView {
     private let bottom = StackPanel()
     /// Arc's + at the dock's right end: a new space.
     let plusButton = UI.button("+") {}
+    /// Its hover fade and press (#1750).
+    private var plusMotion: SidebarPressMotion?
     /// The dock's cells as drawn, the space under the pointer, and Shift + wheel's running total.
     var dockCells: [SidebarDockCell] = []
     var dockHovered: UUID?
@@ -142,6 +144,9 @@ final class SidebarView {
     /// Arc badges the tab a Peek came from with the peeked page's favicon (modalIcon), at the
     /// row's end. Set by the browser window, which builds the sidebar again.
     var peekBadge: (tabID: UUID, iconKey: String?)?
+    /// The badge on a favorite's tile, and the tile it's on (or leaving).
+    let favoritePeek = FavoritePeekBadgeWin()
+    var favoritePeekCell: (id: UUID, row: Int, column: Int)?
     /// The tabs whose page makes sound, or did in the last 2 s (the Mac's audibleTabIDs): their
     /// row shows the speaker and Clear keeps them. Set by the browser window.
     var audibleTabIDs: Set<UUID> = []
@@ -243,6 +248,7 @@ final class SidebarView {
         // Arc 1.172.1: + opens the creation menu, with no tooltip.
         plusButton.click.addHandler { [weak self] _, _ in self?.showCreationMenu() }
         try? AutomationProperties.setName(plusButton, "New")
+        plusMotion = SidebarPressMotion(plusButton) { [weak self] in self?.palette.isDark ?? true }
         footer.children.append(plusButton)
         // A narrower or wider sidebar can squeeze the dock into dots or give them room again.
         footer.sizeChanged.addHandler { [weak self] _, _ in self?.refreshDock() }
@@ -547,6 +553,24 @@ final class SidebarView {
             addKeyRing(.item(item.id), to: favorites, element: tile, row: i / perRow, column: i % perRow)
             addMusicNotes(item, dark: dark, row: i / perRow, column: i % perRow)
         }
+        placePeekBadge(items, perRow: perRow)
+    }
+
+    /// Arc's Peek badge on the favorite a Peek opened from (FavoritePeekBadgeWin, #1767): put on, kept,
+    /// or on its way back into the tile it was on.
+    private func placePeekBadge(_ items: [SidebarItem], perRow: Int) {
+        let on = peekBadge.flatMap { b in items.firstIndex { $0.id == b.tabID || ($0.isSplit && $0.children.contains(b.tabID)) } }
+        if let i = on { favoritePeekCell = (items[i].id, i / perRow, i % perRow) }
+        guard let cell = favoritePeekCell, let i = items.firstIndex(where: { $0.id == cell.id }) else {
+            favoritePeekCell = nil
+            return
+        }
+        let tile = favoriteTiles.first { $0.id == cell.id }?.element
+        let tileColor = items[i].isSplit ? nil : items[i].tab?.tileColor
+        let dark = FavoriteTileColors.isDark(tileColor: tileColor, spaceIsDark: palette.isDark)
+        favoritePeek.place(on: on == nil ? nil : cell.id, tile: tile, row: i / perRow, column: i % perRow,
+                           iconKey: peekBadge?.iconKey, dark: dark, favicons: favicons, in: favorites)
+        if favoritePeek.tileID == nil { favoritePeekCell = nil }
     }
 
     /// Arc's Top App badge (FavoriteBadge): a 5 DIP dot in the tile's bottom right corner while a
@@ -846,6 +870,7 @@ final class SidebarView {
                 self?.dragPressed(.item(item.id))
                 self?.clickTab(item.id, awayFromHome: away)
             }
+            if let hex = store.container(ofItem: item.id)?.color.hex { addContainerBar(hex, to: row) }
             addKeyRing(.item(item.id), to: row, element: row)
             let id = item.id
             // The row by its id: a weak capture of a WinRT wrapper made in Swift would come back nil.
@@ -1788,6 +1813,23 @@ final class SidebarView {
 
     /// Arc's ring round a Developer Mode site's open tab (CraCore's DeveloperTabRing): yellow
     /// under black dashes at 80 %, the dashes cut to the row's size.
+    /// A tab container's colour bar (#1535, the Mac's TabRowView containerBar): 3 DIPs wide at the row's leading edge,
+    /// 3 in, half the row's height, taking no clicks.
+    private func addContainerBar(_ hex: String, to row: Grid) {
+        let bar = Border()
+        bar.width = 3
+        bar.cornerRadius = CornerRadius(topLeft: 1.5, topRight: 1.5, bottomRight: 1.5, bottomLeft: 1.5)
+        bar.background = UI.brush(hex)
+        bar.horizontalAlignment = .left
+        bar.verticalAlignment = .center
+        bar.margin = Thickness(left: 3, top: 0, right: 0, bottom: 0)
+        bar.isHitTestVisible = false
+        // Half a one-line row (16 DIPs of icon and 5 of padding above and below); a row with a subtitle keeps it at that.
+        bar.height = 13
+        row.children.append(bar)
+        try? Grid.setColumnSpan(bar, 2)
+    }
+
     private func addDeveloperRing(to row: Grid) {
         let yellow = WinUI.Rectangle(), dashes = WinUI.Rectangle()  // not GDI's Rectangle
         yellow.stroke = UI.brush(255, 204, 0)
@@ -1983,6 +2025,7 @@ final class SidebarView {
             }
             menu.items.append(move)
         }
+        if item.isTab, let containers = containerMenu([id]) { menu.items.append(containers) }
         menu.items.append(MenuFlyoutSeparator())
         menu.items.append(UI.menuItem(pinned ? "Close (Unload)" : "Close Tab", action: "closeTab") { [weak self] in self?.actions?.closeTab(id) })
         // Arc's Today tab menu: Archive Tabs Below, when there are tabs below it.
@@ -1991,6 +2034,73 @@ final class SidebarView {
             menu.items.append(UI.menuItem("Archive Tabs Below") { [weak self] in self?.store.archiveTabsBelow(id) })
         }
         return menu
+    }
+
+    /// Move to Container ▸ (#1535, the Mac's SidebarMenus.containerItems; Firefox's and Ardia's tab containers, not
+    /// Arc's): No Container, each container with its colour's dot, ✓ on the tab's, then New Container. The page loads
+    /// again in the container's own cookies and storage (the window's refresh remakes a page in the wrong folder).
+    /// Only in a space on Default (SpaceContainerRule, Discussion #1749).
+    private func containerMenu(_ ids: [UUID]) -> MenuFlyoutSubItem? {
+        guard ids.contains(where: { store.offersContainers(item: $0) }) else { return nil }
+        let sub = MenuFlyoutSubItem()
+        sub.text = "Move to Container"
+        let own = ids.first.flatMap { store.container(ofItem: $0)?.id }
+        let offered = store.containersForMenu
+        sub.items.append(containerChoice("No Container", color: nil, on: own == nil) { [weak self] in
+            self?.store.moveTabs(ids, to: nil, offered: offered)
+        })
+        if !offered.isEmpty { sub.items.append(MenuFlyoutSeparator()) }
+        for c in offered {
+            sub.items.append(containerChoice(c.name, color: c.color, on: c.id == own) { [weak self] in
+                self?.store.moveTabs(ids, to: c, offered: offered)
+            })
+        }
+        sub.items.append(MenuFlyoutSeparator())
+        sub.items.append(UI.menuItem("New Container") { [weak self] in
+            guard let self else { return }
+            let used = Set(self.store.tabContainers.map(\.color))
+            let c = self.store.addContainer(name: "Container \(self.store.tabContainers.count + 1)",
+                                            color: TabContainer.Color.allCases.first { !used.contains($0) } ?? .blue)
+            self.store.setContainer(c.id, forTabs: ids)
+        })
+        return sub
+    }
+
+    /// A row of Move to Container ▸ or Default Container ▸: ✓ on the one in use, the container's colour as a dot
+    /// (the Mac's SidebarMenus.containerDot).
+    private func containerChoice(_ title: String, color: TabContainer.Color?, on: Bool,
+                                 _ action: @escaping @MainActor () -> Void) -> ToggleMenuFlyoutItem {
+        let entry = ToggleMenuFlyoutItem()
+        entry.text = title
+        entry.isChecked = on
+        if let color {
+            let dot = FontIcon()
+            dot.glyph = "\u{E91F}"  // Segoe Fluent Icons' filled circle
+            dot.foreground = UI.brush(color.hex)
+            entry.icon = dot
+        }
+        entry.click.addHandler { _, _ in action() }
+        return entry
+    }
+
+    /// Default Container ▸ on a space's menu (Discussion #1749, the Mac's SpaceMenu.addDefaultContainers): the container
+    /// new tabs in the space open in (Ctrl+T, the command bar, links from other apps), in Move to Container ▸'s form.
+    private func defaultContainerMenu(_ space: Space) -> MenuFlyoutSubItem {
+        let sub = MenuFlyoutSubItem()
+        sub.text = "Default Container"
+        let current = SpaceContainerRule.defaultContainer(space.defaultContainerID, spaceProfile: space.profileID,
+                                                         incognito: store.isIncognito(space: space.id), in: store.tabContainers)
+        let id = space.id
+        sub.items.append(containerChoice("No Container", color: nil, on: current == nil) { [weak self] in
+            self?.store.setDefaultContainer(nil, forSpace: id)
+        })
+        if !store.containersForMenu.isEmpty { sub.items.append(MenuFlyoutSeparator()) }
+        for c in store.containersForMenu {
+            sub.items.append(containerChoice(c.name, color: c.color, on: c.id == current) { [weak self] in
+                self?.store.setDefaultContainer(c.id, forSpace: id)
+            })
+        }
+        return sub
     }
 
     /// A favorite's Tile Color ▸ (the Mac's favorite menu): Default, the presets and its own
@@ -2139,6 +2249,11 @@ final class SidebarView {
         if !store.isIncognito(space: space.id) { menu.items.append(liveFoldersMenu(space)) }
         menu.items.append(UI.menuItem("Clear Today", action: "clearToday") { [weak self] in self.map { $0.store.clearToday(space.id, playing: $0.audibleTabIDs) } })
         if !store.isIncognito(space: space.id) { menu.items.append(profileMenu(space)) }
+        // After Set Profile, as SpaceMenuLayout puts it: only in a space on Default, with containers to pick.
+        if SpaceContainerRule.offers(spaceProfile: space.profileID, incognito: store.isIncognito(space: space.id)),
+           !store.tabContainers.isEmpty {
+            menu.items.append(defaultContainerMenu(space))
+        }
         menu.items.append(searchEngineMenu(space))
         if !store.isIncognito(space: space.id) {
             // Arc's group of Manage Spaces… and, with one space, Hide Space Header (SpaceMenuLayout).
