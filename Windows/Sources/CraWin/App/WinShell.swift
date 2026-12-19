@@ -236,6 +236,21 @@ enum WinShell {
         return URL(fileURLWithPath: String(cString: buffer), isDirectory: false)
     }
 
+    /// The home page's Choose a Picture… (#1684): an image file, owned by the window. Cancel changes nothing.
+    static func pickPicture(owner: UInt) -> URL? {
+        let capacity = 4096
+        var buffer = [CChar](repeating: 0, count: capacity)
+        let chosen = "Choose a Picture".withCString { title in
+            "Pictures (*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.heic;*.webp)".withCString { name in
+                "*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.heic;*.webp".withCString { extensions in
+                    cra_pick_file_dialog_filtered(owner, title, name, extensions, &buffer, capacity)
+                }
+            }
+        }
+        guard chosen != 0 else { return nil }
+        return URL(fileURLWithPath: String(cString: buffer), isDirectory: false)
+    }
+
     /// The import's HTML picker, owned by the card that opened it. Cancel changes nothing.
     static func pickBookmarksFile(owner: UInt) -> URL? {
         let capacity = 4096

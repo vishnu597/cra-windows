@@ -25,6 +25,8 @@ const CLSID kWICImagingFactory = {0xcacaf262, 0x9370, 0x4615, {0xa1, 0x3b, 0x9f,
 const GUID kPixelFormat32bppPBGRA = {0x6fddc324, 0x4e03, 0x4bfe, {0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x10}};
 const GUID kPixelFormat32bppBGRA = {0x6fddc324, 0x4e03, 0x4bfe, {0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x0f}};
 const GUID kContainerFormatPng = {0x1b7cfaf4, 0x713f, 0x473c, {0xbb, 0xcd, 0x61, 0x37, 0x42, 0x5f, 0xae, 0xaf}};
+const GUID kContainerFormatJpeg = {0x19e4a5aa, 0x5662, 0x4fc5, {0xa0, 0xc0, 0x17, 0x58, 0x02, 0x8e, 0x10, 0x57}};
+const GUID kPixelFormat24bppBGR = {0x6fddc324, 0x4e03, 0x4bfe, {0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x0c}};
 
 /// The largest side cra_image_decode keeps when asked for the natural size.
 const UINT kMaxNaturalSide = 256;
@@ -332,4 +334,70 @@ extern "C" uintptr_t cra_icon_from_pixels(const uint8_t *bgra, int width, int he
 
 extern "C" void cra_icon_destroy(uintptr_t icon) {
     if (icon) DestroyIcon(reinterpret_cast<HICON>(icon));
+}
+
+extern "C" uint8_t *cra_jpeg_encode(const uint8_t *bgra, int width, int height, float quality, size_t *out_length) {
+    if (out_length) *out_length = 0;
+    if (!bgra || width <= 0 || height <= 0 || !out_length) return nullptr;
+    const size_t stride = (size_t(width) * 3 + 3) & ~size_t(3), bytes = stride * size_t(height);
+    if (bytes > UINT_MAX) return nullptr;
+    // JPEG has no alpha: premultiplied BGRA laid on white, as 24-bit BGR rows (WIC's JPEG encoder's own format).
+    auto *bgr = static_cast<uint8_t *>(calloc(bytes, 1));
+    if (!bgr) return nullptr;
+    for (int y = 0; y < height; y++) {
+        const uint8_t *src = bgra + size_t(y) * size_t(width) * 4;
+        uint8_t *dst = bgr + size_t(y) * stride;
+        for (int x = 0; x < width; x++) {
+            const uint8_t clear = uint8_t(255 - src[x * 4 + 3]);
+            for (int c = 0; c < 3; c++) {
+                const int v = int(src[x * 4 + c]) + clear;
+                dst[x * 3 + c] = uint8_t(v > 255 ? 255 : v);
+            }
+        }
+    }
+    ComScope com;
+    IWICImagingFactory *factory = Factory();
+    uint8_t *result = nullptr;
+    if (factory) {
+        Com<IStream> stream;
+        Com<IWICBitmapEncoder> encoder;
+        Com<IWICBitmapFrameEncode> frame;
+        Com<IPropertyBag2> options;
+        WICPixelFormatGUID format = kPixelFormat24bppBGR;
+        bool framed = SUCCEEDED(CreateStreamOnHGlobal(nullptr, TRUE, &stream)) &&
+            SUCCEEDED(factory->CreateEncoder(kContainerFormatJpeg, nullptr, &encoder)) &&
+            SUCCEEDED(encoder->Initialize(stream.p, WICBitmapEncoderNoCache)) &&
+            SUCCEEDED(encoder->CreateNewFrame(&frame, &options));
+        if (framed && options.p) {
+            PROPBAG2 name = {};
+            name.dwType = PROPBAG2_TYPE_DATA;
+            name.vt = VT_R4;
+            name.pstrName = const_cast<LPOLESTR>(L"ImageQuality");
+            // Zeroed by hand: VariantInit lives in oleaut32, which the bridge doesn't link.
+            VARIANT value = {};
+            value.vt = VT_R4;
+            value.fltVal = quality < 0 ? 0.0f : quality > 1 ? 1.0f : quality;
+            options->Write(1, &name, &value);
+        }
+        if (framed && SUCCEEDED(frame->Initialize(options.p)) &&
+            SUCCEEDED(frame->SetSize(UINT(width), UINT(height))) && SUCCEEDED(frame->SetPixelFormat(&format)) &&
+            IsEqualGUID(format, kPixelFormat24bppBGR) &&
+            SUCCEEDED(frame->WritePixels(UINT(height), UINT(stride), UINT(bytes), bgr)) && SUCCEEDED(frame->Commit()) &&
+            SUCCEEDED(encoder->Commit())) {
+            HGLOBAL global = nullptr;
+            STATSTG stat = {};
+            if (SUCCEEDED(GetHGlobalFromStream(stream.p, &global)) && SUCCEEDED(stream->Stat(&stat, STATFLAG_NONAME))) {
+                const size_t length = size_t(stat.cbSize.QuadPart);
+                const void *data = GlobalLock(global);
+                if (data && length > 0 && (result = static_cast<uint8_t *>(malloc(length)))) {
+                    memcpy(result, data, length);
+                    *out_length = length;
+                }
+                if (data) GlobalUnlock(global);
+            }
+        }
+        factory->Release();
+    }
+    free(bgr);
+    return result;
 }

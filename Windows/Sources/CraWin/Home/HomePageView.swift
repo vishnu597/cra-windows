@@ -35,6 +35,13 @@ final class HomePageView {
         var defaultBar: HomeDefaultBrowser.Bar = .none
         /// The shortcut tip at the foot (HomeTips), while the bar doesn't take it.
         var tip: Tip?
+        /// What's drawn behind the page (#1684): nil for the theme's card, as before.
+        var background: HomeBackgroundLayer.Source?
+        /// The space's background as saved, for the corner button's Background menu.
+        var backgroundChoice: HomeBackground?
+        /// What the space's colour as text reads on (HomePage.readableAccent): the card's colour, or a background's
+        /// mean under its veil. Set by the page itself.
+        var textGround: RGB?
     }
 
     /// The shortcut tip: its key caps (Ctrl, Shift, T) and what it does.
@@ -54,6 +61,10 @@ final class HomePageView {
         case whatsNew, dismissWhatsNew(String)
         /// The Default Browser bar: Set Cra as Default, Try It for a Week, its ×; at the week's end Keep Cra, or go back.
         case setDefault, tryDefault, dismissDefault, keepDefault, switchBack
+        /// The corner button: Edit Theme…, a Background kind, Choose a Picture….
+        case editTheme
+        case background(HomeBackground.Kind)
+        case chooseBackgroundPicture
     }
 
     let root = Grid()
@@ -74,6 +85,14 @@ final class HomePageView {
     var askSite: (_ title: String, _ button: String, _ url: String, _ name: String, _ done: @escaping (String, String) -> Void) -> Void = { _, _, _, _, _ in }
 
     private(set) var model = Model()
+    /// The model as the window gave it; a background's look (HomeBackground.look) takes over its light and text ground.
+    private var given = Model()
+    /// What's behind the page when its space has a background (#1684), under everything else.
+    let background = HomeBackgroundLayer()
+    /// The corner button (the Mac's themeButton, "Customize New Tab"): Edit Theme…, Background, then the page's switches.
+    private let cornerButton = Button()
+    private let cornerGlyph = FontIcon()
+    private let cornerMenu = MenuFlyout()
     private var styled = false
     private var size = (width: 0.0, height: 0.0)
     /// The bar's frame in the card, in DIPs (top-left origin): where the command bar opens.
@@ -133,6 +152,18 @@ final class HomePageView {
 
     /// The page for `model` in a card `width` × `height` DIPs.
     func show(_ model: Model, width: Double, height: Double) {
+        given = model
+        background.show(model.background, width: width, height: height)
+        apply(width: width, height: height)
+    }
+
+    /// `given` drawn, on the background's look while one is drawn, else the theme's.
+    private func apply(width: Double, height: Double) {
+        var model = given
+        if let look = background.look {
+            model.light = look.light
+            model.textGround = RGB(look.ground.r, look.ground.g, look.ground.b)
+        }
         let sitesChanged = model.sites != self.model.sites || model.light != self.model.light
         let restyle = model != self.model || !styled
         styled = true
@@ -154,6 +185,11 @@ final class HomePageView {
 
     private func build() {
         root.isTabStop = true
+        root.children.append(background.root)
+        background.onLook = { [weak self] in
+            guard let self, self.styled else { return }
+            self.apply(width: self.size.width, height: self.size.height)
+        }
         root.children.append(tilesLayer)
         try? AutomationProperties.setName(root, "Home page")
         for t in [greetingLabel, spaceLabel] {
@@ -476,18 +512,24 @@ final class HomePageView {
     /// Right-click on the page: its switches (HomeExtra), Add Website… under Sites.
     private func fillPageMenu() {
         pageMenu.items.clear()
+        appendPageItems(to: pageMenu)
+    }
+
+    /// The page's switches (HomeExtra), Add Website… under Sites: the right-click menu, and the corner button's after
+    /// its own.
+    private func appendPageItems(to menu: MenuFlyout) {
         for e in HomeExtra.allCases where !(e == .sites && model.isPrivate) {
             let item = ToggleMenuFlyoutItem()
             item.text = e.title
             item.isChecked = model.choices.shows(e)
             item.click.addHandler { [weak self] _, _ in self?.onAction(.toggle(e)) }
-            pageMenu.items.append(item)
+            menu.items.append(item)
             kept.append(item)
             if e == .sites {
                 let add = UI.menuItem("Add Website…") { [weak self] in self?.addWebsite() }
                 add.isEnabled = model.choices.pinnedSites.count < FrequentSites.limit
                 add.margin = Thickness(left: 16, top: 0, right: 0, bottom: 0)
-                pageMenu.items.append(add)
+                menu.items.append(add)
             }
         }
     }
@@ -593,6 +635,69 @@ extension HomePageView {
         tipRow.isHitTestVisible = false
         tipRow.visibility = .collapsed
         root.children.append(tipRow)
+
+        // The corner button, bottom right: Customize New Tab.
+        cornerGlyph.glyph = "\u{E9E9}"
+        cornerGlyph.fontSize = 14
+        cornerButton.content = cornerGlyph
+        cornerButton.width = 32
+        cornerButton.height = 32
+        cornerButton.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        cornerButton.horizontalAlignment = .left
+        cornerButton.verticalAlignment = .top
+        cornerButton.cornerRadius = CornerRadius(topLeft: 16, topRight: 16, bottomRight: 16, bottomLeft: 16)
+        cornerButton.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        cornerMenu.shouldConstrainToRootBounds = false
+        cornerMenu.placement = .topEdgeAlignedRight
+        cornerMenu.opening.addHandler { [weak self] _, _ in self?.fillCornerMenu() }
+        cornerButton.flyout = cornerMenu
+        ArcTip.set(cornerButton, "Customize New Tab")
+        try? AutomationProperties.setName(cornerButton, "Customize New Tab")
+        root.children.append(cornerButton)
+        kept.append(cornerMenu)
+    }
+
+    /// The corner button's menu: Edit Theme… and Background for the space (not in an incognito or Blank Window, whose
+    /// space has a theme of its own and no background), then the page's own switches, as a right-click shows them.
+    private func fillCornerMenu() {
+        cornerMenu.items.clear()
+        if !model.isPrivate {
+            let theme = UI.menuItem("Edit Theme…") { [weak self] in self?.onAction(.editTheme) }
+            let brush = FontIcon()
+            brush.glyph = "\u{E790}"
+            theme.icon = brush
+            cornerMenu.items.append(theme)
+            let sub = MenuFlyoutSubItem()
+            sub.text = "Background"
+            let photo = FontIcon()
+            photo.glyph = "\u{EB9F}"
+            sub.icon = photo
+            fillBackgroundMenu(sub)
+            cornerMenu.items.append(sub)
+            cornerMenu.items.append(MenuFlyoutSeparator())
+            kept += [sub, brush, photo]
+        }
+        appendPageItems(to: cornerMenu)
+    }
+
+    /// Background ▸ (#1684): None, Cra's pictures and the wallpaper, the space's own picture when it has one, then Choose a
+    /// Picture…; the one shown ticked.
+    private func fillBackgroundMenu(_ sub: MenuFlyoutSubItem) {
+        let current = model.backgroundChoice
+        let ticked = current?.ticked ?? .none
+        var kinds = HomeBackground.menuKinds
+        if current?.hasPicture == true { kinds.append(.picture) }
+        for kind in kinds {
+            if kind == .sand || kind == .wallpaper { sub.items.append(MenuFlyoutSeparator()) }
+            let item = ToggleMenuFlyoutItem()
+            item.text = kind.title
+            item.isChecked = kind == ticked
+            item.click.addHandler { [weak self] _, _ in self?.onAction(.background(kind)) }
+            sub.items.append(item)
+            kept.append(item)
+        }
+        sub.items.append(MenuFlyoutSeparator())
+        sub.items.append(UI.menuItem("Choose a Picture…") { [weak self] in self?.onAction(.chooseBackgroundPicture) })
     }
 
     /// A button that is only its content until hovered: See What's New.
@@ -618,7 +723,7 @@ extension HomePageView {
 
     /// The space's colour as text on the page (HomePage.readableAccent).
     private var readableAccent: RGB {
-        let c = HomePage.readableAccent((r: model.accent.r, g: model.accent.g, b: model.accent.b), on: (r: model.fill.r, g: model.fill.g, b: model.fill.b),
+        let c = HomePage.readableAccent((r: model.accent.r, g: model.accent.g, b: model.accent.b), on: (r: (model.textGround ?? model.fill).r, g: (model.textGround ?? model.fill).g, b: (model.textGround ?? model.fill).b),
                                         light: model.light)
         return RGB(c.r, c.g, c.b)
     }
@@ -673,6 +778,14 @@ extension HomePageView {
             _ = b.resources.insert("ButtonBackgroundPressed", pressed)
             _ = b.resources.insert("ButtonBorderBrushPointerOver", line)
         }
+
+        // The corner button, raised off the page.
+        cornerButton.background = light ? UI.brush(255, 255, 255) : brush(.white, 0.12)
+        cornerButton.borderBrush = line
+        cornerGlyph.foreground = brush(ink, 0.7)
+        _ = cornerButton.resources.insert("ButtonBackgroundPointerOver", light ? UI.brush("#F2F2F2") : brush(.white, 0.18))
+        _ = cornerButton.resources.insert("ButtonBackgroundPressed", light ? UI.brush("#E6E6E6") : brush(.white, 0.24))
+        _ = cornerButton.resources.insert("ButtonBorderBrushPointerOver", line)
 
         // The tip: its caps, then what it does.
         tipRow.children.clear()
@@ -730,6 +843,8 @@ extension HomePageView {
         let tipTop = h - 18 - 16 - 12
         tipRow.margin = Thickness(left: 0, top: Double(tipTop), right: 0, bottom: 0)
         tipRow.maxWidth = Double(room)
+
+        cornerButton.margin = Thickness(left: Double(max(0, w - 18 - 32)), top: Double(max(0, h - 18 - 32)), right: 0, bottom: 0)
 
         let footTop = min(barShows ? barTop - 16 : (tipShows ? tipTop - 12 : h - 16), h - 18 - 32 - 10)
         let top = sitesBottom.map { $0 + 26 } ?? f.maxY + RiseLayout.barToSites
