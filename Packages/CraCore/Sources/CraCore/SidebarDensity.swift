@@ -111,6 +111,13 @@ public struct TabSize: Equatable, Sendable {
         titleLine + 1 + subtitleLine <= rowHeight - 2 * fillInset
     }
 
+    /// Windows: Segoe UI's line at `size` DIPs, about 4/3 of it, whole.
+    public static func segoeLine(_ size: CGFloat) -> CGFloat { (size * 4 / 3).rounded(.up) }
+
+    /// Windows: a tab row's fill's padding above and below its content. Two lines get the whole fill, as `fitsSubtitle`
+    /// measured it; the button's usual 5 DIPs cut the address line off at Arc's 40 (PC test, 18 Dec 2026).
+    public static func fillVerticalPadding(twoLines: Bool) -> CGFloat { twoLines ? 0 : 5 }
+
     /// Rows from the top of the list to `height` points down, for `rows` rows.
     public func height(rows: Int) -> CGFloat {
         rows <= 0 ? 0 : CGFloat(rows) * rowHeight + CGFloat(rows - 1) * rowSpacing

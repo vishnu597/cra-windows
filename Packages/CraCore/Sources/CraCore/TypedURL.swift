@@ -15,6 +15,9 @@ public enum TypedURL {
     public static func looksLikeURL(_ s: String, filePaths: Bool = true) -> Bool {
         let t = s.trimmingCharacters(in: .whitespaces)
         if filePaths && isFilePath(t) { return true }
+        // A Windows path (C:\Users\me\a.html, \\server\share\x.html) is a file address too, as in
+        // Chrome for Windows; before the space rule, since a folder's name can have spaces (PC test, 18 Dec 2026).
+        if filePaths && ExternalLink.fileURL(windowsPath: t) != nil { return true }
         if t.isEmpty || t.contains(" ") { return false }
         if t.range(of: #"^[a-zA-Z][a-zA-Z0-9+.\-]*://"#, options: .regularExpression) != nil { return true }
         if isLocalhost(t) || t.hasPrefix("about:") || t.hasPrefix("view-source:") || t.hasPrefix("data:") || t.hasPrefix("file:") { return true }
@@ -35,6 +38,8 @@ public enum TypedURL {
             let path = t.hasPrefix("~") ? home + t.dropFirst() : t
             return URL(fileURLWithPath: path, isDirectory: path.hasSuffix("/")).absoluteString
         }
+        // Before the bare-scheme check, which would take "C:" for a scheme.
+        if let file = ExternalLink.fileURL(windowsPath: t) { return file }
         if t.range(of: #"^[a-zA-Z][a-zA-Z0-9+.\-]*://"#, options: .regularExpression) != nil { return t }
         // Before the bare-scheme check: "localhost:3000" is a host and port, not a "localhost:" URL.
         if isLocalhost(t) || t.range(of: #"^(\d{1,3}\.){3}\d{1,3}"#, options: .regularExpression) != nil {

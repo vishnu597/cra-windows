@@ -72,6 +72,21 @@ struct TypedURLTests {
         #expect(TypedURL.navigation(typed: "/Users/me/a b.html", rowURL: nil, rowIsForTyped: false) == "file:///Users/me/a%20b.html")
     }
 
+    /// PC test, 18 Dec 2026: a Windows path typed in Ctrl+T searched Google instead of opening the file.
+    @Test func windowsPathsAreFileAddresses() {
+        for input in [#"C:\Users\me\links.html"#, #"C:\Users\me\My Notes\a b.html"#, "C:/Users/me/a.html", #"\\server\share\x.html"#] {
+            #expect(TypedURL.looksLikeURL(input))
+        }
+        #expect(TypedURL.fromInput(#"  C:\Users\me\My Notes\a b.html "#) == "file:///C:/Users/me/My%20Notes/a%20b.html")
+        #expect(TypedURL.fromInput(#"\\server\share\x.html"#) == "file://server/share/x.html")
+        #expect(TypedURL.navigation(typed: #"C:\temp\a.html"#, rowURL: nil, rowIsForTyped: false) == "file:///C:/temp/a.html")
+        // Not a path: a drive letter without a slash, or a word with a colon.
+        for input in ["C:", "c:foo", "note: buy milk"] {
+            #expect(!TypedURL.looksLikeURL(input))
+        }
+        #expect(!TypedURL.looksLikeURL(#"C:\a.html"#, filePaths: false))
+    }
+
     @Test(arguments: [
         ("example.org/new?q=1", "https://example.org/new?q=1" as String?),
         ("  https://Example.com/a#b  ", "https://Example.com/a#b"),
