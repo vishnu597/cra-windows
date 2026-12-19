@@ -39,6 +39,9 @@ protocol BrowserWindowHost: AnyObject {
     /// normal window used last when that's incognito or a Blank Window; `singleton` selects a tab
     /// already showing it instead of opening another.
     func openExtensionPage(_ url: String, profile: String, from window: BrowserWindow?, singleton: Bool)
+    /// A page in a new tab in tab container `container` (#1535): in the window's space when it is on Default, else
+    /// one on Default (a new one when every space is on a profile), as the Mac's useContainerSpace picks.
+    func openInContainer(_ url: String, container: UUID)
     func closePeeks(over window: BrowserWindow)
     func hasPeek(over window: BrowserWindow) -> Bool
     /// A Peek over `window` is on screen and not on its way out (closing, or its page moved
@@ -356,6 +359,8 @@ final class WindowList: BrowserWindowHost {
     /// reach only ExternalLink.isUserFacing's, unless Cra started with CRA_SCRIPTING_URLS=1 (the
     /// Mac's scriptingURLs default).
     func openExternal(_ url: String) {
+        // An `ext+container:` link (#1716) names its own container; it never loads as a page.
+        if ContainerLink.isLink(url) { return offerContainerLink(url) }
         switch ExternalLink.target(for: url, settings: store.settings, allowsScripting: Self.allowsScripting,
                                    spaceExists: { [store] in store.space($0) != nil }) {
         case .internalURL:
@@ -368,7 +373,7 @@ final class WindowList: BrowserWindowHost {
             guard let target = normalWindow(forSpace: id) else { return }
             if store.settings.startOnNewTab { target.closeNewTabBar() }
             store.activeWindowID = target.windowID
-            let tab = store.createTab(url: url, in: id, select: true, window: target.windowID)
+            let tab = store.createTab(url: url, in: id, select: true, window: target.windowID, fresh: true)
             // Its first page may still redirect to a routed address (#868).
             target.beginRedirectRouting(for: tab.id, space: id)
             target.activate()
@@ -376,9 +381,48 @@ final class WindowList: BrowserWindowHost {
             guard let target = lastNormalWindow() else { return }
             if store.settings.startOnNewTab { target.closeNewTabBar() }
             store.activeWindowID = target.windowID
-            let tab = store.createTab(url: url, select: true, window: target.windowID)
+            let tab = store.createTab(url: url, select: true, window: target.windowID, fresh: true)
             target.beginRedirectRouting(for: tab.id, space: store.focusedSpaceID(window: target.windowID))
             target.activate()
+        }
+    }
+
+    func openInContainer(_ url: String, container: UUID) {
+        guard let last = lastNormalWindow() else { return }
+        let space = store.spaceForContainerTab(window: last.windowID) ?? store.focusedSpaceID(window: last.windowID)
+        guard let target = normalWindow(forSpace: space) else { return }
+        if store.settings.startOnNewTab { target.closeNewTabBar() }
+        store.activeWindowID = target.windowID
+        store.createTab(url: url, in: space, select: true, window: target.windowID, container: container)
+        target.activate()
+    }
+
+    /// `ext+container:` links from other apps, scripts and the command line (#1716, the Mac's ContainerLinkOpen): a page
+    /// in a new tab in the named container, made first when there is none by that name. The format is the Firefox
+    /// extension's (ContainerLink). Asked about first, as that extension asks: a link could otherwise put a page in the
+    /// container that holds the person's sign-ins, or fill the list with containers.
+    private func offerContainerLink(_ link: String) {
+        guard let window = lastNormalWindow() else { return }
+        window.activate()
+        guard let parsed = ContainerLink.parse(link) else {
+            print("Cra: container link refused: no name, or not an http or https page")
+            AppDialog(title: "Cra Can’t Open This Container Link",
+                      message: "It needs a container name and a web page (http or https).").present(over: window.window) { _ in }
+            return
+        }
+        let existing = parsed.existing(in: store.tabContainers)
+        let site = URL(string: parsed.url)?.host ?? parsed.url
+        let message = existing.map { "Another app asked to open \(parsed.url) in the “\($0.name)” container, with its sign-ins." }
+            ?? "Another app asked to open \(parsed.url) in a new container named “\(parsed.name)”. Cra makes it for this page."
+        print("Cra: container link offers \(site) in \(existing == nil ? "new" : "existing") container")
+        AppDialog(title: "Open \(site) in “\(existing?.name ?? parsed.name)”?", message: message,
+                  actions: [DialogAction("Open"), .cancel]).present(over: window.window) { [weak self] picked in
+            guard let self, picked == 0 else { return }
+            // The list may have changed while the question was up.
+            let container = parsed.existing(in: self.store.tabContainers)
+                ?? self.store.addContainer(name: parsed.name, color: parsed.colorForNew(among: self.store.tabContainers))
+            self.openInContainer(parsed.url, container: container.id)
+            print("Cra: container link opened \(site) in \(container.name), \(self.store.tabContainers.count) containers")
         }
     }
 
@@ -437,7 +481,7 @@ final class WindowList: BrowserWindowHost {
             guard let target = space.flatMap({ normalWindow(forSpace: $0) }) ?? lastNormalWindow() else { return }
             store.activeWindowID = target.windowID
             // background=1: unread in the sidebar, the page in front staying.
-            store.createTab(url: url, in: space, select: !background, window: target.windowID)
+            store.createTab(url: url, in: space, select: !background, window: target.windowID, fresh: true)
             if InternalURLRaise.raises(host: "open", little: little, background: background, littleWindowIsKey: false) {
                 target.activate()
             }

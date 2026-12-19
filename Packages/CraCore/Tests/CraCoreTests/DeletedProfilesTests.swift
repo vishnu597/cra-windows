@@ -29,12 +29,26 @@ struct DeletedProfilesTests {
         #expect(cleanup.run().isEmpty, "the list is emptied")
     }
 
+    /// Settings ▸ Containers ▸ Remove (#1535): the container's folder, cookies and all, goes at the next launch too.
+    @Test func aRemovedContainersFolderGoesAtTheNextRun() throws {
+        let data = folder(), cache = data.appendingPathComponent("Chromium", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: data) }
+        let gone = TabContainer(name: "Work", color: .orange), kept = TabContainer(name: "Banking", color: .green)
+        for name in ["Default", gone.directoryName, kept.directoryName] {
+            try FileManager.default.createDirectory(at: cache.appendingPathComponent(name), withIntermediateDirectories: true)
+        }
+        DeletedProfiles(directory: data, chromiumCache: cache).schedule(gone.directoryName)
+        #expect(DeletedProfiles(directory: data, chromiumCache: cache).run() == [gone.directoryName])
+        #expect(!FileManager.default.fileExists(atPath: cache.appendingPathComponent(gone.directoryName).path))
+        #expect(FileManager.default.fileExists(atPath: cache.appendingPathComponent(kept.directoryName).path))
+    }
+
     @Test func onlyProfileFoldersAreEverRemoved() throws {
         let data = folder(), cache = data.appendingPathComponent("Chromium", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: data) }
         try FileManager.default.createDirectory(at: cache.appendingPathComponent("Default"), withIntermediateDirectories: true)
         let cleanup = DeletedProfiles(directory: data, chromiumCache: cache)
-        for name in ["Default", "Profile ../../x", ""] { cleanup.schedule(name) }
+        for name in ["Default", "Profile ../../x", "Container ..\\x", "Containers", ""] { cleanup.schedule(name) }
         #expect(cleanup.run().isEmpty)
         #expect(FileManager.default.fileExists(atPath: cache.appendingPathComponent("Default").path))
     }

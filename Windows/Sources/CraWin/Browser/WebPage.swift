@@ -355,6 +355,47 @@ final class WebPage: @unchecked Sendable {
     }
     /// Whether the page's DevTools are open, closing or asked for (the Mac's TabRuntime.devTools).
     private(set) var devTools = DevToolsToggle()
+
+    /// Arc's handle between the page and docked DevTools (#1762): the split last laid out (from
+    /// the top left of the page's place, `frontend` its size), DevTools' size when a drag started,
+    /// and the appearance its look was last set for.
+    private var devToolsSplit: (split: DevToolsHandle.Split, frontend: CGSize)?
+    private var handleDragStart: CGFloat?
+    private var handleLookDark: Bool?
+
+    /// The page and the handle in the room the frontend left the page; nil for no handle.
+    fileprivate func devToolsHandleSplit(room: CGRect, frontend: CGSize) -> DevToolsHandle.Split? {
+        guard let split = DevToolsHandle.split(topLeftRoom: room, frontend: frontend) else {
+            devToolsSplit = nil
+            return nil
+        }
+        devToolsSplit = (split, frontend)
+        setHandleLook()
+        return split
+    }
+
+    /// Arc's greys for the app's appearance (DevToolsHandle.stops), set when it changes.
+    private func setHandleLook() {
+        let dark = WinAppearance.isDark
+        guard let handle, dark != handleLookDark else { return }
+        handleLookDark = dark
+        let stops = DevToolsHandle.stops(dark: dark), dot = DevToolsHandle.dot(dark: dark)
+        cra_browser_set_dev_tools_handle_look(handle, stops.map(\.location), stops.map(\.white), Int32(stops.count),
+                                              Double(DevToolsHandle.dotDiameter), dot.white, dot.alpha)
+    }
+
+    /// A drag of the handle sets DevTools' size in the frontend, as a drag of its own divider does:
+    /// it keeps the size within its limits, remembers it, and lays the page out again.
+    fileprivate func dragDevToolsHandle(phase: Int32, by drag: CGVector) {
+        guard let handle, let laid = devToolsSplit else { return }
+        if phase == 0 { handleDragStart = DevToolsHandle.devToolsSize(topLeftSplit: laid.split, frontend: laid.frontend) }
+        guard let start = handleDragStart else { return }
+        if phase != 0, drag != .zero || phase == 2 {
+            let size = DevToolsHandle.size(from: start, side: laid.split.side, dragDown: drag)
+            DevToolsHandle.resizeScript(size).withCString { cra_browser_execute_javascript_in_dev_tools(handle, $0) }
+        }
+        if phase == 2 { handleDragStart = nil }
+    }
     var hasDevTools: Bool { handle.map { cra_browser_has_dev_tools($0) != 0 } ?? false }
 
     /// Ctrl+Shift+I, Ctrl+Shift+J, Inspect Elements (BrowserManager.runDevTools on the Mac).
@@ -641,6 +682,22 @@ final class WebPage: @unchecked Sendable {
             guard let event else { return 0 }
             let key = KeyPress(event.pointee)
             return WebPage.with(ctx, false) { $0.delegate?.page($0, handleDevToolsKey: key) ?? false } ? 1 : 0
+        }
+        cb.dev_tools_handle_split = { ctx, room, width, height, page, strip in
+            guard let room, let page, let strip else { return 0 }
+            let r = room.pointee
+            let split = WebPage.with(ctx, DevToolsHandle.Split?.none) {
+                $0.devToolsHandleSplit(room: CGRect(x: r.x, y: r.y, width: r.width, height: r.height),
+                                       frontend: CGSize(width: width, height: height))
+            }
+            guard let split else { return 0 }
+            func rect(_ c: CGRect) -> CraRectD { CraRectD(x: Double(c.minX), y: Double(c.minY), width: Double(c.width), height: Double(c.height)) }
+            page.pointee = rect(split.page)
+            strip.pointee = rect(split.handle)
+            return DevToolsHandle.bridgeCode(split.side)
+        }
+        cb.dev_tools_handle_drag = { ctx, phase, dx, dy in
+            WebPage.with(ctx) { $0.dragDevToolsHandle(phase: phase, by: CGVector(dx: dx, dy: dy)) }
         }
         cb.closed = { ctx in
             guard let ctx else { return }
