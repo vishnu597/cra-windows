@@ -33,7 +33,8 @@ final class ReloadMenuController {
         for (index, group) in ReloadMenuRows.shown(developerMode: developer).enumerated() {
             if index > 0 { menu.items.append(MenuFlyoutSeparator()) }
             for id in group {
-                let title = WinKeyBindings.shared.action(id)?.name ?? id
+                // Arc's words where they differ: Reload, Refresh (Ignore Cache) (#1733).
+                let title = ReloadMenuRows.title(id) ?? WinKeyBindings.shared.action(id)?.name ?? id
                 let action: @MainActor () -> Void = { [weak self, weak page] in
                     guard let self, let page,
                           let selection = context.selection(id, liveTarget: ObjectIdentifier(page), currentURL: page.currentURL, isClosed: page.isClosed),

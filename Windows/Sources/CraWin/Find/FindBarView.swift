@@ -4,13 +4,14 @@ import UWP
 import WinSDK
 import WinUI
 
-/// Find in page, top right over the page: glyph, field, "2/7", previous, next, close. The
-/// Mac's FindBarView; it floats in its own window (FloatingWindow), as FindBarPanel does.
+/// Find in page, top right over the page, as Arc's (FindBarLayout, #1812): glyph, field, then
+/// "2/7" with ↑ ↓ while the page has matches or red "NOT FOUND" while it has none, and the ✕.
+/// The Mac's FindBarView; it floats in its own window (FloatingWindow), as FindBarPanel does.
 @MainActor
 final class FindBarView {
-    /// CraMetrics.findBarSize and findBarInset, in DIPs.
-    static let width = 300.0
-    static let height = 38.0
+    /// Arc's 300 × 32 card (FindBarLayout.size) and CraMetrics.findBarInset, in DIPs.
+    static let width = Double(FindBarLayout.size.width)
+    static let height = Double(FindBarLayout.size.height)
     static let inset = 10.0
 
     /// The query and the direction: typing searches forward, Return and the arrows step.
@@ -27,6 +28,8 @@ final class FindBarView {
     private let glyph = FontIcon()
     private let field = TextBox()
     private let count = TextBlock()
+    private let notFound = TextBlock()
+    private var trailing = FindBarLayout.Trailing.nothing
     private var icons: [FontIcon] = []
     private var buttons: [Button] = []
 
@@ -68,7 +71,10 @@ final class FindBarView {
         let secondary = dark ? UI.brush(255, 255, 255, alpha: 140) : UI.brush(20, 20, 24, alpha: 140)
         field.foreground = ink
         glyph.foreground = secondary
-        count.foreground = secondary
+        count.foreground = ink
+        // Arc's red on a dark bar; the system's on a light one, as the Mac's.
+        let red = FindBarLayout.notFoundRed
+        notFound.foreground = dark ? UI.brush(UI.byte(red.r), UI.byte(red.g), UI.byte(red.b)) : UI.brush(255, 59, 48)
         for icon in icons { icon.foreground = ink }
         // Arc's faint rounded square behind the glyph while the pointer is on it (FindBarButtons).
         let fill = FindBarButtons.hoverFill(dark: dark)
@@ -82,15 +88,19 @@ final class FindBarView {
     }
 
     private func showCount() {
-        let label = FindInPage.countLabel(query: query, matches: matches, active: active)
-        count.text = label ?? ""
-        count.visibility = label == nil ? .collapsed : .visible
+        trailing = FindBarLayout.trailing(query: query, matches: matches, active: active)
+        if case .matches(let text) = trailing { count.text = text } else { count.text = "" }
+        count.visibility = count.text.isEmpty ? .collapsed : .visible
+        notFound.visibility = trailing == .notFound ? .visible : .collapsed
+        // ↑ ↓ only once the page has matches.
+        for button in buttons.dropLast() { button.visibility = trailing.showsArrows ? .visible : .collapsed }
     }
 
     private func build() {
-        // glyph, field (flexible), count, then ▲, ▼ and ✕ in Arc's 26 DIP squares that take the click
-        // and the hover, the ✕'s 3 DIPs in from the trailing edge (FindBarButtons).
-        for width in [UI.pixels(30), UI.star, UI.auto, UI.auto, UI.auto, UI.auto] { root.columnDefinitions.append(UI.column(width)) }
+        // glyph, field (flexible), "1/27" or "NOT FOUND", then ↑, ↓ and ✕ in Arc's 26 DIP squares that take
+        // the click and the hover, ↓ 6 DIPs before the ✕, the ✕ 3 DIPs in from the trailing edge
+        // (FindBarButtons, FindBarLayout).
+        for width in [UI.pixels(30), UI.star, UI.auto, UI.auto, UI.auto, UI.auto, UI.auto] { root.columnDefinitions.append(UI.column(width)) }
         root.padding = Thickness(left: 0, top: 0, right: Double(FindBarButtons.trailingInset), bottom: 0)
 
         glyph.glyph = "\u{E721}"
@@ -99,7 +109,7 @@ final class FindBarView {
         glyph.verticalAlignment = .center
 
         field.fontSize = 13
-        field.placeholderText = "Find in page"
+        field.placeholderText = FindBarLayout.placeholder
         field.verticalAlignment = .center
         field.minHeight = 0
         field.padding = Thickness(left: 6, top: 4, right: 4, bottom: 4)
@@ -128,23 +138,36 @@ final class FindBarView {
             case 0x47 where control: self.onFind(self.query, !shift)  // Ctrl+G
             case 0x46 where control: try? self.field.selectAll()  // Ctrl+F
             case 0x1B: self.onClose()  // Escape
+            // ↑ and ↓ step through the matches as the arrows do; the caret stays where it is (Arc, #1812).
+            case 0x26, 0x28:
+                guard let forward = FindBarLayout.step(for: vk == 0x26 ? .up : .down) else { return }
+                if self.trailing.showsArrows { self.onFind(self.query, forward) }
             default: return
             }
             args.handled = true
         }
 
-        count.fontSize = 11
+        // Arc's "1/27": bright, semibold, 12; its "NOT FOUND": red capitals, 10, spaced a little.
+        let textGap = Double(FindBarLayout.textGap)
+        count.fontSize = 12
+        count.fontWeight = UWP.FontWeight(weight: 600)
         count.verticalAlignment = .center
-        count.margin = Thickness(left: 6, top: 0, right: 6, bottom: 0)
+        count.margin = Thickness(left: 6, top: 0, right: textGap, bottom: 0)
+        notFound.text = FindBarLayout.notFound
+        notFound.fontSize = 10
+        notFound.fontWeight = UWP.FontWeight(weight: 500)
+        notFound.characterSpacing = 60
+        notFound.verticalAlignment = .center
+        notFound.margin = Thickness(left: 6, top: 0, right: textGap, bottom: 0)
 
-        let parts: [FrameworkElement] = [glyph, field, count]
+        let parts: [FrameworkElement] = [glyph, field, count, notFound]
         for (i, part) in parts.enumerated() {
             root.children.append(part)
             try? Grid.setColumn(part, Int32(i))
         }
         let actions: [(String, String, @MainActor () -> Void)] = [
-            ("\u{E70E}", "Previous", { [weak self] in self.map { $0.onFind($0.query, false) } }),
-            ("\u{E70D}", "Next", { [weak self] in self.map { $0.onFind($0.query, true) } }),
+            ("\u{E74A}", "Previous", { [weak self] in self.map { $0.onFind($0.query, false) } }),
+            ("\u{E74B}", "Next", { [weak self] in self.map { $0.onFind($0.query, true) } }),
             ("\u{E711}", "Close", { [weak self] in self?.onClose() }),
         ]
         for (i, (code, tip, run)) in actions.enumerated() {
@@ -165,7 +188,8 @@ final class FindBarView {
             buttons.append(button)
             ArcTip.set(button, tip)
             root.children.append(button)
-            try? Grid.setColumn(button, Int32(3 + i))
+            if i == 1 { button.margin = Thickness(left: 0, top: 0, right: Double(FindBarLayout.closeGap), bottom: 0) }
+            try? Grid.setColumn(button, Int32(4 + i))
         }
         showCount()
     }

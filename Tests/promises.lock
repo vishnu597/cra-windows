@@ -3427,6 +3427,7 @@
 #1498  Packages/CraCore/Tests/CraCoreTests/ExtensionPopupFocusTests.swift::thePasskeyPromptKeepsThePopupWhereverItHangs  d079dcbf8102
 #1498  Tests/ExtensionPopupWindowTests.swift::staysOpenForASheetOnASheetOnIt  e253efad8100
 #1498  Tests/Scenarios/extension-popup-close-reason.scenario  3b1a2f830a3b
+#1499  Packages/CraCore/Tests/CraCoreTests/PageElsewherePartTests.swift::theWindowInUseTakesThePageAndTheOtherShowsTheCard  7c3447148e3a
 #1499  Packages/CraCore/Tests/CraCoreTests/PageElsewhereTests.swift::aWindowGettingItsPageBackLeavesTheKeys  c1d5dd598634
 #1499  Packages/CraCore/Tests/CraCoreTests/PageElsewhereTests.swift::theBlurGoesOnceTheOtherWindowSwitchesAway  8a4f4355910a
 #1499  Packages/CraCore/Tests/CraCoreTests/PageElsewhereTests.swift::whoKeepsThePage  198f626d063e
@@ -4008,6 +4009,7 @@
 #1771  Packages/CraCore/Tests/CraCoreTests/LinkPreviewTests.swift::commandOptionSaysLittleWindowWhereTheSwitchTakesIt  87138f9d57aa
 #1771  Packages/CraCore/Tests/CraCoreTests/LinkPreviewTests.swift::commandShiftSaysTheNewTabComesToTheFront  fd0d3c0a42b1
 #1771  Packages/CraCore/Tests/CraCoreTests/LinkPreviewTests.swift::theCapsuleIsTheSpaceColourDarkenedAsArcs  2b24164ac60b
+#1771  Packages/CraCore/Tests/CraCoreTests/LinkPreviewWindowsTests.swift::windowsKeysNameTheirClicks  c6b2cb2457b3
 #1771  Packages/CraCore/Tests/CraCoreTests/LinkSplitClickTests.swift::optionShiftCommandSplitsAsOptionDoes  90cccd5ebe02
 #1771  Packages/CraCore/Tests/CraCoreTests/LittleWindowTriggerTests.swift::aSwitchCraSavedOffWhileItWasTheDefaultTurnsOnOnce  5b0c36e36515
 #1771  Packages/CraCore/Tests/CraCoreTests/PeekTriggerTests.swift::aShiftClickInAFrameOnWebKitAsksForAPeekAsInTheTopFrame  52782db1bd37

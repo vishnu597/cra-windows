@@ -44,6 +44,10 @@ final class ToolbarView {
         var themeColor: String?
         var canGoBack = false, canGoForward = false, isLoading = false
         var ignoresCache = false
+        /// Developer Mode for the page's site: its ↻ never turns into ✕ (#1733).
+        var developerMode = false
+        /// The page shown (its tab's id): one the bar comes to mid-load shows ✕ at once.
+        var pageKey = ""
         var sidebarVisible = true
         var sidebarSide: SidebarSide = .left
         var showFullURL = false
@@ -92,6 +96,9 @@ final class ToolbarView {
     private let path = TextBlock()
     private let hairline = Border()
     private var shown: State?
+    /// The ↻ and the button it sits in now.
+    private let reloadIcon = ReloadIconView(size: 15)
+    private var reloadHost: Button?
     /// The address's menu, kept: a MenuFlyout made from Swift is only a wrapper, freed with its last
     /// Swift reference.
     private var menu: MenuFlyout?
@@ -276,9 +283,11 @@ final class ToolbarView {
         glyph.foreground = dim
         let content: FrameworkElement
         if case .reload(let loading, _) = item {
-            let icon = ReloadIconView(size: 15)
-            icon.show(ReloadControl(isLoading: loading, ignoresCache: shown?.ignoresCache ?? false), ink: dim)
-            content = icon.root
+            // One glyph for the bar's life, moved into each rebuilt button, so its clock keeps the load's start.
+            reloadHost?.content = nil
+            reloadIcon.show(key: shown?.pageKey ?? "", isLoading: loading, ignoresCache: shown?.ignoresCache ?? false,
+                            developerMode: shown?.developerMode ?? false, ink: dim)
+            content = reloadIcon.root
         } else if case .extensions = item {
             // Arc's squircle sliders, as on the address field (#1742).
             let icon = SiteControlsGlyphView(side: 17)
@@ -296,6 +305,7 @@ final class ToolbarView {
         // Never disabled, which WinUI draws as a grey block: a dimmer glyph says it does nothing now.
         content.opacity = enabled ? 1 : 0.4
         let b = UI.button(content, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) {}
+        if case .reload = item { reloadHost = b }
         // Back and Forward, held, list the tab's pages as a right-click does (#416, PressHold).
         let history: MenuFlyout? = switch item {
         case .back: menus?.back
