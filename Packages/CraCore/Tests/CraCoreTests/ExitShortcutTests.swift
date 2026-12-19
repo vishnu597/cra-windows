@@ -25,6 +25,22 @@ struct ExitShortcutTests {
         #expect(ExitShortcut.entryText(keys: "⌃E") == "To exit full screen, press ⌃E.")
     }
 
+    /// Windows reads a press as its VK_* code: Esc (0x1B) is Exit's default key there too, although no command's
+    /// chord can be Esc (PC test, 18 Dec 2026: Esc did nothing in full screen or a Peek).
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1512"))
+    func windowsEscapeByDefault() {
+        let chords = [ExitShortcut.defaultChord]
+        #expect(ExitShortcut.matches(windowsVirtualKey: 0x1B, control: false, shift: false, alt: false, chords: chords))
+        #expect(!ExitShortcut.matches(windowsVirtualKey: 0x1B, control: false, shift: true, alt: false, chords: chords), "Shift+Esc is another key")
+        #expect(!ExitShortcut.matches(windowsVirtualKey: 0x1B, control: true, shift: false, alt: false, chords: chords))
+        #expect(!ExitShortcut.matches(windowsVirtualKey: 0x45, control: false, shift: false, alt: false, chords: chords))
+        #expect(!ExitShortcut.matches(windowsVirtualKey: 0x1B, control: false, shift: false, alt: false, chords: []))
+
+        let ctrlE = [KeyChord(key: "e", modifiers: KeyChord.Modifiers.control.rawValue)]
+        #expect(ExitShortcut.matches(windowsVirtualKey: 0x45, control: true, shift: false, alt: false, chords: ctrlE))
+        #expect(!ExitShortcut.matches(windowsVirtualKey: 0x1B, control: false, shift: false, alt: false, chords: ctrlE), "Esc no longer exits")
+    }
+
     @Test(.bug("https://github.com/VictorKildahl/cra/issues/1512"))
     func noKeysNothingExitsByKey() {
         #expect(!ExitShortcut.matches(Self.esc, chords: [], typable: { _ in true }))

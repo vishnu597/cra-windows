@@ -26,6 +26,25 @@ public enum ExitShortcut {
         chords.contains { $0.match(press, typable: typable) != nil }
     }
 
+    /// Whether a Windows key press (its VK_* code and the modifier keys held) is one of Exit's `chords`. Escape has no
+    /// chord in `KeyChord(windowsVirtualKey:…)`, so that no command lookup takes the page's Esc; Exit reads it here,
+    /// or its default key would never match (PC test of 18 Dec 2026: Esc left neither full screen nor a Peek).
+    public static func matches(windowsVirtualKey vk: Int32, control: Bool, shift: Bool, alt: Bool, chords: [KeyChord]) -> Bool {
+        let chord: KeyChord
+        if vk == 0x1B {
+            var mods: KeyChord.Modifiers = []
+            if control { mods.insert(.control) }
+            if shift { mods.insert(.shift) }
+            if alt { mods.insert(.option) }
+            chord = KeyChord(KeyChord.escape, mods)
+        } else {
+            guard let c = KeyChord(windowsVirtualKey: vk, control: control, shift: shift, alt: alt) else { return false }
+            chord = c
+        }
+        let held = chord.keys.intersection(.held)
+        return chords.contains { $0.key == chord.key && $0.keys.intersection(.held) == held }
+    }
+
     /// The keys the full-screen toasts show: the first of Exit's chords, "⎋" by default; nil when it has none.
     public static func keys(_ chords: [KeyChord]) -> String? { chords.first?.display }
 
