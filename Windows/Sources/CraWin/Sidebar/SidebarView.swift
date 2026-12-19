@@ -494,7 +494,10 @@ final class SidebarView {
         guard !items.isEmpty else { return }
         let perRow = grid.columns
         for _ in 0..<perRow { favorites.columnDefinitions.append(UI.column(UI.star)) }
-        for _ in 0..<grid.rows { favorites.rowDefinitions.append(UI.row(UI.pixels(Double(FavoritesLayout.tileHeight)))) }
+        // Settings ▸ Tabs ▸ Tab size: the tiles follow the rows' height and the corners (TabSize).
+        let size = store.settings.tabSize
+        let tileCorner = Double(size.tileCorner)
+        for _ in 0..<grid.rows { favorites.rowDefinitions.append(UI.row(UI.pixels(Double(size.tileHeight)))) }
         let open = store.selectedTabID(window: windowID).map { store.splitContaining($0)?.id ?? $0 }
         for (i, item) in items.enumerated() {
             let tileColor = item.isSplit ? nil : item.tab?.tileColor
@@ -524,6 +527,7 @@ final class SidebarView {
             _ = tile.resources.insert("ButtonBackgroundPressed", hover)
             let rim: Brush = selected ? favoriteRim(item, dark: dark) : UI.clear
             tile.borderThickness = Thickness(left: 2, top: 2, right: 2, bottom: 2)
+            tile.cornerRadius = CornerRadius(topLeft: tileCorner, topRight: tileCorner, bottomRight: tileCorner, bottomLeft: tileCorner)
             tile.borderBrush = rim
             for key in ["ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed"] { _ = tile.resources.insert(key, rim) }
             favoriteTiles.append((tile, item.id))
@@ -972,7 +976,7 @@ final class SidebarView {
         let edge: UInt8 = palette.isDark ? 255 : 0
         card.borderBrush = UI.brush(edge, edge, edge, alpha: 26)
         card.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        let r = Double(SidebarFolderCards.cornerRadius(level: cardLevel))
+        let r = Double(SidebarFolderCards.cornerRadius(level: cardLevel, roundness: store.settings.tabSize.roundness))
         card.cornerRadius = CornerRadius(topLeft: r, topRight: r, bottomRight: r, bottomLeft: r)
         card.padding = Thickness(left: pad - 1, top: pad - 1, right: pad - 1, bottom: pad - 1)
         let follows = cardEnd.map { $0.host === rowsHost && $0.count == rowsHost.children.count } ?? false
@@ -1670,7 +1674,15 @@ final class SidebarView {
             ArcTip.set(button, speaker.help)
             label.children.append(button)
         }
-        let name = UI.text(title.isEmpty ? "New Tab" : title, color: header?.color ?? palette.text)
+        // Settings ▸ Tabs ▸ Tab size (TabSize): the row's height, its title's size and its fill's corner.
+        let size = store.settings.tabSize
+        // A second line only where both fit inside the fill, as the Mac's (TabSize.fitsSubtitle, #1174): Segoe's
+        // line is about 4/3 of its size.
+        let subtitle = subtitle.flatMap { line in
+            TabSize.fitsSubtitle(rowHeight: size.rowHeight, titleLine: CGFloat((Double(size.textSize) * 4 / 3).rounded(.up)),
+                                 subtitleLine: CGFloat((11.0 * 4 / 3).rounded(.up))) ? line : nil
+        }
+        let name = UI.text(title.isEmpty ? "New Tab" : title, size: Double(size.textSize), color: header?.color ?? palette.text)
         if unread || header?.semibold == true { name.fontWeight = UWP.FontWeight(weight: 600) }
         if subtitle != nil || hoverIcons != nil {
             let lines = StackPanel()
@@ -1735,6 +1747,12 @@ final class SidebarView {
         }
         pick.horizontalAlignment = .stretch
         pick.horizontalContentAlignment = peek == nil ? .left : .stretch
+        // Arc's fill sits 2 DIPs in from the row's top and bottom (TabSize.fillInset): 36 on a 40 row, 1 under the next.
+        row.height = Double(size.rowHeight)
+        pick.height = Double(size.rowHeight - 2 * TabSize.fillInset)
+        pick.verticalAlignment = .center
+        let fillCorner = Double(size.tabFillCorner)
+        pick.cornerRadius = CornerRadius(topLeft: fillCorner, topRight: fillCorner, bottomRight: fillCorner, bottomLeft: fillCorner)
         if let menu { pick.contextFlyout = menu }
         row.children.append(pick)
         try? Grid.setColumn(pick, 0)

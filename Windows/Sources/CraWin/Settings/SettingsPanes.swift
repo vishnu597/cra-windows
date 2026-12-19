@@ -543,6 +543,51 @@ enum SettingsPanes {
             checkbox("Renamed pinned tabs show the page you’re on", \.renamedPinnedTabsShowPage),
             note("A pinned tab you renamed shows the title of the page it’s on once you browse away from its pinned page, and its name again when you go back. Off, as in Arc, it keeps its name wherever you browse.", palette: palette),
         ])
+        // Settings ▸ Design ▸ Sidebar ▸ Tab size on the Mac (Discussions #637, Ideas #1755; not in Arc): the rows'
+        // height, their titles' size and how round Cra's own shapes are, each from CraCore's ranges (TabSize,
+        // CornerRoundness). Windows has no slider in its WinUI projection, so each is a pop-up of the slider's steps.
+        func sizePicker(_ title: String, _ choices: [Double], label: @escaping (Double) -> String,
+                        get: @escaping @MainActor () -> Double, set: @escaping @MainActor (Double) -> Void) -> StackPanel {
+            let row = StackPanel()
+            row.orientation = .horizontal
+            row.spacing = 8
+            row.margin = Thickness(left: 0, top: 2, right: 0, bottom: 2)
+            let name = UI.text(title, trimmed: false)
+            name.verticalAlignment = .center
+            name.minWidth = 64
+            row.children.append(name)
+            let picker = ComboBox()
+            picker.minWidth = 96
+            for choice in choices { picker.items.append(label(choice)) }
+            picker.selectedIndex = Int32(choices.firstIndex(of: get()) ?? -1)
+            picker.selectionChanged.addHandler { [weak picker] _, _ in
+                guard let picker else { return }
+                let i = Int(picker.selectedIndex)
+                guard choices.indices.contains(i), get() != choices[i] else { return }
+                set(choices[i])
+            }
+            try? AutomationProperties.setName(picker, title)
+            SettingsIndexRecorder.row(title, detail: nil, element: picker)
+            // The sync holds the picker: its handler's weak capture needs a Swift owner.
+            syncs.append {
+                let i = Int32(choices.firstIndex(of: get()) ?? -1)
+                if picker.selectedIndex != i { picker.selectedIndex = i }
+            }
+            row.children.append(picker)
+            return row
+        }
+        func arcMark(_ value: Double, _ arc: Double) -> String { value == arc ? " (Arc)" : "" }
+        form.group("Tab size:", [
+            sizePicker("Height", TabSize.heightChoices, label: { "\(Int($0))\(arcMark($0, TabSize.arcHeight))" },
+                       get: { TabSize.clampedHeight(store.settings.tabHeight) }, set: { store.settings.tabHeight = $0 }),
+            sizePicker("Text", TabSize.textChoices, label: { "\(Int($0))\(arcMark($0, TabSize.arcText))" },
+                       get: { TabSize.clampedText(store.settings.tabTextSize) }, set: { store.settings.tabTextSize = $0 }),
+            sizePicker("Corners", CornerRoundness.percentChoices,
+                       label: { "\(Int($0)) %\(arcMark($0, CornerRoundness.arcPercent))" },
+                       get: { CornerRoundness.clampedPercent(store.settings.cornerRoundness) },
+                       set: { store.settings.cornerRoundness = $0 }),
+            note("How tall the sidebar’s rows are, how large their names, and how round Cra’s own shapes are: rows, tabs, Favorites and folder cards. Arc’s are marked; 0 % is square.", palette: palette),
+        ])
         // Arc's single-space mode ("Hide Space Header" on the space's menu), for people who
         // don't use spaces.
         form.group("Spaces:", [
