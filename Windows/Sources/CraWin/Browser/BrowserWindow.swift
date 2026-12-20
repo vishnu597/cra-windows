@@ -4051,9 +4051,15 @@ final class BrowserWindow {
             // Run without a button (its shortcut, the command bar), Arc's window opens at the
             // browser window's top left (#1703); the popover keeps pointing at the sliders.
             let atCorner = ExtensionPopupCorner.hangsFromWindowCorner(pressedButton: !withoutButton, popover: popover)
-            let hangFrom = atCorner ? windowCorner(host: host, scale: window.scale)
+            var hangFrom = atCorner ? windowCorner(host: host, scale: window.scale)
                 : anchor.map { corner(under: $0.button, onToolbar: $0.onToolbar, host: host, scale: window.scale) }
                     ?? slidersCorner(host: host, scale: window.scale)
+            if !atCorner && !popover {  // a popover keeps its arrow at the button
+                var origin = POINT(x: 0, y: 0)
+                _ = ClientToScreen(host, &origin)
+                let width = (ExtensionPopup.size.width * window.scale).rounded()
+                hangFrom.x = Int32(ExtensionPopupCorner.keptInWindow(anchorX: Double(hangFrom.x), width: width, windowLeft: Double(origin.x)))
+            }
             let popup = try ExtensionPopup(extensionID: id, url: url, profilePath: profilePath, owner: window, corner: hangFrom,
                                            edge: atCorner ? .topLeft : .topRight,
                                            attached: !atCorner && (anchor != nil || withoutButton) && popover)

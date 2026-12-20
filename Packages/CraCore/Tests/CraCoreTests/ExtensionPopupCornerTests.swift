@@ -5,6 +5,14 @@ import CoreGraphics
 import Foundation
 import Testing
 
+/// PC test, 18 Dec 2026: a popup from the sidebar's sliders started 42 px left of the window.
+@Test func windowsPopupStartsInsideTheWindow() {
+    #expect(ExtensionPopupCorner.keptInWindow(anchorX: 1000, width: 360, windowLeft: 100) == 1000)
+    let x = ExtensionPopupCorner.keptInWindow(anchorX: 418, width: 360, windowLeft: 100)
+    #expect(x == 460)
+    #expect(x - 360 >= 100)
+}
+
 /// Where an extension's popup opens without a button: Arc's window corner (#1703).
 struct ExtensionPopupCornerTests {
     /// Arc 1.177, measured: a 1280 × 1084 window at x 43 and at x 224 (top on the menu bar of a 1117 pt screen) opened
