@@ -18,7 +18,8 @@ public enum JSONNumber {
 
     /// Whether the number holds a floating-point value (a JSON 2.0 stays a double), not an integer.
     public static func isFloat(_ number: NSNumber) -> Bool {
-        #if canImport(CoreFoundation)
+        // Linux has a CoreFoundation module, but NSNumber doesn't bridge to CFNumber there.
+        #if canImport(Darwin)
         return CFNumberIsFloatType(number)
         #else
         let type = String(cString: number.objCType)
