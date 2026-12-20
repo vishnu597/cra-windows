@@ -5,6 +5,18 @@ import CraCore
 import Foundation
 import Testing
 
+/// PC test, 18 Dec 2026: an untruncated Google address made "Open a tab or file" ~1160 px wide.
+@Test func homeTabMenuTitlesStayShort() {
+    #expect(HomePage.tabMenuTitle("Example Domain") == "Example Domain")
+    let long = "https://www.google.com/search?q=" + String(repeating: "a", count: 200)
+    let cut = HomePage.tabMenuTitle(long)
+    #expect(cut.count == 48)
+    #expect(cut.hasSuffix("…"))
+    #expect(cut.hasPrefix("https://www.google.com/search?q="))
+    #expect(HomePage.tabMenuTitle("  two\nlines ") == "two lines")
+    #expect(HomePage.tabMenuTitle("   ") == "Untitled")
+}
+
 /// The home page (Victor, 4 Dec 2026, after Dia's new tab page): a card with nothing to show gets the Cra mark, the
 /// ⌘T bar at rest and the sites visited most; Settings ▸ Tabs ▸ "New tab opens" makes ⌘T open it as a New Tab.
 struct HomePageTests {

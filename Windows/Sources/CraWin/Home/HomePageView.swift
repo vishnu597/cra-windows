@@ -539,7 +539,7 @@ final class HomePageView {
         chipMenu.items.clear()
         let tabs = otherTabs().prefix(12)
         for t in tabs {
-            let item = UI.menuItem(t.title) { [weak self] in self?.onSwitchTab(t.id) }
+            let item = UI.menuItem(HomePage.tabMenuTitle(t.title)) { [weak self] in self?.onSwitchTab(t.id) }
             if let bitmap = Favicons.shared.bitmap(forKey: t.iconKey, onDark: !model.light) {
                 let icon = ImageIcon()
                 icon.source = bitmap

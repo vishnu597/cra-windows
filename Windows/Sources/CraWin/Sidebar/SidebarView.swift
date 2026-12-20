@@ -1679,8 +1679,8 @@ final class SidebarView {
         // A second line only where both fit inside the fill, as the Mac's (TabSize.fitsSubtitle, #1174): Segoe's
         // line is about 4/3 of its size.
         let subtitle = subtitle.flatMap { line in
-            TabSize.fitsSubtitle(rowHeight: size.rowHeight, titleLine: CGFloat((Double(size.textSize) * 4 / 3).rounded(.up)),
-                                 subtitleLine: CGFloat((11.0 * 4 / 3).rounded(.up))) ? line : nil
+            TabSize.fitsSubtitle(rowHeight: size.rowHeight, titleLine: TabSize.segoeLine(size.textSize),
+                                 subtitleLine: TabSize.segoeLine(11)) ? line : nil
         }
         let name = UI.text(title.isEmpty ? "New Tab" : title, size: Double(size.textSize), color: header?.color ?? palette.text)
         if unread || header?.semibold == true { name.fontWeight = UWP.FontWeight(weight: 600) }
@@ -1751,6 +1751,9 @@ final class SidebarView {
         row.height = Double(size.rowHeight)
         pick.height = Double(size.rowHeight - 2 * TabSize.fillInset)
         pick.verticalAlignment = .center
+        // Two lines take the whole fill: the button's own 5 DIPs above and below cut the address line off.
+        let padY = Double(TabSize.fillVerticalPadding(twoLines: subtitle != nil))
+        pick.padding = Thickness(left: pick.padding.left, top: padY, right: pick.padding.right, bottom: padY)
         let fillCorner = Double(size.tabFillCorner)
         pick.cornerRadius = CornerRadius(topLeft: fillCorner, topRight: fillCorner, bottomRight: fillCorner, bottomLeft: fillCorner)
         if let menu { pick.contextFlyout = menu }

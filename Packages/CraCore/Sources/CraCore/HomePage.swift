@@ -280,6 +280,14 @@ public enum HomePage {
         guard let homeTab, stillEmpty else { return false }
         return selected != homeTab
     }
+
+    /// A tab's row in "Open a tab or file": its title on one line, cut to `limit` characters, so a
+    /// long one (a search's whole address) can't widen the menu past the window and the screen (PC test, 18 Dec 2026).
+    public static func tabMenuTitle(_ title: String, limit: Int = 48) -> String {
+        let line = title.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        if line.isEmpty { return "Untitled" }
+        return line.count > limit ? String(line.prefix(limit - 1)).trimmingCharacters(in: .whitespaces) + "…" : line
+    }
 }
 
 /// Where the home page's parts go in a card of a given size, top-left origin (the view is flipped).
