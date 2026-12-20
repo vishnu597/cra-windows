@@ -1,6 +1,9 @@
 # Test fixtures are compared byte for byte (ModelFixtureTests, the importers' parsers). Keep
 # Git from converting their line endings, which it does by default on Windows checkouts.
 Packages/CraCore/Tests/CraCoreTests/Fixtures/** -text
+# Read line by line on "\n" by CraCore tests (MCPDocsSyncTests, ScenarioSeedTests), which CraCore on Windows runs too.
+docs/mcp.md -text
+Tests/Scenarios/** -text
 Tests/Fixtures/** -text
 # Each issue's or crash's locked tests have a file of their own in Tests/promises/ (scripts/promises.py), so two pull
 # requests that lock different issues don't conflict. Two that lock the same one still meet in its file: a union
