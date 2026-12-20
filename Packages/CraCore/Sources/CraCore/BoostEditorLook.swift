@@ -31,4 +31,10 @@ public enum BoostEditorLook {
     /// its usual place again next time: it doesn't remember where it was moved.
     public static let movableByBackground = true
     public static let remembersPosition = false
+
+    /// Windows: the panel's top, in DIPs down from the window's client area: its usual 215, raised so its bottom stays
+    /// `margin` above the window's (it ran 22 DIPs past a 1280×820 window, PC test 18 Dec 2026), never above `margin`.
+    public static func windowsTop(clientHeight: Double, panelHeight: Double, usual: Double = 215, margin: Double = 10) -> Double {
+        max(margin, min(usual, clientHeight - margin - panelHeight))
+    }
 }

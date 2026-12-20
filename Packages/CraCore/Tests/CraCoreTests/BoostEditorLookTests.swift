@@ -4,6 +4,15 @@ import Testing
 
 /// The Boost editor reacts to the pointer and moves like Arc's (GitHub #1045).
 struct BoostEditorLookTests {
+    /// PC test, 18 Dec 2026: the 588 DIP panel at 215 ran 22 DIPs past a window with a 781 DIP client area.
+    @Test func windowsPanelStaysInsideTheWindow() {
+        #expect(BoostEditorLook.windowsTop(clientHeight: 1000, panelHeight: 588) == 215)
+        let top = BoostEditorLook.windowsTop(clientHeight: 781, panelHeight: 588)
+        #expect(top == 183)
+        #expect(top + 588 <= 781 - 10)
+        #expect(BoostEditorLook.windowsTop(clientHeight: 400, panelHeight: 588) == 10)
+    }
+
     @Test(.bug("https://github.com/VictorKildahl/cra/issues/1045"))
     func buttonsDarkenUnderThePointerAsArcs() {
         #expect(BoostEditorLook.buttonFill(hovered: false) == .init(235, 235, 237))

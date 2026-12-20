@@ -41,6 +41,8 @@ final class SettingsWindow {
     private var pendingReveal: WindowsSettingsEntry?
     /// Puts a picked row's fill back after it lights.
     private var flashTimer: WinAppSDK.DispatcherQueueTimer?
+    /// The wait for a revealed row's pane to be measured (scrollTo).
+    private var revealTimer: WinAppSDK.DispatcherQueueTimer?
     /// Puts the shown pane's controls in step with the settings (changed elsewhere, or by them).
     private var syncPane: () -> Void = {}
     private var refreshQueued = false
@@ -495,14 +497,29 @@ extension SettingsWindow {
 
     /// Waits for the pane's layout (a pane built this turn has no positions yet), then scrolls.
     private func scrollTo(_ element: FrameworkElement, tries: Int) {
-        _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue { [weak self] in
-            guard let self, let pane = self.paneElement else { return }
-            if element.actualHeight == 0, tries > 0 { return self.scrollTo(element, tries: tries - 1) }
-            guard let t = try? element.transformToVisual(pane),
-                  let o = try? t.transformPoint(WindowsFoundation.Point(x: 0, y: 0)) else { return }
-            _ = try? self.scroll.changeView(nil, max(0, Double(o.y) - 24), nil, false)
-            self.flash(element)
+        // Every 40 ms until the pane is measured in the scroller and the row can be reached: a pane built or put back
+        // this turn has no positions yet (or its old ones), and scrolled then, the offset was cut to 0 and the pane
+        // opened at its top (#215, PC test 18 Dec 2026). Dispatcher turns alone came before the layout.
+        let retry: () -> Void = { [weak self] in
+            guard let self, tries > 0,
+                  let timer = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.createTimer() else { return }
+            try? self.revealTimer?.stop()
+            timer.interval = TimeSpan(duration: 400_000)
+            timer.isRepeating = false
+            timer.tick.addHandler { [weak self] _, _ in
+                self?.revealTimer = nil
+                self?.scrollTo(element, tries: tries - 1)
+            }
+            try? timer.start()
+            self.revealTimer = timer
         }
+        guard let pane = paneElement else { return }
+        guard element.actualHeight > 0, let t = try? element.transformToVisual(pane),
+              let o = try? t.transformPoint(WindowsFoundation.Point(x: 0, y: 0)) else { return retry() }
+        let offset = max(0, Double(o.y) - 24)
+        if offset > scroll.scrollableHeight + 1, tries > 0 { return retry() }
+        _ = try? scroll.changeView(nil, offset, nil, false)
+        flash(element)
     }
 
     /// The Mac lights the row it scrolled to; here its fill shows the selection colour for 1.5 s.

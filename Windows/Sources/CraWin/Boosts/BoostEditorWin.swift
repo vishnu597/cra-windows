@@ -86,7 +86,8 @@ final class BoostEditorWin {
         let width = showingCode ? Self.codeWidth : Self.width
         let w = Int32((width * scale).rounded()), h = Int32((Self.height * scale).rounded())
         let x = origin.x + client.right - Int32((10 * scale).rounded()) - w
-        let y = origin.y + Int32((215 * scale).rounded())
+        let top = BoostEditorLook.windowsTop(clientHeight: Double(client.bottom) / scale, panelHeight: Self.height)
+        let y = origin.y + Int32((top * scale).rounded())
         window.place(origin: PointInt32(x: x, y: y), size: SizeInt32(width: w, height: h))
     }
 
