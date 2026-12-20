@@ -53,6 +53,7 @@
 #include "include/cef_v8.h"
 #include "include/cef_values.h"
 #include "include/cef_version.h"
+#include "include/views/cef_browser_view.h"
 #include "include/wrapper/cef_helpers.h"
 
 #if __has_builtin(__is_trivially_relocatable)
@@ -179,19 +180,19 @@ bool OnlyBlankBehind(CefRefPtr<CefBrowser> browser) {
 }
 
 /// A page with no background of its own is white, as in Chrome and on the Mac. `background_color` (CraPageSettings)
-/// reached only the pages made hidden ahead (spares): one made where it shows took the dark theme's web-contents grey
-/// (#1F1F1F) under black text, and so did about:blank and a showModal dialog's ground (PC tests 13 and 18 Dec 2026). The
-/// inspector's default-background override sits under a page's own colours and its `color-scheme: dark`, as Chrome's
-/// white does, and DevTools keeps it across the page's navigations. Its own id, past Cra's DevTools ids.
+/// reached only the pages made hidden ahead (spares). A page made where it shows draws no ground at all (its own pixels
+/// are transparent where nothing is painted, so the inspector's default-background override does nothing), and the view
+/// Chrome hosts it in shows through: the dark theme's web-contents grey (#1F1F1F) under black text, about:blank and a
+/// showModal dialog's ground too (PC tests 13, 18 and 19 Dec 2026). That view, the page's BrowserView, is made white.
+/// CEF resets it when the theme changes, so it is set again at each page start.
 void DefaultWhiteBackground(CefRefPtr<CefBrowser> browser) {
-    CefRefPtr<CefDictionaryValue> color = CefDictionaryValue::Create();
-    color->SetInt("r", 255);
-    color->SetInt("g", 255);
-    color->SetInt("b", 255);
-    color->SetDouble("a", 1);
-    CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
-    params->SetDictionary("color", color);
-    browser->GetHost()->ExecuteDevToolsMethod(2000000000, "Emulation.setDefaultBackgroundColorOverride", params);
+    if (!browser || !CefCurrentlyOn(TID_UI)) return;
+    if (CefRefPtr<CefBrowserView> view = CefBrowserView::GetForBrowser(browser))
+        view->SetBackgroundColor(CefColorSetARGB(255, 255, 255, 255));
+    else if (static bool told = false; !told) {
+        told = true;
+        fprintf(stderr, "CraCEFWin: a page has no BrowserView to make white\n");
+    }
 }
 
 /// Chrome's "Always use secure connections" (Settings ▸ Privacy, `httpsOnly`), on every profile.
@@ -1413,6 +1414,7 @@ public:
         CraBrowser *o = Live();
         if (!o || !frame->IsMain()) return;
         if (o->callbacks.background_color_reported) o->callbacks.background_color_reported(o->callbacks.context, "");
+        DefaultWhiteBackground(browser);
         // The new document is there (CEF calls this once the navigation commits), as on the Mac's
         // didChangeCommittedLoad.
         std::string script = PageStartScript();
