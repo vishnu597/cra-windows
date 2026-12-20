@@ -123,7 +123,7 @@ public final class SidebarStore {
     /// screen again (offline Arc 1.174.3, 30 Nov 2026).
     private var droppedOpen: [UUID: [UUID: UUID]] = [:]
     /// Copies a tab's live page into its duplicate as Duplicate makes it, before the original moves on or closes (#1893).
-    @ObservationIgnored var duplicatePage: (UUID, UUID) -> Void = { _, _ in }
+    @ObservationIgnored public var duplicatePage: (UUID, UUID) -> Void = { _, _ in }
     /// Whether a tab's page is loaded; AppDelegate asks the windows' browser managers.
     @ObservationIgnored public var hasPage: (UUID) -> Bool = { _ in true }
 
