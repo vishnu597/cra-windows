@@ -1,3 +1,5 @@
+import Dispatch
+import Foundation
 import Observation
 
 /// Calls `apply` with what `read` returns now, then again whenever that value changes, for as
@@ -19,4 +21,93 @@ public func observeChanges<Value: Equatable>(of read: @escaping @MainActor () ->
         }
     }
     track()
+}
+
+/// Keeps at most one `withObservationTracking` registration armed per view and coalesces
+/// invalidations onto the next main-queue turn. External redraws (timers, hover, scroll) run
+/// `read` without stacking a duplicate observer while one is already armed; pass `rearm: true`
+/// when an external property changes which `@Observable` objects `read` accesses, so stale
+/// callbacks from the replaced registration are dropped via `generation`.
+@MainActor
+public final class ObservationGate {
+    private struct State: Sendable {
+        var observing = false
+        var generation: UInt64 = 0
+        var queued = false
+        var dispatchToken: UInt64 = 0
+    }
+
+    /// The state behind a lock: Observation's onChange can arrive off the main thread. (OSAllocatedUnfairLock is
+    /// Apple's only; CraCore builds on Windows and Linux too.)
+    private final class Locked: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = State()
+        func withLock<R>(_ body: (inout State) -> R) -> R {
+            lock.lock()
+            defer { lock.unlock() }
+            return body(&value)
+        }
+    }
+
+    private let state = Locked()
+
+    public init() {}
+
+    @discardableResult
+    public func track<T>(_ read: () -> T,
+                         rearm: Bool = false,
+                         onChange: @escaping @MainActor () -> Void) -> T {
+        let generation: UInt64? = state.withLock { s in
+            s.queued = false
+            if s.observing && !rearm { return nil }
+            s.observing = true
+            s.generation &+= 1
+            return s.generation
+        }
+        guard let generation else { return read() }
+        return withObservationTracking(read) { [weak self] in
+            guard let self else { return }
+            let token: UInt64? = self.state.withLock { s in
+                guard s.generation == generation else { return nil }
+                s.observing = false
+                guard !s.queued else { return nil }
+                s.queued = true
+                s.dispatchToken &+= 1
+                return s.dispatchToken
+            }
+            guard let token else { return }
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    let run = self.state.withLock { s -> Bool in
+                        guard s.queued, s.dispatchToken == token else { return false }
+                        s.queued = false
+                        return true
+                    }
+                    if run { onChange() }
+                }
+            }
+        }
+    }
+
+    public func schedule(_ run: @escaping @MainActor () -> Void) {
+        let token: UInt64? = state.withLock { s in
+            guard !s.queued else { return nil }
+            s.queued = true
+            s.dispatchToken &+= 1
+            return s.dispatchToken
+        }
+        guard let token else { return }
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let shouldRun = self.state.withLock { s -> Bool in
+                    guard s.queued, s.dispatchToken == token else { return false }
+                    s.queued = false
+                    return true
+                }
+                if shouldRun { run() }
+            }
+        }
+    }
 }

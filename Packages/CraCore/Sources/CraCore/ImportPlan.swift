@@ -15,6 +15,8 @@ public struct ImportedItem {
     public var faviconPath: String?
     /// A live folder's source and filter (Arc's GitHub live folder, #215): it keeps refreshing.
     public var liveFolder: LiveFolderData?
+    /// An imported folder's custom icon (Arc: `data.list.customInfo.iconType`).
+    public var folderIconPick: FolderIconPick?
     /// The live item a tab in a live folder stands for (Arc: `liveItemID.url`).
     public var liveItemURL: String?
     /// The source's list a favorite came from, when it isn't its space's (Arc: the Top Apps
@@ -25,8 +27,10 @@ public struct ImportedItem {
 
     public init(customTitle: String? = nil, pageTitle: String = "", url: String? = nil, isFolder: Bool = false,
                 children: [ImportedItem] = [], createdAt: Date = Date(), faviconPath: String? = nil,
-                liveFolder: LiveFolderData? = nil, liveItemURL: String? = nil, favoritesList: String? = nil, split: ImportedSplit? = nil) {
+                liveFolder: LiveFolderData? = nil, folderIconPick: FolderIconPick? = nil, liveItemURL: String? = nil,
+                favoritesList: String? = nil, split: ImportedSplit? = nil) {
         self.split = split
+        self.folderIconPick = folderIconPick
         self.favoritesList = favoritesList
         self.customTitle = customTitle
         self.pageTitle = pageTitle

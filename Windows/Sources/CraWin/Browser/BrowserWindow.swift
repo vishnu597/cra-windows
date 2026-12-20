@@ -4486,8 +4486,11 @@ extension BrowserWindow: SpacesManagerActions {
         store.containerQuestionAsked.insert(sid)
         store.containerQuestionDue.remove(sid)
         let tabs = store.containerTabs(inSpace: sid).count
-        let target = store.spaceForContainerTab(window: windowID, make: false).flatMap { store.space($0)?.title }
-        let q = SpaceContainerRule.question(space: space.title, profile: store.profileName(space.profileID), tabs: tabs, target: target)
+        let containerProfile = store.containerTabsProfile(inSpace: sid)
+        let target = store.spaceForContainerTab(window: windowID, make: false, containerProfile: containerProfile)
+            .flatMap { store.space($0)?.title }
+        let q = SpaceContainerRule.question(space: space.title, profile: store.profileName(space.profileID),
+                                            containerProfile: store.profileName(containerProfile), tabs: tabs, target: target)
         print("Cra: container question \(space.title): asked tabs=\(tabs) target=\(target ?? "new")")
         AppDialog(title: q.title, message: q.message, actions: [DialogAction(q.move), DialogAction(q.keep, role: .secondary)])
             .present(over: window) { [weak self] picked in

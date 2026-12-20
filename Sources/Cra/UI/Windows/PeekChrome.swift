@@ -127,14 +127,27 @@ final class PeekControlsPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
+    /// With the Peek in the browser window (PeekInWindow.swift), the view there that holds the buttons.
+    var inWindowHost: PeekInWindowHost?
+    /// The view the buttons are in, wherever it is.
+    var content: NSView? { inWindowHost?.content ?? contentView }
+    override var alphaValue: CGFloat { didSet { inWindowHost?.alphaValue = alphaValue } }
+    override func setFrame(_ frameRect: NSRect, display flag: Bool) {
+        super.setFrame(frameRect, display: flag)
+        inWindowHost?.follow()
+    }
+
     /// `frames`: each button's screen frame, top first.
     func place(_ frames: [NSRect], theme: SpaceTheme) {
         self.frames = frames
         layoutFrames(wide: hold != nil)
-        let tones = TooltipTones(theme: theme)
+        // In the browser's appearance, as Arc's: white with the space's colour in Light (#1869).
+        let tones = PeekControlTones(theme: theme, darkAppearance: SystemAppearance.shared.isDark,
+                                     systemDark: SystemAppearance.shared.isDark)
         let fill = NSColor(srgbRed: tones.fill.r, green: tones.fill.g, blue: tones.fill.b, alpha: 1)
-        let ink = NSColor(LittlePalette.spaceName(theme))
-        for v in views { v.paint(fill: fill, ink: ink, scale: backingScaleFactor) }
+        let ink = NSColor(srgbRed: tones.ink.r, green: tones.ink.g, blue: tones.ink.b, alpha: 1)
+        let scale = inWindowHost?.window?.backingScaleFactor ?? backingScaleFactor
+        for v in views { v.paint(fill: fill, ink: ink, scale: scale) }
     }
 
     /// The panel around the buttons' frames, the Close button's as wide as its pill when `wide`.
@@ -168,6 +181,9 @@ final class PeekControlsPanel: NSPanel {
         narrowing = narrow
         DispatchQueue.main.asyncAfter(deadline: .now() + views[i].holdSettling, execute: narrow)
     }
+
+    /// Every button's tones, top first, for `cra://debug?peekControls` (#1869).
+    func tonesReadout() -> String { views.map(\.tonesReadout).joined(separator: ", ") }
 
     /// The Close button for `cra://debug?peekClose`.
     func closeReadout() -> String {
@@ -205,6 +221,7 @@ final class PeekControlButton: NSView {
     private var pressed = false
     private var hold: PeekCloseHold?
     private var fill = NSColor.black
+    private var ink = NSColor.white
     private var keyRelease: DispatchWorkItem?
 
     private static let labelFont = NSFont.systemFont(ofSize: PeekCloseHold.textSize, weight: .medium)
@@ -254,6 +271,7 @@ final class PeekControlButton: NSView {
 
     func paint(fill: NSColor, ink: NSColor, scale: CGFloat) {
         self.fill = fill
+        self.ink = ink
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         face.backgroundColor = (hold == nil ? fill : Self.holdFill).cgColor
@@ -315,6 +333,17 @@ final class PeekControlButton: NSView {
     private static func capsule(width: CGFloat, height: CGFloat) -> CGPath {
         let radius = min(width, height) / 2
         return CGPath(roundedRect: CGRect(x: 0, y: 0, width: width, height: height), cornerWidth: radius, cornerHeight: radius, transform: nil)
+    }
+
+    /// For cra://debug?peekControls: its fill and its glyph's colour as sRGB hex, "fill=FDFDFF ink=212AFB" (#1869).
+    var tonesReadout: String {
+        func hex(_ c: NSColor) -> String {
+            guard let s = c.usingColorSpace(.sRGB) else { return "-" }
+            // Arc's shadedDark can leave 0...1 (extended sRGB): the byte the screen shows.
+            func byte(_ v: CGFloat) -> Int { min(255, max(0, Int(round(v * 255)))) }
+            return String(format: "%02X%02X%02X", byte(s.redComponent), byte(s.greenComponent), byte(s.blueComponent))
+        }
+        return "fill=\(hex(fill)) ink=\(hex(ink))"
     }
 
     /// Its face as drawn once settled (model values): size, fill as sRGB hex, the text's opacity and tip.
@@ -475,7 +504,9 @@ struct PeekSource {
 /// The window server draws frames from PeekLayout without resizing the live page.
 @MainActor
 final class PeekTransition {
-    private let panel: NSPanel
+    /// The pictures' window, or with the Peek in the browser window the view there.
+    private var panel: NSPanel?
+    private var host: PeekInWindowHost?
     /// The card's shadow and clipped picture fade together.
     private let group = CALayer()
     private let shadow = CALayer()
@@ -496,25 +527,22 @@ final class PeekTransition {
         cardFrame = frame
         columnFrame = column
         self.source = source
-        panel = NSPanel(contentRect: window.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = false
-        panel.ignoresMouseEvents = true
-        panel.hidesOnDeactivate = false
-        panel.isReleasedWhenClosed = false
-        panel.animationBehavior = .none
         let view = NSView(frame: NSRect(origin: .zero, size: window.frame.size))
         view.wantsLayer = true
-        panel.contentView = view
+        if PeekInWindowHost.isOn {
+            host = PeekInWindowHost(view, level: .transition, panel: nil)
+        } else {
+            panel = Self.makePanel(over: window, showing: view)
+        }
         let scale = window.backingScaleFactor
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         group.frame = view.bounds
         shadow.shadowColor = NSColor.black.cgColor
-        shadow.shadowOpacity = 0.35
-        shadow.shadowRadius = 14
-        shadow.shadowOffset = CGSize(width: 0, height: -6)
+        // The card's own shadow (#2005), so the real card takes over from its picture without a change.
+        shadow.shadowOpacity = PeekLayout.shadowOpacity
+        shadow.shadowRadius = PeekLayout.shadowRadius
+        shadow.shadowOffset = CGSize(width: 0, height: -PeekLayout.shadowDrop)
         clip.cornerRadius = PeekLayout.cornerRadius
         clip.cornerCurve = .continuous
         clip.masksToBounds = true
@@ -535,8 +563,24 @@ final class PeekTransition {
         group.opacity = 0
         buttons.opacity = 0
         CATransaction.commit()
-        window.addChildWindow(panel, ordered: .above)
-        panel.orderFront(nil)
+        host?.attach(to: window)
+        if let panel {
+            window.addChildWindow(panel, ordered: .above)
+            panel.orderFront(nil)
+        }
+    }
+
+    private static func makePanel(over window: NSWindow, showing view: NSView) -> NSPanel {
+        let panel = NSPanel(contentRect: window.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.ignoresMouseEvents = true
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.animationBehavior = .none
+        panel.contentView = view
+        return panel
     }
 
     /// The layers' places at one moment, without animation.
@@ -608,6 +652,23 @@ final class PeekTransition {
     /// still has the page to focus: animations clocked from now lost their first 60 ms. They start
     /// this far ahead instead, held at their first frame until then.
     static let lead: CFTimeInterval = 0.03
+
+    /// Expand's bounce (#1827): the card swells around `center` and settles, sampled from PeekLayout.expandPop.
+    static func pop(_ view: NSView, around center: CGPoint) {
+        guard let layer = view.layer else { return }
+        let anchor = CGPoint(x: layer.bounds.minX + layer.bounds.width * layer.anchorPoint.x,
+                             y: layer.bounds.minY + layer.bounds.height * layer.anchorPoint.y)
+        let d = PeekLayout.expandPopDuration
+        let n = Int((d * 120).rounded(.up)) + 1
+        let animation = CAKeyframeAnimation(keyPath: "sublayerTransform")
+        animation.values = (0..<n).map { i in
+            let scale = CGFloat(PeekLayout.expandPop(at: d * Double(i) / Double(n - 1)))
+            return NSValue(caTransform3D: CATransform3DMakeAffineTransform(PeekLayout.backdropTransform(scale: scale, around: center, anchor: anchor)))
+        }
+        animation.duration = d
+        animation.calculationMode = .linear
+        layer.add(animation, forKey: "peekBackdropScale")
+    }
 
     /// The page behind a Peek drawn back to `scale` (across and down) around `center` (the view's coordinates), on
     /// `spring` from wherever it is now; at once without one.
@@ -726,6 +787,8 @@ final class PeekTransition {
     }
 
     func remove() {
+        host?.removeFromSuperview()
+        guard let panel else { return }
         panel.parent?.removeChildWindow(panel)
         panel.orderOut(nil)
     }

@@ -129,9 +129,9 @@ final class CommandBarView {
 
     /// Ctrl+T (`newTab`) or Ctrl+L (`editURL`, `prefill` the page's address).
     func open(mode: CommandBarMode, prefill: String?, theme: SpaceTheme) {
-        engine.resetIndex()
-        // Its keys are built off the main thread while the bar comes up (#617), as on the Mac.
-        engine.prepareIndex()
+        // A bar session: the index's slices still valid from the last opening are kept, and stale ones are built off the
+        // main thread while the bar comes up (#617), as on the Mac.
+        engine.beginSession(prepareAsync: prefill == nil)
         noticePressed = false
         closedByEscape = false
         self.mode = mode
@@ -188,7 +188,7 @@ final class CommandBarView {
         scope = nil
         shownScopeActive = false
         stopScopeMotion()
-        engine.resetIndex()
+        engine.endSession()
         onClose()
     }
 

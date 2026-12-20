@@ -1,0 +1,6 @@
+#754   Packages/CraCore/Tests/CraCoreTests/SpaceColorPresetsTests.swift::aPressTakesTheKnobUnderIt  eaf83a9ebb6c
+#754   Packages/CraCore/Tests/CraCoreTests/SpaceColorPresetsTests.swift::padIsFullAtTheCentreAndPaleAtTheRim  dbd36a201d86
+#754   Packages/CraCore/Tests/CraCoreTests/SpaceEditorPadTests.swift::aPressPicksFullColourNearTheCentreAndPaleAtTheRim  1058982e798e
+#754   Packages/CraCore/Tests/CraCoreTests/SpaceEditorPadTests.swift::coloursSitByP3HueAndInverseSaturation  43c742bb8857
+#754   Packages/CraCore/Tests/CraCoreTests/SpaceEditorPadTests.swift::pressesAndHoverUseTheDrawnKnobs  23caf3ac2f3a
+#754   Tests/Scenarios/theme-editor-pad-press.scenario  be06d06ef154

@@ -1,6 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
-import CraCEF
+import CraEngine
 import SwiftUI
 
 @MainActor
@@ -10,24 +10,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var store: SidebarStore { composition.store }
     let bindings = KeyBindingRegistry.shared
     let favicons = FaviconCache()
-    lazy var engine: SuggestionEngine = {
-        let engine = SuggestionEngine(store: store, commands: { [unowned self] in self.bindings.commandBarCommands },
-                                      load: SearchSuggestLoader.load,
-                                      engines: { profile, legacy in
-                                          _ = SearchEngines.shared.spaceTriggers(profilePath: profile)
-                                          return (SearchEngines.shared.defaultEngine(profilePath: profile, legacy: legacy),
-                                           SearchEngines.shared.keywords(profilePath: profile))
-                                      },
-                                      spaceTriggers: { SearchEngines.shared.spaceTriggers(profilePath: $0) })
-        engine.chromium = ChromiumHistory()
+    private var suggestionEngine: SuggestionEngine?
+    var engine: SuggestionEngine {
+        if let suggestionEngine { return suggestionEngine }
+        let engine = SuggestionEngine(store: store, bindings: bindings)
         // The browser window's page in front (#1203): which engine the command bar offers to open it in.
         engine.safariEngineCommand = { [weak self] in self?.main?.safariEngineCommandTitle }
         engine.pageWatchOffered = { PageWatchCommand.offered(url: $0, incognito: $1) }
         engine.finishEngine = { SearchEngines.shared.withKagiSession($0, profilePath: $1) }
         // Its extensions, as "Extension: <name>" rows (#1580).
         engine.extensionCommands = { [weak self] in self?.main?.extensionCommandItems ?? [] }
+        suggestionEngine = engine
         return engine
-    }()
+    }
 
     /// Browser windows, one per WindowSession. Closing the last one only hides it.
     private(set) var mainWindows: [MainWindowController] = []
@@ -51,7 +46,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var isRelaunching = false
     private lazy var extensionsMenu = ExtensionsMenu(app: self)
     lazy var extensionInstallPrompts = ExtensionInstallPrompts(clock: composition.clock)
+    let passwordSavePrompts = PasswordSavePrompts()
     private lazy var spacesMenu = SpacesMenu(app: self)
+    /// Windows as they went to the Dock, the last one minimized last (the reopen's pick, #2069).
+    private let minimizedOrder = NSPointerArray.weakObjects()
     /// Arc's Little Arc windows: small, sidebar-less, disposable (see LittleWindowController).
     private(set) var littleWindows: [LittleWindowController] = []
     /// The browser window's frame when `cra://debug?toolbarDoubleClick` last looked for the toolbar's empty part (#685).
@@ -100,6 +98,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // Before Chromium opens a window: AeroSpace sorts a window once, when it first sees it.
         PictureInPictureAccessibility.install()
         SystemAppearance.shared.start()
+        PageCaptures.isExternalWebView = { $0 is WebKitBrowser }
+        PageCaptures.isWindowParked = { ($0 as? LittleWindow)?.isParked == true }
+        PageCaptures.resolveHostView = { browser in
+            guard let host = browser.hostWindow else { return browser.containerView }
+            if EmbeddedPages.isHost(host) { return EmbeddedPages.pageViews(of: host)?.last }
+            return host.contentView
+        }
         PointerHover.ignoreRealPointerEventsInTests()
         PowerSource.shared.start()
         ReduceTransparency.shared.start()
@@ -141,13 +146,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         installURLEventHandler()
         observeFrontmostApp()
-        PerfCEF.install(app: self)
+        PerfEngine.install(app: self)
+        // The same favorites can appear in several windows and spaces, including spaces with no grid on screen.
+        LiveCalendarClient.shared.favoriteKeys = { [store] in
+            guard store.settings.liveCalendar else { return [] }
+            var containers = Set<UUID>(), keys = Set<String>()
+            for space in store.spaces.values where containers.insert(space.favoritesContainerID).inserted {
+                for item in store.favoriteTabs(in: space) {
+                    guard let url = item.tab?.url, let embed = CalendarPreview.embedURL(for: url) else { continue }
+                    keys.insert(LiveCalendarClient.key(embed, store.profilePath(item: item.id)))
+                }
+            }
+            return keys
+        }
         HiddenPage.onClose = { [weak self] in
             self?.mainWindows
                 .first { $0.browsers.runtimes.values.contains { $0.browser.isCreated && !$0.browser.isClosed } }?
                 .browsers.scheduleMemoryReclaim()
         }
-        CraCEFRuntime.setChromeHosting(store.settings.chromeEngine)
+        CraEngineRuntime.setChromeHosting(store.settings.chromeEngine)
         // PageScript's scripts, with the filter lists' scriptlets as the last run left them (#845).
         FilterPageScripts.install(table: nil)
         // WebKit pages' ad blocking, as the last run compiled it, until the lists are read again.
@@ -157,6 +174,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         observeMenuBarMode()
         SoftwareUpdater.shared.start(app: self)
         buildMenus()
+        store.duplicatePage = { [unowned self] source, copy in
+            for window in self.mainWindows {
+                guard let manager = window.browsers, let page = manager.runtime(for: source), !page.discarded else { continue }
+                // Older frameworks and non-Chromium pages retain URL-only duplication.
+                guard page.browser.isMember(of: CraBrowser.self),
+                      page.browser.responds(to: NSSelectorFromString("initWithFrame:url:delegate:incognito:profilePath:duplicating:"))
+                else { return }
+                manager.duplicatePage(page.browser, into: copy)
+                return
+            }
+        }
         store.hasPage = { [unowned self] in self.runtime(for: $0).map { !$0.discarded } ?? false }
         store.tabPinned = { [unowned self] in TidyTitlesService.shared.tabPinned($0, store: self.store) }
         // The commands of Open folders on cards and their keys only while cards are on (⌥⌘T goes to the page with them off).
@@ -176,6 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         LinkSummaryPreviewController.shared.bindEligibility(to: store)
         // Screenshots the system takes show up in the downloads list by themselves (Arc's Library button).
         ScreenshotWatcher.shared.start(store: store)
+        DownloadsFolderWatcher.shared.start(store: store)
         store.tidyTabTitlesChanged = { enabled in if !enabled { TidyTitlesService.shared.cancelAll() } }
         TidyTabsService.shared.titlesUnavailable = {
             TidyTitlesService.shared.cancelAll()
@@ -200,6 +229,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         store.onChange.append(groupEmoji)
         groupEmoji()
         store.tabChangedSite = { _ in groupAutoColor(); groupEmoji() }
+        // The sidebar in each profile's Chrome bookmarks (chrome://bookmarks, its Export), sent once Chromium is ready.
+        bookmarksMirror = SidebarBookmarksMirror(store: store)
         // A tip takes the tones of the space its browser window is in (the sidebar may be a
         // floating panel, a child of that window).
         ArcTooltipController.shared.tones = { [unowned self] window in
@@ -224,8 +255,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // Saved page histories of tabs that are gone, other than the latest closed (PageHistory, #273).
         PageHistoryStore.shared.prune(keeping: PageHistory.kept(
             sidebarTabs: Set(store.allTabs().map(\.id)), archive: store.archive.map(\.id)))
-        // Home page pictures (#1684) that no space keeps any more.
-        HomeBackgroundFiles.removeUnused(spaces: Array(store.spaces.values))
         // Arc's "When opening Arc, restore windows from previous session", off: one window comes back.
         if !store.settings.restoreWindows { store.keepOnlyActiveWindow() }
         // Settings ▸ Advanced "When opening Cra, start on a new tab": the window in front opens on
@@ -234,7 +263,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // NSApplicationLaunchIsDefaultLaunchKey isn't used: it is false for any start without
         // LaunchServices, a plain one too.
         let launch = LaunchStart.launch(firstRun: needsOnboarding, automaticUpdate: SoftwareUpdater.shared.launchedByAutoUpdate,
-                                        withLinks: !pendingURLs.isEmpty)
+                                        withLinks: !pendingURLs.isEmpty,
+                                        byWebApp: WebAppLaunch.startedByLauncher(arguments: CommandLine.arguments))
+        // A web app's launcher started Cra to run its app (#2072): only the app's window comes up, as with Safari's and
+        // Chrome's web apps. The browser windows wait, hidden, until Cra is asked for (showWindowsHeldBack). Decided
+        // before any window is made, so nothing orders one in on the way.
+        windowsHeldBack = !LaunchStart.showsBrowserWindows(launch)
         let startOnNewTab = LaunchStart.startsOnNewTab(enabled: store.settings.startOnNewTab, launch: launch)
         CraLog.note("launch: \(launch)\(startOnNewTab ? ", on a new tab" : "")")
         if startOnNewTab { store.selectTab(nil, window: store.activeWindowID) }
@@ -276,14 +310,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if needsOnboarding {
             isOnboarding = true
             main.showImport(firstRun: true)
+        } else if windowsHeldBack {
+            // Hidden, as the launcher starts Cra (NSWorkspace's hides) and as `open -j` would: a window that a page
+            // orders in on the way (its Chrome window attached to the browser window) stays off screen too.
+            if !NSApp.isHidden { NSApp.hide(nil) }
+            CraLog.note("launch: a web app's launcher started Cra, browser windows wait until Cra is opened")
         } else {
-            // The window in use last comes up in front; a background test copy orders straight to the back
-            // in front-to-back order so the first window stays above the rest without flashing over other apps.
-            for step in TestScreen.launchPresentation(windowCount: mainWindows.count, background: HitchMonitor.background) {
-                mainWindows[step.index].showWindow(step.presentation)
-            }
-            for w in mainWindows { w.enterSavedFullScreen() }
-            loadPinnedTabsAtLaunch()
+            presentLaunchWindows()
             // As ⌘T: the command bar makes the new tab, Esc leaves the window empty.
             if startOnNewTab { DispatchQueue.main.async { [weak self] in self?.main.openCommandBar(.newTab) } }
         }
@@ -318,22 +351,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         composition.sync.start()
         SharingService.shared.start(store: store, clock: composition.clock)
         observeSystemWake()
+        observeMemoryPressure()
         logSidebarProblems()
         LiveFolderManager.shared.start(store: store)
         // Max ▸ Notify Me: watched pages checked in the background, whether or not Cra is in front.
         startNotifyMe()
         store.attributeHistoryProfiles()
+        // An import's whole history goes into the profiles' Chromium history in the background (#1726); what a quit
+        // cut short goes on once the launch has settled.
+        SidebarStore.wholeHistory.engine = { file, query, profilePath, done in
+            CraEngineRuntime.importHistory(from: file.path, query: query, profilePath: profilePath) { added in done(added) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in self?.store.takeWholeHistory(atLaunch: true) }
         // A restart into an update while the user was away leaves the front app alone, and a Cra an agent's bridge
         // opened stays hidden (MCPAgentLaunch.activatesAtLaunch, #1570).
-        if MCPAgentLaunch.activatesAtLaunch(environment: ProcessInfo.processInfo.environment, measured: HitchMonitor.background,
-                                            autoUpdate: SoftwareUpdater.shared.launchedByAutoUpdate) {
+        if windowsHeldBack {
+            CraLog.note("launch: opened for a web app, left hidden in the background")
+        } else if MCPAgentLaunch.activatesAtLaunch(environment: ProcessInfo.processInfo.environment, measured: HitchMonitor.background,
+                                                   autoUpdate: SoftwareUpdater.shared.launchedByAutoUpdate) {
             NSApp.activate(ignoringOtherApps: true)
         } else if ProcessInfo.processInfo.environment[MCPAgentLaunch.environmentKey] == "1" {
             CraLog.note("launch: opened by an agent, left hidden in the background")
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.installURLEventHandler() }
         // The Site Control Center's Share would otherwise pay for finding the share extensions.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { SharePicker.warmUp() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            SharePicker.warmUp()
+            guard let self else { return }
+            let spaces = Array(self.store.spaces.values)
+            DispatchQueue.global(qos: .utility).async {
+                HomeBackgroundFiles.removeUnused(spaces: spaces)
+            }
+        }
         // Extension welcome pages and chrome.tabs.create land in Cra, not in a Chrome window.
         // --load-extension extensions count as freshly installed each time a profile loads them, so their
         // onInstalled welcome pages come back: in a profile's first 10 s, from its own load (#1558), drop them
@@ -342,8 +391,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let welcomedFile = AppPaths.file("extensions-welcomed.json")
         let welcomed = Set((try? JSONDecoder().decode([String].self, from: Data(contentsOf: welcomedFile))) ?? [])
         let installed = ExtensionStore.shared.entries.map(\.extensionID)
-        let hasNewExtension = !Set(installed).isSubset(of: welcomed)
-        try? JSONEncoder().encode(installed.sorted()).write(to: welcomedFile, options: .atomic)
+        let installedSet = Set(installed)
+        let hasNewExtension = !installedSet.isSubset(of: welcomed)
+        if installedSet != welcomed || !FileManager.default.fileExists(atPath: welcomedFile.path) {
+            try? JSONEncoder().encode(installedSet.sorted()).write(to: welcomedFile, options: .atomic)
+        }
         startUpPages = ExtensionStartUpPages(launchedAt: launchedAt, hasNewExtension: hasNewExtension)
         ProfileLoads.add { [weak self] path in
             self?.startUpPages?.profileLoaded((path as NSString).lastPathComponent, at: Date())
@@ -366,7 +418,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         InstalledApps.installLinkHandler(settings: { [weak self] in self?.store.settings ?? AppSettings() }) { [weak self] url in
             self?.openExternalURL(url)
         }
-        CraCEFRuntime.setStrayPageHandler { [weak self] url, profile in
+        CraEngineRuntime.setStrayPageHandler { [weak self] url, profile in
             Task { @MainActor in
                 guard let self, !dropsStartUpPage(url, profile) else { return }
                 switch StrayPagePlacement.place(profile: profile) {
@@ -386,7 +438,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // chrome.tabs.create: the page Chromium made becomes the new tab's, so the id the
         // extension got back is the tab that loads (#292). Declined (a dropped start-up page, an
         // options page already open), it goes to Chrome's window and the stray page handler.
-        CraCEFRuntime.setExtensionTabHandler { [weak self] url, profile, background, opener in
+        CraEngineRuntime.setExtensionTabHandler { [weak self] url, profile, background, opener in
             MainActor.assumeIsolated {
                 // A cra: address never opens from a page or an extension, as BrowserManager drops page popups to one.
                 guard let self, !url.lowercased().hasPrefix("cra:"),
@@ -443,12 +495,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 return host
             }
         }
-        CraCEFRuntime.setRelaunchHandler { [weak self] urls in
+        // chrome.tabs.group: an extension's group shows as a group in Today on Open folders on cards (EngineTabGroups).
+        EngineTabGroups.shared.install(store: store, tabID: { [weak self] page in
+            self?.mainWindows.lazy.compactMap { $0.browsers.tabID(of: page) }.first
+        }, hasPage: { [weak self] in self?.runtime(for: $0) != nil })
+        CraEngineRuntime.setRelaunchHandler { [weak self] urls in
             Task { @MainActor in
                 guard let self else { return }
                 // Each URL decides what to raise: a Little Window keeps the main
                 // window where it is (Arc), cra://action/… keeps the key window.
-                if urls.isEmpty { self.main.showWindow(nil); NSApp.activate(ignoringOtherApps: true) }
+                if urls.isEmpty {
+                    self.showWindowsHeldBack("opened again")
+                    self.main.showWindow(nil)
+                    NSApp.activate(ignoringOtherApps: true)
+                }
                 for u in urls { self.openExternalURL(u) }
             }
         }
@@ -456,6 +516,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         pendingURLs = []
         for u in urls { openExternalURL(u) }
         Perf.phase("windowsShown")
+    }
+
+    /// The browser windows as a launch brings them up: the window in use last in front; a background test copy orders
+    /// them straight to the back in front-to-back order, so the first stays above the rest without flashing over other
+    /// apps.
+    private func presentLaunchWindows() {
+        for step in TestScreen.launchPresentation(windowCount: mainWindows.count, background: HitchMonitor.background) {
+            mainWindows[step.index].showWindow(step.presentation)
+        }
+        for w in mainWindows { w.enterSavedFullScreen() }
+        loadPinnedTabsAtLaunch()
+    }
+
+    /// The browser windows a web app's launch held back (#2072), until Cra itself is asked for.
+    private(set) var windowsHeldBack = false
+
+    /// Cra is asked for after a web app's launcher started it (its Dock icon clicked, ⌘⇥ to it, `open -a Cra`): the
+    /// browser windows that launch held back come up as any launch's would.
+    func showWindowsHeldBack(_ why: String) {
+        guard windowsHeldBack else { return }
+        windowsHeldBack = false
+        CraLog.note("launch: browser windows held back for a web app come up (\(why))")
+        if NSApp.isHidden { NSApp.unhide(nil) }
+        presentLaunchWindows()
+        // Their pages and panels waited for them to show (ChildWindowRaise).
+        for w in mainWindows { w.browserManagerPageWindowsChanged(focus: false) }
+    }
+
+    /// Cra hidden since a web app's launch comes back (its Dock icon, ⌘⇥ to it): so do its browser windows.
+    func applicationDidUnhide(_ notification: Notification) {
+        showWindowsHeldBack("unhidden")
     }
 
     /// A fresh install runs Dia's onboarding (cover, default browser, privacy,
@@ -482,17 +573,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    /// Saves, quits and starts again once this process is gone (the CEF profile is
+    /// Saves, quits and starts again once this process is gone (Chromium's profile is
     /// single-instance). A CRA_DATA_DIR instance is re-executed directly so it keeps
     /// its environment; an installed one goes through LaunchServices.
-    func relaunch() {
+    /// `arguments` go on the new Cra's command line (cra://debug?relaunch=webApp: those a web app's launcher starts it with).
+    func relaunch(arguments: [String] = []) {
         store.saveAll()
         let custom = ProcessInfo.processInfo.environment["CRA_DATA_DIR"] != nil
         let target = custom ? (Bundle.main.executablePath ?? "") : Bundle.main.bundlePath
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; sleep 0.3; " + (custom ? "exec \"$2\"" : "exec /usr/bin/open \"$2\""),
-                       "cra-relaunch", String(ProcessInfo.processInfo.processIdentifier), target]
+        let start = custom ? "exec \"$2\"" : "exec /usr/bin/open \"$2\"" + (arguments.isEmpty ? "" : " --args")
+        p.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; sleep 0.3; " + start + " \"${@:3}\"",
+                       "cra-relaunch", String(ProcessInfo.processInfo.processIdentifier), target] + arguments
         // The copy that comes back is the user's, even when an agent's bridge opened this one (MCPAgentLaunch).
         p.environment = MCPAgentLaunch.relaunchEnvironment(ProcessInfo.processInfo.environment)
         p.standardOutput = FileHandle.nullDevice
@@ -515,6 +608,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// checkbox). The bundled list (resources/blocklist) and the lists added in Settings (#507)
     /// are read off the main thread; the switch and the lists follow the settings live, no restart.
     private func startContentBlocking() {
+        ChromiumFilterLists.wakeBrowsersProvider = { [weak self] in
+            guard let self else { return [] }
+            var browsers: [CraBrowser] = []
+            for window in self.mainWindows { browsers.append(contentsOf: window.browsers.runtimes.values.map(\.browser)) }
+            for little in self.littleWindows { if let b = little.browser { browsers.append(b) } }
+            browsers.append(contentsOf: SparePages.shared.allSpares)
+            return browsers
+        }
         observeContentBlocking()
         observeChanges(of: { [store] in store.settings.customBlocklists }) { [composition] in
             BlockLists.shared.set(addresses: $0, clock: composition.clock)
@@ -533,7 +634,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // and Auto space themes follow NSApp's appearance), before the first window is made (#362).
         observeChanges(of: { [store] in store.settings.websiteAppearance }) { [weak self] appearance in
             self?.stageWebsiteAppearanceChrome(appearance)
-            CraCEFRuntime.setWebsiteAppearance(appearance.chromiumMode)
+            CraEngineRuntime.setWebsiteAppearance(appearance.chromiumMode)
             self?.mainWindows.forEach { $0.refresh() }
         }
         // Pages in Safari's engine see the websites' Light or Dark, as Chromium's do, not the space's colour (#1449).
@@ -560,7 +661,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         // Chromium's Mode in chrome://settings/appearance is the same setting, saved as Cra's so the
         // next launch keeps it (#630).
-        CraCEFRuntime.setWebsiteAppearanceChangeHandler { [store] mode in
+        CraEngineRuntime.setWebsiteAppearanceChangeHandler { [store] mode in
             guard let appearance = WebsiteAppearance(chromiumMode: mode),
                   store.settings.websiteAppearance != appearance else { return }
             CraLog.note("website appearance from Chromium settings: \(appearance.rawValue)")
@@ -591,11 +692,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// The last memory-pressure sweep (TabSleepPolicy.sweepsForPressure).
     var lastPressureSweep: Date?
+    private var lastPressureSweepLevel: PerfSystemSample.Pressure?
+    private var memoryPressureSource: DispatchSourceMemoryPressure?
     /// The last pass, timer or wake (TabSleepPolicy.passDue).
     private var lastSleepPass: Date?
+    /// The sidebar in each profile's Chrome bookmarks (SidebarBookmarksMirror).
+    private var bookmarksMirror: SidebarBookmarksMirror?
     /// The level the last pass read, so cra.log says when it changes (#275: a report couldn't
     /// tell a late timer from a level that read normal).
     private var lastPressure: PerfSystemSample.Pressure?
+
+    /// Reacts to macOS memory pressure events without waiting for the 60-second timer: reclaims
+    /// Chromium memory, updates freezing votes, and triggers pressure-based sweeping
+    /// (immediately escalating from warning to critical).
+    private func observeMemoryPressure() {
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        source.setEventHandler { [weak self, weak source] in
+            MainActor.assumeIsolated {
+                guard let self, let source else { return }
+                let mask = source.data
+                let pressure: PerfSystemSample.Pressure = mask.contains(.critical) ? .critical
+                    : mask.contains(.warning) ? .warning : .normal
+                guard pressure.isShort else { return }
+                self.handleMemoryPressure(pressure)
+            }
+        }
+        memoryPressureSource = source
+        source.resume()
+    }
+
+    private func handleMemoryPressure(_ pressure: PerfSystemSample.Pressure) {
+        var reclaimed = false
+        for w in mainWindows where w.browsers.reclaimMemoryNow() { reclaimed = true; break }
+        if !reclaimed { _ = MCPServer.shared.reclaimMemoryNow() }
+        for w in mainWindows {
+            w.browsers.freezeIdleTabs(hiddenLongerThan: freezeAfter)
+        }
+        if let lastPressure, lastPressure != pressure { CraLog.note("memory pressure \(lastPressure.rawValue) → \(pressure.rawValue)") }
+        lastPressure = pressure
+        sweepForMemoryPressure(pressure)
+    }
 
     /// Waking the Mac runs a pass at once (#275): the timer doesn't fire in system sleep, and
     /// one that is late, or held back by App Nap, left a full Mac alone for 24 minutes. The
@@ -698,6 +834,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         DarkWebsitesSetting.apply(store: store)
         // …and no "Sync history" card on chrome://history (#1344).
         ChromeSyncPromoSetting.apply(store: store)
+        // …and the sidebar in its bookmarks, a pinned tab's new page title too.
+        bookmarksMirror?.push()
         for w in mainWindows {
             w.browsers.freezeIdleTabs(hiddenLongerThan: freezeAfter)
             w.releaseHiddenFrames(now: composition.clock.now)
@@ -705,19 +843,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             // Pages already slept hold a browser and a window each for the session: past the budget they close (#616).
             w.browsers.closeSleptPages()
         }
+        MCPServer.shared.expireDueSessions(now: now)
+        MCPServer.shared.sweepIdleAgentTabs(now: now)
         let pressure = PerfSystemSample.pressure(level: PerfSystemSampler.pressureLevel())
         if let lastPressure, lastPressure != pressure { CraLog.note("memory pressure \(lastPressure.rawValue) → \(pressure.rawValue)") }
         lastPressure = pressure
         sweepForMemoryPressure(pressure)
     }
 
+    private func agentPressure(_ pressure: PerfSystemSample.Pressure) -> MCPAgentTabReclaim.Pressure {
+        switch pressure {
+        case .normal, .unknown: return .normal
+        case .warning: return .warning
+        case .critical: return .critical
+        }
+    }
+
+    var liveAgentPages: [(id: UUID, browser: CraBrowser)] {
+        MCPServer.shared.liveAgentPages()
+    }
+
+    func sleepRunawayAgentTab(_ id: UUID) -> Bool {
+        MCPServer.shared.reclaimRunawayAgentTab(id)
+    }
+
     /// "Force tabs out of memory when the Mac is short of memory" (GitHub #153): while macOS
     /// reports memory pressure, the pages hidden longest close, a few per sweep, until it doesn't.
     func sweepForMemoryPressure(_ pressure: PerfSystemSample.Pressure) {
+        // Caches that come back on their own (the switcher's thumbnails of hidden tabs, decoded favicons beyond the
+        // last 64, cached drawn shadow tiles, the command bar's search index) go only at critical pressure: macOS
+        // reports warning often on an 8 GB Mac.
+        if TabSleepPolicy.dropsCachesUnderPressure(pressure) {
+            for w in mainWindows { w.browsers.clearHiddenSnapshots() }
+            favicons.trimForMemoryPressure()
+            suggestionEngine?.evictCachedIndex()
+            DrawnWindowShadow.clearCache()
+        }
         let now = composition.clock.now
+        // Follow the same tabSleepOnMemoryPressure switch and 5-minute idle threshold as user tabs.
+        MCPServer.shared.sweepForMemoryPressure(agentPressure(pressure), enabled: store.settings.tabSleepOnMemoryPressure, now: now)
         guard TabSleepPolicy.sweepsForPressure(pressure, enabled: store.settings.tabSleepOnMemoryPressure,
-                                               lastSweep: lastPressureSweep, now: now) else { return }
+                                               lastSweep: lastPressureSweep, lastLevel: lastPressureSweepLevel, now: now) else { return }
         lastPressureSweep = now
+        lastPressureSweepLevel = pressure
         let policy = TabSleepPolicy.memoryPressure(pressure)
         CraLog.note("tab sleep: memory pressure \(pressure.rawValue), closing up to \(policy.limit ?? 0) pages per window")
         for w in mainWindows { w.browsers.sleepIdleTabs(policy) }
@@ -726,9 +894,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Settings > Privacy > "Always use secure connections" and "Fingerprinting protection", live
     /// like content blocking.
     private func observeHttpsOnly() {
-        observeChanges(of: { [store] in store.settings.httpsOnly }, apply: CraCEFRuntime.setHttpsOnlyModeEnabled)
+        observeChanges(of: { [store] in store.settings.httpsOnly }, apply: CraEngineRuntime.setHttpsOnlyModeEnabled)
         observeChanges(of: { [store] in store.settings.fingerprintingProtection },
-                       apply: CraCEFRuntime.setFingerprintingProtectionEnabled)
+                       apply: CraEngineRuntime.setFingerprintingProtectionEnabled)
         // Settings ▸ Tabs ▸ "Always keep these sites active" (#458), for Chromium's own freezing too.
         observeChanges(of: { [store] in store.settings.keepActiveSites }) { [store] _ in ChromeKeepActiveSites.apply(store: store) }
         // Chromium calls each profile what Cra does, after a rename too (#666).
@@ -745,11 +913,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// change (#110), and the Settings row follows it (#133).
     private func logSecureDNS() {
         var last: String?
-        CraCEFRuntime.setSecureDNSChangeHandler { [store] in
+        CraEngineRuntime.setSecureDNSChangeHandler { [store, weak self] in
             // Called first once Chromium is ready: Default has loaded, so it takes its name now (#666).
             ChromiumProfileNames.apply(store: store)
             // …and loses Chrome's "Sync history" card, which opens a Google 404 page in Cra (#1344).
             ChromeSyncPromoSetting.apply(store: store)
+            // …and the sidebar in every profile's Chrome bookmarks.
+            self?.bookmarksMirror?.engineReady()
             let setting = SecureDNSSetting.shared
             setting.refresh()
             guard let line = setting.inEffect?.line else { return }
@@ -761,14 +931,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// behind the page as in Arc unless Settings ▸ Tabs says to switch (#276). It and the image
     /// search item read in Chromium's language, as Arc's do.
     private func observeLinkMenu() {
-        let newTab = CraCEFRuntime.chromiumString(.openLinkInNewTab) ?? LinkMenu.newTabTitle
+        let newTab = CraEngineRuntime.chromiumString(.openLinkInNewTab) ?? LinkMenu.newTabTitle
         observeChanges(of: { [store] in store.settings.openLinksInForeground }) { switches in
             let item = LinkMenu.item(switchesToTab: switches, newTabTitle: newTab)
-            CraCEFRuntime.setLinkMenuTitle(item.title, opensInBackground: item.opensInBackground)
+            CraEngineRuntime.setLinkMenuTitle(item.title, opensInBackground: item.opensInBackground)
         }
-        CraCEFRuntime.setImageSearchTitle { lens in
-            guard let lensTemplate = CraCEFRuntime.chromiumString(.searchLensForImage),
-                  let webTemplate = CraCEFRuntime.chromiumString(.searchWebForImage) else { return nil }
+        CraEngineRuntime.setImageSearchTitle { lens in
+            guard let lensTemplate = CraEngineRuntime.chromiumString(.searchLensForImage),
+                  let webTemplate = CraEngineRuntime.chromiumString(.searchWebForImage) else { return nil }
             return PageMenuLabels.imageSearch(lensLabel: lens, lensTemplate: lensTemplate, webTemplate: webTemplate)
         }
     }
@@ -802,7 +972,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             BlockLists.shared.setPausedHosts($0)
         }
         observeChanges(of: { [store] in store.settings.hasActiveBlockFilters }) {
-            CraCEFRuntime.setContentBlockingEnabled($0)
+            CraEngineRuntime.setContentBlockingEnabled($0)
             WebKitContentBlocking.shared.enabled = $0
         }
         observeChanges(of: { [store] in
@@ -969,13 +1139,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// which leave nothing to come back to.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         leaveMenuBarForWindow()
+        showWindowsHeldBack("reopen")
         if main?.raiseImport() == true { return true }
-        let windows = (mainWindows.compactMap(\.window) + littleWindows.filter { !$0.isPeek }.compactMap(\.window)
-            + [settingsWindow].compactMap { $0 }).filter { $0.isVisible && !$0.isMiniaturized && $0.alphaValue > 0 }
+        let own = mainWindows.compactMap(\.window) + littleWindows.filter { !$0.isPeek }.compactMap(\.window)
+            + [settingsWindow].compactMap { $0 }
+        let windows = own.filter { ReopenWindow.countsOnScreen(visible: $0.isVisible, minimized: $0.isMiniaturized, alpha: Double($0.alphaValue)) }
         var key = NSApp.keyWindow
         while let parent = key?.parent { key = parent }
         let keyed = windows.first { $0 === key }
-        switch ReopenWindow.on(craWindowOnScreen: !windows.isEmpty, craWindowHasKeyboard: keyed != nil) {
+        // The one minimized last, of Cra's own (#2069).
+        let minimized = minimizedOrder.allObjects.reversed().compactMap { $0 as? NSWindow }
+            .first { w in w.isMiniaturized && own.contains { $0 === w } } ?? own.first(where: \.isMiniaturized)
+        switch ReopenWindow.on(craWindowOnScreen: !windows.isEmpty, craWindowHasKeyboard: keyed != nil,
+                               craWindowMinimized: minimized != nil) {
         case .keyWindow:
             guard let keyed else { return true }
             CraLog.note("reopen: \(reopenName(keyed)) has the keyboard and comes in front")
@@ -984,7 +1160,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let front = NSApp.orderedWindows.first { w in windows.contains { $0 === w } } ?? windows[0]
             CraLog.note("reopen: no window had the keyboard, \(reopenName(front)) comes forward (#1789)")
             front.makeKeyAndOrderFront(nil)
+        case .minimizedWindow:
+            guard let minimized else { return true }
+            CraLog.note("reopen: nothing on screen, \(reopenName(minimized)) comes back from the Dock (#2069)")
+            if let c = mainWindows.first(where: { $0.window === minimized }) { c.showWindow(nil) } else { minimized.makeKeyAndOrderFront(nil) }
         case .browserWindow:
+            CraLog.note("reopen: nothing on screen, the browser window comes back")
             main?.showWindow(nil)
         }
         return true
@@ -1013,8 +1194,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             stayInMenuBar()
             return .terminateCancel
         }
-        // Arc asks while a download runs (quitting cancels it); otherwise Dia's Advanced ▸ "Warn
-        // before quitting". Restarts skip both (#272).
+        // Arc asks while a download runs (quitting cancels it); otherwise Arc's "Warn before quitting", on
+        // by default, for ⌘Q (#1999). Restarts skip both (#272).
         let quits: Bool
         switch quitPrompt(source: quitSource()) {
         case .downloadsInProgress: quits = confirmQuitCancellingDownloads()
@@ -1059,12 +1240,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// What quitting from `source` asks first. The `downloadGuards` readout asks it too, so a download
     /// Cra doesn't list (a Web Store install's CRX, Chrome's own fetches) can't hold it unseen (#491).
-    func quitPrompt(source: MenuBarMode.QuitSource) -> QuitPrompt {
+    /// `downloadsOnly` leaves Warn before quitting out, for the readout of what a download holds.
+    func quitPrompt(source: MenuBarMode.QuitSource, downloadsOnly: Bool = false) -> QuitPrompt {
         QuitPrompt.on(source: source, downloadsRunning: DownloadHistory.shared.hasRunningDownloads,
-                      warnBeforeQuitting: store.settings.warnBeforeQuitting)
+                      warnBeforeQuitting: !downloadsOnly && store.settings.warnBeforeQuitting)
     }
 
-    func applicationWillShutdown() { MCPServer.shared.stop(); MCPServer.shared.flushSaves(); store.saveAll(); PageWatchService.shared.flush() }
+    func applicationWillShutdown() {
+        memoryPressureSource?.cancel()
+        memoryPressureSource = nil
+        MCPServer.shared.stop()
+        MCPServer.shared.flushSaves()
+        store.saveAll()
+        PageWatchService.shared.flush()
+    }
 
     /// Sparkle quits Cra to install an update and starts it again: no quit confirmation.
     func prepareForUpdateRelaunch() {
@@ -1102,6 +1291,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let alert = AppDialog(title: "Quit Cra?",
                               actions: [DialogAction("Quit"), .cancel, DialogAction("Quit, and don’t ask again", role: .secondary)],
                               icon: .application, buttonSpacing: 45.5)
+        // Arc takes ⌘Q again as Quit. The Quit menu item is off while the question runs modal, so the sheet reads it.
+        alert.firstButtonKey = { QuitPrompt.confirmQuit.quitKey?.matches($0) == true }
         switch alert.runModal() {
         case .alertFirstButtonReturn: return true
         case .alertThirdButtonReturn:
@@ -1130,7 +1321,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     static func clickInApp(selector: String) {
         func send(_ method: String, _ params: [String: Any], session: String? = nil, done: @escaping ([String: Any]?) -> Void) {
             let json = String(data: (try? JSONSerialization.data(withJSONObject: params)) ?? Data("{}".utf8), encoding: .utf8) ?? "{}"
-            CraCEFRuntime.sendBrowserDevToolsMethod(method, params: json, sessionID: session) { result, error in
+            CraEngineRuntime.sendBrowserDevToolsMethod(method, params: json, sessionID: session) { result, error in
                 MainActor.assumeIsolated {
                     if let error { CraLog.note("app click: \(method) → \(error)") }
                     done(result.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] })
@@ -1227,6 +1418,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             store.activeWindowID = before.window
         }
         // Links from other apps never land in an incognito window (Chrome does the same).
+        _ = useNormalWindow()
+        // #1930: and not in a window on a desktop the user has left while one is on the desktop they're on.
+        useNormalWindowOnShowingDesktop()
         let destination: MainWindowController
         switch target {
         case .littleWindow(let space):
@@ -1385,10 +1579,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 }
             }
         }
+        // The order windows went to the Dock in, for the reopen: the one minimized last comes back first (#2069).
+        NotificationCenter.default.addObserver(forName: NSWindow.didMiniaturizeNotification, object: nil, queue: .main) { [weak self] note in
+            MainActor.assumeIsolated {
+                guard let self, let w = note.object as? NSWindow else { return }
+                self.minimizedOrder.compact()
+                self.minimizedOrder.addPointer(Unmanaged.passUnretained(w).toOpaque())
+            }
+        }
     }
 
     /// Chromium's extension install prompt for a page in `window` (#998), as the engine hands it over
-    /// (`browser:asksExtensionInstall:…` in CraCEF.h) or `cra://debug?extensionInstallAsk=` makes it up: Cra's sheet when
+    /// (`browser:asksExtensionInstall:…` in CraEngine.h) or `cra://debug?extensionInstallAsk=` makes it up: Cra's sheet when
     /// it takes the prompt, and the way to take the sheet down; nil leaves the prompt to Chromium. cra.log says which,
     /// and later the answer.
     func askExtensionInstall(_ prompt: [String: Any], icon: NSImage?, over window: NSWindow, acceptDelay: TimeInterval,
@@ -1403,6 +1605,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return nil
         }
         CraLog.note("extension install asked \(name): \(extensionInstallPrompts.readout())")
+        return { [weak dialog] in dialog?.close() }
+    }
+
+    /// Chromium's "Save password?" for a page in `window` (#1513), as the engine hands it over (`browser:asksPasswordSave:…`
+    /// in CraEngine.h) or `cra://debug?passwordSaveAsk=` makes it up: Arc's sheet, and the way to take it down; nil leaves
+    /// the prompt to Chromium's bubble. cra.log says which, and later the answer.
+    func askPasswordSave(_ prompt: [String: Any], over window: NSWindow,
+                         answer: @escaping (PasswordSavePrompt.Answer) -> Void) -> (() -> Void)? {
+        guard let ask = PasswordSavePrompt(bridge: prompt),
+              let dialog = passwordSavePrompts.offer(ask, over: window, answer: { choice in
+                  CraLog.note("password save \(ask.host) answered \(choice)")
+                  answer(choice)
+              }) else {
+            CraLog.note("password save asked: left to Chromium")
+            return nil
+        }
+        CraLog.note("password save asked \(ask.host): \(passwordSavePrompts.readout())")
         return { [weak dialog] in dialog?.close() }
     }
 
@@ -1505,10 +1724,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return main
     }
 
+    /// A link from another app (#1930): the normal window in use, unless it is on a macOS desktop the user has left and
+    /// another is on the one they're on (LinkWindow), so macOS doesn't switch desktops for it.
+    private func useNormalWindowOnShowingDesktop() {
+        guard let inUse = main, !inUse.isStandalone else { return }
+        var seen = Set<UUID>()
+        let windows = NSApp.orderedWindows.compactMap { w in mainWindows.first { $0.window === w } }
+            .filter { !$0.isStandalone && seen.insert($0.windowID).inserted }
+            .map { LinkWindow.Candidate(id: $0.windowID, onShowingDesktop: $0.isOnShowingDesktop) }
+        store.activeWindowID = LinkWindow.choose(inUse: inUse.windowID, windows: windows)
+    }
+
     /// Settings ▸ Containers ▸ Clear Data… (#1535): Chrome's Delete browsing data in a new tab in that container, in a
     /// normal window, as Clear Browsing Data opens it for the space's profile. The tab's row shows the container's colour.
     func openContainerClearData(_ id: UUID) {
-        let (normal, space) = useContainerSpace()
+        let (normal, space) = useContainerSpace(containerProfile: store.container(id)?.profileID)
         _ = store.createTab(url: TabContainerRule.clearDataPage, in: space, select: true, window: normal.windowID, container: id)
         normal.showWindow(nil)
     }
@@ -1521,11 +1751,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return window
     }
 
-    /// The normal window and the space on Default a tab opened straight into a container goes to (Discussion #1749): the
-    /// window's own space when it is on Default, else the first on Default, a new one when every space is on a profile.
-    func useContainerSpace() -> (MainWindowController, UUID) {
+    /// The normal window and the space on the container's profile (nil: Default) a tab opened straight into a container
+    /// goes to (Discussion #1749, #2012): the window's own space when it is on that profile, else the first on it, a new
+    /// one when there is none.
+    func useContainerSpace(containerProfile: UUID? = nil) -> (MainWindowController, UUID) {
         let last = useNormalWindow()
-        let space = store.spaceForContainerTab(window: last.windowID) ?? store.focusedSpaceID(window: last.windowID)
+        let space = store.spaceForContainerTab(window: last.windowID, containerProfile: containerProfile)
+            ?? store.focusedSpaceID(window: last.windowID)
         return (useNormalWindow(forSpace: space), space)
     }
 
@@ -1561,12 +1793,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if let url { store.createTab(url: url, in: linkSpace, select: true, window: hidden.windowID) }
             return hidden
         }
-        // From a window in full screen, the new one goes full screen on a Space of its own (#528).
+        // From a window in full screen, the new one goes full screen on a Space of its own (#528). A page's video in full
+        // screen counts too, in the window (Chrome's engine) or in a window of its own on the Space in view (WebKit's on
+        // Safari's engine, Full-screen videos in their own Space): macOS 27 put the new window on a Space of its own by
+        // itself, windowed in the black, and the Space stayed once it closed (#1843).
         let current = main.flatMap { m in m.window.flatMap { $0.isVisible ? (m, $0) : nil } }
+        let videoFullScreen = NSApp.windows.first { $0.isVisible && $0.isOnActiveSpace && $0.styleMask.contains(.fullScreen) }
         let placement = NewWindowPlacement.of(
-            source: current?.1.frame,
-            sourceFullScreen: current.map { $0.1.styleMask.contains(.fullScreen) && store.window($0.0.windowID).fullScreen } ?? false,
-            screen: (current?.1.screen ?? NSScreen.main)?.visibleFrame, defaultSize: MainWindowController.defaultSize)
+            source: current?.1.frame ?? videoFullScreen?.frame,
+            sourceFullScreen: current?.1.styleMask.contains(.fullScreen) == true || videoFullScreen != nil,
+            screen: (videoFullScreen?.screen ?? current?.1.screen ?? NSScreen.main)?.visibleFrame,
+            defaultSize: MainWindowController.defaultSize)
         let frame = placement.frame.map(NSStringFromRect)
         // Incognito from a space goes in that space's profile's off-the-record one, as in Chrome (#620), and a
         // Blank Window takes that space's profile, as in Arc (#954).
@@ -1673,7 +1910,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         c.tearDown()
         store.removeWindow(c.windowID)
         if c.isIncognito, !mainWindows.contains(where: \.isIncognito) {
-            CraCEFRuntime.endIncognitoSession()
+            CraEngineRuntime.endIncognitoSession()
             WebKitStores.endIncognitoSession()
         }
         // AppKit makes the next window key on its own; until then actions go to the frontmost.
@@ -1699,13 +1936,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return menu
     }
 
+    /// The key window when it is a page's DevTools undocked into a window of their own (a browser window's tab or a
+    /// Little Window's page): titled and hanging from no window, where docked DevTools sit in their page's card (#2150).
+    var keyUndockedDevToolsWindow: NSWindow? {
+        guard let key = NSApp.keyWindow, key.parent == nil, key.styleMask.contains(.titled) else { return nil }
+        let pages = mainWindows.flatMap { $0.browsers.runtimes.values.map(\.browser) } + littleWindows.compactMap(\.browser)
+        return pages.contains { $0.devToolsWindow === key } ? key : nil
+    }
+
     // MARK: Little Windows
 
     /// The little window that owns the key window (the window itself, or its
     /// Chrome-style page window, which is a child).
     var keyLittleWindow: LittleWindowController? {
         if let key = NSApp.keyWindow {
-            return littleWindows.first { !$0.isParked && ($0.window === key || $0.window === key.parent) }
+            return littleWindows.first { !$0.isParked && ($0.window === key || key.hangs(on: $0.window) || ($0.window?.drawnIn === key && $0.hasKeysInWindow)) }
         }
         // No key window while the app is inactive (e.g. during a cra:// handoff from a
         // second launch): the frontmost window stands in for it.
@@ -1851,7 +2096,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case "open":
             guard let url = q("url") else { break }
             // As for a link from another app (openExternalURL): its tab is what the window shows, so the bar
-            // that was waiting for a new tab goes. CEF's new page window took the bar's key and closed it anyway.
+            // that was waiting for a new tab goes. On CEF the new page's window took the bar's key and closed it anyway.
             if !background, !little, store.settings.startOnNewTab, let m = main, m.commandBar.isOpen, m.selectedTab == nil {
                 m.commandBar.close()
             }
@@ -2123,21 +2368,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 ui.clearPicks()
                 return nil
             }
+            // An overlay drawn in the browser window (#1927) is its own panel here, as when it was a window: its field's ⌘←, ⌘Z…
+            // stay its own.
             guard let self, event.modifierFlags.intersection([.command, .control]).isEmpty == false,
-                  let window = event.window else { return event }
+                  let window = event.overlayOrWindow else { return event }
             // The command bar's own panel keeps its keys (its field's ⌘A, ⌘Z…) but ⌘W, which goes to the
             // bar's window: in a window with no tab the File menu hides Close Tab and the panel has no close
             // button of its own, so ⌘W went nowhere (#644).
             let fromBar = window === self.main?.openCommandPanel
+            // Settings, likewise, gets ⌘W from here only: over a window with no tab the hidden Close Tab matched
+            // nothing and Settings stayed open (#2021). Its other keys stay its own (⌘F, its fields' ⌘A…).
+            let fromSettings = window === self.settingsWindow
             // Clicking Clear can leave the keyboard in the floating sidebar's separate panel.
             // Route undo to its owning browser, not to whichever browser was last key.
             if let panel = window as? FloatingSidebarPanel {
                 guard let owner = self.mainWindows.first(where: { $0.floatingSidebar?.panelWindow === panel }) else { return event }
                 return self.undoClosedTab(event, in: owner) ? nil : event
             }
-            guard window.windowController is MainWindowController || window === self.main.window || fromBar else { return event }
-            if !fromBar, self.undoClosedTab(event) { return nil }
-            guard let action = self.bindings.action(for: event), !fromBar || action.id == "closeTab" else { return event }
+            // So does the find bar drawn in this window, as from its panel: ⌘← is its caret's, not Go Back.
+            if PeekInWindowHost.around(window.firstResponder as? NSView)?.level == .find { return event }
+            let onlyCloseTab = fromBar || fromSettings
+            guard window.windowController is MainWindowController || window === self.main.window || onlyCloseTab else { return event }
+            if !onlyCloseTab, self.undoClosedTab(event) { return nil }
+            guard let action = self.bindings.action(for: event), !onlyCloseTab || action.id == "closeTab" else { return event }
             // Let the menu bar take it first (normal path); only act when it cannot. A row the menu hides
             // still matches its key and runs nothing: Close Tab with no tab selected, where ⌘W is the
             // window's (FileMenu.shows, #644).
@@ -2207,7 +2460,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 CraLog.note("mouse swipe \(which): switched space")
                 return nil
             }
-            if let little = self.littleWindows.first(where: { !$0.isParked && $0.window != nil && (target === $0.window || target.parent === $0.window) }),
+            if let little = self.littleWindows.first(where: { !$0.isParked && $0.window != nil && (target === $0.window || target.hangs(on: $0.window) || $0.inWindowTakes(event)) }),
                let browser = little.browser {
                 if offset < 0 { browser.goBack() } else { browser.goForward() }
             } else if let hit = self.mainWindows.lazy.compactMap({ m in m.pageTab(under: event).map { (main: m, id: $0) } }).first {
@@ -2331,7 +2584,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // chrome://extensions/shortcuts records a key by its press: Chrome holds its shortcuts back there.
         if main.selectedTab?.tab?.url.hasPrefix("chrome://extensions") == true { return false }
         let path = store.profilePath(profile: main.focusedSpace.profileID)
-        guard let json = CraCEFRuntime.preference("extensions.commands", forProfile: path) else { return false }
+        guard let json = CraEngineRuntime.preference("extensions.commands", forProfile: path) else { return false }
         let bindings = ExtensionCommands.bindings(prefJSON: json)
         guard !bindings.isEmpty,
               let binding = ExtensionCommands.binding(in: bindings, characters: event.charactersIgnoringModifiers ?? "",
@@ -2447,31 +2700,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return menu.performKeyEquivalent(with: event)
     }
 
-    /// Use Both: a press the page hasn't handed back by UseBothPresses.answerTime was the page's. Cra
+    /// Use Both: a press the page hasn't handed back by UseBothPresses.offerAfter was the page's. Cra
     /// says so in the window it was pressed in, as Arc's `webContentConsumedHotkey` toast does
-    /// ("Press ⌘W again to Close Tab", with "Edit the shortcut"), and takes the next press while it shows.
+    /// ("[⌘S] again to Hide Sidebar", with "Edit the shortcut ↗" under it, #2135), and takes the next press while it shows.
     private func watchUseBoth(_ action: KeyAction, pressedAt: TimeInterval, window: NSWindow?) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + UseBothPresses.answerTime) { [weak self, weak window] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + UseBothPresses.offerAfter) { [weak self, weak window] in
             guard let self else { return }
             let now = ProcessInfo.processInfo.systemUptime
             guard useBoth.pageKept(action.id, pressedAt: pressedAt, now: now, offerTime: ShinyToast.visibleFor) else { return }
             CraLog.note("shortcut \(action.id): the page kept it, Use Both offers the next press")
             let keys = bindings.action(action.id)?.primary?.display ?? ""
-            let edit = ShinyToast.Action(title: "Edit the shortcut") { [weak self] in self?.showShortcutSettings(action.id) }
-            let text = "Press \(keys) again to \(action.name.trimmingCharacters(in: CharacterSet(charactersIn: "…")))"
+            let edit = ShinyToast.Action(title: ExitShortcut.editTitle) { [weak self] in self?.showShortcutSettings(action.id) }
+            let cap = (keys: keys, after: UseBothPresses.againText(action.name))
             // The page is a child window of the browser window or Little Window it shows in.
             var w = window
             while let x = w {
-                if let little = littleWindows.first(where: { $0.window === x }) { little.showToast(text, action: edit); return }
-                if let m = mainWindows.first(where: { $0.window === x }) { m.showToast(text, action: edit); return }
+                if let little = littleWindows.first(where: { $0.window === x || ($0.window?.drawnIn === x && $0.hasKeysInWindow) }) { little.showToast("", keyCap: cap, accessory: edit); return }
+                if let m = mainWindows.first(where: { $0.window === x }) { m.showToast("", keyCap: cap, accessory: edit); return }
                 w = x.parent
             }
-            main.showToast(text, action: edit)
+            main.showToast("", keyCap: cap, accessory: edit)
         }
     }
 
-    /// Keys the page let through (CEF OnKeyEvent). Anything we know runs here;
-    /// returning false lets CEF pass the key on to the menu bar (⌘Q, ⌘H…).
+    /// A slow page handed back a Use Both press after Cra offered it: Cra runs it now, so the toast that
+    /// offered it goes, wherever it shows (#2135).
+    private func dropUseBothToast(_ id: String) {
+        guard let name = bindings.action(id)?.name else { return }
+        let text = UseBothPresses.againText(name)
+        let toasts = mainWindows.map(\.toast) + littleWindows.map(\.toast)
+        for toast in toasts where toast.isShown && toast.keyCap?.after == text { toast.dismiss() }
+        CraLog.note("shortcut \(id): the page handed it back late, its toast goes")
+    }
+
+    /// Keys the page let through (the bridge's KeyEvent). Anything we know runs here;
+    /// returning false lets the bridge pass the key on to the menu bar (⌘Q, ⌘H…).
     func handleUnhandledKey(_ event: NSEvent) -> Bool {
         if undoClosedTab(event) { return true }
         // Chromium's page view takes every key equivalent before the menu bar, ⌘ or not, and
@@ -2508,6 +2771,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if !picks.isEmpty {
             owner.sidebarUI.clearPicks(anchor: store.selectedTabID(window: owner.windowID))
             owner.sidebarUI.multiSelection = picks
+            owner.sidebarUI.openWhenPicked = store.selectedTabID(window: owner.windowID)
         }
         if case .peek(let url, let tabID)? = outcome {
             owner.closedPeek = nil
@@ -2584,7 +2848,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func perform(_ id: String) {
         // A Use Both press the page left alone comes back by OnKeyEvent or, redispatched by Chromium,
         // through the menu bar: either way it ends here, so the page didn't keep it (#374).
-        useBoth.pageLeft(id)
+        if useBoth.pageLeft(id) { dropUseBothToast(id) }
         // A Tabs row dimmed in the menu does nothing from its shortcut or the command bar either, and
         // isn't counted as used (#622).
         if tabsMenuState(id)?.enabled == false { return }
@@ -2615,8 +2879,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         // An extension's own window (Arc: BrowserExtensionWindowController.closeCurrentItem:)
         // closes on ⌘W instead of the tab behind it.
-        if ["closeTab", "closeWindow"].contains(id), let key = NSApp.keyWindow, CraCEFRuntime.isExtensionWindow(key) {
+        if ["closeTab", "closeWindow"].contains(id), let key = NSApp.keyWindow, CraEngineRuntime.isExtensionWindow(key) {
             key.performClose(nil)
+            return
+        }
+        // DevTools undocked into a window of their own close on ⌘W, as Chrome's and Arc's do, not the tab they
+        // inspect: the menu bar takes ⌘W before the window does, and Close Tab closed the page under them (#2150).
+        if ["closeTab", "closeWindow"].contains(id), let devTools = keyUndockedDevToolsWindow {
+            CraLog.note("close tab: undocked devtools")
+            devTools.performClose(nil)
             return
         }
         // An extension's popup in front, its menu item picked (#727).
@@ -2624,7 +2895,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // Settings in front closes on ⌘W, not the tab in the browser window behind it. With a
         // sheet up (an open panel) nothing closes: the sheet is answered first.
         if ["closeTab", "closeWindow"].contains(id), settingsInFront {
-            if let settings = settingsWindow, settings.attachedSheet == nil { settings.performClose(nil) }
+            if let settings = settingsWindow, settings.attachedSheet == nil {
+                CraLog.note("close tab: settings")
+                settings.performClose(nil)
+            }
             return
         }
         // Every page in every window, whichever window is key (#438).
@@ -2641,7 +2915,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case "newLittleWindow": openLittleWindow(url: "")
         case "closeLittleWindows": closeLittleWindows()
         case "promoteLittleWindow", "littleWindowOpenInMenu": break  // only meaningful while a little window is key
-        case "newTab": main.openCommandBar(.newTab)
+        case "newTab":
+            // A second ⌘T closes the ⌘T bar, as Arc's does (#2010; CommandBarShortcut.newTabClosesBar).
+            if CommandBarShortcut.newTabClosesBar(openMode: main.commandBar.isOpen ? main.commandBar.mode : nil,
+                                                  overPage: !main.commandBarOnHome && !main.commandBar.compact) {
+                CraLog.note("command bar: ⌘T again, the bar closes")
+                main.commandBar.close()
+            } else {
+                main.openCommandBar(.newTab)
+            }
         case "newWindow": openNewWindow()
         case "newIncognitoWindow": openNewWindow(incognito: true)
         case "newBlankWindow": openNewWindow(blank: true)
@@ -2718,7 +3000,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
         case "copyURLMarkdown":
             if let c = current, let it = store.item(c), let url = it.tab?.url {
-                copy("[\(it.displayTitle)](\(CleanURL.withoutTrackers(url)))")
+                copy(CleanURL.markdown(title: it.displayTitle, url: url))
                 main.showToast("Copied URL as Markdown")
             }
         case "copyURLQuote": main.copyURLAsQuote()
@@ -2938,7 +3220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let os = ProcessInfo.processInfo.operatingSystemVersion
         return CraInfo.text(app: CraInfo.appLine(version: info?["CFBundleShortVersionString"] as? String,
                                                  build: info?["CFBundleVersion"] as? String),
-                            engine: EngineVersion.label(chromium: CraCEFRuntime.chromiumVersion()),
+                            engine: EngineVersion.label(chromium: CraEngineRuntime.chromiumVersion()),
                             system: "macOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion)")
     }
 
@@ -2948,7 +3230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let info = Bundle.main.infoDictionary
         copy(CraVersion.line(short: info?["CFBundleShortVersionString"] as? String ?? "dev",
                              build: info?["CFBundleVersion"] as? String ?? "",
-                             engine: EngineVersion.label(chromium: CraCEFRuntime.chromiumVersion())))
+                             engine: EngineVersion.label(chromium: CraEngineRuntime.chromiumVersion())))
         settingsController?.showToast("Cra version copied to clipboard", colors: ShinyToast.colors(main.focusedSpace.theme))
     }
 
@@ -2964,6 +3246,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard store.spaceOrder.count > 1 else {
             let a = AppDialog(title: "You need at least one space.")
             a.runModal(over: window)
+            return
+        }
+        // Arc deletes an empty space without asking (#1944): only one with tabs or folders to archive asks.
+        let count = { (id: UUID) in self.store.item(id)?.children.count ?? 0 }
+        guard SpaceDeletion.asksFirst(pinned: count(space.pinnedContainerID), today: count(space.todayContainerID),
+                                      favorites: count(space.favoritesContainerID), sharedFavorites: store.settings.sharedFavorites) else {
+            store.deleteSpace(space.id)
             return
         }
         let a = AppDialog(title: "Delete your “\(space.title)” Space?",
@@ -3089,6 +3378,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return m
     }
 
+    /// Cra ▸ Services, AppKit's Services menu (#2205): one for the app's life, as AppKit keeps the first it is given.
+    private static let servicesMenu = NSMenu(title: AppMenu.servicesTitle)
+
     func buildMenus() {
         nativePageShortcuts.removeAll()
         let menubar = NSMenu()
@@ -3097,11 +3389,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         appMenu.addItem(withTitle: "About Cra", action: #selector(showAbout), keyEquivalent: "").target = self
         appMenu.addItem(.separator())
         // Arc's rows and sections (AppMenu): Settings…, Share Arc, Set as Default Browser, then the import and updates.
-        for section in AppMenu.sections {
+        for (i, section) in AppMenu.sections.enumerated() {
             for id in section {
                 let row = item(id)
                 if id == "setDefaultBrowser", row.keyEquivalent.isEmpty { row.keyEquivalent = "♡"; row.keyEquivalentModifierMask = .command }
                 appMenu.addItem(row)
+            }
+            if i == AppMenu.servicesAfterSection {
+                // Arc's Services row (#2205). AppKit fills it, and routes Services and Shortcuts-app keyboard
+                // shortcuts through NSApp.servicesMenu: without one they did nothing in Cra. AppKit keeps the
+                // first menu it is given, so every rebuild moves that one menu into the new row.
+                let services = Self.servicesMenu
+                services.supermenu?.items.first { $0.submenu === services }?.submenu = nil
+                appMenu.addItem(withTitle: AppMenu.servicesTitle, action: nil, keyEquivalent: "").submenu = services
+                if NSApp.servicesMenu !== services { NSApp.servicesMenu = services }
             }
             appMenu.addItem(.separator())
         }
@@ -3225,7 +3526,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.windowsMenu = window
 
         let help = NSMenu(title: "Help")
-        help.addItem(withTitle: EngineVersion.label(chromium: CraCEFRuntime.chromiumVersion()), action: nil, keyEquivalent: "")
+        help.addItem(withTitle: EngineVersion.label(chromium: CraEngineRuntime.chromiumVersion()), action: nil, keyEquivalent: "")
         help.addItem(.separator())
         help.addItem(item("essentialShortcuts"))
         for entry in HelpMenuLinks.all {
@@ -3270,7 +3571,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.orderFrontStandardAboutPanel(options: [
             .applicationName: "Cra",
             .applicationVersion: version,
-            .version: "\(build) · Chromium \(CraCEFRuntime.chromiumVersion())",
+            .version: "\(build) · Chromium \(CraEngineRuntime.chromiumVersion())",
         ])
     }
 }

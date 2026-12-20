@@ -44,6 +44,31 @@ struct WindowOpacityTests {
     func aSwipeIsNot() {
         #expect(!WindowOpacity.opaque(backdrop: .solidInactive, swiping: true, hasSolidBackground: true))
     }
+
+    /// Nothing is behind a full-screen window: its sidebar draws the desktop tint, under the glass (Translucent sidebar)
+    /// and under a one-colour theme alike. See-through, it made a sidebar drag hold the Mac with a beachball, as the
+    /// window server hit-tested its pixels one by one.
+    @Test
+    func aFullScreenWindowIsOpaque() {
+        let glass = SidebarGlass.backdrop(dark: true, fullscreen: true, reduceTransparency: false, tintAvailable: true)
+        #expect(glass.source == .desktopTint)
+        #expect(WindowOpacity.opaque(backdrop: glass, swiping: false, hasSolidBackground: false, fullScreen: true))
+        let oneColour = SidebarBackdrop.resolve(
+            solid: true, active: true, fullscreen: true, reduceTransparency: false, tintAvailable: true,
+            vibrant: .init(dim: 0.5, liftTop: 0.2, liftBottom: 0.2, dimInactive: 1, liftInactive: 0.8))
+        #expect(oneColour.source == .desktopTint)
+        #expect(WindowOpacity.opaque(backdrop: oneColour, swiping: false, hasSolidBackground: false, fullScreen: true))
+        // The material path (no CABackdropLayer) draws no backdrop of its own.
+        #expect(WindowOpacity.opaque(backdrop: nil, swiping: false, hasSolidBackground: false, fullScreen: true))
+    }
+
+    /// In a window the glass shows the desktop behind it, so the window stays see-through.
+    @Test
+    func aWindowedGlassStaysSeeThrough() {
+        let glass = SidebarGlass.backdrop(dark: true, fullscreen: false, reduceTransparency: false, tintAvailable: true)
+        #expect(glass.source == .blur)
+        #expect(!WindowOpacity.opaque(backdrop: glass, swiping: false, hasSolidBackground: false, fullScreen: false))
+    }
 }
 
 /// A see-through window's shadow is drawn once, under it, not redrawn by macOS on every change on screen (#1068).
@@ -172,5 +197,35 @@ struct DrawnShadowLookTests {
         let width = shape.width + look.left + look.right
         #expect(abs(center.midX - (look.left + shape.width / 2) / width) < 1e-9)
         #expect(center.width > 0 && center.width < 0.01 && center.height > 0 && center.height < 0.01)
+    }
+}
+
+/// A window without the system's shadow draws the light line macOS draws inside the edge with it (#1881).
+struct WindowRimTests {
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1881"))
+    func aWindowWithoutTheSystemShadowDrawsTheLine() {
+        #expect(WindowRim.drawn(kind: .drawn, fullScreen: false))
+        #expect(WindowRim.drawn(kind: .none, fullScreen: false))
+    }
+
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1881"))
+    func theSystemShadowAndFullScreenBringNone() {
+        // The system's shadow brings its own line: a second one would show twice as bright.
+        #expect(!WindowRim.drawn(kind: .system, fullScreen: false))
+        #expect(!WindowRim.drawn(kind: .none, fullScreen: true))
+        #expect(!WindowRim.drawn(kind: .drawn, fullScreen: true))
+    }
+
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1881"))
+    func theLineIsTheSystems() {
+        // Measured at 2x on macOS 26: 67 over a body of 20 (Dark, key), 62 over 20 (Dark, not key), 237 over 235 (Light).
+        #expect(WindowRim.look(dark: true, active: true) == WindowRim(white: 0.2, width: 1))
+        #expect(WindowRim.look(dark: true, active: false) == WindowRim(white: 0.18, width: 1))
+        #expect(WindowRim.look(dark: false, active: true) == WindowRim(white: 0.1, width: 0.5))
+        #expect(WindowRim.look(dark: false, active: false) == WindowRim(white: 0.1, width: 0.5))
+        for (dark, body, edge) in [(true, 20.0, 67.0), (false, 235.0, 237.0)] {
+            let rim = WindowRim.look(dark: dark, active: true)
+            #expect(abs(body + rim.white * (255 - body) - edge) < 1.5)
+        }
     }
 }

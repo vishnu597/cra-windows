@@ -1,4 +1,4 @@
-import CraCEF
+import CraEngine
 import Foundation
 
 /// The command bar's search of the profile's whole Chromium history (#730, CraCore ChromiumHistorySearch):
@@ -32,7 +32,7 @@ final class ChromiumHistory: ChromiumHistorySource {
         let key = "\(p)|\(q)"
         guard answers[key] == nil, pending != key else { return }
         pending = key
-        CraCEFRuntime.searchHistory(q, profilePath: profilePath, maxCount: ChromiumHistorySearch.maxResults) { [weak self] found in
+        CraEngineRuntime.searchHistory(q, profilePath: profilePath, maxCount: ChromiumHistorySearch.maxResults) { [weak self] found in
             MainActor.assumeIsolated {
                 // A search the bar no longer waits for (a newer letter, or the bar closed) is dropped.
                 guard let self, self.pending == key else { return }
@@ -51,7 +51,7 @@ final class ChromiumHistory: ChromiumHistorySource {
     /// A page deleted from the bar (#779): it leaves the answers already in, so the rows don't bring it back
     /// before the next search. That search runs after the delete on the history thread, so it doesn't find it.
     func delete(_ url: String, profilePath: String?) {
-        let deleted = CraCEFRuntime.deleteHistoryURL(url, profilePath: profilePath)
+        let deleted = CraEngineRuntime.deleteHistoryURL(url, profilePath: profilePath)
         CraLog.note("command bar deleted a visited page\(deleted ? "" : " (Chromium's history not loaded)")")
         forget(url)
     }

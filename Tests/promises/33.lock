@@ -1,0 +1,7 @@
+#33    Packages/CraCore/Tests/CraCoreTests/WindowsNowPlayingTests.swift::aPausedTabKeepsItsCardTillItNavigatesQuiet  1328ed0e278e
+#33    Packages/CraCore/Tests/CraCoreTests/WindowsNowPlayingTests.swift::aTabThatStartsPlayingGetsACardOldestFirst  63fbdfcc0491
+#33    Packages/CraCore/Tests/CraCoreTests/WindowsNowPlayingTests.swift::dismissedClosedAndOnScreenTabsShowNoCard  be878c04fc60
+#33    Packages/CraCore/Tests/CraCoreTests/WindowsNowPlayingTests.swift::theCardPlaysAndPausesThePage  be68fc68519e
+#33    Tests/BrowserManagerLifecycleTests.swift::nowPlayingCase  896f39d0c04e
+#33    Tests/BrowserManagerLifecycleTests.swift::nowPlayingSkipsPictureInPictureCase  df2bec09cf49
+#33    Tests/BrowserManagerLifecycleTests.swift::playerMediaSessionCase  70013060dd84

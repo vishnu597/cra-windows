@@ -132,6 +132,10 @@ extension CommandBarController {
     /// Settings ▸ Advanced ▸ Command bar (#457, not in Arc): a site search fills the bar with the
     /// site's colour (CraCore ScopedSearchFill).
     var fillsSiteScope: Bool { store.settings.commandBarSiteColor }
+    /// Settings ▸ Design ▸ Command bar ▸ Liquid Glass command bar, where macOS can draw it (Discussion #2011).
+    var liquidGlass: Bool {
+        store.settings.commandBarGlass(supported: SidebarControlGlass.isSupported, reduceTransparency: ReduceTransparency.shared.isOn)
+    }
 
     var placeholder: String {
         if case .site(let site)? = scope { return site.placeholder }
@@ -144,9 +148,11 @@ extension CommandBarController {
 
     func open(mode: CommandBarMode, prefill: String?, group: UUID? = nil) {
         openings += 1
-        engine.resetIndex()
-        // Its keys are built off the main thread while the bar comes up (#617).
-        engine.prepareIndex()
+        let hasPrefill = !(prefill?.trimmingCharacters(in: .whitespaces).isEmpty ?? true)
+        engine.beginSession(spaceShown: spaceShown, prepareAsync: !hasPrefill) { [weak self] in
+            guard let self, self.isOpen else { return }
+            self.relist()
+        }
         searchEngineWatcher?.cancel()
         searchEngineWatcher = engine.watchSearchEngines { [weak self] in self?.relist() }
         self.mode = mode
@@ -447,10 +453,16 @@ extension CommandBarController {
 
     private var noticeDismissed: Bool { store.prefs.searchSuggestionsNoticeDismissed }
 
+    /// The trailing shortcut hint offered on the field while unscoped and not arrowed onto a row;
+    /// nil for actions (Arc shows no hint on the empty field).
+    var offeredScopeHint: CommandBarScopeHint? {
+        guard scope == nil, previewText == nil, let offered = result.scope, offered != .actions else { return nil }
+        return CommandBarScopeHint(text: offered.hint, acceptsSpace: result.scopeAcceptsSpace)
+    }
+
     var showsNoticeBadge: Bool {
-        let offersSite = scope == nil && previewText == nil && result.scope != nil && result.scope != .actions
-        return SearchSuggestionsNotice.showsBadge(suggestionsOn: suggestionsOn, dismissed: noticeDismissed, bannerShown: noticePressed,
-                                                  scoped: scope != nil, offersSite: offersSite)
+        SearchSuggestionsNotice.showsBadge(suggestionsOn: suggestionsOn, dismissed: noticeDismissed, bannerShown: noticePressed,
+                                           scoped: scope != nil, offersSite: offeredScopeHint != nil)
     }
 
     var showsNoticeBanner: Bool {
@@ -488,14 +500,15 @@ extension CommandBarController {
         onNoticeLearnMore()
     }
 
-    /// Whether row `index` is a visited page's, which Arc's ✕ and ⌥⌘⌫ delete (#779).
+    /// Whether row `index` is a visited page's or an archived tab's, which Arc's ✕ and ⌥⌘⌫ delete (#779).
     func canDelete(row index: Int) -> Bool {
         guard scope == nil, result.items.indices.contains(index), !store.window().isIncognito else { return false }
-        return SuggestionDeletion.page(rowID: result.items[index].id) != nil
+        return SuggestionDeletion.deletes(rowID: result.items[index].id)
     }
 
     /// Arc's Delete Suggestion (#779): row `index` (the ✕ clicked) or the selected row (⌥⌘⌫) leaves the bar's
-    /// profile's history and the list; the selection stays on its line. false when the row isn't a visited page's.
+    /// profile's history and the list (an archived tab's row leaves the archive too); the selection stays on its line.
+    /// false when the row is neither a visited page's nor an archived tab's.
     @discardableResult
     func delete(row index: Int? = nil) -> Bool {
         let i = index ?? selectedIndex
@@ -574,13 +587,13 @@ extension CommandBarController {
         scope = nil
         searchEngineWatcher?.cancel()
         searchEngineWatcher = nil
-        engine.resetIndex()
+        engine.endSession()
         onClose()
     }
 }
 
 /// Borderless floating panel that can take keyboard focus.
-final class CommandBarPanel: NSPanel {
+final class CommandBarPanel: InWindowPanel {
     /// The panel lost the keys: tells `finish` which window holds them, which decides whether the bar
     /// closes (#551) and where the keys go (#429). A click says at once, so a click on the bar's own
     /// window still closes the bar and focuses its page before the click lands; anything else (⌘`, the Window menu) is read once AppKit has handed the keys over.
@@ -622,12 +635,16 @@ final class CommandBarPanel: NSPanel {
     /// ⌥⌘⌫ deletes the selected visited page, as Arc's Delete Suggestion (#779). The field editor never turns it into a
     /// command (⌘⌫ and ⌥⌫ are its own), so the panel takes it as it arrives; on any other row it does nothing.
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown, SuggestionDeletion.isShortcut(keyCode: event.keyCode, modifiers: event.modifierFlags.rawValue),
-           let bar = contentView as? CommandBarView {
-            bar.deleteSelectedSuggestion()
-            return
-        }
+        if takesHostedKey(event) { return }
         super.sendEvent(event)
+    }
+
+    /// Drawn in the browser window (#1927), the panel's keys come through the window's sendEvent, which asks here.
+    override func takesHostedKey(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, SuggestionDeletion.isShortcut(keyCode: event.keyCode, modifiers: event.modifierFlags.rawValue),
+              let bar = content as? CommandBarView else { return false }
+        bar.deleteSelectedSuggestion()
+        return true
     }
 
     init() {

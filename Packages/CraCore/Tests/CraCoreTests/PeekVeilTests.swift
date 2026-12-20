@@ -73,6 +73,7 @@ struct PeekVeilTests {
         #expect(PeekLayout.pageInset > 0 && PeekLayout.pageInset < 20)
     }
 
+    #if canImport(CoreGraphics)
     /// The scale holds `center` still and pulls the corners in around it, whatever the anchor.
     @Test(arguments: [CGPoint(x: 0.5, y: 0.5), CGPoint(x: 0, y: 0)])
     func shrinksAroundTheCentre(anchorPoint: CGPoint) {
@@ -91,6 +92,7 @@ struct PeekVeilTests {
         #expect(abs(e.x - 940) < 1e-9 && abs(e.y - 565) < 1e-9)
         #expect(PeekLayout.backdropTransform(scale: 1, around: center, anchor: anchor).isIdentity)
     }
+    #endif
 
     /// Arc's measured close stays its own length; the page's slower fade back runs on its own.
     @Test func closeKeepsArcsLength() {

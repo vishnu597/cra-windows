@@ -30,7 +30,7 @@
 
 // The Mac's ad and tracker matcher, plain C++ with no CEF or Cocoa: the same domain list and
 // the same third-party rule on both platforms.
-#include "../../../Sources/CraCEF/CraContentBlocker.h"
+#include "../../../Sources/CraEngine/CraContentBlocker.h"
 
 // libcef_dll_wrapper is built with MSVC, where CEF's TRIVIAL_ABI is empty. This file is built
 // with clang, where the same headers would mark CefRefPtr [[clang::trivial_abi]] and pass it in

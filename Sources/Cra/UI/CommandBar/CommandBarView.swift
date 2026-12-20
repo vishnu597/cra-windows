@@ -14,6 +14,8 @@ final class CommandBarView: NSView {
     private let controller: CommandBarController
     private let favicons: FaviconCache
     private let material = NSVisualEffectView()
+    /// Liquid Glass in the material's place (Discussion #2011), only while that setting is on.
+    private let glass = SidebarControlGlass()
     private let tint = NSView()
     private let border = CAShapeLayer()
     private let shape = CAShapeLayer()
@@ -23,13 +25,16 @@ final class CommandBarView: NSView {
     private let info = CommandBarBadge()
     /// Arc's SearchSuggestionsPrivacyView, in the bottom row's place.
     private let notice = SearchSuggestionsBannerView()
-    /// Scoped search: the scope's pill before the field, and "Search YouTube  Tab" at the end of
-    /// the row while the typed text would enter it (Arc 1.170, measured at 2x).
+    /// Scoped search: the scope's pill before the field, and "Search YouTube  Tab" (or "Tab or Space"
+    /// when Space also triggers the keyword, #2048) at the end of the row while the typed text would enter it.
     private let pill = NSView()
     private let pillLabel = NSTextField.sidebarLabel(size: 13, weight: .semibold)
     private let hint = NSTextField.sidebarLabel(size: 13, weight: .semibold)
     private let keycap = NSView()
     private let keycapLabel = NSTextField.sidebarLabel(size: 13, weight: .semibold)
+    private let orLabel = NSTextField.sidebarLabel(size: 13, weight: .semibold)
+    private let spaceKeycap = NSView()
+    private let spaceKeycapLabel = NSTextField.sidebarLabel(size: 13, weight: .semibold)
     private let divider = NSView()
     private var rows: [CommandBarRowView] = []
     /// The rows' clip: five in view (four over the banner), the rest scroll behind them (#805).
@@ -47,12 +52,14 @@ final class CommandBarView: NSView {
     private var shownRows = 0
     /// cra://debug?commandBarIcon (#755): the n-th row's favicon as it is drawn.
     func debugRowIcon(_ i: Int) -> String { rows.indices.contains(i) && !rows[i].isHidden ? rows[i].debugIcon : "none" }
-    /// The selected row's colour as last drawn, which the field's selection takes too (#1759).
+    /// The selected row's colour as last drawn (#1759), and what the field fills selected text with: the space's
+    /// subtitle colour, or the site's colour while the bar searches a site (#2115).
     private var shownHighlight: NSColor?
+    private var shownFieldFill: NSColor?
     /// cra://debug?commandBarType (#1759): the field's type and selection, and the n-th row's type and arrow, as drawn.
     func debugType(_ i: Int) -> String {
         let field = text.field.font.map(Self.describe) ?? "none"
-        let selection = shownHighlight.map { text.debugSelection(row: $0) } ?? "none"
+        let selection = shownHighlight.map { text.debugSelection(row: $0, subtitle: shownFieldFill) } ?? "none"
         let row = rows.indices.contains(i) && !rows[i].isHidden ? rows[i].debugType : "none"
         return "field=\(field) selection=\(selection) \(row)"
     }
@@ -102,7 +109,7 @@ final class CommandBarView: NSView {
     func deleteSelectedSuggestion() { controller.delete() }
     /// cra://debug?commandBarDelete (#779): the n-th row's ✕ in screen points.
     func debugDeletePoint(_ i: Int) -> NSPoint? { rows.indices.contains(i) ? rows[i].deletePoint : nil }
-    private var syncQueued = false
+    private let observation = ObservationGate()
     private var attached = false
     /// Arc's address panel from the sidebar (#663): a 45 pt input row, 13 pt type, titles only.
     private var compact = false
@@ -110,6 +117,11 @@ final class CommandBarView: NSView {
     private var developer: CommandBarDeveloperInput?
     /// The card ⌥⌘N opens (#337): the bar is the whole Little Window, with a ✕ at the field's end.
     var card: CommandBarCard? { didSet { scheduleSync(); needsLayout = true } }
+    /// The field row ends in the ✕ tile outside a card too: a Little Window's bar (LittleCard.barHasClose).
+    var closable = false { didSet { scheduleSync(); needsLayout = true } }
+    /// cra://debug?commandBarClose: the ✕ tile shown, and pressed through its own action.
+    var debugCloseShown: Bool { !closeTile.isHidden }
+    func debugPressClose() -> Bool { closeTile.isHidden ? false : closeTile.accessibilityPerformPress() }
     /// The card's ✕: closes the bar, and with it the card.
     private let closeTile = CommandBarBadge()
     /// The scope shown last, to bounce when Tab enters one or Backspace leaves it.
@@ -165,13 +177,19 @@ final class CommandBarView: NSView {
         pillLabel.textColor = .white
         pill.addSubview(pillLabel)
         keycap.wantsLayer = true
-        keycap.layer?.cornerRadius = 6
+        keycap.layer?.cornerRadius = CommandBarScopeHint.keycapCornerRadius
         keycap.layer?.cornerCurve = .continuous
         keycapLabel.stringValue = "Tab"
         keycap.addSubview(keycapLabel)
+        orLabel.stringValue = CommandBarScopeHint.connector
+        spaceKeycap.wantsLayer = true
+        spaceKeycap.layer?.cornerRadius = CommandBarScopeHint.keycapCornerRadius
+        spaceKeycap.layer?.cornerCurve = .continuous
+        spaceKeycapLabel.stringValue = "Space"
+        spaceKeycap.addSubview(spaceKeycapLabel)
         list.wantsLayer = true
         list.layer?.masksToBounds = true
-        for v in [material, tint, leadingIcon, text.field, info, closeTile, pill, hint, keycap, divider, list, notice] as [NSView] { addSubview(v) }
+        for v in [material, tint, leadingIcon, text.field, info, closeTile, pill, hint, keycap, orLabel, spaceKeycap, divider, list, notice] as [NSView] { addSubview(v) }
         layer?.addSublayer(border)
         border.zPosition = 10
         shadowLayer.shadowColor = NSColor.black.cgColor
@@ -211,6 +229,18 @@ final class CommandBarView: NSView {
         guard let c = tint.layer?.backgroundColor.flatMap(NSColor.init(cgColor:))?.usingColorSpace(.sRGB) else { return "none" }
         return String(format: "#%02X%02X%02X at %.2f", Int((c.redComponent * 255).rounded()), Int((c.greenComponent * 255).rounded()),
                       Int((c.blueComponent * 255).rounded()), c.alphaComponent)
+    }
+    /// Liquid Glass command bar (#2011): "glass=1 material=hidden" while the glass is in the material's place.
+    var debugGlass: String {
+        "glass=\(glass.background?.superview === self ? 1 : 0) material=\(material.isHidden ? "hidden" : "shown")"
+    }
+    /// The drawn shortcut hint from the visible label and keycaps (#2048), or "-" when hidden.
+    var debugScopeHint: String {
+        guard !hint.isHidden, !keycap.isHidden else { return "-" }
+        if !orLabel.isHidden, !spaceKeycap.isHidden {
+            return "\(hint.stringValue) \(keycapLabel.stringValue) \(orLabel.stringValue) \(spaceKeycapLabel.stringValue)"
+        }
+        return "\(hint.stringValue) \(keycapLabel.stringValue)"
     }
 
     override var isFlipped: Bool { true }
@@ -281,16 +311,11 @@ final class CommandBarView: NSView {
     }
 
     private func scheduleSync() {
-        guard !syncQueued else { return }
-        syncQueued = true
-        DispatchQueue.main.async { [weak self] in self?.sync() }
+        observation.schedule { [weak self] in self?.sync() }
     }
 
     private func sync() {
-        syncQueued = false
-        withObservationTracking { apply() } onChange: { [weak self] in
-            Task { @MainActor in self?.scheduleSync() }
-        }
+        observation.track({ apply() }) { [weak self] in self?.sync() }
     }
 
     /// Colours turned into CGColors resolve against the current drawing appearance, which is the
@@ -311,8 +336,17 @@ final class CommandBarView: NSView {
         text.setCompact(compact, barFont: developer?.font)
         // Arc's dark bar shows the page through it: 26 over black, ≈ 47 over white (CraCore CommandBarTones.panel, #502).
         material.material = dark ? .hudWindow : .popover
-        let panel = CommandBarTones.panel(dark: dark)
+        // Liquid Glass command bar (#2011): the glass in the material's place and a thinner tint over it; a Little
+        // Window's card bar stays Little Arc's opaque one.
+        let glassy = c.liquidGlass && card == nil
+        let panel = glassy ? CommandBarTones.glassPanel(dark: dark) : CommandBarTones.panel(dark: dark)
         tint.layer?.backgroundColor = Self.ink(panel.rgb, panel.alpha).cgColor
+        if glassy {
+            glass.show(in: self, opacity: 1, dark: dark, cornerRadius: compact ? CGFloat(SidebarAddressPanel.cornerRadius) : 12)
+            glass.fit(to: bounds)
+        } else {
+            glass.remove()
+        }
         // Arc 1.172.1 live: the badge is the space's backgroundExtra, its glyph (148,146,140) on a gold space.
         let tones = self.tones(dark: dark)
         info.layer?.backgroundColor = Self.ink(tones.badge).cgColor
@@ -320,9 +354,13 @@ final class CommandBarView: NSView {
         border.strokeColor = NSColor.labelColor.withAlphaComponent(dark ? 0.12 : 0.08).cgColor
         divider.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.08).cgColor
         // The card's bar is Little Arc's own: opaque, a light hairline round it, a ✕ tile (Arc 1.172.1, #337).
-        material.isHidden = card != nil
-        closeTile.isHidden = card == nil
-        if card != nil {
+        material.isHidden = card != nil || glassy
+        closeTile.isHidden = card == nil && !closable
+        if card == nil {
+            // A Little Window's bar: the tile in the ⓘ badge's tones, as Arc's on its dark bar.
+            closeTile.layer?.backgroundColor = info.layer?.backgroundColor
+            closeTile.contentTintColor = info.contentTintColor
+        } else {
             tint.layer?.backgroundColor = LittlePalette.cardBar.cgColor
             border.strokeColor = LittlePalette.cardBarBorder.cgColor
             divider.layer?.backgroundColor = LittlePalette.cardDivider.cgColor
@@ -338,9 +376,19 @@ final class CommandBarView: NSView {
         // A site's brand colour; the tabs scope and Chromium's other keywords take the space's, the
         // colour of its rows (Arc's rows take theirs from the theme's palette, CommandBar.SuggestionsView).
         let highlight: NSColor
-        if case .site(let site) = scope, let hex = site.color { highlight = NSColor(hex: hex) } else { highlight = Self.ink(tones.selection.rgb, tones.selection.alpha) }
+        let fieldFill: NSColor
+        if case .site(let site) = scope, let hex = site.color {
+            highlight = NSColor(hex: hex)
+            fieldFill = highlight
+        } else {
+            highlight = Self.ink(tones.selection.rgb, tones.selection.alpha)
+            // Arc 1.178 fills the field's selection with the space's subtitle colour, opaque, not the row's: on a grey
+            // or black space the row's is a faint grey a shade above the dark bar (#2115).
+            fieldFill = Self.ink(tones.fieldSelection)
+        }
         shownHighlight = highlight
-        text.setSelectionFill(highlight)
+        shownFieldFill = fieldFill
+        text.setSelectionFill(fieldFill)
         // Not in Arc (#457, off by default): the site's colour fills the bar until its search ends. The wash
         // still plays on Tab and fades into it.
         shownFill = if c.isOpen, case .site(let site) = scope {
@@ -357,7 +405,7 @@ final class CommandBarView: NSView {
             pillLabel.stringValue = scope.name
         }
         // Arc shows no hint for the actions Tab offers on the empty field.
-        let offered = scope == nil && c.previewText == nil && c.result.scope != .actions ? c.result.scope : nil
+        let offered = c.offeredScopeHint
         hint.isHidden = offered == nil
         // Arc keeps the badge while typing ("alpha", "golf"); a site's "Search …  Tab" takes its place,
         // and so does the banner it opens (CraCore SearchSuggestionsNotice).
@@ -367,11 +415,22 @@ final class CommandBarView: NSView {
         notice.isHidden = !c.showsNoticeBanner
         if !notice.isHidden { notice.apply(tones: tones) }
         keycap.isHidden = offered == nil
+        let showsSpace = offered?.showsSpace == true
+        orLabel.isHidden = !showsSpace
+        spaceKeycap.isHidden = !showsSpace
         if let offered {
-            hint.stringValue = offered.hint
-            hint.textColor = NSColor.labelColor.withAlphaComponent(0.33)
-            keycapLabel.textColor = NSColor.labelColor.withAlphaComponent(0.67)
-            keycap.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.04).cgColor
+            let hintColor = NSColor.labelColor.withAlphaComponent(0.33)
+            let capTextColor = NSColor.labelColor.withAlphaComponent(0.67)
+            let capFill = NSColor.labelColor.withAlphaComponent(0.04).cgColor
+            hint.stringValue = offered.text
+            hint.textColor = hintColor
+            keycapLabel.textColor = capTextColor
+            keycap.layer?.backgroundColor = capFill
+            if showsSpace {
+                orLabel.textColor = hintColor
+                spaceKeycapLabel.textColor = capTextColor
+                spaceKeycap.layer?.backgroundColor = capFill
+            }
         }
 
         // Follows the row the arrows moved to; otherwise the top one.
@@ -477,9 +536,10 @@ final class CommandBarView: NSView {
         let b = bounds
         // Tab into a scope empties the list and the panel shrinks to the field after the glow
         // started: the glow follows, or it stays centred on the old list below the bar.
-        if let splash, let window { splash.setFrame(window.frame.insetBy(dx: -Self.splashMargin, dy: -Self.splashMargin), display: false) }
+        if let splash, let window = barWindow { splash.setFrame(window.frame.insetBy(dx: -Self.splashMargin, dy: -Self.splashMargin), display: false) }
         material.frame = b
         tint.frame = b
+        glass.fit(to: b)
         defer { syncShadow() }
         let radius = CGFloat(SidebarAddressPanel.cornerRadius)
         let top: CGFloat = card?.top ?? developer?.topRadius ?? (compact ? radius : attached ? 10 : 12)
@@ -497,9 +557,9 @@ final class CommandBarView: NSView {
         leadingIcon.frame = NSRect(x: iconX, y: mid - icon.height / 2, width: icon.width, height: icon.height)
         var right = b.width - 22
         var end = b.width
-        if let card {
+        if card != nil || closable {
             let s = LittleCard.closeSize
-            closeTile.frame = NSRect(x: b.width - card.closeTrailing - s, y: (fh - s) / 2, width: s, height: s)
+            closeTile.frame = NSRect(x: b.width - (card?.closeTrailing ?? LittleCard.barCloseTrailing) - s, y: (fh - s) / 2, width: s, height: s)
             right = closeTile.frame.minX - 14
             end = closeTile.frame.minX - 8 + 21
         }
@@ -509,14 +569,28 @@ final class CommandBarView: NSView {
             right = info.frame.minX - 14
         }
         if !keycap.isHidden {
-            // Key cap 23 tall, 4 pt around "Tab", 10 pt after the hint.
+            let capH = CommandBarScopeHint.keycapHeight
+            let padX = CommandBarScopeHint.keycapPaddingX
             let kw = ceil(keycapLabel.attributedStringValue.size().width), kh = keycapLabel.intrinsicContentSize.height
-            keycap.frame = NSRect(x: right - kw - 8, y: (fh - 23) / 2, width: kw + 8, height: 23)
-            keycapLabel.frame = NSRect(x: 4 - SidebarText.inset, y: (23 - kh) / 2, width: kw + 2 * SidebarText.inset, height: kh)
-            right = keycap.frame.minX - 10
             let hw = ceil(hint.attributedStringValue.size().width), hh = hint.intrinsicContentSize.height
-            hint.frame = NSRect(x: right - hw - SidebarText.inset, y: (fh - hh) / 2, width: hw + 2 * SidebarText.inset, height: hh)
-            right -= hw + 14
+            let sw = spaceKeycap.isHidden ? 0 : ceil(spaceKeycapLabel.attributedStringValue.size().width)
+            let sh = spaceKeycap.isHidden ? 0 : spaceKeycapLabel.intrinsicContentSize.height
+            let frames = CommandBarScopeHint.layout(
+                rightEdge: right, midY: fh / 2,
+                hintSize: CGSize(width: hw, height: hh),
+                tabKeycapSize: CGSize(width: kw + 2 * padX, height: capH),
+                connectorSize: spaceKeycap.isHidden ? nil : CGSize(width: ceil(orLabel.attributedStringValue.size().width),
+                                                                   height: orLabel.intrinsicContentSize.height),
+                spaceKeycapSize: spaceKeycap.isHidden ? nil : CGSize(width: sw + 2 * padX, height: capH))
+            keycap.frame = frames.tabKeycap
+            keycapLabel.frame = NSRect(x: padX - SidebarText.inset, y: (capH - kh) / 2, width: kw + 2 * SidebarText.inset, height: kh)
+            if let connFrame = frames.connector, let spaceFrame = frames.spaceKeycap {
+                orLabel.frame = connFrame.insetBy(dx: -SidebarText.inset, dy: 0)
+                spaceKeycap.frame = spaceFrame
+                spaceKeycapLabel.frame = NSRect(x: padX - SidebarText.inset, y: (capH - sh) / 2, width: sw + 2 * SidebarText.inset, height: sh)
+            }
+            hint.frame = frames.hint.insetBy(dx: -SidebarText.inset, dy: 0)
+            right = frames.fieldMaxX
         }
         var x: CGFloat = 10 + 10 + 24 + 8
         if !pill.isHidden {
@@ -559,10 +633,13 @@ final class CommandBarView: NSView {
 
     // MARK: Shadow (Arc 1.175, #1049)
 
+    /// The bar's panel: its window, or drawn in the browser window (#1927), the panel it stands for there.
+    private var barWindow: NSWindow? { inWindowPanel ?? window }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if let o = keyObserver { NotificationCenter.default.removeObserver(o) }
-        keyObserver = window.map { w in
+        keyObserver = barWindow.map { w in
             // The panel is ordered in by makeKeyAndOrderFront, after its layout: the shadow comes with the keys.
             NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: w, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.syncShadow() }
@@ -578,7 +655,7 @@ final class CommandBarView: NSView {
     /// 24 pt down, cut out under the bar so its glass stays clear. The address panel from the sidebar, the bar
     /// hanging from the toolbar, the developer bar and the Little Window's card keep the system's shadow alone.
     private func syncShadow() {
-        guard let window, window.isVisible, controller.isOpen, card == nil, developer == nil, !compact, !attached else {
+        guard let window = barWindow, window.isVisible, controller.isOpen, card == nil, developer == nil, !compact, !attached else {
             if let p = shadowPanel {
                 p.parent?.removeChildWindow(p)
                 p.orderOut(nil)
@@ -623,11 +700,11 @@ final class CommandBarView: NSView {
 
     /// cra://debug?commandBarShadow= (#1049): the shadow panel round the open bar, nil without one.
     var shadowReadout: String? {
-        guard let p = shadowPanel, p.isVisible, let w = window else { return nil }
+        guard let p = shadowPanel, p.isVisible, let w = barWindow else { return nil }
         return String(format: "margin=%.0f,%.0f,%.0f,%.0f opacity=%.2f radius=%.0f drop=%.0f below=%d",
                       w.frame.minX - p.frame.minX, p.frame.maxX - w.frame.maxX, w.frame.minY - p.frame.minY, p.frame.maxY - w.frame.maxY,
                       shadowLayer.shadowOpacity, shadowLayer.shadowRadius, -shadowLayer.shadowOffset.height,
-                      Self.isBehind(p.windowNumber, w.windowNumber) ? 1 : 0)
+                      ((p as? InWindowPanel).flatMap { $0.hosted ? $0.isDrawnBelow(w) : nil } ?? Self.isBehind(p.windowNumber, w.windowNumber)) ? 1 : 0)
     }
 
     /// The window server's front-to-back order: `a` on screen, somewhere behind `b`.
@@ -712,7 +789,7 @@ final class CommandBarView: NSView {
     /// and is gone after a second (measured at 100 fps, 3 Nov). The bar's material can't see the
     /// panel below, so the inside is the colour under the bar's tint, following that curve.
     private func showSplash(_ color: NSColor) {
-        guard let window else { return }
+        guard let window = barWindow else { return }
         let inner = NSView(frame: bounds)
         inner.autoresizingMask = [.width, .height]
         inner.wantsLayer = true
@@ -788,7 +865,7 @@ struct CommandBarCard: Equatable {
 /// menu bar, and AppKit moves a window that does down below it: the glow sat under the bar, not
 /// around it (a Little Window's bar is a third of the way down a small window). Its frame is
 /// left as asked.
-private final class SplashPanel: NSPanel {
+private final class SplashPanel: InWindowPanel {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
@@ -936,7 +1013,7 @@ final class CommandBarRowView: NSView {
     var debugIcon: String { "tile=\(iconBox.isHidden || icon.isHidden ? 0 : 1) tinted=\(icon.contentTintColor != nil && icon.image?.isTemplate == true ? 1 : 0)" }
 
     /// `compact`: Arc's address panel from the sidebar (#663), 13 pt titles without their address.
-    /// `deletable`: a visited page's row, which shows Arc's ✕ while selected (#779).
+    /// `deletable`: a visited page's or an archived tab's row, which shows Arc's ✕ while selected (#779).
     func show(_ s: Suggestion, icon image: NSImage?, selected: Bool, highlight: NSColor, space: Space?, dark: Bool, compact: Bool = false,
               deletable: Bool = false) {
         if let o = shown, o.0 == s, o.1 === image, o.2 == selected, o.3 == highlight, o.4 == space, o.5 == dark, o.6 == compact,

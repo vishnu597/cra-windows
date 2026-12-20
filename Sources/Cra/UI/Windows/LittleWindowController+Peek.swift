@@ -1,5 +1,5 @@
 import AppKit
-import CraCEF
+import CraEngine
 import SwiftUI
 
 /// Peek: the window over its parent, and swiping it away (#944).
@@ -8,7 +8,8 @@ extension LittleWindowController {
     // MARK: Peek
 
     /// The click catcher, the Peek and its buttons, in their order above the parent's other children.
-    var peekWindows: [NSWindow] { isParked ? [] : [dim, window, controls].compactMap { $0 } }
+    /// None with the Peek in the browser window: they are never ordered in (PeekInWindow.swift).
+    var peekWindows: [NSWindow] { isParked || PeekInWindowHost.isOn ? [] : [dim, window, controls].compactMap { $0 } }
 
     /// Arc's Peek: the card grows out of the link clicked in `tabID`'s page (without one, from the
     /// whole area right of the sidebar) to its own frame, its buttons riding its corner, while the
@@ -23,8 +24,12 @@ extension LittleWindowController {
                                onClick: { [weak self] in self?.attemptPeekClose(.background) },
                                onScroll: { [weak self] in self?.peekScrolled($0) })
         self.dim = dim
-        pw.addChildWindow(dim, ordered: .above)
-        dim.orderFront(nil)
+        (window as? LittleWindow)?.onCardChange = { [weak self] in self?.syncPeekShadow() }
+        hostPeekPanel(dim, in: pw)
+        hostPeekPanel(window, in: pw)
+        syncBarFocusWatch()
+        attachPeekPanel(dim, to: pw)
+        if !PeekInWindowHost.isOn { dim.orderFront(nil) }
         // Arc's Peek of an easel (Library ▸ Easels, 8 Nov 2026): no toolbar, the canvas on #0B0B0B,
         // and only ✕ and ⤢ beside it.
         let easel = browser as? EaselBrowser
@@ -44,16 +49,17 @@ extension LittleWindowController {
         }
         let controls = PeekControlsPanel(buttons: buttons)
         self.controls = controls
+        hostPeekPanel(controls, in: pw)
         controls.place(parent.peekButtonFrames(), theme: parent.focusedSpace.theme)
         controls.alphaValue = 0
         window.alphaValue = 0
         window.setFrame(parent.peekFrame(), display: false)
         shell.layoutSubtreeIfNeeded()
-        pw.addChildWindow(window, ordered: .above)
-        pw.addChildWindow(controls, ordered: .above)
+        attachPeekPanel(window, to: pw)
+        attachPeekPanel(controls, to: pw)
         parent.peekWindowsAttached()
         pw.makeMain()
-        controls.orderFront(nil)
+        if !PeekInWindowHost.isOn { controls.orderFront(nil) }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         openingPeek = true
@@ -68,7 +74,7 @@ extension LittleWindowController {
             guard let self, let window = self.window, let controls = self.controls, self.openingPeek, !self.closingPeek else { return }
             self.peekSource = source
             let t = PeekTransition(over: pw, card: pw.convertFromScreen(window.frame), cardImage: PeekTransition.picture(of: self.shell),
-                                   column: pw.convertFromScreen(controls.frame), columnImage: controls.contentView.flatMap { PeekTransition.picture(of: $0) },
+                                   column: pw.convertFromScreen(controls.frame), columnImage: controls.content.flatMap { PeekTransition.picture(of: $0) },
                                    source: source?.rect ?? pw.convertFromScreen(parent.peekArea()))
             self.transition = t
             // Next turn, with the panel on its way to the screen.
@@ -84,6 +90,13 @@ extension LittleWindowController {
                 self.landPeek(t)
             }
         }
+    }
+
+    /// The card's shadow where the card is while it shows, none while it doesn't (#2005): its pictures carry their own
+    /// as it opens, closes or follows a swipe, while the card itself waits unseen.
+    func syncPeekShadow() {
+        guard let window, let dim else { return }
+        dim.castShadow(of: window.alphaValue > 0 ? window.frame : nil)
     }
 
     func landPeek(_ t: PeekTransition) {
@@ -107,6 +120,7 @@ extension LittleWindowController {
     func parkPeek() {
         guard isPeek, !isParked, !closingPeek, let window, let parent = peekParent else { return }
         isParked = true
+        browser?.endCaptureFreeze()
         closeCapture()
         openingPeek = false
         transition?.remove()
@@ -120,9 +134,10 @@ extension LittleWindowController {
         // The card goes see-through, and the preview's panel with it would not.
         madeLinkPreview?.show("")
         for w in [dim, controls].compactMap({ $0 }) {
-            w.parent?.removeChildWindow(w)
-            w.orderOut(nil)
+            detachPeekPanel(w)
+            if !PeekInWindowHost.isOn { w.orderOut(nil) }
         }
+        parent.takeKeysBack(from: (window as? LittleWindow)?.host)
         // The card and its page window stay ordered in, invisible and letting clicks through to the
         // tab under them: ordered out and back, Chromium scrolled the page to the top, and the
         // reporter comes back for the next link where they left it. The page hidden, not
@@ -155,10 +170,10 @@ extension LittleWindowController {
         }
         controls?.alphaValue = 1
         // The click catcher under the card, the buttons over it, all above the window's other children.
-        window.parent?.removeChildWindow(window)
+        if !PeekInWindowHost.isOn { window.parent?.removeChildWindow(window) }
         for w in [dim, window, controls].compactMap({ $0 }) {
-            pw.addChildWindow(w, ordered: .above)
-            w.orderFront(nil)
+            attachPeekPanel(w, to: pw)
+            if !PeekInWindowHost.isOn { w.orderFront(nil) }
         }
         parent.peekWindowsAttached()
         repositionPeek()
@@ -236,7 +251,7 @@ extension LittleWindowController {
             let t = swiped ?? PeekTransition(over: pw, card: card,
                                             cardImage: PeekTransition.picture(of: self.shell, page: page, pageRect: pageRect),
                                             column: self.controls.map { pw.convertFromScreen($0.frame) } ?? .zero,
-                                            columnImage: self.controls?.contentView.flatMap { PeekTransition.picture(of: $0) },
+                                            columnImage: self.controls?.content.flatMap { PeekTransition.picture(of: $0) },
                                             source: card)
             self.transition = t
             let runs = t.close(to: back) {
@@ -366,7 +381,7 @@ extension LittleWindowController {
             let t = PeekTransition(over: pw, card: card,
                                    cardImage: PeekTransition.picture(of: self.shell, page: page, pageRect: self.shell.page.frame),
                                    column: self.controls.map { pw.convertFromScreen($0.frame) } ?? .zero,
-                                   columnImage: self.controls?.contentView.flatMap { PeekTransition.picture(of: $0) },
+                                   columnImage: self.controls?.content.flatMap { PeekTransition.picture(of: $0) },
                                    source: card)
             t.pagePicture = page
             t.swipeRequest = request
@@ -480,15 +495,19 @@ extension LittleWindowController {
         finder.close()
         transition?.remove()
         transition = nil
-        dim.parent?.removeChildWindow(dim)
-        dim.orderOut(nil)
+        detachPeekPanel(dim)
+        if !PeekInWindowHost.isOn { dim.orderOut(nil) }
         if let controls {
-            controls.parent?.removeChildWindow(controls)
-            controls.orderOut(nil)
+            detachPeekPanel(controls)
+            if !PeekInWindowHost.isOn { controls.orderOut(nil) }
             self.controls = nil
         }
-        if let window, let p = window.parent { p.removeChildWindow(window) }
+        if let window {
+            if !promoted { peekParent?.takeKeysBack(from: (window as? LittleWindow)?.host) }
+            detachPeekPanel(window)
+        }
         peekParent?.endPeekVeil(for: peekID)
+        if expandsIntoTab { peekParent?.popExpandedPage() }
         // On its way out however it goes: Expand, Add to Split, the page's window.close() end it here, in
         // windowWillClose, with its window still visible. Unmarked, it stayed the Peek in front, and the
         // sidebar's address field kept its page for every tab after (#706). The flag syncs the field.
@@ -499,6 +518,7 @@ extension LittleWindowController {
     /// The Expand button: the page becomes a new tab, or with ⌘ held and Settings ▸ Links ▸ "⌘-click
     /// Expand opens in the tab" on, loads in the tab the Peek came from (PeekExpand, GitHub #380).
     func expandPeek(commandClick: Bool) {
+        expandsIntoTab = true
         let source = peekSourceTab.flatMap { store.item($0) != nil ? $0 : nil }
         switch PeekExpand.target(commandClick: commandClick, hasSourceTab: source != nil, settings: store.settings) {
         case .newTab: promote(to: nil)

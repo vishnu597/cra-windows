@@ -47,6 +47,9 @@ final class AppDialog {
     /// The default button is off, and Return does nothing, while this is set: the install sheet's first half second (#998).
     var holdsDefault = false
 
+    /// A key besides Return that presses the first button, auto-repeats aside: ⌘Q again on "Quit Cra?", as in Arc.
+    var firstButtonKey: ((NSEvent) -> Bool)?
+
     /// Arc's sheet in the app's appearance, read when its window is made: dark in Dark mode, light in Light (#990).
     private(set) var palette = DialogPalette.dark
 
@@ -99,6 +102,8 @@ extension AppDialog {
         case mark, application, envelope, none
         /// Arc's install sheet (#998): Cra's icon, an arrow to it, and the extension's icon (nil draws a placeholder).
         case extensionInstall(NSImage?)
+        /// Arc's save-password sheet (#1513): a white key on a 62 pt tile.
+        case passwordKey
     }
 
     /// Lines in a box under the title, in Dia's style: the install sheet's "It can:" (#998).
@@ -219,6 +224,10 @@ extension AppDialog {
         // The panel sees a key before its field and the field's input method do.
         window.handleKey = { [weak self] event in
             guard let self else { return false }
+            if !event.isARepeat, firstButtonKey?(event) == true {
+                select(0)
+                return true
+            }
             let hasMarkedText = (event.window?.firstResponder as? NSTextInputClient)?.hasMarkedText() == true
             switch actions.keyOutcome(keyCode: event.keyCode, modifiers: event.modifierFlags.rawValue, hasMarkedText: hasMarkedText) {
             case .press(let index):
@@ -295,6 +304,9 @@ private struct AppDialogView: View {
             } else if case .extensionInstall(let image) = dialog.icon {
                 ExtensionInstallIcons(extensionIcon: image)
                     .accessibilityHidden(true)
+            } else if dialog.icon == .passwordKey {
+                PasswordKeyTile()
+                    .accessibilityHidden(true)
             } else if dialog.icon != .none {
                 ZStack {
                     if dialog.icon == .application {
@@ -350,6 +362,7 @@ private struct AppDialogView: View {
         case .envelope: return 23.5
         // Arc 1.176.0's install sheet (2x capture, 30 Nov 2026): the title's caps 120 pt down, 20 pt under the icons' art.
         case .extensionInstall: return 16.5
+        case .passwordKey: return 17.5
         case .application: return 18
         case .mark: return 17.5
         }
@@ -369,6 +382,22 @@ private struct AppDialogView: View {
         case .destructive: return .destructive
         case .secondary, .cancel: return .secondary
         }
+    }
+}
+
+/// The tile on Arc's save-password sheet (#1513), to the reporter's 2x capture of Arc (issue 1513, 11 Dec 2026): 62 pt
+/// square in #2A2E47 on the card's #111525, a white upright key 33 pt tall in its middle (key.fill draws 38.2 pt high for that).
+struct PasswordKeyTile: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 13, style: .continuous)
+            .fill(Color(.sRGB, red: 42 / 255, green: 46 / 255, blue: 71 / 255))
+            .frame(width: 62, height: 62)
+            .overlay(key.resizable().renderingMode(.template).scaledToFit().frame(height: 38.2).foregroundStyle(.white))
+    }
+
+    /// Through NSImage: SwiftUI's Image(systemName:) draws nothing in a view cached to a bitmap (the dialog snapshots).
+    private var key: Image {
+        Image(nsImage: NSImage(systemSymbolName: "key.fill", accessibilityDescription: nil) ?? NSImage())
     }
 }
 

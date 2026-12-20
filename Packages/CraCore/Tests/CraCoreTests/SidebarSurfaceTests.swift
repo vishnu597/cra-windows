@@ -14,6 +14,19 @@ struct SidebarSurfaceTests {
         #expect(bytes(SidebarSurface.ink("#F8D558")) == [33, 28, 9])
     }
 
+    /// An imported Arc theme picked outside sRGB (upstream's extended colours): a vibrant theme's stops are those
+    /// colours as they are, beyond 0...1, and a theme whose colours were changed since tones them as before.
+    @Test
+    func vibrantThemeKeepsItsColoursOutsideSRGB() {
+        var theme = SpaceTheme(colors: ["#FF0000", "#00FF00"], intensity: 0.4, noise: 0, appearance: "light", vibrant: true)
+        theme.extendedColors = [[1.09, -0.23, -0.15], [-0.4, 1.05, -0.2]]
+        let c = SidebarSurface(resolved: theme, lightMaterial: true)
+        #expect(c.stops == [RGB(1.09, -0.23, -0.15), RGB(-0.4, 1.05, -0.2)])
+        theme.colors = ["#FF0000", "#0000FF"]
+        #expect(theme.extendedColors == nil)
+        #expect(SidebarSurface(resolved: theme, lightMaterial: true).stops[1] == RGB(0, 0, 1))
+    }
+
     /// Settings ▸ Tabs ▸ "Translucent sidebar" (upstream cc6d026f, Ideas #366): every theme, an opaque
     /// preset too, is its raw colours thin over the glass, at SidebarGlass's opacity.
     @Test

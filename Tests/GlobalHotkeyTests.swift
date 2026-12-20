@@ -5,7 +5,7 @@ import Carbon.HIToolbox
 /// shortcuts. Chrome's hot key handler (GlobalAcceleratorListenerMac, installed on the application target once an
 /// extension registers a global command) takes every hot key event without looking at whose it is, and stopped on a
 /// CHECK when the key was Cra's (crash-global-hotkey-chrome-listener, 1.0.0). A press goes through the event
-/// dispatcher as AppKit sends it, real Carbon handlers on both sides; no CEF.
+/// dispatcher as AppKit sends it, real Carbon handlers on both sides; no Chromium.
 @main
 enum GlobalHotkeyTests {
     private static var checks = 0
@@ -19,6 +19,7 @@ enum GlobalHotkeyTests {
         crasKeyReachesCraWithChromeListening()
         chromesKeyStillReachesChrome()
         crasKeyReachesCraWithoutChrome()
+        everyLayoutGetsAKey()
         print("GlobalHotkeyTests: \(checks) checks passed")
     }
 
@@ -63,6 +64,20 @@ enum GlobalHotkeyTests {
                           MemoryLayout<EventHotKeyID>.size, &key)
         SendEventToEventTarget(event, GetEventDispatcherTarget())
         ReleaseEvent(event)
+    }
+
+    // promise: #2128
+    /// On a layout with no "n" (Russian, Ukrainian) ⌥⌘N still registers a key: the Latin layout's, as macOS's own ⌘
+    /// shortcuts use there. Cra registered none, and the shortcut did nothing from the app in front (#2128).
+    @MainActor
+    private static func everyLayoutGetsAKey() {
+        for (layout, code) in [("com.apple.keylayout.US", 45), ("com.apple.keylayout.Russian", 45),
+                               ("com.apple.keylayout.Ukrainian", 45), ("com.apple.keylayout.Dvorak", 37)] {
+            KeyboardLayoutCharacters.testLayout = layout
+            let got = GlobalHotkey.keyCode(for: optionCommandN)
+            expect(got == UInt32(code), "⌥⌘N on \(layout) registers key \(code) (got \(got.map(String.init) ?? "none"))")
+        }
+        KeyboardLayoutCharacters.testLayout = nil
     }
 
     private static let optionCommandN = KeyChord(key: "n", modifiers: KeyChord.Modifiers([.command, .option]).rawValue)
