@@ -5425,6 +5425,11 @@ extension BrowserWindow: WebPageDelegate {
     }
 
     func page(_ page: WebPage, didUpdateDownload download: DownloadInfo) {
+        // The extension a Web Store install fetches: not the user's download, and its tab isn't one that only
+        // downloaded (WebStoreTabClose.isInstallDownload).
+        let pageURL = tabID(of: page).flatMap { store.item($0)?.tab?.url } ?? page.currentURL
+        if WebStoreTabClose.isInstallDownload(pageURL: pageURL, downloadURL: download.url,
+                                             path: download.fullPath.isEmpty ? download.suggestedName : download.fullPath) { return }
         let first = windowDownloads.insert(download.identifier).inserted
         if first {
             // Chrome's glyph would fly from the page's top left to a toolbar Cra hides; the
