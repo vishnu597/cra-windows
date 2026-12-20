@@ -4050,7 +4050,8 @@ final class BrowserWindow {
                     ?? slidersCorner(host: host, scale: window.scale)
             let popup = try ExtensionPopup(extensionID: id, url: url, profilePath: profilePath, owner: window, corner: hangFrom,
                                            edge: atCorner ? .topLeft : .topRight,
-                                           attached: !atCorner && (anchor != nil || withoutButton) && popover)
+                                           attached: !atCorner && (anchor != nil || withoutButton) && popover,
+                                           pageURL: shownPage?.currentURL ?? "")
             popup.onCloseStarted = { [weak self, weak popup] in
                 guard let self, let popup else { return }
                 self.closedExtensionPopup = (popup.extensionID, popup.profilePath, Date())
@@ -5575,8 +5576,17 @@ extension BrowserWindow: WebPageDelegate {
         }
         guard let id = tabID(of: page), pages[id] === page else { return }
         pages[id] = nil
-        // window.close(): the page's tab goes as a closed tab would.
-        if page.closedByPage { closeTab(id) }
+        // window.close(): the page's tab goes as a closed tab would. Not a Web Store tab, which
+        // Chromium closed itself during an install (PC test, 18 Dec 2026): the tab stays and its
+        // page is made again (WebStoreTabClose).
+        guard page.closedByPage else { return }
+        let url = store.item(id)?.tab?.url ?? ""
+        if WebStoreTabClose.closesTab(pageURL: url) {
+            closeTab(id)
+        } else {
+            print("Cra: Chromium closed a Web Store page; its tab stays: \(url)")
+            queueRefresh()
+        }
     }
 }
 

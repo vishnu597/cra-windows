@@ -593,6 +593,12 @@ CraBrowser *cra_browser_create_in(uintptr_t parent, int x, int y, int width, int
 /// which cra_browser_set_visible shows once a tab takes it).
 CraBrowser *cra_browser_create_hidden_in(uintptr_t parent, int x, int y, int width, int height, const char *url,
                                          int incognito, const char *profile_path, CraBrowserCallbacks callbacks);
+/// The same, visible, with JavaScript of its own that each new main-frame context runs before the
+/// page's scripts, after cra_cef_set_document_start_script's (an extension popup's chrome.tabs
+/// shim, CraCore ExtensionPopupTabs). NULL or "" for none.
+CraBrowser *cra_browser_create_with_start_script(uintptr_t parent, int x, int y, int width, int height,
+                                                 const char *url, int incognito, const char *profile_path,
+                                                 const char *start_script, CraBrowserCallbacks callbacks);
 void cra_browser_set_frame(CraBrowser *browser, int x, int y, int width, int height);
 /// Moves the page (and its docked DevTools) into another window, live: a Little Window's page
 /// going into a browser window. Set its frame for the new parent after.
