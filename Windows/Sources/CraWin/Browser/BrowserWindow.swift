@@ -625,7 +625,11 @@ final class BrowserWindow {
         // A page can't change its Chromium profile: one whose tab moved to a space on another
         // profile, or whose space changed profile, closes and loads its address again there
         // (BrowserManager.pruneMissingTabs on the Mac).
+        // Hidden and no longer the tab's first: after Remove on a container whose tab was shown, the old page stayed
+        // drawn over every tab until a restart and still wrote its tab's history (#243, PC test 18 Dec 2026).
         for (id, page) in pages where store.item(id)?.isTab != true || !inRightProfile(page, tab: id) {
+            page.isVisible = false
+            page.userInfo = nil
             page.close()
             pages[id] = nil
         }
@@ -5337,6 +5341,10 @@ extension BrowserWindow: WebPageDelegate {
         // Not from inside Chromium's navigation callback.
         _ = try? dispatcher.tryEnqueue { [weak self] in
             guard let self, !self.closing else { return }
+            // The clicked link's capsule goes with the click: the page under the Peek never hears the pointer leave
+            // the link, so it stayed, beside the Peek's own (#246, PC test 18 Dec 2026).
+            self.linkPreviewTab = nil
+            self.linkPreview?.hide()
             self.host?.openPeek(url: url, over: self, fromTab: id)
         }
         return true
