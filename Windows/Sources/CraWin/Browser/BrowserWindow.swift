@@ -625,7 +625,11 @@ final class BrowserWindow {
         // A page can't change its Chromium profile: one whose tab moved to a space on another
         // profile, or whose space changed profile, closes and loads its address again there
         // (BrowserManager.pruneMissingTabs on the Mac).
+        // Hidden and no longer the tab's first: after Remove on a container whose tab was shown, the old page stayed
+        // drawn over every tab until a restart and still wrote its tab's history (#243, PC test 18 Dec 2026).
         for (id, page) in pages where store.item(id)?.isTab != true || !inRightProfile(page, tab: id) {
+            page.isVisible = false
+            page.userInfo = nil
             page.close()
             pages[id] = nil
         }
@@ -954,7 +958,9 @@ final class BrowserWindow {
         toolbar.children.append(forward)
         reloadMenu = makeReloadMenu(page: { [weak self] in self?.shownPage })
         reloadSelector = makeReloadMenu(page: { [weak self] in self?.shownPage }, remembersMode: true)
-        let reload = UI.button(reloadIcon.root) { [weak self] in
+        // No padding: the press motion keeps a button's padding round its glyph, and the button's usual 8 DIPs a side
+        // left a Developer Mode site's 19 DIP ↻ 3 DIPs, a "(" (PC test, 18 Dec 2026). The glyph is centred anyway.
+        let reload = UI.button(reloadIcon.root, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) { [weak self] in
             guard let self else { return }
             self.shownPage?.clickReload(settings: self.store.settings)
         }
@@ -4045,9 +4051,15 @@ final class BrowserWindow {
             // Run without a button (its shortcut, the command bar), Arc's window opens at the
             // browser window's top left (#1703); the popover keeps pointing at the sliders.
             let atCorner = ExtensionPopupCorner.hangsFromWindowCorner(pressedButton: !withoutButton, popover: popover)
-            let hangFrom = atCorner ? windowCorner(host: host, scale: window.scale)
+            var hangFrom = atCorner ? windowCorner(host: host, scale: window.scale)
                 : anchor.map { corner(under: $0.button, onToolbar: $0.onToolbar, host: host, scale: window.scale) }
                     ?? slidersCorner(host: host, scale: window.scale)
+            if !atCorner && !popover {  // a popover keeps its arrow at the button
+                var origin = POINT(x: 0, y: 0)
+                _ = ClientToScreen(host, &origin)
+                let width = (ExtensionPopup.size.width * window.scale).rounded()
+                hangFrom.x = Int32(ExtensionPopupCorner.keptInWindow(anchorX: Double(hangFrom.x), width: width, windowLeft: Double(origin.x)))
+            }
             let popup = try ExtensionPopup(extensionID: id, url: url, profilePath: profilePath, owner: window, corner: hangFrom,
                                            edge: atCorner ? .topLeft : .topRight,
                                            attached: !atCorner && (anchor != nil || withoutButton) && popover,
@@ -5336,6 +5348,10 @@ extension BrowserWindow: WebPageDelegate {
         // Not from inside Chromium's navigation callback.
         _ = try? dispatcher.tryEnqueue { [weak self] in
             guard let self, !self.closing else { return }
+            // The clicked link's capsule goes with the click: the page under the Peek never hears the pointer leave
+            // the link, so it stayed, beside the Peek's own (#246, PC test 18 Dec 2026).
+            self.linkPreviewTab = nil
+            self.linkPreview?.hide()
             self.host?.openPeek(url: url, over: self, fromTab: id)
         }
         return true

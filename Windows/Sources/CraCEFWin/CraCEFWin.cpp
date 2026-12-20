@@ -53,6 +53,7 @@
 #include "include/cef_v8.h"
 #include "include/cef_values.h"
 #include "include/cef_version.h"
+#include "include/views/cef_browser_view.h"
 #include "include/wrapper/cef_helpers.h"
 
 #if __has_builtin(__is_trivially_relocatable)
@@ -152,6 +153,45 @@ void HideDownloadBubble(CefRefPtr<CefRequestContext> context) {
     CefString error;
     if (!context->SetPreference("download_bubble.partial_view_enabled", off, error)) {
         fprintf(stderr, "CraCEFWin: download_bubble.partial_view_enabled: %s\n", error.ToString().c_str());
+    }
+}
+
+/// Whether the only page behind the current one is the about:blank a page starts on when it is made ahead (a spare,
+/// SparePagesWin) and then given its address: Back went to that blank page (#152, PC test 18 Dec 2026).
+struct BlankStart : public CefNavigationEntryVisitor {
+    bool blank_first = false;
+    int current = -1;
+    bool Visit(CefRefPtr<CefNavigationEntry> entry, bool is_current, int index, int) override {
+        if (index == 0) {
+            std::string url = entry->GetURL().ToString();
+            blank_first = url.empty() || url == "about:blank";
+        }
+        if (is_current) current = index;
+        return true;
+    }
+    IMPLEMENT_REFCOUNTING(BlankStart);
+};
+
+bool OnlyBlankBehind(CefRefPtr<CefBrowser> browser) {
+    if (!browser) return false;
+    CefRefPtr<BlankStart> visitor = new BlankStart;
+    browser->GetHost()->GetNavigationEntries(visitor, false);
+    return visitor->blank_first && visitor->current == 1;
+}
+
+/// A page with no background of its own is white, as in Chrome and on the Mac. `background_color` (CraPageSettings)
+/// reached only the pages made hidden ahead (spares). A page made where it shows draws no ground at all (its own pixels
+/// are transparent where nothing is painted, so the inspector's default-background override does nothing), and the view
+/// Chrome hosts it in shows through: the dark theme's web-contents grey (#1F1F1F) under black text, about:blank and a
+/// showModal dialog's ground too (PC tests 13, 18 and 19 Dec 2026). That view, the page's BrowserView, is made white.
+/// CEF resets it when the theme changes, so it is set again at each page start.
+void DefaultWhiteBackground(CefRefPtr<CefBrowser> browser) {
+    if (!browser || !CefCurrentlyOn(TID_UI)) return;
+    if (CefRefPtr<CefBrowserView> view = CefBrowserView::GetForBrowser(browser))
+        view->SetBackgroundColor(CefColorSetARGB(255, 255, 255, 255));
+    else if (static bool told = false; !told) {
+        told = true;
+        fprintf(stderr, "CraCEFWin: a page has no BrowserView to make white\n");
     }
 }
 
@@ -1179,6 +1219,7 @@ public:
         }
         o->browser = browser;
         o->ApplyFrame();
+        DefaultWhiteBackground(browser);
         if (!o->visible) {
             browser->GetHost()->WasHidden(true);
             CefPostTask(TID_UI, new HideWhenMade(o, o->serial, 40));
@@ -1363,6 +1404,7 @@ public:
                               bool canGoForward) override {
         CraBrowser *o = Live();
         if (!o) return;
+        if (canGoBack && OnlyBlankBehind(browser)) canGoBack = false;
         // A load starting from rest waits for its answer (the Mac's CraCEF does the same).
         if (isLoading && !o->loading) o->committed = false;
         o->loading = isLoading;
@@ -1376,6 +1418,7 @@ public:
         CraBrowser *o = Live();
         if (!o || !frame->IsMain()) return;
         if (o->callbacks.background_color_reported) o->callbacks.background_color_reported(o->callbacks.context, "");
+        DefaultWhiteBackground(browser);
         // The new document is there (CEF calls this once the navigation commits), as on the Mac's
         // didChangeCommittedLoad.
         std::string script = PageStartScript();
@@ -2590,7 +2633,8 @@ extern "C" void cra_browser_load_url(CraBrowser *b, const char *url) {
 }
 
 extern "C" void cra_browser_go_back(CraBrowser *b) {
-    if (b && b->browser) b->browser->GoBack();
+    // Not to a spare's blank start (OnlyBlankBehind): the page says it can't go back there.
+    if (b && b->browser && !OnlyBlankBehind(b->browser)) b->browser->GoBack();
 }
 extern "C" void cra_browser_go_forward(CraBrowser *b) {
     if (b && b->browser) b->browser->GoForward();

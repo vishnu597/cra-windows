@@ -37,6 +37,13 @@ public enum ExtensionPopupCorner {
         return CGPoint(x: x + offset.x, y: anchor.y + offset.y)
     }
 
+    /// Windows: the x a popup hangs from by its top right (`anchorX`), moved right where needed so a popup `width` wide
+    /// starts no further left than the window's left edge: one from the Site Control Center's sliders in the sidebar
+    /// hung 42 px off the window (PC test, 18 Dec 2026).
+    public static func keptInWindow(anchorX: Double, width: Double, windowLeft: Double) -> Double {
+        max(anchorX, windowLeft + width)
+    }
+
     /// The offset to keep after the user dropped a popup frame `width` wide with its top left at `dropped`: how far that is
     /// from where it would have opened, so the next popup opens as far from its own place.
     public static func offset(dropped: CGPoint, anchor: CGPoint, edge: Edge, width: CGFloat) -> CGPoint {
