@@ -16,6 +16,8 @@ enum StoreTests {
     static func main() throws {
         let data = FileManager.default.temporaryDirectory.appendingPathComponent("cra-store-tests-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: data) }
+        // The fork's JSONStore (CraCore) reports saves through CoreLog; the app hands them to Perf in main.swift.
+        CoreLog.count = { Perf.count($0, $1) }
         // Before AppPaths and ArcImporter read them: they are fixed for the process.
         setenv("CRA_DATA_DIR", data.path, 1)
         setenv("CRA_ARC_DIR", URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/Arc").path, 1)
