@@ -27,23 +27,42 @@ public final class DownloadHistory {
     @ObservationIgnored private let loadOrigins: (String) -> [String]
     @ObservationIgnored private var origins: [String: [String]] = [:]
 
+    /// What the bins over the Library buttons wait on (`whenBinCanHide`); nil hides them at once.
+    @ObservationIgnored public let clock: Scheduler?
+
     /// `file` nil keeps nothing on disk (tests); `fileExists` decides which finished downloads
     /// are still listed.
     public init(file: JSONStore<[Entry]>?, fileExists: @escaping (String) -> Bool = { FileManager.default.fileExists(atPath: $0) },
-                whereFroms: @escaping (String) -> [String] = { _ in [] }) {
+                whereFroms: @escaping (String) -> [String] = { _ in [] }, clock: Scheduler? = nil) {
+        self.clock = clock
         self.file = file
         self.fileExists = fileExists
         loadOrigins = whereFroms
         entries = file?.load(or: { [] }) ?? []
     }
 
+    /// Nothing on disk, on `clock` (the Mac's harness tests).
+    public convenience init(clock: Scheduler) {
+        self.init(file: nil, clock: clock)
+    }
+
     public private(set) var live: [Live] = []
     /// Screenshots the system took lately, listed with the downloads in the hover list (ScreenshotWatcher).
     public var screenshots: [Entry] = []
-    /// Hide from Cra on a screenshot: it stays off the list and Library ▸ Media.
-    @ObservationIgnored public var hideScreenshot: (String) -> Void = { _ in }
+    /// What else is in the Downloads folder, newest last, listed with the downloads in the hover list only
+    /// (DownloadsFolderWatcher on the Mac, #1747).
+    public var folder: [Entry] = []
+    /// Incognito downloads' files hidden with Hide from Cra: off the folder's rows until Cra quits, never saved (#899).
+    @ObservationIgnored private var hiddenThisRun: Set<String> = []
+    /// Hide from Cra on a file: it stays off the list and Library ▸ Media, also when it is a screenshot or in Downloads.
+    @ObservationIgnored public var hideFile: (String) -> Void = { _ in }
+    /// The Downloads folder's path now, which decides what Hide from Cra keeps off the folder's rows ("" for none).
+    @ObservationIgnored public var downloadsFolder: () -> String = { "" }
     /// When a download last finished, failed or was cancelled, for the Library button.
     @ObservationIgnored public private(set) var lastEnded: Date?
+    @ObservationIgnored private var bins: [UUID: () -> Void] = [:]
+    @ObservationIgnored private var binCheck: ScheduledWork?
+    @ObservationIgnored private var waitingOnPause: UInt32?
 
     /// The hover list: newest downloads, oldest first: files still on disk, and running, failed
     /// or cancelled ones. A path shows once, with its newest download: Chromium reuses a name
@@ -52,7 +71,9 @@ public final class DownloadHistory {
 
     /// Incognito downloads are shared by private windows for this process session, never saved (#899).
     public func recent(incognito: Bool = false) -> [Listed] {
-        DownloadList.tray(entries: entries, live: live, screenshots: screenshots, limit: Self.listLimit, incognito: incognito, fileExists: fileExists)
+        DownloadList.tray(entries: entries, live: live, screenshots: screenshots,
+                          folder: hiddenThisRun.isEmpty ? folder : folder.filter { !hiddenThisRun.contains($0.path) }, limit: Self.listLimit,
+                          incognito: incognito, fileExists: fileExists)
     }
 
     /// Library ▸ Downloads: every download, newest first, running ones included (#245).
@@ -67,11 +88,43 @@ public final class DownloadHistory {
 
     public func progress(incognito: Bool = false) -> Double? { DownloadList.progress(live.filter { $0.incognito == incognito }) }
 
+    /// After each bin's own flight and 30 s, all windows wait on the same downloads. A paused
+    /// one holds them until its next report, not a five-second check in every window.
+    public func whenBinCanHide(window: UUID, hide: @escaping () -> Void) {
+        bins[window] = hide
+        if waitingOnPause == nil, binCheck == nil { checkBins() }
+    }
+
+    public func cancelBin(window: UUID) {
+        bins[window] = nil
+        if bins.isEmpty {
+            binCheck?.cancel()
+            binCheck = nil
+            waitingOnPause = nil
+        }
+    }
+
+    private func checkBins() {
+        binCheck = nil
+        waitingOnPause = live.first(where: \.paused)?.id
+        guard waitingOnPause == nil else { return }
+        let now = clock?.now ?? Date()
+        let delay = DownloadList.holdsBin(live, now: now) ? 5 : lastEnded.map { 30 - now.timeIntervalSince($0) } ?? 0
+        if delay > 0, let clock {
+            binCheck = clock.after(delay) { [weak self] in self?.checkBins() }
+        } else {
+            let ready = bins.values
+            bins.removeAll()
+            for hide in ready { hide() }
+        }
+    }
+
     /// Chrome dropped the download from its own list (an extension took it over, #1382): its row goes, a finished
     /// file stays (`DownloadList.removedByChrome`).
     public func removedByChrome(id: UInt32, now: Date = Date()) {
         if live.first(where: { $0.id == id })?.running == true { lastEnded = now }
         live = DownloadList.removedByChrome(id, from: live)
+        if waitingOnPause == id { checkBins() }
     }
 
     /// Chromium's report on a download: running ones update their row, a finished one leaves for
@@ -79,6 +132,15 @@ public final class DownloadHistory {
     public func report(id: UInt32, name: String, path: String, received: Int64, total: Int64, percent: Int,
                        complete: Bool, cancelled: Bool, failed: Bool, paused: Bool = false, incognito: Bool = false, url: String = "",
                        now: Date = Date()) {
+        defer {
+            if paused && !complete && !cancelled && !failed {
+                if let binCheck {
+                    binCheck.cancel()
+                    self.binCheck = nil
+                    waitingOnPause = id
+                }
+            } else if waitingOnPause == id { checkBins() }
+        }
         if complete {
             if live.contains(where: { $0.id == id }) { lastEnded = now }
             live.removeAll { $0.id == id }
@@ -89,6 +151,8 @@ public final class DownloadHistory {
                                                     percent: percent, updated: now)
         l.incognito = incognito
         if let host = URL(string: url)?.host, !host.isEmpty { l.host = host }
+        // Its address too: a row the app ends itself reports it, as Chromium's own "finished" would (#1948).
+        if !url.isEmpty { l.url = url }
         if l.sampleAt == .distantPast {
             (l.sampleBytes, l.sampleAt) = (received, now)
         } else if let speed = DownloadRow.speed(fromBytes: l.sampleBytes, at: l.sampleAt, toBytes: received, at: now) {
@@ -120,17 +184,47 @@ public final class DownloadHistory {
         switch row {
         case .finished(let entry) where isScreenshot(entry):
             screenshots.removeAll { $0.id == entry.id }
-            hideScreenshot(entry.path)
+            hideFile(entry.path)
+        case .finished(let entry) where isFolderFile(entry):
+            folder.removeAll { $0.id == entry.id }
+            hideFile(entry.path)
         case .finished(let entry):
-            entries.removeAll { $0.id == entry.id }
-            file?.save(DownloadList.saved(entries))
+            forget(entry)
+            // Its file stays where it was: in Downloads, the folder's rows would list it again.
+            switch DownloadsFolderFeed.hiding(entry, downloadsFolder: downloadsFolder()) {
+            case .rowOnly: break
+            case .path: hideFile(entry.path)
+            case .pathThisRun: hiddenThisRun.insert(entry.path)
+            }
         case .live(let download):
             live.removeAll { $0.id == download.id }
+            if waitingOnPause == download.id { checkBins() }
         }
+    }
+
+    /// Arc's Move to Trash went through: the row goes. Its file is gone, so its path isn't hidden: a new file of
+    /// that name lists as any other.
+    public func fileTrashed(_ e: Entry) {
+        if isScreenshot(e) {
+            screenshots.removeAll { $0.id == e.id }
+        } else if isFolderFile(e) {
+            folder.removeAll { $0.id == e.id }
+        } else {
+            forget(e)
+            NotificationCenter.default.post(name: Self.hidRow, object: Listed.finished(e))
+        }
+    }
+
+    private func forget(_ e: Entry) {
+        entries.removeAll { $0.id == e.id }
+        file?.save(DownloadList.saved(entries))
     }
 
     /// A row the screenshot feed put there, not a download.
     public func isScreenshot(_ e: Entry) -> Bool { screenshots.contains { $0.id == e.id } }
+
+    /// A row the Downloads folder put there (DownloadsFolderWatcher), not one of Cra's downloads.
+    public func isFolderFile(_ e: Entry) -> Bool { folder.contains { $0.id == e.id } }
 
     /// How a download Chromium went quiet about ended, read from the disk.
     public enum Settled: Equatable, Sendable {

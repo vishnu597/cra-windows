@@ -108,9 +108,11 @@ public enum ArcImporter {
                                     faviconPath: faviconFile(forItemID: id, in: supportDir), liveItemURL: tagged(tab["liveItemID"], "url"))
             }
             if let list = dataDict["list"] as? [String: Any] {
+                let iconType = (list["customInfo"] as? [String: Any])?["iconType"] as? [String: Any]
+                let folderIcon = FolderIconPick.fromArcIconType(iconType, symbolExists: symbolExists)
                 return ImportedItem(customTitle: custom, pageTitle: custom ?? "Folder", url: nil, isFolder: true,
                                     children: childIDs.compactMap(convert), createdAt: created,
-                                    liveFolder: liveFolder(list["automaticLiveFolderData"]))
+                                    liveFolder: liveFolder(list["automaticLiveFolderData"]), folderIconPick: folderIcon)
             }
             if dataDict["splitView"] != nil || dataDict["tabGroup"] != nil {
                 // A split view comes over as a split of its panes (#979); with one pane left it is that

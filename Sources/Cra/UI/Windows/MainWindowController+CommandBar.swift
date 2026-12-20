@@ -1,5 +1,5 @@
 import AppKit
-import CraCEF
+import CraEngine
 import ObjectiveC
 import QuickLookThumbnailing
 import SwiftUI
@@ -41,6 +41,12 @@ extension MainWindowController {
         // box once it is on screen.
         let newTab = HomePage.newTab(opens: store.settings.newTabOpens, homeShown: homeShown,
                                      forGroup: group != nil, standalone: isStandalone)
+        // Web Page (#2008): a tab loading the page, an extension's new tab page in Chrome's place, and no bar.
+        if mode == .newTab, !fromSidebarAddress, newTab == .pageTab {
+            if commandBar.isOpen { commandBar.close() }
+            openWebPageTab()
+            return
+        }
         if mode == .newTab, !fromSidebarAddress, newTab == .homeTab {
             // A bar open elsewhere goes first: what's asked of the new one (a ChatGPT scope, a query) waits for it.
             if commandBar.isOpen { commandBar.close() }
@@ -92,6 +98,7 @@ extension MainWindowController {
             if !HitchMonitor.background { NSApp.activate(ignoringOtherApps: true) }
             // ⌘T on the home page is a new tab's page: it plays in again, as one opened fresh does.
             if mode == .newTab, !homeSearchFromPage, group == nil { homePage.appear(first: true) }
+            takeKeysFromFloatingSidebar()
             homePage.beginSearch(commandBar)
             return
         }
@@ -159,9 +166,9 @@ extension MainWindowController {
         let h = CommandBarView.height(forRows: commandBar.rowPlaces)
         let w = commandBar.panelWidth
         let wf = window.frame
-        // The field stays put and rows hang below it: centred as a full bar would be, so a
-        // shorter list while typing doesn't move what you type into.
-        let top = wf.midY + CommandBarView.height(forRows: SuggestionEngine.maxRows) / 2 + 40
+        // The field stays put and rows hang below it, its top where Arc's is (CraCore CommandBarPlacement, #2006),
+        // so a shorter list while typing doesn't move what you type into.
+        let top = CGFloat(CommandBarPlacement.top(windowMinY: Double(wf.minY), windowHeight: Double(wf.height)))
         commandPanel.setFrame(NSRect(x: wf.midX - w / 2, y: top - h, width: w, height: h), display: true)
     }
 
@@ -233,7 +240,7 @@ extension MainWindowController {
             return
         }
         panel.level = .floating
-        if let e = NSApp.currentEvent, [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(e.type), e.window !== panel {
+        if let e = NSApp.currentEvent, [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(e.type), !panel.owns(e) {
             commandBarLostTheKeys()
             return
         }
@@ -469,7 +476,11 @@ extension MainWindowController {
 
     /// cra://debug?toastShown=<label>: whether a toast is up in this window.
     var toastIsShown: Bool { toast.isShown }
-    var toastText: String { toast.text }
+    /// The toast's words, a key cap's as "[⌘S] again to Hide Sidebar" (#2135).
+    var toastText: String {
+        guard let cap = toast.keyCap else { return toast.text }
+        return [toast.text, "[\(cap.keys)] \(cap.after)"].filter { !$0.isEmpty }.joined(separator: " ")
+    }
     /// cra://debug?toastFrame=<label>: the toast's pill on the screen.
     var toastFrame: NSRect { toast.frame }
 

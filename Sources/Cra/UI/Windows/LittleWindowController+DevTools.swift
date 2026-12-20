@@ -1,5 +1,5 @@
 import AppKit
-import CraCEF
+import CraEngine
 import SwiftUI
 
 /// DevTools beside or over the window's page.
@@ -41,7 +41,7 @@ extension LittleWindowController {
         }
     }
 
-    /// Only an Alloy page asks; it gets CEF's own DevTools window.
+    /// Asked before Chrome makes DevTools; the engine doesn't use the answer, and the frontend docks once made (below).
     func devToolsHostView(for browser: CraBrowser) -> NSView? { nil }
 
     /// Chromium made the DevTools window: 10 pt square in the top left corner of the primary
@@ -117,7 +117,7 @@ extension LittleWindowController {
             return
         }
         if !devToolsDocked {
-            guard dev.parent === window else { return }
+            guard dev.hangs(on: window) else { return }
             window.removeChildWindow(dev)
             dev.contentView?.isHidden = false
             dev.alphaValue = 1
@@ -128,7 +128,7 @@ extension LittleWindowController {
             dev.makeKeyAndOrderFront(nil)
             return
         }
-        if dev.parent !== window {
+        if !dev.hangs(on: window) {
             DevToolsWindowChrome.dock(dev)
             // As the page's window: out of sight while a Peek opens or waits on its tab.
             if openingPeek || isParked || isCard { dev.contentView?.isHidden = true }
@@ -138,12 +138,12 @@ extension LittleWindowController {
             dev.orderFront(nil)
             // Child windows ignore orderWindow:relativeTo:; re-adding a child puts it above its
             // siblings. The page's window goes over DevTools, the command bar over both.
-            if let host = browser?.hostWindow, host.parent === window {
+            if let host = browser?.hostWindow, host.hangs(on: window) {
                 window.removeChildWindow(host)
                 window.addChildWindow(host, ordered: .above)
                 host.orderFront(nil)
             }
-            if commandPanel.parent === window { window.removeChildWindow(commandPanel); window.addChildWindow(commandPanel, ordered: .above) }
+            if commandPanel.hangs(on: window) { window.removeChildWindow(commandPanel); window.addChildWindow(commandPanel, ordered: .above) }
             installDevToolsClickMonitor()
         }
         layoutPageWindows()
@@ -153,7 +153,7 @@ extension LittleWindowController {
     /// The page leaves for a tab, or another takes its place: its DevTools close, as a tab's do
     /// when its page moves to another window (BrowserManager.release).
     func endDevTools(of b: CraBrowser) {
-        if let dev = devToolsView?.window, dev.parent === window {
+        if let dev = devToolsView?.window, dev.hangs(on: window) {
             window?.removeChildWindow(dev)
             dev.orderOut(nil)
         }
@@ -183,7 +183,7 @@ extension LittleWindowController {
             guard let self, let window = self.window, let target = event.window,
                   self.pageWindows.contains(where: { $0 === target }),
                   !target.isKeyWindow, target.canBecomeKey, NSApp.isActive,
-                  let key = NSApp.keyWindow, key === window || key.parent === window else { return event }
+                  let key = NSApp.keyWindow, key === window.drawnIn || key.hangs(on: window) else { return event }
             target.makeKey()
             return event
         }
@@ -218,6 +218,9 @@ extension LittleWindowController {
             }
             if !event.isARepeat { watchEscape(pressedAt: event.timestamp) }
         }
+        // An extension's shortcut comes before the Peek's page, as before a tab's (#744): ⌘ keys reach Cra only here, so
+        // one set for "Activate the extension" went to the page and its popup never opened where a tab's opens (#2130).
+        if isPeek, app.runExtensionCommandBeforePage(event) { return true }
         return app.handleReservedKey(event)
     }
 
@@ -242,6 +245,8 @@ extension LittleWindowController {
     }
     func browser(_ browser: CraBrowser, didUpdateDownload download: CraDownloadInfo) {
         (peekParent ?? app.main).browserManager(download: download)
+        // Little Arc's card over the page (#1928). A Peek closes for a link that only downloads (below).
+        if !isPeek { downloadCard.report(download) }
         // A link that only downloads: its Peek, blank, closes as the download starts, as Arc's does (#1756).
         guard PeekDownload.closesPeek(isPeek: isPeek, closing: closingPeek, pageCommitted: browser.hasCommittedLoad) else { return }
         CraLog.note("peek: its link only downloads, the blank Peek closes (#1756)")
@@ -272,6 +277,13 @@ extension LittleWindowController {
                  completion: @escaping (Bool) -> Void) -> (() -> Void)? {
         guard let window else { return nil }
         return app.askExtensionInstall(prompt, icon: icon, over: window, acceptDelay: acceptDelay, answer: completion)
+    }
+
+    /// Chromium's "Save password?" for this window's page (#1513): Arc's sheet over this window, as over a main one.
+    func browser(_ browser: CraBrowser, asksPasswordSave prompt: [String: Any],
+                 completion: @escaping (Int) -> Void) -> (() -> Void)? {
+        guard let window else { return nil }
+        return app.askPasswordSave(prompt, over: window) { completion($0.rawValue) }
     }
 
     func browserDidReceiveFocus(_ browser: CraBrowser) {

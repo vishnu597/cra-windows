@@ -1,0 +1,4 @@
+#138   Packages/CraCore/Tests/CraCoreTests/DevToolsToggleTests.swift::consoleAndNetworkSwitchPanelsAndCloseOnlyTheirOwn  6a1a8d665010
+#138   Packages/CraCore/Tests/CraCoreTests/DevToolsToggleTests.swift::inspectAlwaysEndsOpenAndTheToggleKeepsThePanel  c2f35d5a790b
+#138   Tests/BrowserManagerLifecycleTests.swift::devToolsCase  76008e9b3836
+#138   Tests/PolicyTests.swift::devToolsToggle  5786fe494c6e

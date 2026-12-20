@@ -40,13 +40,16 @@ enum ProfileCleanup {
 enum AppPaths {
     private static var configuredSupportDir: URL {
         // CRA_DATA_DIR runs a second, independent Cra (testing next to the installed one).
-        // Finder launches have no shell environment. The dev bundle must still stay
-        // out of the signed application's profile when opened directly.
-        let folder = Bundle.main.bundleIdentifier == "dk.kildahl.cra.dev" ? "CraDev" : "Cra"
+        // Finder launches have no shell environment.
         let custom = ProcessInfo.processInfo.environment["CRA_DATA_DIR"].flatMap { $0.isEmpty ? nil : $0 }
-        return custom.map { URL(fileURLWithPath: $0, isDirectory: true) }
-            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent(folder, isDirectory: true)
+        return custom.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? defaultSupportDir
+    }
+    /// The data folder without CRA_DATA_DIR. The dev bundle must still stay out of the signed application's profile
+    /// when opened directly.
+    static var defaultSupportDir: URL {
+        let folder = Bundle.main.bundleIdentifier == "dk.kildahl.cra.dev" ? "CraDev" : "Cra"
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(folder, isDirectory: true)
     }
     static let supportDir: URL = {
         let base = configuredSupportDir
@@ -56,11 +59,11 @@ enum AppPaths {
         return DataFolderPath.resolved(base)
     }()
     static var chromiumCache: URL { supportDir.appendingPathComponent("Chromium", isDirectory: true) }
-    static var favicons: URL {
+    static let favicons: URL = {
         let u = supportDir.appendingPathComponent("Favicons", isDirectory: true)
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
         return u
-    }
+    }()
     static var log: URL { supportDir.appendingPathComponent("chromium.log") }
     static func file(_ name: String) -> URL { supportDir.appendingPathComponent(name) }
     /// Resolves a data-folder file without creating the data folder (used by read-only CLI paths such as `cra doctor --mcp`).
@@ -71,5 +74,5 @@ enum AppPaths {
 
 extension JSONStore {
     /// `name` in Cra's data folder.
-    convenience init(_ name: String) { self.init(name, in: AppPaths.supportDir) }
+    convenience init(_ name: String, prettyPrinted: Bool = true) { self.init(name, in: AppPaths.supportDir, prettyPrinted: prettyPrinted) }
 }

@@ -13,7 +13,7 @@ final class PaneToolbarView: NSView {
     /// Between Arc's 32 pt right-hand boxes: a 36 pt pitch.
     static let rightGap: CGFloat = 4
     /// Split view: the pane's tab (nil = the window's selected tab).
-    var paneTabID: UUID? { didSet { if paneTabID != oldValue { sync() } } }
+    var paneTabID: UUID? { didSet { if paneTabID != oldValue { sync(rearm: true) } } }
     private let store: SidebarStore
     private let ui: SidebarUIState
     private let actions: SidebarActions
@@ -30,6 +30,7 @@ final class PaneToolbarView: NSView {
         var canGoForward = false
         var isLoading = false
         var url = ""
+        var lead = ""
         var host = ""
         var path = ""
         var sidebarVisible = true
@@ -95,7 +96,7 @@ final class PaneToolbarView: NSView {
     /// Where the address starts when it takes the room between the button groups (edited in place): the panel over a
     /// normal bar types from there, not from the centred host (ToolbarAddressPanel).
     private var wideAddressStart: CGFloat = 0
-    private var syncQueued = false
+    private let observation = ObservationGate()
     private var buttons: [String: ToolbarGlyphButton] = [:]
     /// Left group, then trailing items, as laid out.
     private var left: [ToolbarGlyphButton] = []
@@ -196,17 +197,8 @@ final class PaneToolbarView: NSView {
 
     // MARK: Model
 
-    private func scheduleSync() {
-        guard !syncQueued else { return }
-        syncQueued = true
-        DispatchQueue.main.async { [weak self] in self?.sync() }
-    }
-
-    private func sync() {
-        syncQueued = false
-        var m = withObservationTracking { build() } onChange: { [weak self] in
-            Task { @MainActor in self?.scheduleSync() }
-        }
+    private func sync(rearm: Bool = false) {
+        var m = observation.track({ build() }, rearm: rearm) { [weak self] in self?.sync() }
         let refresh = refreshTracker.update(key: m.tabID?.uuidString ?? "", isLoading: m.isLoading,
                                             ignoresCache: m.reloadIgnoresCache, developerMode: m.developerMode, now: Date())
         m.refreshGlyph = refresh.glyph
@@ -259,10 +251,11 @@ final class PaneToolbarView: NSView {
             let human = SuggestionEngine.humanURL(t.url)
             // The host as people read it: Cyrillic, not Punycode (IDNDisplay, #1148).
             m.host = AppSettings.siteKey(for: t.url).map(IDNDisplay.host) ?? human
-            // Arc shows the host only unless "Show Full URL" is on (#88).
-            m.path = store.settings.toolbarShowsFullURL && human.hasPrefix(m.host) ? String(human.dropFirst(m.host.count)) : ""
+            // Arc shows the host only unless "Show Full URL" is on (#88); then the whole address, scheme included (#2000).
+            let address = ToolbarAddressText.make(url: t.url, host: m.host, showsFullURL: store.settings.toolbarShowsFullURL)
+            (m.lead, m.host, m.path) = (address.lead, address.host, address.path)
             // An easel's bar shows its name (Arc 1.172.1).
-            if Easel.id(fromURL: t.url) != nil { m.host = item.displayTitle; m.path = "" }
+            if Easel.id(fromURL: t.url) != nil { m.lead = ""; m.host = item.displayTitle; m.path = "" }
         }
         m.protectedMedia = m.tabID.flatMap { ui.navState(for: $0).protectedMedia }
         m.translation = m.tabID.flatMap { ui.navState(for: $0).translation }
@@ -337,13 +330,13 @@ final class PaneToolbarView: NSView {
         urlButton.action()
         return debugAddressState
     }
-    /// "editing <text>, wide" while the address is edited in place (wide: the field takes the bar's
-    /// middle, not the host's width), "not editing", or "hidden" with no address on the bar.
+    /// "editing <text>, wide" while the address is edited in place (wide: the field is wider than the host, to show the
+    /// whole URL), "not editing", or "hidden" with no address on the bar.
     var debugAddressState: String {
         guard !urlButton.isHidden else { return "hidden" }
         layoutSubtreeIfNeeded()
         guard let text = urlButton.editingText else { return "not editing" }
-        return "editing \(text), " + (urlButton.frame.width >= bounds.width / 2 ? "wide" : "narrow")
+        return "editing \(text), " + (urlButton.frame.width > urlButton.idealWidth ? "wide" : "narrow")
     }
     /// Scenarios (#1357): the address's centre against the bar's, "centre <offset> of <bar width>",
     /// offset in points (0 when the address sits on the bar's middle).
@@ -596,7 +589,7 @@ final class PaneToolbarView: NSView {
                     bar.actions.performAction("capturePortrait")
                 }
             case .capture:
-                return glyph("capture", "camera", help: "Capture (⇧⌘2)", width: 28) { $0.actions.performAction("capturePage") }
+                return glyph("capture", "camera", help: "Capture a portion of this page" + (KeyBindingRegistry.shared.action("capturePage")?.primary.map { " (\($0.display))" } ?? ""), width: 28) { $0.actions.performAction("capturePage") }
             case .console:
                 return glyph("console", "terminal", help: "Toggle Console (⌥⌘J)", width: 28) { $0.actions.performAction("jsConsole") }
             case .network:
@@ -695,7 +688,7 @@ final class PaneToolbarView: NSView {
             placeholderLabel.isHidden = true
             // Arc's developer URL has no hover fill (it edits in place on a click).
             let urlHover = m.kind == .developer ? NSColor.clear : m.urlHover
-            urlButton.show(host: m.host, path: m.path, url: m.url, developer: m.kind == .developer,
+            urlButton.show(lead: m.lead, host: m.host, path: m.path, url: m.url, developer: m.kind == .developer,
                            fg: m.fg, fgDim: m.fgDim, hover: urlHover, copyHover: m.hover, tabID: m.tabID)
             urlButton.selection = m.selection
         case .noTab, .emptyPane:
@@ -820,16 +813,13 @@ final class PaneToolbarView: NSView {
         let a = leftEnd + (left.isEmpty ? 0 : 6), b = rightStart - (right.isEmpty ? 0 : 6)
         wideAddressStart = a + 8
         switch m.kind {
-        case .normal where urlButton.isEditing:
-            // Edited in place: the field takes the room between the groups, as the developer bar's does.
-            urlButton.frame = NSRect(x: a + 8, y: (h - 28) / 2, width: max(0, b - a - 16), height: 28)
         case .normal:
-            // Arc centres the address on the bar, not between the button groups, and moves it only as
-            // far as it must to keep Spacer(min 8) plus the HStack's 6 pt clear of either group (#1357).
-            let room = max(0, b - a - 2 * (8 + 6))
-            let uw = min(urlButton.idealWidth, room)
-            let ux = ToolbarAddressPlacement.x(width: uw, barWidth: bounds.width, leftEnd: a, rightStart: b, gap: 8 + 6)
-            urlButton.frame = NSRect(x: ux, y: (h - 28) / 2, width: uw, height: 28)
+            // Arc centres the address on the bar, not between the button groups, and moves it only as far as it must to
+            // keep clear of either group (#1357). Edited in place it widens about the middle to show the whole URL, so
+            // the text you clicked stays where it was instead of jumping to the bar's left end.
+            let f = ToolbarAddressPlacement.frame(shown: urlButton.idealWidth, full: urlButton.editingWidth, editing: urlButton.isEditing,
+                                                  barWidth: bounds.width, leftEnd: a, rightStart: b)
+            urlButton.frame = NSRect(x: f.x, y: (h - 28) / 2, width: f.width, height: 28)
         case .developer:
             // Arc's address field (contentPanelTextField) runs from its 8 pt lead to 7 pt before
             // Copy Link (Arc 1.170, #88); it has no hover, so only clicks and long URLs see its width.
@@ -1051,6 +1041,8 @@ final class ToolbarGlyphButton: NSView {
     private var hover = NSColor.white.withAlphaComponent(0.1)
     private var iconBox: NSSize?
     var cornerRadius: CGFloat = 7 { didSet { layer?.cornerRadius = cornerRadius } }
+    /// Pinned extensions use the address field's press when they appear in the sidebar.
+    var scalesOnPress = false
     /// The fill while not hovered (the sidebar's pinned extension grid draws its cells like tiles).
     var restFill: NSColor = .clear { didSet { refreshFill() } }
     /// The height an extension icon is centred in, from the bottom (the toolbar sets its button height;
@@ -1175,6 +1167,11 @@ final class ToolbarGlyphButton: NSView {
 
     override func mouseEntered(with event: NSEvent) { hovering = true }
     override func mouseExited(with event: NSEvent) { hovering = false }
+    private func scaleForPress(_ on: Bool) {
+        guard scalesOnPress, let layer else { return }
+        SidebarPressFill.scaleButton(layer, pressed: on, animated: window != nil)
+    }
+
     override func mouseDown(with event: NSEvent) {
         receivedMouseDown = true
         if hold.down(event, enabled: enabled, secondary: secondaryAction.map { f in { [weak self] in if let self { f(self) } } }) {
@@ -1183,12 +1180,19 @@ final class ToolbarGlyphButton: NSView {
         }
         contextClick = event.modifierFlags.contains(.control) && menuProvider != nil
         if contextClick, let menu = menuProvider?() { NSMenu.popUpContextMenu(menu, with: event, for: self) }
-        if !contextClick, turnsOnPress, enabled { imageView.pressTurn(true) }
+        if !contextClick, enabled {
+            scaleForPress(true)
+            if turnsOnPress { imageView.pressTurn(true) }
+        }
     }
     override func mouseDragged(with event: NSEvent) {
-        if !contextClick, turnsOnPress, enabled { imageView.pressTurn(bounds.contains(convert(event.locationInWindow, from: nil))) }
+        guard !contextClick, enabled else { return }
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        scaleForPress(inside)
+        if turnsOnPress { imageView.pressTurn(inside) }
     }
     override func mouseUp(with event: NSEvent) {
+        scaleForPress(false)
         if turnsOnPress { imageView.pressTurn(false) }
         let pressedHere = receivedMouseDown
         receivedMouseDown = false
@@ -1386,13 +1390,19 @@ final class ToolbarURLButton: NSView, NSTextFieldDelegate {
         return ceil(split ? start + text + Self.pillPad : 10 + iconWidth + 7 + text + 10)
     }
 
+    /// As wide as the field an edit in place opens: the whole URL, as `beginEditing` puts it in, and room for the caret.
+    var editingWidth: CGFloat {
+        let full = NSAttributedString(string: IDNDisplay.url(url), attributes: [.font: NSFont.systemFont(ofSize: 13)]).size().width
+        return idealWidth + ceil(max(0, full - label.attributedStringValue.size().width)) + 4
+    }
+
     /// The glyph's own width, as SwiftUI lays an Image out; developer mode boxes it at 14 pt.
     private var iconWidth: CGFloat { developer ? 14 : ceil(icon.image?.size.width ?? 12) }
 
     /// What the address reads, for scenarios (#1148).
     var shownText: String { label.stringValue }
 
-    func show(host: String, path: String, url: String, developer: Bool, fg: NSColor, fgDim: NSColor, hover: NSColor,
+    func show(lead: String = "", host: String, path: String, url: String, developer: Bool, fg: NSColor, fgDim: NSColor, hover: NSColor,
               copyHover: NSColor, tabID: UUID? = nil) {
         self.developer = developer
         self.tabID = tabID
@@ -1421,7 +1431,8 @@ final class ToolbarURLButton: NSView, NSTextFieldDelegate {
         } else {
             icon.image = SidebarSymbols.image("link", size: 12, weight: .medium)
             icon.contentTintColor = fgDim
-            let s = NSMutableAttributedString(string: host, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: fg])
+            let s = NSMutableAttributedString(string: lead, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: fgDim])
+            s.append(NSAttributedString(string: host, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: fg]))
             s.append(NSAttributedString(string: path, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: fgDim]))
             label.attributedStringValue = s
         }

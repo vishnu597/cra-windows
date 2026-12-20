@@ -1,0 +1,6 @@
+#899   Packages/CraCore/Tests/CraCoreTests/DownloadListTests.swift::incognitoDownloadsAreNeverSaved  820772f70163
+#899   Packages/CraCore/Tests/CraCoreTests/DownloadListTests.swift::incognitoDownloadsStayInIncognitoWindows  0f2318080ad7
+#899   Packages/CraCore/Tests/CraCoreTests/PrivateDownloadHistoryTests.swift::aWatchdogRetainsTheSourcePrivacyAfterTheTabIsGone  f0a4e23dd9ea
+#899   Packages/CraCore/Tests/CraCoreTests/PrivateDownloadHistoryTests.swift::mixedDownloadStatesStayInTheirSessionListsAndProgress  b5e29d5c7a49
+#899   Packages/CraCore/Tests/CraCoreTests/PrivateDownloadHistoryTests.swift::privateRowsNeverReachJSONOrBackupAndRelaunchLeavesTheirFiles  1f3b76838b4a
+#899   Tests/Scenarios/download-incognito-stays.scenario  48bd18230ba8

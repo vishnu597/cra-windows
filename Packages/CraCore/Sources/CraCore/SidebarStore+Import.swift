@@ -121,6 +121,9 @@ extension SidebarStore {
                         folder = createFolder(named: name, in: parent, open: false)
                         result.folders += 1
                     }
+                    if let pick = it.folderIconPick, self.items[folder.id]?.folderIconPick == nil {
+                        self.items[folder.id]?.folderIconPick = pick
+                    }
                     insert(it.children, into: folder.id, skip: existingURLs(under: folder.id), pinned: pinned)
                 } else if let url = it.url, !skip.contains(url) {
                     skip.insert(url)

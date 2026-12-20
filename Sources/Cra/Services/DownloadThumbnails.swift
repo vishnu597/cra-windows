@@ -1,10 +1,14 @@
 import AppKit
-import CraCEF
+import CraEngine
 import Observation
 import QuickLookThumbnailing
 
 extension DownloadHistory {
-    static let shared = DownloadHistory(file: JSONStore("downloads.json"), whereFroms: readWhereFroms)
+    static let shared: DownloadHistory = {
+        let history = DownloadHistory(file: JSONStore("downloads.json"), whereFroms: readWhereFroms, clock: LiveScheduler.shared)
+        history.downloadsFolder = { DownloadsFolder.current.path }
+        return history
+    }()
 
     nonisolated static func readWhereFroms(_ path: String) -> [String] {
         let name = "com.apple.metadata:kMDItemWhereFroms"
@@ -23,7 +27,7 @@ extension DownloadHistory {
 
     /// Pauses, resumes or cancels a download still in progress; Chromium's next report shows it.
     func control(_ id: UInt32, _ action: CraDownloadControl) {
-        guard CraCEFRuntime.controlDownload(id, action: action) else {
+        guard CraEngineRuntime.controlDownload(id, action: action) else {
             CraLog.note("download control: no download in progress by that id")
             return
         }
@@ -37,7 +41,7 @@ extension DownloadHistory {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    if self.isScreenshot(entry) { self.screenshots.removeAll { $0.id == entry.id } } else { self.hide(.finished(entry)) }
+                    self.fileTrashed(entry)
                 }
             }
         }

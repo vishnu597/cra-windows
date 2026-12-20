@@ -181,10 +181,9 @@ public enum KeyBindingDefaults {
             // Dia's New Group with Tab (Open folders on cards, TabGroupEdits), listed only while cards are on. No key: Dia's
             // ⌃⌘N is Arc's Blank Window here, so a person gives it one in Settings ▸ Shortcuts.
             KeyAction(id: "newGroupWithTab", name: "New Group with Tab", section: .none, shortcuts: [], triggers: ["new group", "group tab"]),
-            // Dia's New Tab in Group ⌥⌘T (Open folders on cards): ⌘T's bar for the open tab's group. Only while cards are on,
-            // its key included (offers).
+            // Dia's New Tab in Group ⌥⌘T: ⌘T's bar for the open tab's group, or with cards off its folder, a pinned one too.
             KeyAction(id: "newTabInGroup", name: "New Tab in Group", section: .none, shortcuts: [KeyChord("t", cmdOpt)],
-                      triggers: ["tab in group"]),
+                      triggers: ["tab in group", "tab in folder"]),
             KeyAction(id: "resetTab", name: "Reset Pinned Tab", section: .tabs, shortcuts: [], triggers: ["reset", "home"]),
             KeyAction(id: "muteTab", name: "Mute / Unmute Tab", section: .tabs, shortcuts: [], triggers: ["mute"]),
             // Not in Arc (Zen's Unload Tab; asked on X, Victor 5 Dec 2026): the open tab's page closes now (TabUnload).
@@ -601,7 +600,7 @@ public enum ShortcutDescriptions {
         "toggleDarkWebsiteForSite": "Draw the current site dark, or keep it light as it draws itself.",
         "unloadTab": "Close the open tab’s page to free memory. The tab stays, and loads again when you open it.",
         "newGroupWithTab": "Put the current tab in a new group in its place, with the group’s name ready to type.",
-        "newTabInGroup": "Open a new tab at the end of the current tab’s group.",
+        "newTabInGroup": "Open a new tab at the end of the current tab’s group or folder.",
         "copyURL": "Copy the page’s URL.",
         "copyURLMarkdown": "Copy the page’s title and URL as a Markdown link.",
         "pasteAndGo": "Open the copied link as a new tab, or search the copied text. In a text field it just pastes.",

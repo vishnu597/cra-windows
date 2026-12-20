@@ -62,8 +62,16 @@ public struct SidebarSurface: Equatable, Sendable {
             return RGB(OpaqueThemeLight.channel(c.r, intensity: intensity), OpaqueThemeLight.channel(c.g, intensity: intensity),
                        OpaqueThemeLight.channel(c.b, intensity: intensity))
         }
-        var stops = base.map(tone)
-        overlay = layers.overlay.map(tone)
+        // An imported Arc theme's colours outside sRGB (Display P3 picks) come over as they are, where nothing tones them.
+        func raw(_ c: [Double]) -> RGB? { c.count >= 3 ? RGB(c[0], c[1], c[2]) : nil }
+        var stops: [RGB]
+        if !overGrey, pull == 0, let ext = theme.extendedColors, ext.count >= base.count {
+            stops = ext.prefix(base.count).enumerated().map { i, c in raw(c) ?? tone(base[i]) }
+            overlay = layers.overlay.map { hex in ext.count > 2 ? (raw(ext[2]) ?? tone(hex)) : tone(hex) }
+        } else {
+            stops = base.map(tone)
+            overlay = layers.overlay.map(tone)
+        }
         if stops.count == 1 { stops.append(overGrey ? stops[0].mixed(with: .white, 0.15) : mixed(base[0], pull + 0.15)) }
         let top: Double, bottom: Double
         if glass {

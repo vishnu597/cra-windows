@@ -15,4 +15,14 @@ public enum JSONNumber {
         return data == Data("[true]".utf8) || data == Data("[false]".utf8)
         #endif
     }
+
+    /// Whether the number holds a floating-point value (a JSON 2.0 stays a double), not an integer.
+    public static func isFloat(_ number: NSNumber) -> Bool {
+        #if canImport(CoreFoundation)
+        return CFNumberIsFloatType(number)
+        #else
+        let type = String(cString: number.objCType)
+        return type == "f" || type == "d"
+        #endif
+    }
 }

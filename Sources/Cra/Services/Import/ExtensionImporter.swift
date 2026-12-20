@@ -46,6 +46,17 @@ enum ExtensionImporter {
     /// extensions.settings by extension ID, from the profile's files (InstalledExtensions).
     static func settings(inProfile dir: URL) -> [String: Any] { InstalledExtensions.settings(inProfile: dir) }
 
+    /// Memoizes profile preferences reads so repeated lookups across extensions read each profile once.
+    static func memoizedSettingsLookup(_ read: @escaping (String) -> [String: Any]) -> (String) -> [String: Any] {
+        var cache: [String: [String: Any]] = [:]
+        return { profile in
+            if let cached = cache[profile] { return cached }
+            let loaded = read(profile)
+            cache[profile] = loaded
+            return loaded
+        }
+    }
+
     /// Extensions turned off in this profile (chrome://extensions), of any install location:
     /// also the --load-extension ones (location 8), which Chromium loads disabled again.
     static func disabledIDs(inProfile dir: URL) -> Set<String> { disabledIDs(settings: settings(inProfile: dir)) }

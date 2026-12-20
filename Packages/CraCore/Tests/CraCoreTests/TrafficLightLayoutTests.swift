@@ -124,3 +124,40 @@ struct WindowButtonsAfterFullScreenTests {
         #expect(!TrafficLightLayout.equalDiscs(Array(tahoe.prefix(2))))
     }
 }
+
+/// ⌘S slides the docked sidebar, and the window's traffic lights ride in its top row (GitHub #2022).
+struct SidebarSlideLightsTests {
+    /// A docked sidebar sliding in or out takes the lights with it; into the floating panel, or with a page in full
+    /// screen, they keep their fade.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/2022"))
+    func onlyTheDockedSlideCarriesThem() {
+        #expect(TrafficLightLayout.windowButtonsRideSlide(sidebarFloats: false, pageFullScreen: false))
+        #expect(!TrafficLightLayout.windowButtonsRideSlide(sidebarFloats: true, pageFullScreen: false))
+        #expect(!TrafficLightLayout.windowButtonsRideSlide(sidebarFloats: false, pageFullScreen: true))
+    }
+
+    /// A 264 pt sidebar halfway in from the left: the lights are 132 pt left of their spot, and at it once docked.
+    /// On the right the sidebar comes in from the window's right edge and the lights with it.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/2022"))
+    func theyKeepTheSidebarsDistance() {
+        #expect(TrafficLightLayout.slideShift(sidebarX: -132, dockedX: 0) == -132)
+        #expect(TrafficLightLayout.slideShift(sidebarX: -264, dockedX: 0) == -264)
+        #expect(TrafficLightLayout.slideShift(sidebarX: 0, dockedX: 0) == 0)
+        #expect(TrafficLightLayout.slideShift(sidebarX: 1100, dockedX: 936) == 164)
+    }
+}
+
+/// The floating sidebar drawn in the window takes the window's own lights into its top row, on either side.
+struct FloatingSidebarLightsTests {
+    /// A 328 pt sidebar resting 5 pt in: from the docked spot, the lights go 5 pt right on the left, 5 pt left on the right.
+    @Test func theyGoFromTheDockedSpotToTheFloatingOne() {
+        #expect(TrafficLightLayout.floatingShift(sidebarX: 5, dockedX: 0, retreat: 0, side: .left) == 5)
+        #expect(TrafficLightLayout.floatingShift(sidebarX: 947, dockedX: 952, retreat: 0, side: .right) == -5)
+    }
+
+    /// As the Library comes in the sidebar backs out by its own edge, and the lights with it.
+    @Test func theyBackOutWithTheSidebar() {
+        #expect(TrafficLightLayout.floatingShift(sidebarX: 5, dockedX: 0, retreat: 100, side: .left) == -95)
+        #expect(TrafficLightLayout.floatingShift(sidebarX: 947, dockedX: 952, retreat: 100, side: .right) == 95)
+    }
+}

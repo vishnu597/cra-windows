@@ -1,5 +1,5 @@
 import AppKit
-import CraCEF
+import CraEngine
 
 /// Records each sheet the manager puts up; a test answers it with `answer(_:)` or closes it.
 @MainActor final class AppDialog {
@@ -57,6 +57,13 @@ enum TestRoot { case today }
     var styles: [String: String] = [:]
     var procedurals: [String: [String]] = [:]
     func isPaused(url: String) -> Bool { false }
+    /// The pop-ups a case's `$popup` rules stop, by address, and the page each was asked from (PopupFilters).
+    var stoppedPopups: Set<String> = []
+    private(set) var popupOpeners: [String] = []
+    func blocksPopup(url: String, opener: String) -> Bool {
+        popupOpeners.append(opener)
+        return stoppedPopups.contains(url)
+    }
     func style(for host: String) -> String { styles[host] ?? "" }
     func procedural(for host: String) -> [String] { procedurals[host] ?? [] }
 }
@@ -86,6 +93,8 @@ enum LinkTabPlacement { typealias Slot = SidebarStore.LinkSlot }
         var splitMiddleClickAddsPane = false
         /// Settings ▸ Links ▸ "Open background tabs below the current tab" (#532), on by default.
         var backgroundTabsBelowCurrent = true
+        /// Settings ▸ Links ▸ "Keep links in pinned folders", off by default.
+        var linksStayInPinnedFolders = false
         /// Settings ▸ Tabs ▸ "New tabs at the top", on by default.
         var newTabsAtTop = true
         /// Settings ▸ Tabs ▸ "Always keep these sites active" (#458), by host; AppSettings matches subdomains.
@@ -193,6 +202,14 @@ enum LinkTabPlacement { typealias Slot = SidebarStore.LinkSlot }
     func linkTabGroupSlot(for source: UUID) -> LinkSlot? {
         tabGroupSlotRequests.append(source)
         return tabGroupSlot
+    }
+    /// Settings ▸ Links ▸ "Keep links in pinned folders": the sources asked for, in order, each answered with
+    /// `pinnedFolderSlot` (nil: the source isn't in a pinned folder); CraCore's LinkTabPlacementTests pin the rule.
+    var pinnedFolderSlotRequests: [UUID] = []
+    var pinnedFolderSlot: LinkSlot?
+    func pinnedFolderLinkSlot(for source: UUID) -> LinkSlot? {
+        pinnedFolderSlotRequests.append(source)
+        return pinnedFolderSlot
     }
     /// The error page's title a tab's row shows while it shows one (SidebarItem.errorPageTitle), never saved.
     var errorPageTitles: [UUID: String] = [:]
@@ -308,6 +325,8 @@ enum BrowsingDataClear {
 }
 enum TabSwitcherMetrics { static let thumbnail = NSSize(width: 320, height: 200) }
 enum HitchMonitor { static func mark(_ event: String) {} }
+/// BrowserManager wakes a profile's sleeping filter worker when a page opens (#2145); the harness has no filters.
+enum ChromiumFilterLists { @MainActor static func syncIfNeeded(for browser: CraBrowser) {} }
 /// A committed page lets its own redirect to another app ask once again (#560); no sheets here.
 @MainActor enum AppLinkPrompt { static func pageLoaded(_ browser: CraBrowser) {} }
 @MainActor
@@ -389,6 +408,8 @@ final class WebKitBrowser: CraBrowser {
     /// Another tab's video went into Picture in Picture (#1309): how many times this page was asked to take its back.
     var leftPictureInPicture = 0
     func leavePictureInPicture() { leftPictureInPicture += 1 }
+    /// The island player's artwork (#2045): the real page fetches it without cookies; here there is nothing to fetch.
+    func fetchArtwork(_ url: URL) async -> Data? { nil }
 }
 /// WebKit's stores (Sources/Cra/Services/WebKit/WebKitStores.swift): here only what was copied in.
 @MainActor

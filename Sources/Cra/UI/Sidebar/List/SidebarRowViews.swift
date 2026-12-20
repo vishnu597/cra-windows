@@ -44,6 +44,11 @@ struct SidebarColors: Equatable {
 
     /// SidebarIconButton's glyph tone outside the header (no active state).
     var glyph: NSColor { isDark ? NSColor.white.withAlphaComponent(0.55) : NSColor.black.withAlphaComponent(0.26) }
+    /// The fill of a picked row that isn't the open tab (#1972): Arc's (SidebarRowPicks.fill), the same under the pointer.
+    var pickedFill: NSColor {
+        let f = SidebarRowPicks.fill(dark: isDark)
+        return (f.white ? NSColor.white : NSColor.black).withAlphaComponent(f.alpha)
+    }
     /// The space header's title and a tab group's name, dimmer than other secondary text: white 0.45
     /// on dark themes (1 Nov), black 0.46 on light ones (Arc 1.172.1 at 1x, 9 Nov, GitHub #293).
     var sectionTitle: NSColor {
@@ -240,9 +245,9 @@ extension NSImageView {
     }
 
     /// Arc's press on the refresh arrow (same capture): a quarter turn clockwise about the arrow's
-    /// circle while the button is down, back on release, 0.15 s ease-in-out each way. As in SwiftUI a
+    /// circle while the button is down, back on release. The sidebar springs past each endpoint. A
     /// turn is added on top of one still running, so a quick click only nudges the arrow.
-    func pressTurn(_ down: Bool) {
+    func pressTurn(_ down: Bool, spring: Spring? = nil) {
         guard let layer else { return }
         let to: CGFloat = down ? .pi / 2 : 0
         let from = layer.value(forKey: "turn") as? CGFloat ?? 0
@@ -260,14 +265,18 @@ extension NSImageView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         layer.transform = turned(to)
-        if window != nil {
-            // Even steps of angle, eased as a whole: a single matrix tween would swing the pivot.
+        if window != nil, !ReduceMotion.isOn {
+            // Sample the angle so the pivot stays fixed, including during the sidebar spring's overshoot.
             let steps = 30
             let turn = CAKeyframeAnimation(keyPath: "transform")
-            turn.values = (0...steps).map { NSValue(caTransform3D: turned((from - to) * CGFloat(steps - $0) / CGFloat(steps))) }
+            turn.duration = spring?.settlingDuration ?? 0.15
+            turn.values = (0...steps).map { step in
+                let t = Double(step) / Double(steps)
+                let progress = spring?.value(target: 1.0, time: t * turn.duration) ?? t
+                return NSValue(caTransform3D: turned((from - to) * (1 - progress)))
+            }
             turn.isAdditive = true
-            turn.duration = 0.15
-            turn.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            turn.timingFunction = CAMediaTimingFunction(name: spring == nil ? .easeInEaseOut : .linear)
             turn.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil)
             layer.add(turn, forKey: "turn\(turn.beginTime)")
         }
@@ -331,6 +340,44 @@ final class SidebarLabel: NSTextField {
     }
 }
 
+extension NSView {
+    /// The address button and each enabled Boost share the same twinkle, centred in their own bounds.
+    @discardableResult
+    func addBoostSparks(color: NSColor, spread: CGFloat = 1) -> [CAShapeLayer] {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let layer else { return [] }
+        let middle = SiteControlsGlyph.box / 2
+        let steps = 120
+        let times = (0...steps).map { Double($0) / Double(steps) * BoostSparks.period }
+        let curves = times.map { time in
+            let angle = BoostSparks.rotation(at: time)
+            let turn = CATransform3DMakeRotation(isFlipped ? angle : -angle, 0, 0, 1)
+            return BoostSparks.scales(at: time).map { scale in
+                NSValue(caTransform3D: CATransform3DScale(turn, scale, scale, 1))
+            }
+        }
+        let now = CACurrentMediaTime()
+        return BoostSparks.sparks.enumerated().map { i, spark in
+            let star = CAShapeLayer()
+            star.path = BoostSparks.star(radius: spark.radius)
+            effectiveAppearance.performAsCurrentDrawingAppearance { star.fillColor = color.cgColor }
+            let dx = (spark.x - middle) * spread
+            let dy = (spark.y - middle) * spread
+            star.position = CGPoint(x: bounds.midX + dx, y: bounds.midY + (isFlipped ? dy : -dy))
+            star.setAffineTransform(CGAffineTransform(scaleX: 0, y: 0))
+            let grow = CAKeyframeAnimation(keyPath: "transform")
+            grow.values = curves.map { $0[i] }
+            grow.keyTimes = times.map { NSNumber(value: $0 / BoostSparks.period) }
+            grow.duration = BoostSparks.period
+            grow.repeatCount = .infinity
+            grow.beginTime = now
+            grow.isRemovedOnCompletion = false
+            star.add(grow, forKey: "sparks")
+            layer.addSublayer(star)
+            return star
+        }
+    }
+}
+
 /// SidebarIconButton for AppKit rows: a glyph with a rounded hover fill and an Arc tooltip.
 final class SidebarGlyphButton: NSView {
     var action: () -> Void
@@ -340,6 +387,7 @@ final class SidebarGlyphButton: NSView {
     private var plusMark: CAShapeLayer?
     private var shownSymbol: String?
     /// Arc turns the refresh arrow while it is pressed (NSImageView.pressTurn).
+    private static let refreshPressSpring = Spring(response: 0.28, dampingRatio: 0.64)
     private var turnsOnPress = false
     /// Stroked instead of the image (SidebarSymbols.closeMark).
     private var mark: CAShapeLayer?
@@ -372,6 +420,8 @@ final class SidebarGlyphButton: NSView {
     var hoverFillFrame: NSRect? { didSet { if hoverFillFrame != oldValue { needsLayout = true } } }
     /// Back and Forward push their arrow the way it points while held (#1750).
     var pressKind = SidebarButtonPress.Kind.other
+    /// The address field scales its hover fill and glyph about the same centre.
+    var scalesOnPress = false
 
     init(symbol: String, size: CGFloat, height: CGFloat? = nil, iconSize: CGFloat, weight: NSFont.Weight = .medium, help: String,
          optionHelp: String? = nil, colors: SidebarColors, hoverFade: SidebarHoverFade? = nil, action: @escaping () -> Void) {
@@ -384,6 +434,7 @@ final class SidebarGlyphButton: NSView {
         layer?.cornerRadius = 7
         layer?.cornerCurve = .continuous
         pressFill = SidebarPressFill(in: self)
+        glyph.animations = [#keyPath(NSImageView.contentTintColor): CABasicAnimation()]
         glyph.image = SidebarSymbols.image(symbol, size: iconSize, weight: weight)
         shownSymbol = symbol
         glyph.imageScaling = .scaleNone
@@ -398,6 +449,19 @@ final class SidebarGlyphButton: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    /// Opt in where the glyph is a separate control, rather than part of a labelled row.
+    func exposeAsButton(_ label: String) {
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(label)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard isAccessibilityElement(), accessibilityRole() == .button, enabled, !isHiddenOrHasHiddenAncestor else { return false }
+        action()
+        return true
+    }
 
     /// Shows Arc's 14 × 14 pt menu + in place of the image; `open` turns it into an × on a spring.
     func setMenuOpen(_ open: Bool, animated: Bool = true) {
@@ -502,6 +566,7 @@ final class SidebarGlyphButton: NSView {
     /// cra://debug?glyphs=: the symbol it shows and its tip, as `symbol "tip"`.
     var debugReadout: String { "\(shownSymbol ?? "none") \"\(tip?.text ?? "")\"" }
     var debugSymbolConfiguration: NSImage.SymbolConfiguration? { glyph.image?.symbolConfiguration }
+    func showsSymbol(_ symbol: String) -> Bool { shownSymbol == symbol }
     /// cra://debug?groupHeaders=: the symbol it shows, with the stroked close mark as "xmark" or "minus".
     var debugSymbol: String {
         if let separateMark, !separateMark.isHidden { return "separate" }
@@ -521,33 +586,9 @@ final class SidebarGlyphButton: NSView {
     private var sparks: [CAShapeLayer] = []
     func showSparks(_ on: Bool, color: NSColor) {
         sparks.forEach { $0.removeFromSuperlayer() }
-        sparks = []
-        guard on, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let layer else { return }
-        let box = CGFloat(SiteControlsGlyph.box)
-        let origin = CGPoint(x: (bounds.width - box) / 2, y: (bounds.height - box) / 2)
-        let steps = 120
-        let times = (0...steps).map { Double($0) / Double(steps) * BoostSparks.period }
-        let curves = times.map(BoostSparks.scales(at:))
-        let now = CACurrentMediaTime()
-        for (i, spark) in BoostSparks.sparks.enumerated() {
-            let star = CAShapeLayer()
-            star.path = BoostSparks.star(radius: spark.radius)
-            effectiveAppearance.performAsCurrentDrawingAppearance { star.fillColor = color.cgColor }
-            // The box is flipped (y down); this layer isn't.
-            star.position = CGPoint(x: origin.x + spark.x, y: isFlipped ? origin.y + spark.y : bounds.height - origin.y - spark.y)
-            star.setAffineTransform(CGAffineTransform(scaleX: 0, y: 0))
-            let grow = CAKeyframeAnimation(keyPath: "transform.scale")
-            grow.values = curves.map { $0[i] }
-            grow.keyTimes = times.map { NSNumber(value: $0 / BoostSparks.period) }
-            grow.duration = BoostSparks.period
-            grow.repeatCount = .infinity
-            grow.beginTime = now
-            grow.isRemovedOnCompletion = false
-            star.add(grow, forKey: "sparks")
-            layer.addSublayer(star)
-            sparks.append(star)
-        }
+        sparks = on ? addBoostSparks(color: color) : []
     }
+
     /// Scenarios (#1769): " sparks=<n> period=<s>" while the sparks twinkle, "" otherwise.
     var debugSparks: String {
         guard let grow = sparks.first?.animation(forKey: "sparks") else { return "" }
@@ -556,7 +597,7 @@ final class SidebarGlyphButton: NSView {
 
     /// Arc 1.170 draws these glyphs at roughly 26% black while the app is in the background; with
     /// the app active its header glyphs darken to ~59% black, disabled ones stay at ~24%.
-    private func refresh(hoverChanged: Bool = false) {
+    private func refresh(hoverChanged: Bool = false, animateInk: Bool = false) {
         let tint: NSColor
         if colors.isDark || ((mark != nil || rowGlyph) && active == nil) {
             // Arc's row ✕ is a touch brighter than its other glyphs (white 0.6 over the hover fill, 1x); on a light theme the
@@ -569,10 +610,21 @@ final class SidebarGlyphButton: NSView {
         } else {
             tint = enabled ? colors.glyph : colors.textTertiary.withAlphaComponent(colors.textTertiary.alphaComponent * 0.55)
         }
-        glyph.contentTintColor = self.tint ?? tint
-        plusMark?.strokeColor = (self.tint ?? tint).cgColor
-        mark?.strokeColor = (self.tint ?? tint).cgColor
-        separateMark?.fillColor = (self.tint ?? tint).cgColor
+        // Held, the glyph turns nearly opaque, as Arc's does (#1750).
+        let resting = self.tint ?? tint
+        let ink = pressFill.pressed
+            ? resting.withAlphaComponent(SidebarButtonPress.glyphOpacity(resting: resting.alphaComponent, pressed: true)) : resting
+        if animateInk {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = SidebarButtonPress.duration
+                glyph.animator().contentTintColor = ink
+            }
+        } else {
+            glyph.contentTintColor = ink
+        }
+        plusMark?.strokeColor = ink.cgColor
+        mark?.strokeColor = ink.cgColor
+        separateMark?.fillColor = ink.cgColor
         let fill = ((hovering || highlighted) && enabled ? colors.hoverFill : .clear).cgColor
         if let hoverFade {
             let animate = hoverChanged && enabled && window != nil && !isHiddenOrHasHiddenAncestor
@@ -586,16 +638,30 @@ final class SidebarGlyphButton: NSView {
     private func setPressed(_ on: Bool, animated: Bool = true) {
         let on = on && enabled
         guard on != pressFill.pressed else { return }
-        pressFill.press(on, animated: animated && window != nil)
+        pressFill.press(on, animated: animated && window != nil, scaling: scalesOnPress ? layer : nil)
+        // The glyph's ink fades to its held tone and back over the fill's time.
+        let animateInk = animated && window != nil && !ReduceMotion.isOn
+        // A crossfade would show two copies of a moving arrow. Animate its tint instead.
+        let movingGlyph = turnsOnPress || pressKind != .other
+        if animateInk, !movingGlyph, let g = glyph.layer {
+            let fade = CATransition()
+            fade.type = .fade
+            fade.duration = SidebarButtonPress.duration
+            g.add(fade, forKey: "pressInk")
+        }
+        refresh(animateInk: animateInk && movingGlyph)
         guard pressKind != .other, let g = glyph.layer else { return }
         nudged = on ? SidebarButtonPress.nudge(pressKind) : 0
-        SidebarPressFill.move(g, keyPath: "transform.translation.x", to: nudged, animated: animated && window != nil)
+        let spring = CASpringAnimation(perceptualDuration: 0.22, bounce: 0.17)
+        SidebarPressFill.move(g, keyPath: "transform.translation.x", to: nudged, animated: animated && window != nil, spring: spring)
     }
     /// How far the press moved the glyph (Refresh's turn moves its layer too, about the ring's centre).
     private var nudged = 0.0
 
     /// Scenarios (cra://debug?buttonPress=, #1750): "fill=<scale> nudge=<pt>", where the fill and the glyph are heading.
     var debugPressReadout: String { "fill=\(pressFill.debugScale) nudge=\(String(format: "%+.1f", nudged))" }
+    /// Scenarios (cra://debug?buttonPress=, #1750): the glyph's ink opacity, nearly opaque while held.
+    var debugGlyphInk: String { String(format: "%.2f", glyph.contentTintColor?.alphaComponent ?? 0) }
 
     var debugHoverFill: (frame: NSRect, radius: CGFloat, curve: CALayerCornerCurve) {
         (pressFill.layer.frame, pressFill.layer.cornerRadius, pressFill.layer.cornerCurve)
@@ -728,19 +794,19 @@ final class SidebarGlyphButton: NSView {
             self.setPressed(false)
             f(self)
         } }) { return }
-        if turnsOnPress, enabled { glyph.pressTurn(true) }
+        if turnsOnPress, enabled { glyph.pressTurn(true, spring: Self.refreshPressSpring) }
     }
     override func mouseDragged(with event: NSEvent) {
         if repeatPress.dragged(event) { return }
         let inside = hitArea.contains(convert(event.locationInWindow, from: nil))
         // Dragged off, the fill grows back, as a release there does nothing (SidebarButtonPress.scale).
         setPressed(SidebarButtonPress.scale(pressed: true, inside: inside) != 1)
-        if turnsOnPress, enabled { glyph.pressTurn(inside) }
+        if turnsOnPress, enabled { glyph.pressTurn(inside, spring: Self.refreshPressSpring) }
     }
     override func mouseUp(with event: NSEvent) {
         if repeatPress.up(event) { return }
         setPressed(false)
-        if turnsOnPress { glyph.pressTurn(false) }
+        if turnsOnPress { glyph.pressTurn(false, spring: Self.refreshPressSpring) }
         if hold.up() { return }
         if enabled, hitArea.contains(convert(event.locationInWindow, from: nil)) { action() }
     }
@@ -841,6 +907,79 @@ final class FocusRingLayer: CALayer {
     /// radius of 11, and dashes cut to the edge's length (1/60, 1/80 or 1/100 of it by width).
     private(set) var developer = false
 
+    // The two faces of the glass displace the same stripe by different amounts.
+    private(set) var refraction: CGFloat = 0
+    private var drawnBounds: CGRect?
+
+    func setRefraction(_ points: CGFloat) {
+        guard developer, refraction != points else { return }
+        refraction = points
+        drawnBounds = nil
+        dashes.fillColor = points > 0 ? NSColor.black.cgColor : nil
+        dashes.strokeColor = points > 0 ? nil : NSColor.black.cgColor
+        setNeedsLayout()
+    }
+
+    // Follow the rounded rectangle by distance so a stripe crossing a corner bends with it.
+    // Offset is measured outwards from the centre of the two-point stroke.
+    private func refractedDashes(in rect: CGRect, radius: CGFloat, count: Int) -> CGPath {
+        let w = rect.width - 2 * radius, h = rect.height - 2 * radius
+        let arc = radius * .pi / 2
+        let half = w + h + 2 * arc
+        let dash = 2 * half / CGFloat(count)
+        let bend = min(refraction, dash / 3)
+
+        func point(_ distance: CGFloat, _ offset: CGFloat) -> CGPoint {
+            // Reflect the second half through the centre. The first stripe can wrap across zero.
+            let t = distance < 0 ? distance + 2 * half : distance
+            let s = t >= half ? t - half : t
+            let r = radius + offset
+            let x: CGFloat, y: CGFloat
+            if s < w {
+                x = s - w / 2
+                y = -h / 2 - r
+            } else if s < w + arc {
+                let angle = (s - w) / radius
+                x = w / 2 + r * sin(angle)
+                y = -h / 2 - r * cos(angle)
+            } else if s < w + arc + h {
+                x = w / 2 + r
+                y = s - w - arc - h / 2
+            } else {
+                let angle = (s - w - arc - h) / radius
+                x = w / 2 + r * cos(angle)
+                y = h / 2 + r * sin(angle)
+            }
+            let sign: CGFloat = t >= half ? -1 : 1
+            return CGPoint(x: rect.midX + sign * x, y: rect.midY + sign * y)
+        }
+
+        let path = CGMutablePath()
+        // The outer lip shifts more than the inside. Bow each end instead of shearing the whole ring.
+        for n in stride(from: 0, to: count, by: 2) {
+            let start = CGFloat(n) * dash, end = start + dash
+            let outer = start + 0.7 * bend, inner = end - 0.3 * bend
+            path.move(to: point(outer, 1))
+            for i in 1...8 { path.addLine(to: point(outer + dash * CGFloat(i) / 8, 1)) }
+            path.addQuadCurve(to: point(inner, -1), control: point(end - 0.35 * bend, 0))
+            for i in 1...8 { path.addLine(to: point(inner - dash * CGFloat(i) / 8, -1)) }
+            path.addQuadCurve(to: point(outer, 1), control: point(start - 0.35 * bend, 0))
+            path.closeSubpath()
+        }
+        return path
+    }
+
+    @MainActor func setGlassAccent(_ on: Bool, bend: CGFloat = 0) {
+        guard developer else { return }
+        setRefraction(bend)
+        dashes.opacity = on ? 0.7 : 0.8
+        let strength = min(1, bend / 1.8)
+        opacity = on ? SidebarControlGlass.outlineAccent + 0.08 * Float(strength) : 1
+        borderWidth = bend > 0 ? 0.5 : 0
+        borderColor = NSColor.white.withAlphaComponent(0.35 * strength).cgColor
+        cornerRadius = radius + 1
+    }
+
     convenience init(radius: CGFloat) {
         self.init()
         self.radius = radius
@@ -893,18 +1032,29 @@ final class FocusRingLayer: CALayer {
 
     override func layoutSublayers() {
         super.layoutSublayers()
+        // Changes to the bezel or host can request layout without changing either stripe path.
+        if developer {
+            guard drawnBounds != bounds else { return }
+            drawnBounds = bounds
+        }
         let rect = bounds.insetBy(dx: 1, dy: 1)
         let r = developer ? CGFloat(DeveloperTabRing.cornerRadius(width: rect.width, height: rect.height)) : radius - 1
         let path = CGPath(roundedRect: rect, cornerWidth: r, cornerHeight: r, transform: nil)
-        for l in [yellow, dashes] {
-            l.frame = bounds
-            l.path = path
-        }
+        yellow.frame = bounds
+        yellow.path = path
+        dashes.frame = bounds
         if developer, rect.width > 0 {
+            if refraction > 0, r > 1 {
+                let count = rect.width < 210 ? 60 : rect.width < 346 ? 80 : 100
+                dashes.lineDashPattern = nil
+                dashes.path = refractedDashes(in: rect, radius: r, count: count)
+                return
+            }
             // CraCore's DeveloperTabRing cuts the dashes (Windows draws the same ring).
             let d = DeveloperTabRing.dash(width: rect.width, height: rect.height)
             dashes.lineDashPattern = [NSNumber(value: d), NSNumber(value: d)]
         }
+        dashes.path = path
     }
 }
 
@@ -1009,11 +1159,16 @@ class SidebarRowView: NSView {
     /// The hover/selection fill. Arc 1.170 draws it 36 pt tall on the 41 pt row pitch, so two
     /// filled rows keep a 5 pt gap (GitHub #10: Cra filled all 40 pt and rows touched).
     private let fillLayer = CALayer()
-    private var selectionGlass: SidebarControlGlass?
+    fileprivate var selectionGlass: SidebarControlGlass?
     /// Casts the open row's shadow, inside the fill so it goes where the fill goes, masked to what lies outside the
     /// fill: the fill is translucent white, and a shadow under it showed through as grey (#831).
     private let shadowLayer = CALayer()
     private let shadowMask = CAShapeLayer()
+    /// Selected tab glow fades out where the list stops drawing (#2102): the shape mask's own mask, clear at the list's
+    /// edge and full at the row's (CraCore SelectedTabGlowFade). Opaque all over when the glow has room.
+    private let glowFade = CAGradientLayer()
+    /// The fades last placed, for cra://debug?rowGlowFade.
+    private var glowFadeSpans = SelectedTabGlowFade()
     /// Selected tab glow's hairline round the open row's fill: a vertical gradient, shown through a stroke of the fill's
     /// outline half a hairline inside its edge.
     private let hairlineLayer = CAGradientLayer()
@@ -1057,6 +1212,10 @@ class SidebarRowView: NSView {
         fillLayer.addSublayer(hairlineLayer)
         shadowMask.fillRule = .evenOdd
         shadowLayer.mask = shadowMask
+        glowFade.actions = ["position": NSNull(), "bounds": NSNull(), "colors": NSNull(), "locations": NSNull(),
+                            "startPoint": NSNull(), "endPoint": NSNull()]
+        glowFade.colors = [NSColor.black.cgColor, NSColor.black.cgColor]
+        shadowMask.mask = glowFade
         fillLayer.addSublayer(shadowLayer)
     }
 
@@ -1183,14 +1342,15 @@ class SidebarRowView: NSView {
         layer.add(spring, forKey: "bounce")
     }
 
-    /// cra://debug?rowLook (#831): what the row draws now, read from its layers, "fill=<selected|hover|clear|box|other>
+    /// cra://debug?rowLook (#831): what the row draws now, read from its layers, "fill=<selected|picked|hover|clear|box|other>
     /// lifted=<0|1> panel=<floating|docked>".
     var debugDrawnLook: String {
         let drawn = fillLayer.backgroundColor
         func same(_ c: NSColor) -> Bool { drawn.map { CFEqual($0, c.cgColor) } ?? (c.alphaComponent == 0) }
-        let f = boxed ? "box" : same(colors.selectedFill) ? "selected" : same(colors.hoverFill) ? "hover" : same(.clear) ? "clear" : "other"
+        let f = boxed ? "box" : same(colors.selectedFill) ? "selected" : same(colors.pickedFill) ? "picked"
+            : same(colors.hoverFill) ? "hover" : same(.clear) ? "clear" : "other"
         let lifted = shadowLayer.shadowOpacity > 0
-        return "fill=\(f) lifted=\(lifted ? 1 : 0) panel=\(window is FloatingSidebarPanel ? "floating" : "docked")"
+        return "fill=\(f) lifted=\(lifted ? 1 : 0) panel=\(floatingSidebarPanel != nil ? "floating" : "docked")"
     }
 
     var debugDrawnFillCorner: CGFloat { fillLayer.cornerRadius }
@@ -1344,7 +1504,49 @@ class SidebarRowView: NSView {
         outside.addPath(shape)
         shadowMask.frame = l.bounds
         shadowMask.path = outside
+        placeGlowFade(look: look, reach: reach)
         CATransaction.commit()
+    }
+
+    /// The glow's fade at the list's top and bottom edges (#2102), in the shadow layer's coordinates, top down as the
+    /// row is flipped. Arc's own lift (no Selected tab glow) is left as it was.
+    private func placeGlowFade(look: SelectedTabLook?, reach: CGFloat) {
+        let l = shadowLayer
+        let area = l.bounds.insetBy(dx: -reach - 1, dy: -reach - 1)
+        glowFade.frame = area
+        var spans = SelectedTabGlowFade()
+        if let look, let clip = enclosingScrollView?.contentView {
+            let visible = convert(clip.bounds, from: clip)
+            let top = fillFrame.minY
+            spans = SelectedTabGlowFade.fade(fillTop: 0, fillBottom: l.bounds.height,
+                                             visibleTop: visible.minY - top, visibleBottom: visible.maxY - top, reach: look.reach)
+        }
+        glowFadeSpans = spans
+        let black = NSColor.black.cgColor, clear = NSColor.clear.cgColor
+        func at(_ y: Double) -> NSNumber { NSNumber(value: min(1, max(0, (y - area.minY) / max(1, area.height)))) }
+        var colors: [CGColor] = [], locations: [NSNumber] = []
+        if let t = spans.top { colors += [clear, clear, black]; locations += [0, at(t.clear), at(t.full)] } else { colors += [black]; locations += [0] }
+        if let b = spans.bottom { colors += [black, clear, clear]; locations += [at(b.full), at(b.clear), 1] } else { colors += [black]; locations += [1] }
+        glowFade.colors = colors
+        glowFade.locations = locations
+        // Top to bottom whichever way the layer is flipped, as the hairline.
+        glowFade.startPoint = CGPoint(x: 0.5, y: isFlipped ? 0 : 1)
+        glowFade.endPoint = CGPoint(x: 0.5, y: isFlipped ? 1 : 0)
+    }
+
+    /// The list scrolled: the open row's glow fades at the list's edges where it is now (#2102).
+    func listScrolled() {
+        guard colors.selectedTab != nil, shadowLayer.shadowOpacity > 0 else { return }
+        placeShadow()
+    }
+
+    /// cra://debug?rowGlowFade (#2102): where the open row's glow fades, "top=<clear>-><full> bottom=…", each "none"
+    /// when the glow has room there, in points from the fill's top.
+    var debugGlowFade: String {
+        func text(_ s: SelectedTabGlowFade.Span?) -> String {
+            s.map { String(format: "%.0f->%.0f", $0.clear, $0.full) } ?? "none"
+        }
+        return "top=\(text(glowFadeSpans.top)) bottom=\(text(glowFadeSpans.bottom))"
     }
 
     override func layout() {
@@ -1595,7 +1797,10 @@ struct TabRowModel: Equatable {
     var liveIcon: NSImage?
     var editing: Bool
     var selected: Bool
+    /// The open tab's white (SidebarRowPicks.Look.open).
     var highlighted: Bool
+    /// Picked with ⌘/⇧-click and not the open tab (#1972): Arc's pick fill.
+    var picked: Bool = false
     var glassOpacity: CGFloat?
     var capturing: Bool
     /// A call shares the tab (TabSharing): Arc's yellow ring on the row.
@@ -1638,6 +1843,8 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
     private var renameField: NSTextField?
     private var accessories: [NSView] = []
     private var focusRing: FocusRingLayer?
+    private var developerBacking: FocusRingLayer?
+    private var developerBezel: CAGradientLayer?
     /// Arc's ring round a tab a call shares (TabSharing): 2 pt systemYellow along the fill's edge.
     private var sharedRing: CALayer?
     /// A tab container's colour bar (#1535) at the fill's leading edge.
@@ -1879,6 +2086,7 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
     override func baseFill() -> NSColor {
         guard let m = model else { return .clear }
         if m.highlighted { return colors.selectedFill }
+        if m.picked { return colors.pickedFill }
         // A tab that can go back fills only the hovered region (regionLayer), as Arc does.
         return isHovered && !canReset ? colors.hoverFill : .clear
     }
@@ -1887,7 +2095,83 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
         super.refreshBackground()
         setLifted(model?.highlighted == true)
         setSelectionGlass(model?.highlighted == true ? model?.glassOpacity : nil)
+        refreshDeveloperRing()
         refreshRegion()
+    }
+
+    // Keep the two-point dashes legible and light the outer edge separately, like the bezel of a Favorite.
+    private func refreshDeveloperRing() {
+        let glass = focusRing?.developer == true ? selectionGlass?.background : nil
+        guard glass != nil || developerBacking != nil else { return }
+        // A hover refresh doesn't change the two faces of a selected developer ring.
+        let bend = 0.5 * min(1, (glass?.alphaValue ?? 0) / 0.65)
+        if glass != nil, developerBacking != nil, focusRing?.refraction == bend { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        if glass != nil, developerBacking == nil {
+            let backing = FocusRingLayer(developer: true)
+            backing.zPosition = SidebarControlGlass.outlineZ
+            layer?.addSublayer(backing)
+            developerBacking = backing
+
+            let bezel = CAGradientLayer()
+            bezel.startPoint = .zero
+            bezel.endPoint = CGPoint(x: 1, y: 0.2)
+            bezel.colors = [0.64, 0.20, 0.12, 0.54, 0.05, 0.26, 0.64].map { NSColor.white.withAlphaComponent($0).cgColor }
+            bezel.zPosition = 10.5
+            let edge = CALayer()
+            edge.borderWidth = 0.75
+            edge.borderColor = NSColor.white.cgColor
+            bezel.mask = edge
+            layer?.addSublayer(bezel)
+            developerBezel = bezel
+        } else if glass == nil {
+            developerBacking?.removeFromSuperlayer()
+            developerBacking = nil
+            developerBezel?.removeFromSuperlayer()
+            developerBezel = nil
+        }
+        developerBacking?.setRefraction(0.35 * bend)
+        focusRing?.setGlassAccent(glass != nil, bend: bend)
+        layoutFocusRing()
+    }
+
+    private func layoutFocusRing() {
+        guard let focusRing else { return }
+        guard let bezel = developerBezel, let glass = selectionGlass?.background else {
+            focusRing.frame = fillRect
+            return
+        }
+        // Fade in the extra point of clearance up to the default glass setting.
+        let inset = min(1, glass.alphaValue / 0.65)
+        let frame = fillRect
+        let rect = frame.insetBy(dx: inset, dy: inset)
+        guard bezel.frame != frame || focusRing.frame != rect || developerBacking?.frame != rect
+                || bezel.opacity != Float(inset) else { return }
+        // During a resize the bezel and the two faces of the ring must follow the glass together.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        focusRing.frame = rect
+        developerBacking?.frame = rect
+        bezel.frame = frame
+        bezel.mask?.frame = bezel.bounds
+        bezel.mask?.cornerRadius = min(12 + inset, bezel.bounds.height / 2)
+        bezel.opacity = Float(inset)
+        CATransaction.commit()
+    }
+
+    var debugDeveloperRing: String {
+        let plain = developerBacking == nil && developerBezel == nil
+        guard let ring = focusRing, ring.developer else { return plain ? "none" : "stale" }
+        if plain { return ring.opacity == 1 && ring.frame == fillRect ? "solid" : "partial" }
+        guard let backing = developerBacking, let bezel = developerBezel, let glass = selectionGlass?.background?.layer,
+              backing.zPosition < glass.zPosition, glass.zPosition < ring.zPosition, backing.frame == ring.frame,
+              bezel.frame == fillRect, bezel.zPosition > ring.zPosition, ring.frame.minX > bezel.frame.minX,
+              ring.opacity < 1 else { return "misplaced" }
+        if ring.refraction == 0 && backing.refraction == 0 { return "under-glass+bezel" }
+        guard backing.refraction > 0, ring.refraction > backing.refraction else { return "misplaced" }
+        return "under-glass+bezel+refraction@\(ring.refraction)"
     }
 
     override func hoverChanged() {
@@ -2018,7 +2302,8 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
             regionLayer.frame = CGRect(x: fill.minX, y: fill.minY, width: Self.iconRegionWidth, height: fill.height)
             regionLayer.maskedCorners = m.highlighted ? [.layerMinXMinYCorner, .layerMinXMaxYCorner]
                 : [.layerMinXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMinYCorner, .layerMaxXMaxYCorner]
-        } else if !m.highlighted {
+        } else if !m.highlighted && !m.picked {
+            // A picked row keeps its fill under the pointer, as in Arc (#1972).
             regionLayer.frame = CGRect(x: fill.minX + Self.bodyRegionInset, y: fill.minY,
                                        width: max(0, fill.width - Self.bodyRegionInset), height: fill.height)
             regionLayer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMinYCorner, .layerMaxXMaxYCorner]
@@ -2325,9 +2610,9 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
         }
         if shownSubtitle != nil {
             let sh = subtitleLabel.intrinsicContentSize.height
-            let top = (h - th - 1 - sh) / 2
+            let top = (h - th - sh) / 2
             titleLabel.frame = NSRect(x: x - SidebarText.inset, y: top, width: textWidth + 2 * SidebarText.inset, height: th)
-            subtitleLabel.frame = NSRect(x: x - SidebarText.inset, y: top + th + 1, width: textWidth + 2 * SidebarText.inset, height: sh)
+            subtitleLabel.frame = NSRect(x: x - SidebarText.inset, y: titleLabel.frame.maxY, width: textWidth + 2 * SidebarText.inset, height: sh)
         } else {
             titleLabel.frame = NSRect(x: x - SidebarText.inset, y: (h - th) / 2, width: textWidth + 2 * SidebarText.inset, height: th)
         }
@@ -2335,7 +2620,7 @@ final class TabRowView: SidebarRowView, ArcTooltipTarget, NSTextFieldDelegate {
             let fh = f.intrinsicContentSize.height
             f.frame = NSRect(x: x - SidebarText.inset, y: (h - fh) / 2, width: max(0, bounds.width - 6 - x + SidebarText.inset), height: fh)
         }
-        focusRing?.frame = fillRect
+        layoutFocusRing()
         sharedRing?.frame = fillRect
         containerBar?.frame = containerBarRect
         refreshRegion()
@@ -2513,6 +2798,8 @@ struct FolderRowModel: Equatable {
     var icon = GroupIcon.folder
     var iconImage: NSImage? = nil
     var iconFlip = false
+    /// Picked with ⌘/⇧-click (#1972): Arc's pick fill (SidebarRowPicks.fill), as on a picked tab.
+    var picked = false
 }
 
 final class FolderRowView: SidebarRowView, NSTextFieldDelegate {
@@ -2611,7 +2898,10 @@ final class FolderRowView: SidebarRowView, NSTextFieldDelegate {
     override var fillLeading: CGFloat { CGFloat(model?.depth ?? 0) * CraMetrics.indent }
     var iconRect: NSRect { favicon?.frame ?? glyph.frame }
     var debugTurnAnimation: CAAnimation? { glyph.debugTurnAnimation }
-    override func baseFill() -> NSColor { isHovered ? colors.hoverFill : .clear }
+    override func baseFill() -> NSColor {
+        if model?.picked == true { return colors.pickedFill }
+        return isHovered ? colors.hoverFill : .clear
+    }
     override var previewFolderID: UUID? {
         guard let m = model, !m.expanded, !m.editing, m.tabCount > 0 else { return nil }
         return m.id
@@ -2814,6 +3104,12 @@ final class FolderRowView: SidebarRowView, NSTextFieldDelegate {
             list.store.setExpanded(m.id, FolderPeek.clickOpens(expanded: m.expanded), window: list.ui.windowID)
             return
         }
+        // ⌘ and ⇧ pick the folder with tabs and other folders, as in Arc; it stays open or closed (#1972).
+        if !m.live, let range = SidebarRowPicks.picks(command: event.modifierFlags.contains(.command), shift: event.modifierFlags.contains(.shift)) {
+            toggledAt = nil
+            list.ui.pick(m.id, range: range, in: list.store)
+            return
+        }
         // The pair's first click toggled this folder only if it came within the double-click interval.
         let firstToggled = toggledAt.map { event.timestamp - $0 <= NSEvent.doubleClickInterval } ?? false
         // Only a quick pair on the name renames (#1087): two slower clicks open and close the folder.
@@ -2875,6 +3171,8 @@ final class FolderRowView: SidebarRowView, NSTextFieldDelegate {
 
     override func contextMenu(at point: NSPoint) -> NSMenu? {
         guard let m = model, let list, let item = list.store.item(m.id) else { return nil }
+        // One of several picks: the menu for all of them, as on a picked tab (#1972).
+        if list.closeGroup(for: m.id).count > 1 { return SidebarMenus.picked(list.ui.group(for: m.id, in: list.store), clicked: m.id, list: list) }
         return item.isLiveFolder ? SidebarMenus.liveFolder(item, list: list) : SidebarMenus.folder(item, list: list)
     }
 
@@ -3867,6 +4165,7 @@ enum DividerTidy: Equatable {
 /// (TodayClear.buttonShown; Arc 1.171: UnpinnedSectionHeaderCellView with SidebarTidyButton, a SquiggleDivider while it
 /// works).
 final class DividerRowView: SidebarRowView {
+    fileprivate static let lineThickness: CGFloat = 1
     private let line = NSView()
     /// Made the first time Clear shows, then kept and only faded in and out: the pager keeps a list per space, and each
     /// one's line made and dropped a button every time the pointer came into the sidebar or left it.
@@ -3929,10 +4228,16 @@ final class DividerRowView: SidebarRowView {
         return "clear=\(phase(clearReveal)) line=\(clearReveal.covered ? "cut" : "whole") lineEnd=\(Int(line.frame.maxX.rounded()))"
             + "/\(Int(bounds.width.rounded()))"
     }
-    func debugClickClear() -> Bool {
+    func debugClickClear(press: String?) -> Bool {
         guard let clear, let window = clear.window else { return false }
         let center = clear.convert(NSPoint(x: clear.bounds.midX, y: clear.bounds.midY), to: nil)
-        TestGesture.click(at: center, in: window)
+        switch press {
+        case "down": TestGesture.button(.leftMouseDown, at: center, in: window)
+        case "cancel":
+            let outside = clear.convert(NSPoint(x: -1, y: clear.bounds.midY), to: nil)
+            TestGesture.button(.leftMouseUp, at: outside, in: window)
+        default: TestGesture.click(at: center, in: window)
+        }
         return true
     }
 
@@ -4010,38 +4315,40 @@ final class DividerRowView: SidebarRowView {
 
     override func layout() {
         super.layout()
-        // Arc 1.171 at 1x (GitHub #139): the line runs 18 pt in from both edges; "Clear" ends 20 pt in.
+        // Arc 1.177: the full line begins and ends 18 pt in. "Clear" also leaves about 18 pt after its ink.
         var right = bounds.width - 18
         if let clear {
             let s = clear.fittingSize
-            // On whole pixels, so the word lands on them too: a dragged sidebar width is fractional.
-            clear.frame = backingAlignedRect(NSRect(x: bounds.width - 20 - s.width, y: (bounds.height - s.height) / 2, width: s.width,
+            // Text fields inset the word; align the frame to backing pixels even while the sidebar is dragged.
+            clear.frame = backingAlignedRect(NSRect(x: bounds.width - 16 - s.width, y: (bounds.height - s.height) / 2, width: s.width,
                                                     height: s.height), options: .alignAllEdgesNearest)
-            // Arc 1.177 at 1x (#1748): the line ends 11 pt before the "C"'s ink.
-            right = clear.frame.minX + SidebarText.inset + 0.6 - 11
+            right = clear.leadingInkX - 10
             if let tidy = tidyButton, tidyReveal.covered {
-                // Arc 1.171, 2x capture of a 347 pt sidebar: the hairline 11 pt before "Clear", the
-                // line 9.5 pt before the broom.
+                // Arc 1.171: the line ends 9.5 pt before the broom.
                 let t = tidy.fittingSize
-                tidy.frame = NSRect(x: clear.frame.minX - TidyButton.trailingGap - t.width, y: (bounds.height - t.height) / 2,
-                                    width: t.width, height: t.height)
+                tidy.frame = backingAlignedRect(NSRect(x: clear.leadingInkX - TidyButton.separatorGap - t.width,
+                                                      y: (bounds.height - t.height) / 2, width: t.width, height: t.height),
+                                                options: .alignAllEdgesNearest)
                 right = tidy.frame.minX + TidyButton.broomInkInset - 9.5
             }
         }
-        let y = (bounds.height - 1) / 2
-        line.frame = NSRect(x: 18, y: y, width: max(0, right - 18), height: 1)
-        squiggle.place(from: 18, to: max(18, right), midY: y + 0.5)
+        let thickness = Self.lineThickness
+        line.frame = backingAlignedRect(NSRect(x: 18, y: (bounds.height - thickness) / 2,
+                                               width: max(0, right - 18), height: thickness), options: .alignAllEdgesNearest)
+        squiggle.place(from: 18, to: max(18, right), midY: bounds.midY)
     }
 
-    /// Arc's SidebarClearButton, "Clear": dim until the pointer is on it, then as bright as a tab's name (Arc 1.176, a
-    /// screen recording of 30 Nov 2026: about white 0.29 over a dark space at rest, nearly white under the pointer; the
-    /// rest tone is SidebarColors.todayClear). Arc 1.177 dropped the ↓ before the word (#1748, the reporter's
-    /// recordings); Cra had kept 1.176's arrow. Its tip carries Clear Today's keys, as Arc's does.
+    fileprivate static func actionLabel() -> NSTextField {
+        // Clear in Arc 1.177 matches 10 pt bold at 1x and 2x. Keep Tidy on the same type as its neighbour.
+        NSTextField.sidebarLabel(size: 10, weight: .bold)
+    }
+
     private final class ClearButton: NSView {
-        private let label = NSTextField.sidebarLabel(size: 11, weight: .semibold)
+        private let label = DividerRowView.actionLabel()
         private var tip: ArcTooltipAnchorView?
         private let action: () -> Void
         private var hovering = false { didSet { tint() } }
+        private var held = false { didSet { tint() } }
         var colors: SidebarColors { didSet { tint() } }
 
         init(colors: SidebarColors, action: @escaping () -> Void) {
@@ -4067,7 +4374,12 @@ final class DividerRowView: SidebarRowView {
             (tip.text, tip.keys) = ArcTooltipLabel.split("Clear Today tabs" + (keys.map { " (\($0))" } ?? ""))
         }
 
-        /// The word's own frame: its ink starts SidebarText.inset in, and 0.6 pt more for the "C"'s side bearing.
+        /// A press a test posted (`TestGesture.posted`) is taken, as on the rows: with the floating sidebar drawn in the
+        /// browser window (`CRA_FLAGS=sidebar=window`), AppKit kept a background copy's click and Clear never heard it
+        /// (EzraNz, PR #1941). A real click is unchanged.
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { event.map(TestGesture.posted) == true }
+
+        var leadingInkX: CGFloat { frame.minX + SidebarText.inset }
         override var fittingSize: NSSize { label.frame.size }
 
         override func layout() {
@@ -4077,13 +4389,19 @@ final class DividerRowView: SidebarRowView {
         }
 
         private func tint() {
-            label.textColor = hovering ? colors.textPrimary : colors.todayClear
+            label.textColor = colors.dividerActionInk(hovering: hovering, held: held)
         }
 
         /// Scenarios (cra://debug?todayClearLook=): what the button draws, with the pointer put on it or off it first.
         func debugLook(hover: Bool?) -> String {
             if let hover { hovering = hover }
-            let ink = label.textColor == colors.textPrimary ? "primary" : label.textColor == colors.todayClear ? "rest" : "other"
+            let ink: String
+            switch label.textColor {
+            case colors.textPrimary: ink = "primary"
+            case colors.todayClear: ink = "rest"
+            case colors.dividerActionInk(hovering: true, held: true): ink = "pressed"
+            default: ink = "other"
+            }
             return "arrow=0 ink=\(ink) tip=\(tip?.text ?? "none") keys=\(tip?.keys.joined() ?? "")"
         }
 
@@ -4101,11 +4419,14 @@ final class DividerRowView: SidebarRowView {
 
         private var pointerIsOn: Bool {
             guard !isHiddenOrHasHiddenAncestor, let w = window else { return false }
-            return visibleRect.contains(convert(w.mouseLocationOutsideOfEventStream, from: nil))
+            // Inside its bounds as well: AppKit gives this button a visible rect far larger than itself (328 × 420 pt for
+            // its 33 × 14 in a docked sidebar), so a pointer anywhere in the sidebar lit it as it came back (#1748).
+            let p = convert(w.mouseLocationOutsideOfEventStream, from: nil)
+            return bounds.contains(p) && visibleRect.contains(p)
         }
 
         // Hidden once faded out, not removed: shown again under the pointer, it lights at once.
-        override func viewDidHide() { hovering = false }
+        override func viewDidHide() { held = false; hovering = false }
         override func viewDidUnhide() { hovering = pointerIsOn }
 
         override func mouseEntered(with event: NSEvent) { hovering = true }
@@ -4113,10 +4434,19 @@ final class DividerRowView: SidebarRowView {
         override var mouseDownCanMoveWindow: Bool { false }
         // Faded out, it is hidden rather than removed (AppKit's hitTest skips hidden views, an override has to say so).
         override func hitTest(_ point: NSPoint) -> NSView? { !isHiddenOrHasHiddenAncestor && frame.contains(point) ? self : nil }
-        override func mouseDown(with event: NSEvent) {}
+        override func mouseDown(with event: NSEvent) { held = true }
         override func mouseUp(with event: NSEvent) {
-            if bounds.contains(convert(event.locationInWindow, from: nil)) { action() }
+            hovering = bounds.contains(convert(event.locationInWindow, from: nil))
+            held = false
+            if hovering { action() }
         }
+    }
+}
+
+private extension SidebarColors {
+    // Arc 1.177 keeps the held word at 82% of its hovered contrast until release, even when dragged out.
+    func dividerActionInk(hovering: Bool, held: Bool) -> NSColor {
+        held ? textPrimary.multipliedAlpha(0.82) : hovering ? textPrimary : todayClear
     }
 }
 
@@ -4153,7 +4483,7 @@ final class SquiggleLayer: CALayer {
         isHidden = true
         actions = ["position": NSNull(), "bounds": NSNull(), "hidden": NSNull()]
         wave.fillColor = nil
-        wave.lineWidth = 1
+        wave.lineWidth = DividerRowView.lineThickness
         wave.lineCap = .round
         wave.actions = ["position": NSNull(), "bounds": NSNull(), "path": NSNull(), "strokeColor": NSNull()]
         addSublayer(wave)
@@ -4232,21 +4562,20 @@ final class SquiggleLayer: CALayer {
     }
 }
 
-/// Arc's SidebarTidyButton: a broom, "Tidy" and a hairline before "Clear". The broom sweeps while
+/// Arc's SidebarTidyButton: a broom, "Tidy" and a separator before "Clear". The broom sweeps while
 /// Tidy works.
 final class TidyButton: NSView {
-    /// From the hairline to "Clear"'s frame (Arc: 11 pt from the hairline to its first glyph).
-    static let trailingGap: CGFloat = 7.7
+    /// Leave the same space from the separator to the visible ink on either side.
+    static let separatorGap: CGFloat = 9
     /// The broom's box is 14 pt; its ink starts 3 pt in.
     static let broomInkInset: CGFloat = 3
-    /// Arc: the hairline 8.5 pt after "Tidy"'s last glyph.
-    private static let barOffset: CGFloat = 7
     private let broom = CALayer()
     private let broomMask = CALayer()
-    private let label = NSTextField.sidebarLabel(size: 11, weight: .semibold)
+    private let label = DividerRowView.actionLabel()
     private let bar = CALayer()
     private let action: () -> Void
     private var hovering = false { didSet { tint() } }
+    private var held = false { didSet { tint() } }
     private var sweeping = false
     var colors: SidebarColors { didSet { if colors != oldValue { tint() } } }
 
@@ -4274,14 +4603,15 @@ final class TidyButton: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Broom box, "Tidy" 5 pt after the broom's ink, then the hairline 8.5 pt after its last glyph.
+    /// The broom, label and separator share one frame, ending at the separator's right edge.
     override var fittingSize: NSSize {
-        let l = label.frame.size
-        return NSSize(width: Self.labelX + l.width - SidebarText.inset + Self.barOffset + 1, height: max(14, l.height))
+        NSSize(width: separatorX + separatorWidth, height: max(14, label.frame.height))
     }
 
-    /// The broom's ink ends 10.6 pt into its box; "Tidy"'s first glyph 5 pt later (Arc).
-    private static let labelX: CGFloat = 10.6 + 5 - SidebarText.inset
+    /// The broom's ink ends about 11 pt into its box. "Tidy" starts 5 pt later.
+    private static let labelX: CGFloat = 11 + 5 - SidebarText.inset
+    private var separatorWidth: CGFloat { 1 / (window?.backingScaleFactor ?? 2) }
+    private var separatorX: CGFloat { Self.labelX + label.frame.width - SidebarText.inset + Self.separatorGap }
 
     override func layout() {
         super.layout()
@@ -4294,14 +4624,13 @@ final class TidyButton: NSView {
         broom.position = CGPoint(x: 14 * pivot.x, y: (h - 14) / 2 + 14 * (isFlipped ? 1 - pivot.y : pivot.y))
         broomMask.frame = broom.bounds
         label.frame = NSRect(x: Self.labelX, y: (h - l.height) / 2, width: l.width, height: l.height)
-        let scale = window?.backingScaleFactor ?? 2
-        bar.frame = CGRect(x: label.frame.maxX - SidebarText.inset + Self.barOffset, y: (h - 12.5) / 2, width: 1 / scale, height: 12.5)
-        broomMask.contentsScale = scale
+        bar.frame = CGRect(x: bounds.maxX - separatorWidth, y: (h - 12.5) / 2, width: separatorWidth, height: 12.5)
+        broomMask.contentsScale = window?.backingScaleFactor ?? 2
     }
 
     private func tint() {
         // At rest as dim as Clear beside it, as Arc's pair (#1748); Cra had the brighter secondary text.
-        let c = hovering || sweeping ? colors.textPrimary : colors.todayClear
+        let c = colors.dividerActionInk(hovering: hovering || sweeping, held: held)
         label.textColor = c
         broom.backgroundColor = c.cgColor
         bar.backgroundColor = colors.separator.cgColor
@@ -4314,6 +4643,7 @@ final class TidyButton: NSView {
     func setSweeping(_ on: Bool) {
         guard on != sweeping else { return }
         sweeping = on
+        if on { held = false }
         tint()
         if on {
             let a = CAKeyframeAnimation(keyPath: "transform.rotation.z")
@@ -4349,10 +4679,12 @@ final class TidyButton: NSView {
     override var mouseDownCanMoveWindow: Bool { false }
     // Faded out, it is hidden rather than removed (AppKit's hitTest skips hidden views, an override has to say so).
     override func hitTest(_ point: NSPoint) -> NSView? { !isHiddenOrHasHiddenAncestor && frame.contains(point) ? self : nil }
-    override func viewDidHide() { hovering = false }
-    override func mouseDown(with event: NSEvent) {}
+    override func viewDidHide() { held = false; hovering = false }
+    override func mouseDown(with event: NSEvent) { held = !sweeping }
     override func mouseUp(with event: NSEvent) {
-        if bounds.contains(convert(event.locationInWindow, from: nil)), !sweeping { action() }
+        hovering = bounds.contains(convert(event.locationInWindow, from: nil))
+        held = false
+        if hovering && !sweeping { action() }
     }
     override func accessibilityPerformPress() -> Bool {
         if !sweeping { action() }
@@ -4360,44 +4692,51 @@ final class TidyButton: NSView {
     }
 }
 
-/// Cra's own broom for Tidy, drawn after Arc's 14 pt template (2x capture): an almost upright
-/// handle leaning ~18° right, a band, and bristles fanning out to the bottom left, 8.5 × 12 pt of ink.
+/// Tidy's tilted broom. The rounded band and the four bristle tips are separate silhouettes in a 14 pt box.
 enum BroomGlyph {
-    /// The top of the handle, in the image's unit square (y up): where a hand would hold it.
-    static let pivot = CGPoint(x: 9.8 / 14, y: 1 - 1.2 / 14)
+    /// The centre of the handle's cap, in the image's unit square (y up).
+    static let pivot = CGPoint(x: 10 / 14, y: 1 - 1.8 / 14)
 
     static let image: NSImage = {
         let img = NSImage(size: NSSize(width: 14, height: 14), flipped: true) { _ in
-            NSColor.black.set()
-            let handle = NSBezierPath()
-            handle.lineWidth = 1.15
-            handle.lineCapStyle = .round
-            handle.move(to: NSPoint(x: 9.8, y: 1.3))
-            handle.line(to: NSPoint(x: 8.1, y: 6.7))
-            handle.stroke()
-            let band = NSBezierPath()
-            band.move(to: NSPoint(x: 5.3, y: 6.9))
-            band.line(to: NSPoint(x: 8.8, y: 6.6))
-            band.line(to: NSPoint(x: 9.0, y: 7.5))
-            band.line(to: NSPoint(x: 5.0, y: 7.8))
-            band.close()
-            band.fill()
-            let head = NSBezierPath()
-            head.move(to: NSPoint(x: 4.6, y: 8.2))
-            head.line(to: NSPoint(x: 9.9, y: 8.0))
-            head.curve(to: NSPoint(x: 10.6, y: 12.3), controlPoint1: NSPoint(x: 10.4, y: 9.6), controlPoint2: NSPoint(x: 10.6, y: 11.0))
-            head.line(to: NSPoint(x: 7.6, y: 12.1))
-            head.curve(to: NSPoint(x: 3.0, y: 10.3), controlPoint1: NSPoint(x: 5.8, y: 11.6), controlPoint2: NSPoint(x: 4.2, y: 11.0))
-            head.curve(to: NSPoint(x: 4.6, y: 8.2), controlPoint1: NSPoint(x: 3.6, y: 9.4), controlPoint2: NSPoint(x: 4.1, y: 8.7))
-            head.close()
-            head.fill()
-            // Gaps between the bristles.
-            NSGraphicsContext.current?.compositingOperation = .clear
-            let cuts = NSBezierPath()
-            cuts.lineWidth = 0.4
-            cuts.move(to: NSPoint(x: 6.3, y: 10.0)); cuts.line(to: NSPoint(x: 7.3, y: 12.4))
-            cuts.move(to: NSPoint(x: 8.2, y: 9.8)); cuts.line(to: NSPoint(x: 8.9, y: 12.5))
-            cuts.stroke()
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            context.saveGState()
+            defer { context.restoreGState() }
+            // Draw upright about the handle's axis, then tilt the whole broom together.
+            context.translateBy(x: 10.2, y: 1.05)
+            context.rotate(by: 17.4 * .pi / 180)
+            context.setFillColor(NSColor.black.cgColor)
+            context.addPath(CGPath(roundedRect: CGRect(x: -0.8, y: 0, width: 1.6, height: 7.8), cornerWidth: 0.8,
+                                   cornerHeight: 0.8, transform: nil))
+            context.addPath(CGPath(roundedRect: CGRect(x: -2.95, y: 7.02, width: 5.9, height: 1.2), cornerWidth: 0.6,
+                                   cornerHeight: 0.6, transform: nil))
+            context.fillPath()
+
+            let bristles = CGMutablePath()
+            let top: CGFloat = 8.57, bottom: CGFloat = 11.55
+            let upperRight = CGPoint(x: 3.03, y: top), lowerRight = CGPoint(x: 4.38, y: bottom)
+            let upperLeft = CGPoint(x: -3.03, y: top), lowerLeft = CGPoint(x: -4.38, y: bottom)
+            let start = CGPoint(x: 0, y: top)
+            bristles.move(to: start)
+            bristles.addArc(tangent1End: upperRight, tangent2End: lowerRight, radius: 0.38)
+            bristles.addArc(tangent1End: lowerRight, tangent2End: lowerLeft, radius: 0.68)
+            // The left cut opens wider toward the bottom and leaves a narrower outside bristle.
+            let cuts: [(left: CGFloat, tip: CGPoint, right: CGFloat)] = [
+                (1.14, CGPoint(x: 1.57, y: 10.64), 1.94),
+                (-0.86, CGPoint(x: -0.56, y: 10.67), -0.15),
+                (-3.01, CGPoint(x: -2.57, y: 10.68), -1.92),
+            ]
+            for cut in cuts {
+                let right = CGPoint(x: cut.right, y: bottom), left = CGPoint(x: cut.left, y: bottom)
+                bristles.addArc(tangent1End: right, tangent2End: cut.tip, radius: 0.13)
+                bristles.addArc(tangent1End: cut.tip, tangent2End: left, radius: 0.12)
+                bristles.addArc(tangent1End: left, tangent2End: lowerLeft, radius: 0.13)
+            }
+            bristles.addArc(tangent1End: lowerLeft, tangent2End: upperLeft, radius: 0.68)
+            bristles.addArc(tangent1End: upperLeft, tangent2End: start, radius: 0.38)
+            bristles.closeSubpath()
+            context.addPath(bristles)
+            context.fillPath()
             return true
         }
         img.isTemplate = true

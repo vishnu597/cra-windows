@@ -32,6 +32,30 @@ public enum WindowShadow {
     public static func drawsShadow(macOSMajor: Int) -> Bool { macOSMajor < 27 }
 }
 
+/// The light line just inside a window's edge, which macOS draws as part of the system shadow (#1881). A window with the
+/// drawn shadow or none has to draw it itself, else its edge melts into a dark window or desktop behind it. Measured on a
+/// plain titled window at 2x on macOS 26 (screencapture -l, the edge's first pixels against the body): 1 pt of white at 20 %
+/// in Dark (67 over a body of 20), 18 % while the window is not key (62), and 1 px of white at 10 % in Light (237 over 235).
+public struct WindowRim: Equatable, Sendable {
+    /// How opaque the white is.
+    public var white: Double
+    /// How wide it is, in points.
+    public var width: Double
+
+    public init(white: Double, width: Double) {
+        self.white = white
+        self.width = width
+    }
+
+    public static func look(dark: Bool, active: Bool) -> WindowRim {
+        dark ? WindowRim(white: active ? 0.2 : 0.18, width: 1) : WindowRim(white: 0.1, width: 0.5)
+    }
+
+    /// Whether Cra draws it: wherever the system's shadow, which brings its own, is not on the window. Full screen has
+    /// neither the shadow nor the line.
+    public static func drawn(kind: WindowShadow.Kind, fullScreen: Bool) -> Bool { kind != .system && !fullScreen }
+}
+
 /// The system window shadow of macOS 26, drawn once: a CoreGraphics shadow of the window's shape and a thin dark ring at
 /// its edge, outside the shape only. Fitted to the system's shadow of a Cra window and of a plain titled window
 /// (screencapture -l, alpha 2 px from the edge outward at the middle of each side): within 1.2 % alpha, 0.4 % on
@@ -162,10 +186,14 @@ public extension AppSettings {
 /// the windows behind it, counts them as occluded, and a see-through window's costs (#1068) go. A translucent theme
 /// counted as see-through even where its backdrop was the flat fill, under a full black dim with no capture (an
 /// inactive window, Reduce transparency). A Space swipe can uncover a material mid-way, so it stays see-through.
+/// In full screen nothing is behind the window: the sidebar draws the desktop tint, Cra's own layer, in place of the
+/// blur. A see-through full-screen window made the window server hit-test its pixels one by one, and a sidebar drag,
+/// which asks it for the window under the pointer at every move, held the Mac up to 16 s (a beachball).
 public enum WindowOpacity {
-    public static func opaque(backdrop: SidebarBackdrop?, swiping: Bool, hasSolidBackground: Bool) -> Bool {
+    public static func opaque(backdrop: SidebarBackdrop?, swiping: Bool, hasSolidBackground: Bool,
+                              fullScreen: Bool = false) -> Bool {
         guard !swiping else { return false }
-        if hasSolidBackground { return true }
+        if hasSolidBackground || fullScreen { return true }
         guard let backdrop else { return false }
         return backdrop.source == .none && backdrop.dim >= 1
     }

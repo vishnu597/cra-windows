@@ -122,7 +122,8 @@ enum SettingsPanes {
             pickerRow("New tab opens",
                       detail: "With Home Page, a window or space with no tab shows the home page too: a search that works as the command bar does. "
                           + "Right-click the page to add your own sites under it. With Command Bar, a window with no tab stays empty, as in Arc.",
-                      choices: NewTabOpens.allCases, label: { $0 == .homePage ? "Home Page" : "Command Bar" },
+                      // Web Page (upstream #2008) waits for Windows' ⌘T to make its tab (HomePage.NewTab.pageTab).
+                      choices: NewTabOpens.allCases.filter { $0 != .webPage }, label: { $0 == .homePage ? "Home Page" : "Command Bar" },
                       get: { store.settings.newTabOpens }, set: { store.settings.newTabOpens = $0 },
                       palette: palette, syncs: &syncs),
         ], palette: palette))
