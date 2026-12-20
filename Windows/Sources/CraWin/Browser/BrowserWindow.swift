@@ -954,7 +954,9 @@ final class BrowserWindow {
         toolbar.children.append(forward)
         reloadMenu = makeReloadMenu(page: { [weak self] in self?.shownPage })
         reloadSelector = makeReloadMenu(page: { [weak self] in self?.shownPage }, remembersMode: true)
-        let reload = UI.button(reloadIcon.root) { [weak self] in
+        // No padding: the press motion keeps a button's padding round its glyph, and the button's usual 8 DIPs a side
+        // left a Developer Mode site's 19 DIP ↻ 3 DIPs, a "(" (PC test, 18 Dec 2026). The glyph is centred anyway.
+        let reload = UI.button(reloadIcon.root, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) { [weak self] in
             guard let self else { return }
             self.shownPage?.clickReload(settings: self.store.settings)
         }

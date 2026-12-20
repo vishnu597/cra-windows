@@ -155,6 +155,45 @@ void HideDownloadBubble(CefRefPtr<CefRequestContext> context) {
     }
 }
 
+/// Whether the only page behind the current one is the about:blank a page starts on when it is made ahead (a spare,
+/// SparePagesWin) and then given its address: Back went to that blank page (#152, PC test 18 Dec 2026).
+struct BlankStart : public CefNavigationEntryVisitor {
+    bool blank_first = false;
+    int current = -1;
+    bool Visit(CefRefPtr<CefNavigationEntry> entry, bool is_current, int index, int) override {
+        if (index == 0) {
+            std::string url = entry->GetURL().ToString();
+            blank_first = url.empty() || url == "about:blank";
+        }
+        if (is_current) current = index;
+        return true;
+    }
+    IMPLEMENT_REFCOUNTING(BlankStart);
+};
+
+bool OnlyBlankBehind(CefRefPtr<CefBrowser> browser) {
+    if (!browser) return false;
+    CefRefPtr<BlankStart> visitor = new BlankStart;
+    browser->GetHost()->GetNavigationEntries(visitor, false);
+    return visitor->blank_first && visitor->current == 1;
+}
+
+/// A page with no background of its own is white, as in Chrome and on the Mac. `background_color` (CraPageSettings)
+/// reached only the pages made hidden ahead (spares): one made where it shows took the dark theme's web-contents grey
+/// (#1F1F1F) under black text, and so did about:blank and a showModal dialog's ground (PC tests 13 and 18 Dec 2026). The
+/// inspector's default-background override sits under a page's own colours and its `color-scheme: dark`, as Chrome's
+/// white does, and DevTools keeps it across the page's navigations. Its own id, past Cra's DevTools ids.
+void DefaultWhiteBackground(CefRefPtr<CefBrowser> browser) {
+    CefRefPtr<CefDictionaryValue> color = CefDictionaryValue::Create();
+    color->SetInt("r", 255);
+    color->SetInt("g", 255);
+    color->SetInt("b", 255);
+    color->SetDouble("a", 1);
+    CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
+    params->SetDictionary("color", color);
+    browser->GetHost()->ExecuteDevToolsMethod(2000000000, "Emulation.setDefaultBackgroundColorOverride", params);
+}
+
 /// Chrome's "Always use secure connections" (Settings ▸ Privacy, `httpsOnly`), on every profile.
 bool g_httpsOnly = false;
 
@@ -1175,6 +1214,7 @@ public:
         }
         o->browser = browser;
         o->ApplyFrame();
+        DefaultWhiteBackground(browser);
         if (!o->visible) {
             browser->GetHost()->WasHidden(true);
             CefPostTask(TID_UI, new HideWhenMade(o, o->serial, 40));
@@ -1359,6 +1399,7 @@ public:
                               bool canGoForward) override {
         CraBrowser *o = Live();
         if (!o) return;
+        if (canGoBack && OnlyBlankBehind(browser)) canGoBack = false;
         // A load starting from rest waits for its answer (the Mac's CraCEF does the same).
         if (isLoading && !o->loading) o->committed = false;
         o->loading = isLoading;
@@ -2566,7 +2607,8 @@ extern "C" void cra_browser_load_url(CraBrowser *b, const char *url) {
 }
 
 extern "C" void cra_browser_go_back(CraBrowser *b) {
-    if (b && b->browser) b->browser->GoBack();
+    // Not to a spare's blank start (OnlyBlankBehind): the page says it can't go back there.
+    if (b && b->browser && !OnlyBlankBehind(b->browser)) b->browser->GoBack();
 }
 extern "C" void cra_browser_go_forward(CraBrowser *b) {
     if (b && b->browser) b->browser->GoForward();
