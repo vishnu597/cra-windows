@@ -46,8 +46,10 @@ final class ExtensionPopup {
     /// (screen pixels) by `edge`: its top right under a button, its top left at the window's
     /// corner for a popup run without one (ExtensionPopupCorner, #1703).
     /// `attached`: a popover whose arrow points at the button `corner` hangs under.
+    /// `pageURL`: the address of the tab it opens over, which its chrome.tabs takes for the current
+    /// window's active tab (CraCore ExtensionPopupTabs), as Chrome's own popup would.
     init(extensionID: String, url: String, profilePath: String?, owner: HostWindow, corner: POINT,
-         edge: ExtensionPopupCorner.Edge = .topRight, attached: Bool = false) throws {
+         edge: ExtensionPopupCorner.Edge = .topRight, attached: Bool = false, pageURL: String = "") throws {
         self.extensionID = extensionID
         self.profilePath = profilePath
         window = try HostWindow(content: Grid(), sidebarWidth: 0, owner: owner)
@@ -92,7 +94,8 @@ final class ExtensionPopup {
             guard let self else { return }
             self.page?.frame = self.body(frame)
         }
-        page = WebPage(parent: window.hwnd, frame: body(window.contentFrame), url: url, profilePath: profilePath, delegate: self)
+        page = WebPage(parent: window.hwnd, frame: body(window.contentFrame), url: url, profilePath: profilePath,
+                       startScript: ExtensionPopupTabs.script(pageURL: pageURL), delegate: self)
         window.activate()
         page?.setFocused(true)
     }

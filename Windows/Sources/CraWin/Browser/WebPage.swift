@@ -162,8 +162,10 @@ final class WebPage: @unchecked Sendable {
 
     /// A page loading `url` now; `incognito` in the off-the-record profile private windows share,
     /// else in `profilePath`'s profile.
+    /// `startScript`: JavaScript of its own that each new document runs before its scripts (an
+    /// extension popup's chrome.tabs shim, CraCore ExtensionPopupTabs).
     init(parent: UInt, frame: PixelRect, url: String, incognito: Bool = false, profilePath: String? = nil,
-         delegate: WebPageDelegate?) {
+         startScript: String? = nil, delegate: WebPageDelegate?) {
         self.delegate = delegate
         self.frame = frame
         self.isIncognito = incognito
@@ -171,8 +173,14 @@ final class WebPage: @unchecked Sendable {
         let profile = self.profilePath ?? ""
         handle = url.withCString { url in
             profile.withCString { profile in
-                cra_browser_create_in(UInt(parent), frame.x, frame.y, frame.width, frame.height, url, incognito ? 1 : 0, profile,
-                                      callbacks())
+                guard let startScript else {
+                    return cra_browser_create_in(UInt(parent), frame.x, frame.y, frame.width, frame.height, url, incognito ? 1 : 0, profile,
+                                                 callbacks())
+                }
+                return startScript.withCString { script in
+                    cra_browser_create_with_start_script(UInt(parent), frame.x, frame.y, frame.width, frame.height, url, incognito ? 1 : 0,
+                                                         profile, script, callbacks())
+                }
             }
         }
     }

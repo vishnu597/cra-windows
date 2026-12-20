@@ -537,6 +537,7 @@ struct CraBrowser {
     CefRect frame;
     bool visible = true;
     std::string pending_url;  // to create once Chromium's context is up
+    std::string start_script;  // this browser's own document-start script, after the shared one
     bool is_popup_host = false;
     bool incognito = false;  // in the off-the-record profile
     std::wstring profile_path;  // a profile's folder; empty is Default
@@ -1056,6 +1057,9 @@ std::string g_pageStartScript;
 // on cross-origin navigation. Unlike the commit script, this one is set once before pages open.
 std::string g_documentStartScript;
 constexpr char kDocumentStartScriptKey[] = "cra.documentStartScript";
+// One browser's own document-start script (cra_browser_create_with_start_script): an extension
+// popup's chrome.tabs shim (CraCore ExtensionPopupTabs).
+constexpr char kBrowserStartScriptKey[] = "cra.browserStartScript";
 
 CefRefPtr<CefDictionaryValue> DocumentStartInfo(CefRefPtr<CefDictionaryValue> existing = nullptr) {
     std::lock_guard<std::mutex> lock(g_pageStartScriptLock);
@@ -1863,14 +1867,16 @@ public:
 
     void OnBrowserCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDictionaryValue> extra_info) override {
         auto &entry = document_scripts_[browser->GetIdentifier()];
-        ++entry.first;
+        ++entry.count;
         if (extra_info && extra_info->HasKey(kDocumentStartScriptKey))
-            entry.second = extra_info->GetString(kDocumentStartScriptKey).ToString();
+            entry.shared = extra_info->GetString(kDocumentStartScriptKey).ToString();
+        if (extra_info && extra_info->HasKey(kBrowserStartScriptKey))
+            entry.own = extra_info->GetString(kBrowserStartScriptKey).ToString();
     }
 
     void OnBrowserDestroyed(CefRefPtr<CefBrowser> browser) override {
         auto it = document_scripts_.find(browser->GetIdentifier());
-        if (it != document_scripts_.end() && --it->second.first == 0) document_scripts_.erase(it);
+        if (it != document_scripts_.end() && --it->second.count == 0) document_scripts_.erase(it);
     }
 
     void OnContextCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
@@ -1882,18 +1888,25 @@ public:
                                                                                V8_PROPERTY_ATTRIBUTE_DONTENUM |
                                                                                V8_PROPERTY_ATTRIBUTE_DONTDELETE));
         auto script = document_scripts_.find(browser->GetIdentifier());
-        if (script != document_scripts_.end() && !script->second.second.empty()) {
+        if (script == document_scripts_.end()) return;
+        for (const std::string *source : {&script->second.shared, &script->second.own}) {
+            if (source->empty()) continue;
             CefRefPtr<CefV8Value> result;
             CefRefPtr<CefV8Exception> exception;
-            if (!context->Eval(script->second.second, "", 0, result, exception))
-                LOG(WARNING) << "Cra: document-start page recorder could not initialize";
+            if (!context->Eval(*source, "", 0, result, exception))
+                LOG(WARNING) << "Cra: a document-start script could not initialize";
         }
     }
 
 private:
     // Cross-origin replacement can create the new browser before destroying the old one with
     // the same id. The count keeps that destruction from deleting the new context's recorder.
-    std::map<int, std::pair<size_t, std::string>> document_scripts_;
+    struct DocumentScripts {
+        size_t count = 0;
+        std::string shared;  // cra_cef_set_document_start_script
+        std::string own;     // cra_browser_create_with_start_script
+    };
+    std::map<int, DocumentScripts> document_scripts_;
     IMPLEMENT_REFCOUNTING(CraRendererApp);
 };
 
@@ -1907,7 +1920,9 @@ void CraBrowser::Create() {
     if (!visible) info.style &= ~static_cast<DWORD>(WS_VISIBLE);
     CefBrowserSettings settings;
     CraPageSettings(settings);
-    CefBrowserHost::CreateBrowser(info, client, pending_url.empty() ? "about:blank" : pending_url, settings, DocumentStartInfo(),
+    CefRefPtr<CefDictionaryValue> extra = DocumentStartInfo();
+    if (!start_script.empty()) extra->SetString(kBrowserStartScriptKey, start_script);
+    CefBrowserHost::CreateBrowser(info, client, pending_url.empty() ? "about:blank" : pending_url, settings, extra,
                                   incognito ? IncognitoContext() : ProfileContext(profile_path));
 }
 
@@ -2478,7 +2493,14 @@ extern "C" CraBrowser *cra_browser_create(uintptr_t parent, int x, int y, int wi
 
 namespace {
 CraBrowser *CreateBrowserIn(uintptr_t parent, int x, int y, int width, int height, const char *url, int incognito,
-                            const char *profile_path, CraBrowserCallbacks callbacks, bool visible);
+                            const char *profile_path, CraBrowserCallbacks callbacks, bool visible,
+                            const char *start_script = nullptr);
+}
+
+extern "C" CraBrowser *cra_browser_create_with_start_script(uintptr_t parent, int x, int y, int width, int height,
+                                                            const char *url, int incognito, const char *profile_path,
+                                                            const char *start_script, CraBrowserCallbacks callbacks) {
+    return CreateBrowserIn(parent, x, y, width, height, url, incognito, profile_path, callbacks, true, start_script);
 }
 
 extern "C" CraBrowser *cra_browser_create_in(uintptr_t parent, int x, int y, int width, int height, const char *url,
@@ -2494,8 +2516,10 @@ extern "C" CraBrowser *cra_browser_create_hidden_in(uintptr_t parent, int x, int
 
 namespace {
 CraBrowser *CreateBrowserIn(uintptr_t parent, int x, int y, int width, int height, const char *url, int incognito,
-                            const char *profile_path, CraBrowserCallbacks callbacks, bool visible) {
+                            const char *profile_path, CraBrowserCallbacks callbacks, bool visible,
+                            const char *start_script) {
     auto *b = new CraBrowser;
+    if (start_script) b->start_script = start_script;
     // Before Create: a window made visible stays so when Chromium's handle isn't there yet for
     // OnAfterCreated's ApplyFrame to hide it (a spare page, PC test 24 Nov 2026).
     b->visible = visible;
