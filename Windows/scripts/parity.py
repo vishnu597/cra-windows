@@ -4,7 +4,7 @@ been looked at.
 
   parity.py check [--upstream REF] [--base REF]
       Fails when
-        - a Mac source file (Sources/Cra, Sources/CraCEF, Sources/CraHelper) or a CraCore source
+        - a Mac source file (Sources/Cra, Sources/CraEngine, Sources/CraHelper) or a CraCore source
           file is not named in PARITY.md, so a feature upstream added has no row yet;
         - a Mac command (KeyBindingDefaults.mac) or Settings pane Windows doesn't have yet is
           not named in PARITY.md;
@@ -32,7 +32,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PARITY = os.path.join(ROOT, "Windows", "PARITY.md")
 CORE = os.path.join(ROOT, "Packages", "CraCore", "Sources", "CraCore")
-MAC_DIRS = [os.path.join(ROOT, "Sources", d) for d in ("Cra", "CraCEF", "CraHelper")]
+MAC_DIRS = [os.path.join(ROOT, "Sources", d) for d in ("Cra", "CraEngine", "CraHelper")]
 WIN_SOURCES = os.path.join(ROOT, "Windows", "Sources")
 KEYS = os.path.join(CORE, "KeyBindingDefaults.swift")
 PANES = os.path.join(CORE, "DiaSettingsNavigation.swift")
