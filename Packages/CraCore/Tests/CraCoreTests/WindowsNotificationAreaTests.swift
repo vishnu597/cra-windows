@@ -15,7 +15,10 @@ struct WindowsNotificationAreaTests {
     func theIconsQuitIsARealQuitAndAsksAsClosingDoes() {
         #expect(MenuBarMode.outcome(enabled: true, source: .menuBarItem) == .quit)
         #expect(QuitPrompt.on(source: .menuBarItem, downloadsRunning: true, warnBeforeQuitting: false) == .downloadsInProgress)
-        #expect(QuitPrompt.on(source: .menuBarItem, downloadsRunning: false, warnBeforeQuitting: true) == .confirmQuit)
+        // Upstream (sync #48): Warn before quitting asks only for the app's own Quit; the icon's Quit doesn't ask, as the
+        // Mac menu bar item's.
+        #expect(QuitPrompt.on(source: .menuBarItem, downloadsRunning: false, warnBeforeQuitting: true) == .none)
+        #expect(QuitPrompt.on(source: .appMenu, downloadsRunning: false, warnBeforeQuitting: true) == .confirmQuit)
         #expect(QuitPrompt.on(source: .menuBarItem, downloadsRunning: false, warnBeforeQuitting: false) == .none)
     }
 

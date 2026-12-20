@@ -4,6 +4,6 @@
 #231   Packages/CraCore/Tests/CraCoreTests/MenuBarModeTests.swift::theDockIconGoesOnlyWhileNothingIsOpen  ec75d372a707
 #231   Packages/CraCore/Tests/CraCoreTests/MenuBarModeTests.swift::withoutRestoringWindowsOnlyTheOneInUseIsKept  0f137ea8ee8d
 #231   Packages/CraCore/Tests/CraCoreTests/WindowsNotificationAreaTests.swift::closingTheLastWindowStaysOnlyWithTheSettingOn  9af9d6790f62
-#231   Packages/CraCore/Tests/CraCoreTests/WindowsNotificationAreaTests.swift::theIconsQuitIsARealQuitAndAsksAsClosingDoes  b4479446be29
+#231   Packages/CraCore/Tests/CraCoreTests/WindowsNotificationAreaTests.swift::theIconsQuitIsARealQuitAndAsksAsClosingDoes  eb20f14254e0
 #231   Packages/CraCore/Tests/CraCoreTests/WindowsNotificationAreaTests.swift::theMenuListsTheMacsCommandsAndEachHasAWindowsShortcut  0238a3afac8c
 #231   Tests/Scenarios/menu-bar-mode.scenario  13a0ab0aae03
