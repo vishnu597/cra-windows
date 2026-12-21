@@ -27,9 +27,9 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 <!-- summary: parity.py summary --write -->
 | Area | ✅ | 🟡 | 🔜 | ❌ | ➖ |
 |---|--:|--:|--:|--:|--:|
-| Window, pages and toolbar | 29 | 17 | 0 | 3 | 7 |
+| Window, pages and toolbar | 30 | 17 | 0 | 2 | 7 |
 | Sidebar | 18 | 28 | 0 | 0 | 2 |
-| Command bar and shortcuts | 8 | 10 | 0 | 1 | 1 |
+| Command bar and shortcuts | 9 | 10 | 0 | 0 | 1 |
 | Split view | 5 | 4 | 0 | 0 | 0 |
 | Little Windows, Peek and the Library | 4 | 8 | 0 | 1 | 0 |
 | Tabs and memory | 6 | 6 | 0 | 0 | 0 |
@@ -37,11 +37,11 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Profiles, privacy and site data | 8 | 3 | 0 | 4 | 0 |
 | DevTools and Developer Mode | 3 | 0 | 0 | 1 | 0 |
 | Extensions | 1 | 8 | 0 | 1 | 0 |
-| Settings | 5 | 10 | 0 | 2 | 1 |
+| Settings | 5 | 10 | 0 | 1 | 2 |
 | Import and onboarding | 0 | 7 | 0 | 2 | 2 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 7 |
 | System integration and release | 7 | 9 | 0 | 4 | 17 |
-| **All** | 97 | 115 | 0 | 20 | 39 |
+| **All** | 99 | 115 | 0 | 17 | 40 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -102,7 +102,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | A tab shows the page it leaves until the next one draws, no white frame between sites (#2070, #1889) | ✅ [#277](https://github.com/vishnu597/cra-windows/pull/277) | `BrowserManager.swift` | `PageHandover`, `PageHandover+Windows` | Sync #48: the Mac's engine is patched to keep the old page up; stock CEF isn't. Windows [#277](https://github.com/vishnu597/cra-windows/pull/277): as the next page commits, Cra lays a picture of the window's own page over it (PrintWindow, a child window the mouse goes through) until the new page reports its first contentful paint (`PageHandover.paintParams`), 4 s at most (`holdLimit`). Where no picture can be read it shows the page left's colour (`PageHandover.colour`). A tab's first page, a hidden page and a crashed one show none. Not yet looked at on a PC. |
 | A page's right-click focuses it first, as Arc's | ➖ | `PageContextMenuFocus.swift` | `PageContextMenuActivation` | Sync #48: AppKit first-click behaviour; WinUI's page host takes the click itself. |
 | Pages in Safari's engine: per-site engine overrides, the Engines submenu (#2092), artwork route, Picture in Picture return | ➖ | `PerfEngine.swift` | `PageEngineOverrides`, `NowPlayingArtworkRoute`, `PictureInPictureReturn` | Sync #48: WebKit is the Mac's second engine; Windows has CEF only. |
-| Standard filters stop the ad tabs a click opens (EasyList $popup) | ❌ | `BlockLists.swift` | `PopupFilters`, `StandardPopupRules` | Sync #48. Windows' content filters don't read $popup rules yet; CEF's `OnBeforePopup` can apply `PopupFilters`. |
+| Standard filters stop the ad tabs a click opens (EasyList $popup) | ✅ | `BlockLists.swift` | `PopupFilters`, `StandardPopupRules`, `WindowsPopupRules` | Sync #48. Windows (`WinPopupRules`): while ad blocking is on, EasyList is fetched a day apart at most and only its `$popup` rules are kept (Blocklists\popup-rules.txt); `WebPage` asks them in CEF's `OnBeforePopup`, before a page's new tab, Peek or Little Window opens. An extension's popup and Cra's own pages aren't asked. `$popup` rules in lists the person adds, and paused sites, wait for Windows' filters to read more than domains. |
 | Chrome's password save prompt in Arc's sheet; sidebar mirrored into Chrome bookmarks; extension tab groups | ➖ | `PasswordSavePrompts.swift`, `SidebarBookmarksMirror.swift`, `EngineTabGroups.swift` | `PasswordSavePrompt`, `SidebarBookmarks`, `EngineTabGroup` | Sync #48: Cra's own Chromium build (password manager, bookmarks model, chrome.tabs.group). Stock CEF has none of them; on hold with the Chromium move. |
 
 ## Sidebar
@@ -181,7 +181,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Bar placement, scope hint, Delete with an inline completion, a second ⌘T closes the bar (#2006, #2048, #1846) | 🟡 [#267] | `CommandBarController.swift` | `CommandBarPlacement`, `CommandBarScopeHint`, `InlineCompletionDelete` | Windows [#267]: the bar's top is 168.5 DIP above the window's middle, Backspace takes only the completion away when just that is selected, a second Ctrl+T closes the bar, and the hint has Arc's spacing. Its "or Space" shows where Space starts the search [#274] (Site Search row). Archived tabs' Delete Suggestion and the site scope's empty Return (its home page) come through CraCore's `SuggestionEngine`. |
 | New tab opens ▸ Web Page (#2008) | 🟡 [#267] | `MainWindowController+Tabs.swift` | `NewTabPage` | Windows [#267]: Settings ▸ General ▸ New tab opens has Web Page and its address field; Ctrl+T, + New Tab, a new window and starting on a new tab open it as a tab. New ChatGPT Message still opens the bar. An extension's own new tab page is not checked on a PC yet. |
 | ⌘. over a page stays a shortcut (#1990) | ➖ | `AppDelegate.swift` | `CommandPeriodKey` | Sync #48: ⌘. is the Mac's Esc chord. |
-| Settings ▸ Shortcuts: big keys in the accent colour, dark key chips (#2156) | ❌ | `ShortcutsPane.swift` | `ShortcutKeyCapColors` | Sync #48. |
+| Settings ▸ Shortcuts: big keys in the accent colour, dark key chips (#2156) | ✅ | `ShortcutsPane.swift` | `ShortcutKeyCapColors` | Sync #48. Windows (`ShortcutsPaneView`): the action's keys as big caps over its name in Windows' accent colour, one per key by its Windows name (`KeyChord.windowsCaps`), smaller when there are more than three; each row's keys on `ShortcutChipStyle`'s chip. |
 
 ## Split view
 
@@ -312,7 +312,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 
 | Search Settings | ✅ [#215](https://github.com/vishnu597/cra-windows/pull/215) | `SettingsWindowController.swift`, `SettingsKit.swift` | `SettingsSearch`, `SettingsIndex+Entries` | Sync #39: the Mac searches generated settings entries, opens the matching tab and highlights the row (discussion #1089). Windows [#215](https://github.com/vishnu597/cra-windows/pull/215): a Search Settings field over the pane list; the panes name their headers, rows, form groups and checkboxes as they are built (`SettingsIndexRecorder`), CraCore `WindowsSettingsSearch` ranks them as `SettingsSearch` does, and a pick opens the pane scrolled to the row and lights it. |
 | Settings rows: one-line descriptions, rows fit their picture, macOS 27 tab bar | ➖ | `SettingsWindowController.swift` | `SettingsRowFit`, `SettingsTabBarLook` | Sync #48: the Mac's Settings window look; Windows' Settings keeps its own layout. |
-| Picking a search engine an extension sets asks to turn the extension off (#1987) | ❌ | `SearchEngines.swift` | `ExtensionSearchControl` | Sync #48. |
+| Picking a search engine an extension sets asks to turn the extension off (#1987) | ➖ | `SearchEngines.swift` | `ExtensionSearchControl` | Sync #48. The Mac's pick goes to Chromium's default search pref, which such an extension holds, so it couldn't be set. Windows' picker is Cra's own setting (`AppSettings.searchEngine`), which no extension can hold: a pick always applies, with nothing to turn off. Needed once Windows reads Chromium's engine list. |
 | Home page: Sites for This Space Only (#1920) | ✅ [#266] | `MainWindowController+HomePage.swift` | `HomeSpaceSites` | Sync #48. Windows [#266]: under Sites in the page's menu (right-click and the corner button). Ticked, the space starts with a copy of the row it showed, and Add Website…, Edit…, Move and Remove change only its own (`BrowserWindow.homeRow`); unticked, the shared row is back. Not in incognito or Blank Windows. |
 
 ## Import and onboarding
