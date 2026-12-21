@@ -1,6 +1,7 @@
 import CraCore
 import Foundation
 import UWP
+import WindowsFoundation
 import WinSDK
 import WinUI
 
@@ -19,6 +20,8 @@ final class ShortcutsPaneView {
     private let conflictingItem = ToggleMenuFlyoutItem()
     private let rows = StackPanel()
 
+    /// Arc's big keys over the action's name, in the accent colour (#2156), and the pair shown with nothing picked.
+    private let bigKeys = StackPanel()
     private let detail = StackPanel()
     private let empty = StackPanel()
     private let titleText = UI.text("", size: 22, trimmed: false)
@@ -133,6 +136,10 @@ final class ShortcutsPaneView {
         let column = Grid()
         detail.orientation = .vertical
         detail.spacing = 14
+        bigKeys.orientation = .horizontal
+        bigKeys.spacing = Self.keyGap
+        bigKeys.margin = Thickness(left: 0, top: 0, right: 0, bottom: 8)
+        detail.children.append(bigKeys)
 
         let header = Grid()
         header.columnDefinitions.append(UI.column(UI.star))
@@ -243,7 +250,12 @@ final class ShortcutsPaneView {
 
         empty.orientation = .vertical
         empty.spacing = 14
-        empty.margin = Thickness(left: 0, top: 14, right: 0, bottom: 0)
+        let sample = StackPanel()
+        sample.orientation = .horizontal
+        sample.spacing = Self.keyGap
+        sample.margin = Thickness(left: 0, top: 0, right: 0, bottom: 8)
+        fill(sample, keys: ["Ctrl", Self.smiley])
+        empty.children.append(sample)
         for line in ["Perform common actions in Cra faster and from anywhere.", "Select an action to customize its keyboard shortcut."] {
             let t = UI.text(line, size: 15, color: palette.secondaryText, trimmed: false)
             t.textWrapping = .wrap
@@ -291,8 +303,22 @@ final class ShortcutsPaneView {
         let name = UI.text(action.name, color: selected ? palette.onAccent : palette.text)
         name.verticalAlignment = .center
         content.children.append(name)
-        let keys = UI.text(action.shortcuts.map(\.windowsDisplay).joined(separator: "  "),
-                           color: selected ? palette.onAccent : palette.secondaryText)
+        // The key chip, dark in dark mode as Arc's (#2156, CraCore ShortcutChipStyle).
+        let style = ShortcutChipStyle.style(dark: palette.isDark)
+        let label = UI.text(action.shortcuts.isEmpty ? "---" : action.shortcuts.map(\.windowsDisplay).joined(separator: "  "),
+                            size: 12, color: Self.brush(style.keys), trimmed: false)
+        label.fontWeight = UWP.FontWeight(weight: 500)
+        label.horizontalAlignment = .center
+        label.verticalAlignment = .center
+        let keys = Border()
+        keys.minWidth = 64
+        keys.height = 24
+        keys.padding = Thickness(left: 7, top: 0, right: 7, bottom: 0)
+        keys.cornerRadius = CornerRadius(topLeft: 5.5, topRight: 5.5, bottomRight: 5.5, bottomLeft: 5.5)
+        keys.background = Self.brush(style.fill)
+        keys.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        keys.borderBrush = Self.brush(style.edge)
+        keys.child = label
         keys.verticalAlignment = .center
         content.children.append(keys)
         try? Grid.setColumn(keys, 1)
@@ -323,6 +349,10 @@ final class ShortcutsPaneView {
         }
         detail.visibility = .visible
         empty.visibility = .collapsed
+        // Two blank, faint keys for an action with no shortcut, as on the Mac.
+        let caps = action.primary?.windowsCaps ?? []
+        fill(bigKeys, keys: caps.isEmpty ? ["", ""] : caps)
+        bigKeys.opacity = caps.isEmpty ? 0.4 : 1
         titleText.text = action.name
         descriptionText.text = ShortcutDescriptions.text(for: action)
         resetItem.isEnabled = bindings.isOverridden(action.id)
@@ -339,6 +369,65 @@ final class ShortcutsPaneView {
         priorityLabel.text = priority.title
         prioritySubtitle.text = priority.subtitle
         for (p, item) in priorityItems { item.isChecked = p == priority }
+    }
+
+    // MARK: Keys
+
+    private static let keyGap: Double = 6
+    /// Segoe's smiling face, the Mac's sample key.
+    private static let smiley = "\u{E76E}"
+    /// The detail column's width in a window that doesn't resize: more than three keys draw smaller to fit it.
+    private static let keysWidth: Double = 244
+
+    private static func brush(_ tone: ShortcutChipStyle.Tone) -> SolidColorBrush {
+        let v = UI.byte(tone.white)
+        return UI.brush(v, v, v, alpha: UI.byte(tone.alpha))
+    }
+
+    private func fill(_ panel: StackPanel, keys: [String]) {
+        let accent = WinAppearance.accent
+        let colors = ShortcutKeyCapColors(accent: RGB(Double(accent.r) / 255, Double(accent.g) / 255, Double(accent.b) / 255))
+        let side = min(64, ((Self.keysWidth - Self.keyGap * Double(keys.count - 1)) / Double(max(1, keys.count))).rounded(.down))
+        panel.children.clear()
+        for key in keys { panel.children.append(Self.bigKey(key, side: side, colors: colors)) }
+    }
+
+    /// One of the big keys: a light cap on a darker rim (the Mac's BigKeyCap, 64 square). Windows' keys are words, so
+    /// a longer name draws smaller.
+    private static func bigKey(_ name: String, side: Double, colors: ShortcutKeyCapColors) -> Border {
+        let s = side / 64
+        let fill = LinearGradientBrush()
+        fill.startPoint = WindowsFoundation.Point(x: 0, y: 0)
+        fill.endPoint = WindowsFoundation.Point(x: 0, y: 1)
+        for (offset, color) in [(0.0, colors.capTop), (1.0, colors.capBottom)] {
+            let stop = GradientStop()
+            stop.color = UI.color(color)
+            stop.offset = offset
+            fill.gradientStops.append(stop)
+        }
+        let size: Double = switch name.count {
+        case ...2: 28
+        case ...5: 18
+        case 6: 14
+        default: 10
+        }
+        let text = UI.text(name, size: size * s, color: UI.brush(colors.glyph), trimmed: false)
+        text.fontWeight = UWP.FontWeight(weight: 700)
+        if name == smiley { text.fontFamily = FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets") }
+        text.horizontalAlignment = .center
+        text.verticalAlignment = .center
+        let cap = Border()
+        cap.margin = Thickness(left: 4 * s, top: 4 * s, right: 4 * s, bottom: 8 * s)
+        cap.cornerRadius = CornerRadius(topLeft: 9 * s, topRight: 9 * s, bottomRight: 9 * s, bottomLeft: 9 * s)
+        cap.background = fill
+        cap.child = text
+        let rim = Border()
+        rim.width = side
+        rim.height = side
+        rim.cornerRadius = CornerRadius(topLeft: 12 * s, topRight: 12 * s, bottomRight: 12 * s, bottomLeft: 12 * s)
+        rim.background = UI.brush(colors.rim)
+        rim.child = cap
+        return rim
     }
 
     // MARK: Recording

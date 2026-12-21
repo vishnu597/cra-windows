@@ -619,6 +619,9 @@ final class WebPage: @unchecked Sendable {
         cb.popup_host_requested = { ctx, url, background in
             let url = string(url)
             let host = WebPage.with(ctx, UInt(0)) { page in
+                // An ad the page opens in a new tab, often on a click anywhere on it, which Chromium's pop-up
+                // blocker lets through (BrowserManager's popupHostForURL).
+                if WinPopupRules.stops(url: url, opener: page.currentURL) { return 0 }
                 if page.opensAppLinkHere(url) { return 0 }
                 return page.delegate?.page(page, popupHostForURL: url, inBackground: background != 0)?.opaque.map { UInt(bitPattern: $0) } ?? 0
             }
@@ -626,7 +629,11 @@ final class WebPage: @unchecked Sendable {
         }
         cb.opens_peek = { ctx, url, shift, newTab in
             let url = string(url)
-            return WebPage.with(ctx, false) { $0.delegate?.page($0, opensPeekForURL: url, shiftClick: shift != 0, newTab: newTab != 0) ?? false } ? 1 : 0
+            return WebPage.with(ctx, false) { page in
+                // Asked before popup_host_requested: a page's ad tab opens in no Peek either, and that call stops it.
+                if newTab != 0, WinPopupRules.stops(url: url, opener: page.currentURL) { return false }
+                return page.delegate?.page(page, opensPeekForURL: url, shiftClick: shift != 0, newTab: newTab != 0) ?? false
+            } ? 1 : 0
         }
         cb.key_event = { ctx, event in
             guard let event else { return 0 }
