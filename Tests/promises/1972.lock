@@ -1,5 +1,6 @@
 #1972  Packages/CraCore/Tests/CraCoreTests/PickedTabsMenuTests.swift::aFolderAmongThePicksGetsArcsRows  62a28fb538ce
 #1972  Packages/CraCore/Tests/CraCoreTests/PickedTabsMenuTests.swift::shareTakesAPickedFolderWhole  249654fb2ff8
+#1972  Packages/CraCore/Tests/CraCoreTests/SidebarPicksTests.swift::ctrlAndShiftPickFoldersToo  ed032013943d
 #1972  Packages/CraCore/Tests/CraCoreTests/SidebarRowPicksTests.swift::aPickedRowsFillIsArcs  13f155b8db53
 #1972  Packages/CraCore/Tests/CraCoreTests/SidebarRowPicksTests.swift::aRangeStaysInItsSection  0b63febb1964
 #1972  Packages/CraCore/Tests/CraCoreTests/SidebarRowPicksTests.swift::aSecondShiftMovesTheEnd  0b7f588773ed
