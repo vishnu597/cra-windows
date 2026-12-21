@@ -105,10 +105,37 @@ struct SidebarPicksTests {
         #expect(SidebarDropPlan.endsPicks(drop, store: f.store))
     }
 
+    @Test func picksThatDoNotAllFitASplitMakeNone() {
+        let store = f.store
+        let more = (3..<7).map { store.createTab(url: "https://\($0).test/", window: window).id }
+        let split = store.createSplit(with: [tabs[1], tabs[2]])!
+        let row = { (id: UUID, i: Int, y: Double) in
+            SidebarDropPlan.Row(itemID: id, parent: f.space.todayContainerID, index: i, depth: 0, minY: y, maxY: y + 30, minX: 0, maxX: 200)
+        }
+        let layout = SidebarDropPlan.Layout(rows: [row(tabs[0], 0, 10), row(split.id, 1, 42)], pinnedMinY: 0, pinnedMaxY: 0, todayMinY: 10, rowSpacing: 2)
+        func target(_ group: [UUID], y: Double) -> SidebarDropPlan.Target? {
+            SidebarDropPlan.resolve(dragged: more[0], group: group, at: (50, y), layout: layout, space: f.space.id, store: store).target
+        }
+        // On a tab's middle three picks make Arc's four panes; four reorder instead.
+        #expect(target(Array(more.prefix(3)), y: 24) == .split(with: tabs[0], leading: true))
+        #expect(target(more, y: 24) == .insert(parent: f.space.todayContainerID, index: 0))
+        // A split of two takes two more, not three.
+        #expect(target(Array(more.prefix(2)), y: 57) == .into(split.id))
+        #expect(target(Array(more.prefix(3)), y: 57) == nil)
+    }
+
     @Test func aPickedFolderTakesNoDropInsideItself() {
         let row = SidebarDropPlan.Row(itemID: inside, parent: folder, index: 0, depth: 1, minY: 32, maxY: 62, minX: 0, maxX: 200)
         let layout = SidebarDropPlan.Layout(rows: [row], pinnedMinY: 0, pinnedMaxY: 70, todayMinY: 80, rowSpacing: 2)
         let drop = SidebarDropPlan.resolve(dragged: tabs[1], group: [folder, tabs[1]], at: (50, 34), layout: layout, space: f.space.id, store: f.store)
         #expect(drop.target == nil)
+    }
+
+    @Test func ofSeveralPicksThePageTakesThePressedTab() {
+        picks.pick(tabs[1], range: false)
+        picks.pick(folder, range: false)
+        #expect(picks.group(for: tabs[1]).count == 3)
+        #expect(picks.pageTab(dragging: tabs[1]) == tabs[1])
+        #expect(picks.pageTab(dragging: folder) == nil)
     }
 }

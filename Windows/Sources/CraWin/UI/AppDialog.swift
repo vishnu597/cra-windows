@@ -32,6 +32,10 @@ final class AppDialog {
     let namePlaceholder: String
     let requiresInput: Bool
     let suppressionTitle: String?
+    /// Arc's violet envelope over the title (the share link's sheet).
+    let envelope: Bool
+    /// From the card's edges to the text (38.5 DIPs; Arc's older share sheet 48.5).
+    let inset: Double
     /// The "Don’t ask again" box, ticked.
     private(set) var isSuppressed = false
     private let root = Grid()
@@ -50,7 +54,9 @@ final class AppDialog {
     init(title: String, message: String = "", actions: [DialogAction] = [DialogAction("OK")],
          input: String? = nil, placeholder: String = "", requiresInput: Bool = false, suppressionTitle: String? = nil,
          nameInput: String? = nil, namePlaceholder: String = "",
-         width: Double = 450, buttonSpacing: Double = 38, buttonOutset: Double = 10.5) {
+         width: Double = 450, buttonSpacing: Double = 38, buttonOutset: Double = 10.5, envelope: Bool = false, inset: Double = 38.5) {
+        self.envelope = envelope
+        self.inset = inset
         self.nameInput = nameInput
         self.namePlaceholder = namePlaceholder
         self.title = title
@@ -66,10 +72,16 @@ final class AppDialog {
     }
 
     /// A sheet in CraCore's words (`DialogPrompt`), shared with the Mac.
-    convenience init(_ prompt: DialogPrompt, width: Double = 450, buttonSpacing: Double = 38, buttonOutset: Double = 10.5) {
+    convenience init(_ prompt: DialogPrompt, width: Double = 450, buttonSpacing: Double = 38, buttonOutset: Double = 10.5,
+                     envelope: Bool = false, inset: Double = 38.5) {
         self.init(title: prompt.title, message: prompt.message, actions: prompt.actions, input: prompt.input,
                   placeholder: prompt.placeholder, requiresInput: prompt.requiresInput, suppressionTitle: prompt.suppressionTitle,
-                  width: width, buttonSpacing: buttonSpacing, buttonOutset: buttonOutset)
+                  width: width, buttonSpacing: buttonSpacing, buttonOutset: buttonOutset, envelope: envelope, inset: inset)
+    }
+
+    /// Arc's warning before a share link is made (the Mac's AppDialog.shareLink), in its older, wider card.
+    static func shareLink(kind: String) -> AppDialog {
+        AppDialog(ShareLinkPrompt.warning(kind: kind), width: 560, buttonSpacing: 32, buttonOutset: 21, envelope: true, inset: 48.5)
     }
 
     /// Whether a card is up over `owner` now (the Mac's `attachedSheet != nil`).
@@ -156,10 +168,11 @@ final class AppDialog {
         root.background = UI.brush(DialogButtonColors.card)
         root.requestedTheme = .dark
         root.isTabStop = true
-        root.padding = Thickness(left: 38.5, top: 38.5, right: 38.5, bottom: 28)
+        root.padding = Thickness(left: inset, top: envelope ? 44.5 : inset, right: inset, bottom: 28)
         try? AutomationProperties.setName(root, title)
         let stack = StackPanel()
         stack.orientation = .vertical
+        if envelope { stack.children.append(Self.envelopeIcon()) }
         let heading = UI.text(title, size: 17.5, color: UI.brush(255, 255, 255), trimmed: false)
         heading.fontWeight = UWP.FontWeight(weight: 600)
         heading.textWrapping = .wrap
@@ -239,6 +252,70 @@ final class AppDialog {
             default: break
             }
         }
+    }
+
+    /// The Mac's ShareEnvelopeIcon: 62 × 49.5 DIPs, a violet card with its flap and a postmark (its Display P3 colours in sRGB).
+    private static func envelopeIcon() -> UIElement {
+        let ink = UI.brush("#6362A8")
+        let icon = Canvas()
+        icon.width = 62
+        icon.height = 49.5
+        icon.horizontalAlignment = .left
+        icon.margin = Thickness(left: 0, top: 0, right: 0, bottom: 23.5)
+        let card = Border()
+        card.width = 62
+        card.height = 49.5
+        card.cornerRadius = CornerRadius(topLeft: 5.5, topRight: 5.5, bottomRight: 5.5, bottomLeft: 5.5)
+        card.background = UI.brush("#302F5F")
+        card.borderBrush = ink
+        card.borderThickness = Thickness(left: 4, top: 4, right: 4, bottom: 4)
+        icon.children.append(card)
+        icon.children.append(stroke([(8.25, 9.5), (30.75, 22), (53.25, 9.5)], ink, width: 4))
+        let stamp = Border()
+        stamp.width = 15
+        stamp.height = 15
+        stamp.cornerRadius = CornerRadius(topLeft: 7.5, topRight: 7.5, bottomRight: 7.5, bottomLeft: 7.5)
+        stamp.background = UI.brush("#6D6C99")
+        try? Canvas.setLeft(stamp, 40)
+        try? Canvas.setTop(stamp, 27.75)
+        icon.children.append(stamp)
+        for dy in [0.0, 3.75] {
+            // The Mac's curve from (24.75, 28.5) to (43, 32.25), in eight steps, then straight on.
+            var points = (0...8).map { i -> (Double, Double) in
+                let t = Double(i) / 8, u = 1 - t
+                let a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t
+                return (a * 24.75 + b * 34 + c * 37 + d * 43, a * 28.5 + b * 27.75 + c * 32 + d * 32.25 + dy)
+            }
+            points.append((50.75, 32.25 + dy))
+            icon.children.append(stroke(points, UI.brush(255, 255, 255, alpha: 77), width: 1.25))
+        }
+        return icon
+    }
+
+    private static func stroke(_ points: [(Double, Double)], _ brush: SolidColorBrush, width: Double) -> WinUI.Path {
+        let at = points.map { WindowsFoundation.Point(x: Float($0.0), y: Float($0.1)) }
+        let figure = PathFigure()
+        figure.startPoint = at[0]
+        figure.isFilled = false
+        let segments = PathSegmentCollection()
+        for p in at.dropFirst() {
+            let s = LineSegment()
+            s.point = p
+            segments.append(s)
+        }
+        figure.segments = segments
+        let figures = PathFigureCollection()
+        figures.append(figure)
+        let shape = PathGeometry()
+        shape.figures = figures
+        let path = WinUI.Path()
+        path.data = shape
+        path.stroke = brush
+        path.strokeThickness = width
+        path.strokeStartLineCap = .round
+        path.strokeEndLineCap = .round
+        path.strokeLineJoin = .round
+        return path
     }
 
     /// A field in the Mac's look, for the second one (`nameInput`).

@@ -79,6 +79,8 @@ final class BrowserWindow {
     private var downloadOnlyPages: [ObjectIdentifier: WebPage] = [:]
     /// Delete Space…'s question while it is up.
     private var deleteSpaceSheet: AppDialog?
+    /// The share link's warning while it is up.
+    private var shareLinkSheet: AppDialog?
     private var finishedDownloads: Set<UInt32> = []
     private var downloadWatchdog: WinAppSDK.DispatcherQueueTimer?
     private let dispatcher: WinAppSDK.DispatcherQueue
@@ -4834,6 +4836,33 @@ extension BrowserWindow: SidebarActions {
             guard let self, !self.closing else { return }
             dialog.present(over: self.window) { [weak self] picked in
                 if picked == 0 { self?.store.deleteFolder(id) }
+            }
+        }
+    }
+
+    /// Copies a crabrowser.app link (FolderShareLink) after Arc's warning, unless "Never show me this again." was ticked
+    /// (the Mac's SidebarMenus.confirmShare), and says `toast`.
+    func copyShareLink(_ link: String, kind: String, toast: String) {
+        guard !closing, shareLinkSheet == nil else { return }
+        let copy: @MainActor () -> Void = { [weak self] in
+            guard WinShell.copy(link) else { return }
+            self?.showToast(toast)
+        }
+        let key = #"Software\Cra"#
+        if WinRegistry.string(key, ShareLinkPrompt.skipsWarningKey) == "1" { return copy() }
+        let sheet = AppDialog.shareLink(kind: kind)
+        shareLinkSheet = sheet
+        // After the menu's click, as Delete Space's question.
+        _ = try? dispatcher.tryEnqueue { [weak self] in
+            guard let self, !self.closing else { self?.shareLinkSheet = nil; return }
+            sheet.present(over: self.window) { [weak self] picked in
+                guard let self else { return }
+                self.shareLinkSheet = nil
+                if picked == 0 {
+                    if sheet.isSuppressed { _ = WinRegistry.setString(key, ShareLinkPrompt.skipsWarningKey, "1") }
+                    copy()
+                }
+                self.focusContent()
             }
         }
     }
