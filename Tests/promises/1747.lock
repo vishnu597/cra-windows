@@ -9,6 +9,7 @@
 #1747  Packages/CraCore/Tests/CraCoreTests/DownloadsFolderFeedTests.swift::oldFilesStillShow  0aa63066d9c4
 #1747  Packages/CraCore/Tests/CraCoreTests/DownloadsFolderFeedTests.swift::rowsNewestLastWithStableIDs  24b24343b5bc
 #1747  Packages/CraCore/Tests/CraCoreTests/DownloadsFolderFeedTests.swift::whichNamesShow  ed65bae774e0
+#1747  Packages/CraCore/Tests/CraCoreTests/DownloadsFolderFeedTests.swift::windowsPathsInTheFolder  f705c49549d3
 #1747  Packages/CraCore/Tests/CraCoreTests/DownloadsTrayHoverTests.swift::aRunningRowShowsArcsBadgeAndCancelCross  0103449735eb
 #1747  Packages/CraCore/Tests/CraCoreTests/DownloadsTrayHoverTests.swift::theListIsArcsFourAtTheListAreasBottomOverTheCardsAndBanner  a06e1f5e9250
 #1747  Packages/CraCore/Tests/CraCoreTests/SidebarJumpButtonTests.swift::theJumpButtonIsArcsDisc  cb9b4ba2463b
