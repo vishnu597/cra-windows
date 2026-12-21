@@ -23,7 +23,7 @@ public extension KeyChord {
     /// How Windows writes it: "Ctrl+Shift+T", in Microsoft's order (Win, Ctrl, Alt, Shift).
     var windowsDisplay: String { windowsCaps.joined(separator: "+") }
 
-    /// One name per key, for Settings ▸ Shortcuts' big keys: Ctrl+Shift+T is ["Ctrl", "Shift", "T"].
+    /// One name per key, for the caps on Settings ▸ Shortcuts, the Essential Shortcuts card and the home page's tips: Ctrl+Shift+T is ["Ctrl", "Shift", "T"].
     var windowsCaps: [String] {
         var parts: [String] = []
         if keys.contains(.command) { parts.append("Win") }

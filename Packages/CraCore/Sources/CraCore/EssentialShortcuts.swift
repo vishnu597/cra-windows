@@ -24,8 +24,3 @@ public enum EssentialShortcuts {
     public static let width: Double = 475
     public static let height: Double = 462
 }
-
-public extension KeyChord {
-    /// The keys as Windows' card draws them, one cap each: "Ctrl", "Shift", "T" (`windowsDisplay` split).
-    var windowsCaps: [String] { windowsDisplay.split(separator: "+").map(String.init) }
-}
