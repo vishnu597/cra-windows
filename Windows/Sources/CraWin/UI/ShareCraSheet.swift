@@ -215,7 +215,7 @@ final class ShareCraSheet {
     }
 
     /// Cra's mark in colour, beside Cra.exe (resources/brand, copied by build.ps1).
-    private static func markPNG() -> Data? {
+    static func markPNG() -> Data? {
         let brand = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().appendingPathComponent("brand")
         return (try? Data(contentsOf: brand.appendingPathComponent("cra-mark@2x.png")))
             ?? (try? Data(contentsOf: brand.appendingPathComponent("cra-mark.png")))

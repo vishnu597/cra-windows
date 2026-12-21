@@ -3744,11 +3744,16 @@ final class BrowserWindow {
         }
         onboarding = view
         let flow = Onboarding.windowsFlow(isDefaultBrowser: DefaultBrowser.isDefault, favoriteCount: favoriteHosts.count)
-        view.start(flow: flow, sources: sources, launchesAtLogin: LaunchAtLogin.isEnabled)
+        // Once per PC, before the cover; never with Windows' animation effects off.
+        let intro = FirstLaunchIntro.start(firstRun: true, played: store.settings.introPlayed, reduceMotion: WinAppearance.reduceMotion)
+        print("Cra: first launch intro: \(intro)")
+        if intro.plays { store.settings.introPlayed = true }
+        view.start(flow: flow, sources: sources, launchesAtLogin: LaunchAtLogin.isEnabled, playsIntro: intro.plays)
         _ = try? dispatcher.tryEnqueue { [weak self] in
             guard let self, let window = self.onboardingWindow, !self.closing else { return }
             self.placeOnboarding()
             window.show { [weak self] in self?.onboarding?.focus() }
+            self.onboarding?.beginIntro()
         }
     }
 
