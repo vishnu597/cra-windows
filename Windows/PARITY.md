@@ -33,7 +33,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Split view | 5 | 4 | 0 | 0 | 0 |
 | Little Windows, Peek and the Library | 4 | 8 | 0 | 1 | 0 |
 | Tabs and memory | 6 | 6 | 0 | 0 | 0 |
-| Media and capture | 2 | 5 | 0 | 1 | 2 |
+| Media and capture | 3 | 4 | 0 | 1 | 2 |
 | Profiles, privacy and site data | 8 | 3 | 0 | 4 | 0 |
 | DevTools and Developer Mode | 3 | 0 | 0 | 1 | 0 |
 | Extensions | 1 | 8 | 0 | 1 | 0 |
@@ -41,7 +41,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Import and onboarding | 0 | 7 | 0 | 2 | 2 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 7 |
 | System integration and release | 7 | 9 | 0 | 4 | 17 |
-| **All** | 93 | 116 | 0 | 23 | 39 |
+| **All** | 94 | 115 | 0 | 23 | 39 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -244,7 +244,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Speech recognition on device | ❌ | `CraCEF.mm` | `ChromiumLocale` | The `speech-on-device` CEF patch is Mac only. |
 | Capture in Portrait Mode: Arc's popover with a preview, the site's colour, a colour slider or the wallpaper, and a framed copy (#1295) | ✅ [#212] | `PortraitCapturePopover.swift`, `MainWindowController+Capture.swift` | `PortraitCapture` | Upstream fdfe9a89, 941ca915 (sync #43). Windows [#212]: `PortraitCapturePopover.swift` (a floating window beside the page's left edge, also under the developer bar's Capture Window button's action) draws with CraCore's `PortraitCaptureRaster` (the preview, and the 5088 px image off the main thread); the watermark's words come from DirectWrite (`cra_text_render`), the wallpaper from Control Panel ▸ Desktop. Choices in portrait-capture.json. The popover hangs beside the page, not under the developer bar button. |
 | Full-screen videos in their own Space (opt-in) | ➖ | `MainWindowController+VideoSpaces.swift`, `VideoSpaceWindow.swift` | `FullscreenVideoSpaces` | Upstream 4b4f1b78 (sync #45). macOS Spaces; Windows has no counterpart. |
-| Downloads folder rows in the downloads list; bins wait on paused downloads (#1747) | 🟡 | `DownloadsFolderWatcher.swift`, `DownloadWatchdog.swift` | `DownloadsFolderFeed`, `DownloadHistory` | Sync #48: the fork's CraCore `DownloadHistory` gains `folder`, `hideFile`, `fileTrashed` and the shared bin check (ported by hand, `DownloadHistoryBinsTests`). Windows keeps its own stall check (`BrowserWindow.checkStalledDownloads`, CEF's quiet ending) and doesn't watch the Downloads folder yet. |
+| Downloads folder rows in the downloads list; bins wait on paused downloads (#1747) | ✅ [#273] | `DownloadsFolderWatcher.swift`, `DownloadWatchdog.swift` | `DownloadsFolderFeed`, `DownloadHistory` | Sync #48: the fork's CraCore `DownloadHistory` gains `folder`, `hideFile`, `fileTrashed` and the shared bin check (ported by hand, `DownloadHistoryBinsTests`). Windows keeps its own stall check (`BrowserWindow.checkStalledDownloads`, CEF's quiet ending). Windows [#273]: `DownloadsFolderWatcherWin` reads the folder's top level off the UI thread as the Library button is hovered (never at launch, not in private windows) and again when a name in it comes, goes or changes (`FindFirstChangeNotificationW`). Left out as on the Mac: dotted names, `.crdownload`, links, and what Explorer hides (desktop.ini). Hide from Cra keeps the file off the list and Library ▸ Media (`mediaHidden`); Move to Recycle Bin doesn't hide its name (`fileTrashed`). `DownloadsFolderFeed.isTopLevel` takes Windows paths. Windows has no file on the Library button, so the shared bin check has nothing to hide there. Not run on a PC yet. |
 | Toasts: swipe up sends a timed toast away (#1967) | ✅ [#268] | `ShinyToast.swift` | `ToastDismissal`, `ToastWheelSwipe` | Sync #48. Windows: a drag up from the toast (its buttons act on the press, so not from them), or two fingers swiped up on a touchpad, read from wheel deltas and the touchpad's direction setting (`ToastWheelSwipe`); a mouse wheel leaves it. |
 
 ## Profiles, privacy and site data
@@ -4662,6 +4662,7 @@ Fork ports: CraCore `SuggestionEngine` is regenerated from upstream's engine wit
 [#256]: https://github.com/vishnu597/cra-windows/pull/256
 [#268]: https://github.com/vishnu597/cra-windows/pull/268
 [#271]: https://github.com/vishnu597/cra-windows/pull/271
+[#273]: https://github.com/vishnu597/cra-windows/pull/273
 [#267]: https://github.com/vishnu597/cra-windows/pull/267
 [#274]: https://github.com/vishnu597/cra-windows/pull/274
 [#266]: https://github.com/vishnu597/cra-windows/pull/266
