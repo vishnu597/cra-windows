@@ -591,6 +591,7 @@ final class BrowserWindow {
     private func refresh() {
         refreshQueued = false
         guard !closing else { return }
+        sidebar.picks.sync(dragging: sidebar.drag.dragging)
         withObservationTracking {
             sidebar.build()
             slideIfSwitched(to: store.focusedSpaceID(window: windowID))
@@ -1756,7 +1757,12 @@ final class BrowserWindow {
         case "stop": shownPage?.stopLoading()
         case "toggleToolbar": store.settings.showToolbar.toggle()
         case "hardReload": reload(ignoringCache: true)
-        case "pinTab": if let t = store.selectedTabID(window: windowID) { store.togglePinned(t) }
+        case "pinTab":
+            // With other tabs picked along with the open one, they all go (#1018).
+            if let t = store.selectedTabID(window: windowID) {
+                let picks = sidebar.picks.group(for: t)
+                if picks.count > 1 { store.togglePinned(picks, following: t) } else { store.togglePinned(t) }
+            }
         case "renameTab": renameSelectedTab()
         case "duplicateTab": if let t = store.selectedTabID(window: windowID), store.item(t)?.isTab == true { _ = store.duplicateTab(t) }
         case "muteTab": if let t = store.selectedTabID(window: windowID), store.item(t)?.isTab == true { toggleMute(t) }
@@ -1882,7 +1888,25 @@ final class BrowserWindow {
     }
 
     private func closeCurrentTab() {
-        if let id = store.selectedTabID(window: windowID) { closeTab(id) }
+        // With tabs picked in the sidebar it takes all of them. As in Arc (SidebarClose.commandW), a Today tab among them
+        // archives them all, pinned ones too; otherwise they keep their place and unload.
+        let ids = sidebar.picks.tabsToClose()
+        guard !ids.isEmpty else { return }
+        let several = ids.count > 1, open = store.selectedTabID(window: windowID)
+        sidebar.picks.clear()
+        guard several else { return closeTab(ids[0]) }
+        let action = SidebarClose.commandW(anyToday: ids.contains { !store.isPinned($0) })
+        // One Ctrl+Shift+T brings them all back, picked (ReopenClosedPicks).
+        if action == .archive {
+            store.keepClosedPicks(ids.flatMap { store.isPinned($0) ? store.paneTabIDs(for: $0) : [$0] }, front: open)
+        }
+        for id in ids {
+            if action == .keep || !store.isPinned(id) {
+                closeTab(id)
+            } else {
+                for pane in store.paneTabIDs(for: id) { store.archiveTab(pane, reason: .manual) }
+            }
+        }
     }
 
     // MARK: Tab sleeping
@@ -2291,6 +2315,9 @@ final class BrowserWindow {
         guard !isIncognito else { return }  // private tabs leave nothing to restore
         let peek = closedPeek.map { ReopenClosedTab.ClosedPeek(url: $0.url, tabID: $0.tabID, closedAt: $0.at) }
         let outcome = store.reopenLastClosed(in: windowID, peek: peek)
+        // The picks of one Ctrl+W come back picked, so a second one closes them together again.
+        let reopened = store.takeReopenedPicks()
+        if !reopened.isEmpty { sidebar.picks.restore(.init(picks: reopened, anchor: store.selectedTabID(window: windowID))) }
         if case .pinned(let id, _, _, let panes)? = outcome {
             // The store put the panes back on the pages they were on; pages already loaded (none,
             // normally: closing unloaded them) follow it.
@@ -2740,11 +2767,19 @@ final class BrowserWindow {
     /// window (`.window`), unless `editingText`.
     private func handleShortcut(_ key: KeyPress, editingText: Bool = false) -> Bool {
         if case .move = commandBar.routeSelectionKey(key, visible: commandBarHasFront) { return true }
+        if !editingText, dropPicks(key) { return true }
         if fullscreenKey(key) || fullscreenEscape(key, origin: .window, editingText: editingText) { return true }
         guard !WinKeyboard.typesCharacter(key) else { return false }
         guard let chord = KeyChord(windowsVirtualKey: key.keyCode, control: key.control, shift: key.shift, alt: key.alt),
               let action = WinKeyBindings.shared.action(matching: chord) else { return runExtensionShortcut(key) }
         return perform(action.id)
+    }
+
+    /// Esc lets the sidebar's picks go before anything else sees it, as on the Mac.
+    private func dropPicks(_ key: KeyPress) -> Bool {
+        guard key.keyCode == 0x1B, !key.control, !key.shift, !key.alt, !sidebar.picks.ids.isEmpty else { return false }
+        sidebar.picks.clear(anchor: store.selectedTabID(window: windowID))
+        return true
     }
 
     /// Dark Website for This Site where it changed nothing: Dark websites is off (the toast turns it on), or the page
@@ -4247,6 +4282,15 @@ final class BrowserWindow {
             })
             return
         }
+        // With tabs picked in the sidebar, every picked tab's, one per line (#322).
+        if !markdown, !sidebar.picks.ids.isEmpty {
+            let urls = CleanURL.tabsToCopy(picked: sidebar.picks.ids, listed: store.listedTabIDs(in: store.focusedSpaceID(window: windowID), window: windowID),
+                                           open: store.selectedTabID(window: windowID)).compactMap { store.item($0)?.tab?.url }
+            if urls.count > 1 {
+                if WinShell.copy(CleanURL.links(urls)) { showToast("Copied item links") }
+                return
+            }
+        }
         // Arc: "Copy the current tab's URL without trackers" (utm_* and click ids go).
         guard let tab = store.selectedTab(window: windowID), let address = tab.tab?.url, !address.isEmpty else { return }
         let url = CleanURL.withoutTrackers(address)
@@ -5448,7 +5492,7 @@ extension BrowserWindow: WebPageDelegate {
     /// handleUnhandledKey if it leaves them alone (the Mac's handleReservedKey).
     func page(_ page: WebPage, handleKey key: KeyPress) -> Bool {
         if tabSwitcher?.isOpen == true { return switcherKey(key) }
-        if fullscreenKey(key, page: page) { return true }
+        if fullscreenKey(key, page: page) || dropPicks(key) { return true }
         // Only noted: the page has it first, and hands it back (handleUnhandledKey) if it doesn't use it.
         _ = fullscreenEscape(key, origin: .reachingPage)
         switch commandBar.routeSelectionKey(key, visible: commandBarHasFront) {
