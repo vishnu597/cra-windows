@@ -2492,18 +2492,30 @@ extern "C" void cra_cef_set_extensions_changed_handler(void *context, CraExtensi
     g_extensionsChangedHandler = handler;
 }
 
-extern "C" char *cra_cef_preference_json(const char *profile_path, const char *name) {
-    if (!g_contextInitialized || g_quitting || !name || !*name) return nullptr;
+/// The profile's context for its preferences: only one already loaded, since reading must not start one.
+static CefRefPtr<CefRequestContext> LoadedProfile(const char *profile_path) {
+    if (!g_contextInitialized || g_quitting) return nullptr;
     std::wstring path = CachePath(profile_path);
-    CefRefPtr<CefRequestContext> context;
-    if (path.empty()) {
-        context = CefRequestContext::GetGlobalContext();
-    } else {
-        // Only a profile already loaded: reading must not start one.
-        auto it = g_profileContexts.find(path);
-        if (it == g_profileContexts.end() || !g_readyProfiles.count(path)) return nullptr;
-        context = it->second;
-    }
+    if (path.empty()) return CefRequestContext::GetGlobalContext();
+    auto it = g_profileContexts.find(path);
+    if (it == g_profileContexts.end() || !g_readyProfiles.count(path)) return nullptr;
+    return it->second;
+}
+
+extern "C" int cra_cef_set_preference_json(const char *profile_path, const char *name, const char *json) {
+    if (!name || !*name || !json) return 0;
+    CefRefPtr<CefRequestContext> context = LoadedProfile(profile_path);
+    CefRefPtr<CefValue> value = CefParseJSON(CefString(json), JSON_PARSER_RFC);
+    if (!context || !value || !context->CanSetPreference(name)) return 0;
+    CefString error;
+    if (context->SetPreference(name, value, error)) return 1;
+    fprintf(stderr, "CraCEFWin: %s: %s\n", name, error.ToString().c_str());
+    return 0;
+}
+
+extern "C" char *cra_cef_preference_json(const char *profile_path, const char *name) {
+    if (!name || !*name) return nullptr;
+    CefRefPtr<CefRequestContext> context = LoadedProfile(profile_path);
     CefRefPtr<CefValue> value = context ? context->GetPreference(name) : nullptr;
     if (!value) return nullptr;
     std::string json = CefWriteJSON(value, JSON_WRITER_DEFAULT).ToString();

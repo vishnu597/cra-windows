@@ -9,6 +9,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 uint8_t *cra_dpapi_unprotect(const uint8_t *data, size_t length, size_t *out_length) {
     if (out_length) *out_length = 0;
@@ -39,6 +40,26 @@ CraSQLite *cra_sqlite_open(const char *path, int create) {
         return nullptr;
     }
     sqlite3_busy_timeout(db, 500);
+    return reinterpret_cast<CraSQLite *>(db);
+}
+
+CraSQLite *cra_sqlite_open_immutable(const char *path) {
+    if (!path || !*path) return nullptr;
+    // SQLite's URI file name: file:///C:/…, with everything but the plain characters percent-encoded.
+    static const char hex[] = "0123456789ABCDEF";
+    std::string uri = path[0] == '\\' || path[0] == '/' ? "file://" : "file:///";
+    for (const char *p = path; *p; p++) {
+        unsigned char c = static_cast<unsigned char>(*p);
+        if (c == '\\' || c == '/') uri += '/';
+        else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || strchr(":-._~", c)) uri += *p;
+        else { uri += '%'; uri += hex[c >> 4]; uri += hex[c & 15]; }
+    }
+    uri += "?immutable=1";
+    sqlite3 *db = nullptr;
+    if (sqlite3_open_v2(uri.c_str(), &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nullptr) != SQLITE_OK) {
+        sqlite3_close(db);
+        return nullptr;
+    }
     return reinterpret_cast<CraSQLite *>(db);
 }
 
