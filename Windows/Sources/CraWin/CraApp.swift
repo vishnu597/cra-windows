@@ -78,6 +78,7 @@ public final class CraApp: SwiftApplication {
             self.clock = clock
             self.store = store
             startContentBlocking(store: store, clock: clock)
+            DownloadsFolderWatcherWin.shared.start(store: store, clock: clock, dispatcher: dispatcher)
             // Live folders: the plugins load, older GitHub/GitLab folders move onto theirs, and the
             // folders refresh on their schedule (LiveFolderManager).
             LiveFolderManager.shared.start(store: store)
@@ -142,7 +143,9 @@ public final class CraApp: SwiftApplication {
         }
         cra_cef_set_relaunch_handler(nil) { _, arguments, count in
             let list = (0..<count).compactMap { i in arguments?[i].map { String(cString: $0) } }
-            onMain { CraApp.relaunched?(list) }
+            // A turn later: Chromium may still be inside the other launch's message, where COM refuses the calls
+            // that ask which virtual desktop a window is on.
+            onMain { _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue { onMain { CraApp.relaunched?(list) } } }
         }
         for url in ExternalLink.links(inArguments: Self.launchArguments()) { windows.openExternal(url) }
     }

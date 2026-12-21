@@ -21,6 +21,8 @@ final class HomePageView {
         var fill = RGB(1, 1, 1)
         /// The space's colour, which the mark takes its tones from.
         var accent = RGB(0.25, 0.43, 0.96)
+        /// All of the space's colours, which the first-time light takes.
+        var palette: [RGB] = []
         var sites: [FrequentSites.Site] = []
         var choices = HomePageChoices()
         /// Sites for This Space Only is ticked: the row is the space's own (#1920), and `choices` holds that row.
@@ -59,6 +61,8 @@ final class HomePageView {
         case editSite(FrequentSites.Site, url: String, name: String)
         case removeSite(FrequentSites.Site)
         case moveSite(String, Int)
+        /// The row dragged into this order (hosts, left to right).
+        case reorder([String])
         /// Sites for This Space Only in the page's menu (#1920).
         case ownSites
         /// What's New's See What's New, and its × for that version.
@@ -74,6 +78,8 @@ final class HomePageView {
     let root = Grid()
     /// The search was asked for: a click on the bar, Return or Go.
     var onSearch: () -> Void = {}
+    /// The mic: dictate into the search.
+    var onDictate: () -> Void = {}
     /// Text typed while the page had the keys: the search opens with it.
     var onType: (String) -> Void = { _ in }
     /// A key the page doesn't use: the window's shortcuts. True when one ran.
@@ -104,6 +110,17 @@ final class HomePageView {
 
     private let markCanvas = Canvas()
     private var markPaths: [WinUI.Path] = []
+    /// The first-time light, and what moves as the page comes in: the mark's segments, the sites, the extras.
+    private let light = HomeLightLayer()
+    private var markTurns: [CompositeTransform] = []
+    private var tileMoves: [CompositeTransform] = []
+    private var extraMoves: [CompositeTransform] = []
+    /// The intro playing: when it was asked for, and its time 0 once the light's first frame is on the page.
+    private var intro: (asked: Double, start: Double?)?
+    private var introTimer: WinAppSDK.DispatcherQueueTimer?
+    /// A press on a site, a click until it moves (CraCore HomeSiteDrag).
+    private var press: SitePress?
+    private var pressTimer: WinAppSDK.DispatcherQueueTimer?
     private let greetingLabel = TextBlock()
     private let spaceLabel = TextBlock()
     private let bar = Border()
@@ -117,6 +134,8 @@ final class HomePageView {
     private let chipArrow = FontIcon()
     private let go = Button()
     private let goLabel = TextBlock()
+    private let mic = Button()
+    private let micGlyph = FontIcon()
     private let chipMenu = MenuFlyout()
     private let pageMenu = MenuFlyout()
     private var tiles: [Button] = []
@@ -155,9 +174,9 @@ final class HomePageView {
     // MARK: Showing
 
     /// The page for `model` in a card `width` × `height` DIPs.
-    func show(_ model: Model, width: Double, height: Double) {
+    func show(_ model: Model, width: Double, height: Double, scale: Double) {
         given = model
-        background.show(model.background, width: width, height: height)
+        background.show(model.background, width: width, height: height, scale: scale)
         apply(width: width, height: height)
     }
 
@@ -194,6 +213,7 @@ final class HomePageView {
             guard let self, self.styled else { return }
             self.apply(width: self.size.width, height: self.size.height)
         }
+        root.children.append(light.root)
         root.children.append(tilesLayer)
         try? AutomationProperties.setName(root, "Home page")
         for t in [greetingLabel, spaceLabel] {
@@ -215,7 +235,17 @@ final class HomePageView {
             let p = WinUI.Path()
             p.strokeStartLineCap = .round
             p.strokeEndLineCap = .round
+            let turn = CompositeTransform()
+            p.renderTransform = turn
+            markTurns.append(turn)
             markPaths.append(p)
+        }
+        // A click on the mark plays the intro again.
+        markCanvas.background = UI.clear
+        markCanvas.pointerPressed.addHandler { [weak self] _, args in
+            guard let self, let args, let point = try? args.getCurrentPoint(self.markCanvas),
+                  args.pointer?.pointerDeviceType != .mouse || point.properties?.isLeftButtonPressed == true else { return }
+            self.appear(first: true)
         }
         for p in markPaths.reversed() { markCanvas.children.append(p) }
         root.children.append(markCanvas)
@@ -290,6 +320,20 @@ final class HomePageView {
         go.click.addHandler { [weak self] _, _ in self?.onSearch() }
         barGrid.children.append(go)
 
+        micGlyph.glyph = "\u{E720}"
+        micGlyph.fontSize = 14
+        style(button: mic, content: micGlyph)
+        mic.width = 32
+        mic.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        mic.horizontalAlignment = .right
+        mic.horizontalContentAlignment = .center
+        mic.margin = Thickness(left: 0, top: 0, right: Double(RiseLayout.buttonInsets.right + RiseLayout.buttonGap) + go.minWidth,
+                               bottom: Double(RiseLayout.dividerGap))
+        mic.click.addHandler { [weak self] _, _ in self?.onDictate() }
+        ArcTip.set(mic, "Dictate")
+        try? AutomationProperties.setName(mic, "Dictate")
+        barGrid.children.append(mic)
+
         pageMenu.shouldConstrainToRootBounds = false
         pageMenu.opening.addHandler { [weak self] _, _ in self?.fillPageMenu() }
         root.contextFlyout = pageMenu
@@ -356,7 +400,10 @@ final class HomePageView {
         go.background = light ? UI.brush("#EBEBEB") : brush(.white, 0.12)
         go.borderBrush = UI.clear
         goLabel.foreground = brush(ink, 0.85)
-        for b in [chip, go] {
+        mic.background = UI.clear
+        mic.borderBrush = line
+        micGlyph.foreground = brush(ink, 0.8)
+        for b in [chip, go, mic] {
             _ = b.resources.insert("ButtonBackgroundPointerOver", brush(ink, 0.08))
             _ = b.resources.insert("ButtonBackgroundPressed", brush(ink, 0.14))
             _ = b.resources.insert("ButtonBorderBrushPointerOver", line)
@@ -386,8 +433,10 @@ final class HomePageView {
         if f.maxY > h - 8 { f.origin.y = max(8, h - 8 - f.height) }
         boxOnCard = f
         place(bar, f)
-        // On a narrow bar the chip keeps its arrow and loses its words (RiseLayout.buttonRow).
-        chipLabel.visibility = f.width < 300 ? .collapsed : .visible
+        // On a narrow bar the chip keeps its arrow and loses its words, then the mic goes.
+        let row = RiseLayout.buttonRow(barWidth: f.width, chip: 150, scopes: [], mic: 32, go: CGFloat(go.minWidth), goMinimum: CGFloat(go.minWidth))
+        chipLabel.visibility = row.chipCompact ? .collapsed : .visible
+        mic.visibility = row.mic ? .visible : .collapsed
 
         // The mark over the bar, its foot clipped by nothing (Windows draws it whole, just above the bar).
         let markShows = HomeMark.shows(barTop: f.minY)
@@ -398,6 +447,9 @@ final class HomePageView {
         for (i, path) in markPaths.enumerated() {
             path.strokeThickness = Double(HomeMark.stroke * s)
             path.data = HomeMarkGlyph.geometry(HomeMark.polyline(i).map { CGPoint(x: $0.x * s, y: $0.y * s) })
+            // Each turns about the circle's centre as it spins in.
+            markTurns[i].centerX = Double(32 * s)
+            markTurns[i].centerY = Double(32 * s)
         }
 
         // The greeting over the mark: the space's name, the greeting over it.
@@ -412,20 +464,27 @@ final class HomePageView {
             spaceLabel.visibility = .collapsed
         }
 
+        endPress(keeping: true, later: true)
         let frames = RiseLayout.siteFrames(cardWidth: w, cardHeight: h, count: tiles.count)
         for (i, t) in tiles.enumerated() {
             t.visibility = i < frames.count ? .visible : .collapsed
             if i < frames.count { place(t, frames[i]) }
         }
         layoutExtras(bar: f, sitesBottom: frames.prefix(tiles.count).map(\.maxY).max())
+        if intro != nil {
+            placeLight()
+            pose(at: introTime)
+        }
     }
 
     // MARK: Sites
 
     /// A site: its icon on a rounded square, its name under it; a click opens it, a right-click offers the rest.
     private func buildTiles() {
+        endPress(keeping: true, later: true)
         tilesLayer.children.clear()
         tiles = []
+        tileMoves = []
         let light = model.light
         let row = model.sites.map(\.host)
         for site in model.sites.prefix(FrequentSites.limit) {
@@ -461,8 +520,13 @@ final class HomePageView {
             title.maxWidth = Double(RiseLayout.siteSize.width) - 4
             stack.children.append(title)
             let tile = UI.button(stack, padding: Thickness(left: 2, top: 6, right: 2, bottom: 2)) { [weak self] in
-                self?.onOpen(site, GetKeyState(0x11) < 0)
+                self?.pressed(site)
             }
+            let move = CompositeTransform()
+            move.centerX = Double(RiseLayout.siteSize.width) / 2
+            move.centerY = Double(RiseLayout.siteSize.height) / 2
+            tile.renderTransform = move
+            tileMoves.append(move)
             tile.horizontalAlignment = .left
             tile.verticalAlignment = .top
             tile.horizontalContentAlignment = .center
@@ -864,5 +928,223 @@ extension HomePageView {
         whatsNewLine.visibility = lineShows ? .visible : .collapsed
         whatsNewLine.margin = Thickness(left: 0, top: Double(top), right: 0, bottom: 0)
         whatsNewLine.maxWidth = Double(max(0, w - 48))
+    }
+}
+
+// MARK: - Coming in (CraCore HomeIntro, HomeLight)
+
+extension HomePageView {
+    private static var now: Double { ProcessInfo.processInfo.systemUptime }
+
+    /// What comes in after the sites, top to bottom.
+    private var extraViews: [FrameworkElement] { [greetingLabel, spaceLabel, whatsNewLine, tipRow, defaultBar] }
+
+    /// The page just came in. The first time on a tab the light plays and the mark spins in with it; after that, and
+    /// with Windows' Animation effects off, everything is where it rests.
+    func appear(first: Bool) {
+        stopIntro()
+        guard first, !WinAppearance.reduceMotion, size.width > 0, let timer = introTimer ?? makeTimer({ [weak self] in self?.introFrame() }) else { return }
+        introTimer = timer
+        endPress(keeping: true)
+        intro = (Self.now, nil)
+        placeLight()
+        pose(at: 0)
+        light.draw(at: 0)
+        try? timer.start()
+    }
+
+    /// The page went, or its intro is over: everything at rest.
+    func stopIntro() {
+        try? introTimer?.stop()
+        light.stop()
+        guard intro != nil else { return }
+        intro = nil
+        pose(at: nil)
+    }
+
+    private func placeLight() {
+        light.set(width: size.width, height: size.height, bar: boxOnCard, colors: HomeLight.colors(palette: model.palette), dark: !model.light)
+    }
+
+    private var introTime: Double { intro?.start.map { Self.now - $0 } ?? 0 }
+
+    private func introFrame() {
+        guard let intro else { return }
+        if intro.start == nil {
+            // Time 0 is the light's first frame on the page, so neither runs ahead; a light that is slow to come isn't waited for.
+            guard light.ready || Self.now - intro.asked > 0.3 else { return }
+            self.intro?.start = Self.now
+        }
+        let t = introTime
+        guard t < HomeLight.seconds else { return stopIntro() }
+        light.draw(at: t)
+        // Once everything has landed only the light goes on.
+        if t < HomeIntro.duration(sites: tiles.count, extras: extraViews.count) + 0.1 { pose(at: t) }
+    }
+
+    /// Everything where the intro has it at `t` seconds; nil at rest.
+    private func pose(at t: Double?) {
+        func set(_ e: UIElement, _ move: CompositeTransform, _ p: HomeIntro.Pose) {
+            e.opacity = p.opacity
+            move.rotation = p.angle * 180 / .pi
+            move.scaleX = p.scale
+            move.scaleY = p.scale
+            move.translateY = p.dy
+        }
+        for (i, path) in markPaths.enumerated() { set(path, markTurns[i], t.map { HomeIntro.segment(i, at: $0) } ?? .rest) }
+        for (i, tile) in tiles.enumerated() { set(tile, tileMoves[i], t.map { HomeIntro.site(i, at: $0) } ?? .rest) }
+        if extraMoves.isEmpty {
+            for view in extraViews {
+                let move = CompositeTransform()
+                view.renderTransform = move
+                extraMoves.append(move)
+            }
+        }
+        let sites = tiles.filter { $0.visibility == .visible }.count
+        var shown = 0
+        for (i, view) in extraViews.enumerated() {
+            set(view, extraMoves[i], t.map { HomeIntro.extra(shown, sites: sites, at: $0) } ?? .rest)
+            if view.visibility == .visible { shown += 1 }
+        }
+    }
+
+    /// A frame every 16 ms on the UI thread.
+    private func makeTimer(_ frame: @escaping @MainActor () -> Void) -> WinAppSDK.DispatcherQueueTimer? {
+        guard let queue = (try? WinAppSDK.DispatcherQueue.getForCurrentThread()) ?? nil, let timer = try? queue.createTimer() else { return nil }
+        timer.interval = WindowsFoundation.TimeSpan(duration: 16 * 10_000)
+        timer.isRepeating = true
+        timer.tick.addHandler { _, _ in frame() }
+        return timer
+    }
+}
+
+// MARK: - Dragging the sites into order (CraCore HomeSiteDrag)
+
+extension HomePageView {
+    /// A card held down: where the pointer went down, and how each card is getting to its slot.
+    fileprivate struct SitePress {
+        var site: FrequentSites.Site
+        var behind: Bool
+        var start: POINT
+        var scale: Double
+        var drag: HomeSiteDrag
+        /// The row as it was pressed, its hosts left to right.
+        var row: [String]
+        /// Each card's way sideways to the slot it has now: from, to, and when it set off.
+        var slides: [(from: Double, to: Double, start: Double)]
+        /// Let go: the dragged card settles from here.
+        var settling: (offset: CGSize, start: Double)?
+    }
+
+    /// The primary mouse button is down (the right one with the buttons swapped).
+    private static var mouseDown: Bool {
+        GetAsyncKeyState(GetSystemMetrics(23) != 0 ? 0x02 : 0x01) < 0  // SM_SWAPBUTTON, VK_RBUTTON, VK_LBUTTON
+    }
+
+    /// The buttons here click on the press (UI.button), so the mouse is watched from there: let go where it went down,
+    /// the site opens; moved, the card is dragged. A key or a tap opens it at once.
+    fileprivate func pressed(_ site: FrequentSites.Site) {
+        endPress(keeping: true)
+        // The cards still coming in are in place at once.
+        stopIntro()
+        let row = model.sites.map(\.host)
+        let behind = GetKeyState(0x11) < 0
+        let slots = RiseLayout.siteFrames(cardWidth: CGFloat(size.width), cardHeight: CGFloat(size.height), count: tiles.count)
+        var point = POINT()
+        guard Self.mouseDown, GetCursorPos(&point), let index = row.firstIndex(of: site.host), let drag = HomeSiteDrag(index: index, slots: slots),
+              let timer = pressTimer ?? makeTimer({ [weak self] in self?.pressFrame() }) else { return onOpen(site, behind) }
+        pressTimer = timer
+        press = SitePress(site: site, behind: behind, start: point, scale: max(0.5, root.xamlRoot.map { $0.rasterizationScale } ?? 1),
+                          drag: drag, row: row, slides: slots.map { _ in (0, 0, 0) })
+        try? timer.start()
+    }
+
+    private func pressFrame() {
+        guard var p = press else {
+            try? pressTimer?.stop()
+            return
+        }
+        let now = Self.now
+        if let settling = p.settling {
+            guard now - settling.start < HomeSiteDrag.settleSeconds else { return endPress(keeping: true) }
+            place(p, now: now)
+            return
+        }
+        guard Self.mouseDown else {
+            guard p.drag.isDragging else {
+                endPress(keeping: false)
+                onOpen(p.site, p.behind)
+                return
+            }
+            p.settling = (p.drag.offset, now)
+            press = p
+            if WinAppearance.reduceMotion { endPress(keeping: true) }
+            return
+        }
+        var point = POINT()
+        guard GetCursorPos(&point) else { return }
+        let was = p.drag.isDragging
+        let makesRoom = p.drag.move(dx: Double(point.x - p.start.x) / p.scale, dy: Double(point.y - p.start.y) / p.scale)
+        guard p.drag.isDragging else { return }
+        if !was {
+            ArcTip.dismiss()
+            try? Canvas.setZIndex(tiles[p.drag.from], 10)
+        }
+        if makesRoom {
+            for i in p.slides.indices where i != p.drag.from {
+                let to = Double(p.drag.slots[p.drag.slot(of: i)].minX - p.drag.slots[i].minX)
+                if to != p.slides[i].to { p.slides[i] = (Self.slide(p.slides[i], now), to, now) }
+            }
+        }
+        press = p
+        place(p, now: now)
+    }
+
+    private static func slide(_ s: (from: Double, to: Double, start: Double), _ now: Double) -> Double {
+        WinAppearance.reduceMotion ? s.to
+            : HomeSiteDrag.curve.value(from: s.from, to: s.to, elapsed: now - s.start, duration: HomeSiteDrag.slideSeconds)
+    }
+
+    /// The cards where the drag has them: the dragged one lifted under the pointer, or on its way into its slot.
+    private func place(_ p: SitePress, now: Double) {
+        for (i, move) in tileMoves.enumerated() where i < p.slides.count {
+            var x = Self.slide(p.slides[i], now), y = 0.0, scale = 1.0
+            if i == p.drag.from {
+                scale = HomeSiteDrag.lift
+                x = Double(p.drag.offset.width)
+                y = Double(p.drag.offset.height)
+                if let settling = p.settling {
+                    let slot = Double(p.drag.slots[p.drag.landing].minX - p.drag.slots[i].minX)
+                    let k = HomeSiteDrag.curve.value(from: 0, to: 1, elapsed: now - settling.start, duration: HomeSiteDrag.settleSeconds)
+                    x += (slot - x) * k
+                    y -= y * k
+                    scale += (1 - scale) * k
+                }
+            }
+            move.translateX = x
+            move.translateY = y
+            move.scaleX = scale
+            move.scaleY = scale
+        }
+    }
+
+    /// The press is over: the cards back in their own slots, and `keeping` a drag let go of, the row in its new order
+    /// (`later`: a turn later, when the page is being laid out).
+    fileprivate func endPress(keeping: Bool, later: Bool = false) {
+        guard let p = press else { return }
+        press = nil
+        try? pressTimer?.stop()
+        for move in tileMoves {
+            move.translateX = 0
+            move.translateY = 0
+            move.scaleX = 1
+            move.scaleY = 1
+        }
+        if tiles.indices.contains(p.drag.from) { try? Canvas.setZIndex(tiles[p.drag.from], 0) }
+        // The cards that don't fit the page keep their places after it.
+        guard keeping, p.settling != nil, let row = p.drag.dropped(Array(p.row.prefix(p.drag.slots.count))) else { return }
+        let hosts = row + p.row.dropFirst(p.drag.slots.count)
+        guard later, let queue = (try? WinAppSDK.DispatcherQueue.getForCurrentThread()) ?? nil else { return onAction(.reorder(hosts)) }
+        _ = try? queue.tryEnqueue { [weak self] in self?.onAction(.reorder(hosts)) }
     }
 }

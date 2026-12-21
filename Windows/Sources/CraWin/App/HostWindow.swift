@@ -100,6 +100,11 @@ final class HostWindow {
         return activation
     }
 
+    /// Out of sight as a whole: minimized, or a card whose window is (AppHiddenPages).
+    private(set) var isMinimized = false
+    /// `isMinimized` changed: the pages stop or start drawing.
+    var onMinimizedChanged: (() -> Void)?
+
     /// A move or resize by the user ended (its frame is then worth saving).
     var onMoveEnded: (() -> Void)?
     /// The window's own client area shows wherever no page and no XAML covers it: between split
@@ -464,6 +469,11 @@ final class HostWindow {
 
     /// The result for a message this window answers itself; nil passes it on to AppWindow's.
     private func handle(_ message: UINT, _ wParam: WPARAM, _ lParam: LPARAM) -> LRESULT? {
+        if let minimized = AppHiddenPages.windowMinimized(message: UInt32(message), wParam: UInt64(wParam), lParam: Int64(lParam)),
+           minimized != isMinimized {
+            isMinimized = minimized
+            onMinimizedChanged?()
+        }
         switch message {
         case Self.wmEraseBackground:
             return 1  // WM_PAINT fills it, without a flash of the class background first
