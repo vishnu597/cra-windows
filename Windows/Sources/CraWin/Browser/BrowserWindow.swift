@@ -4513,9 +4513,13 @@ extension BrowserWindow: SpacesManagerActions {
     /// Delete Space…: Arc's question first, since the space's tabs and folders are archived; the
     /// last space only says it has to stay (SpaceDeleteConfirmation).
     func confirmDeleteSpace(_ id: UUID) {
-        guard let space = store.space(id) else { return }
-        guard !closing, deleteSpaceSheet == nil else { return }
-        let prompt = SpaceDeleteConfirmation.prompt(title: space.title, spaceCount: store.spaceOrder.count)
+        guard store.space(id) != nil, !closing, deleteSpaceSheet == nil else { return }
+        // An empty space goes at once, as in Arc (#1944); the store takes this window to the space on its left.
+        guard let prompt = SpaceDeleteConfirmation.prompt(deleting: id, in: store) else {
+            store.deleteSpace(id)
+            focusContent()
+            return
+        }
         // Arc's dialog sheet, as the Mac asks (AppDialog): Delete in red, Cancel with Escape.
         let sheet = AppDialog(title: prompt.title, message: prompt.message ?? "", actions: prompt.actions)
         deleteSpaceSheet = sheet
