@@ -96,6 +96,14 @@ final class ExtensionList {
         entries(profilePath: profilePath, chromiumCache: chromiumCache).filter(\.isEnabled)
     }
 
+    /// The turned-on extension whose search engine a loaded profile uses, if any (ExtensionSearchControl, #1987).
+    func searchController(profilePath: String?, chromiumCache: URL) -> Entry? {
+        guard let settings = Self.liveSettings(profilePath: profilePath) else { return nil }
+        let on = enabled(profilePath: profilePath, chromiumCache: chromiumCache)
+        guard let id = ExtensionSearchControl.controller(settings: settings, enabled: Set(on.map(\.id))) else { return nil }
+        return on.first { $0.id == id }
+    }
+
     private static func liveSettings(profilePath: String?) -> [String: Any]? {
         guard let json = cra_cef_preference_json(profilePath, "extensions.settings") else { return nil }
         defer { cra_data_free(json) }

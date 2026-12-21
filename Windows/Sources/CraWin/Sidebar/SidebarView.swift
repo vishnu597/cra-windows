@@ -2296,7 +2296,8 @@ final class SidebarView {
     private func searchEngineMenu(_ space: Space) -> MenuFlyoutSubItem {
         let sub = MenuFlyoutSubItem()
         sub.text = "Search Engine"
-        let rows = SpaceSearchEngineMenu(defaultEngine: ChromiumSearchEngine(store.settings.searchEngine),
+        let rows = SpaceSearchEngineMenu(defaultEngine: WinSearchEngines.shared.defaultEngine(profilePath: store.profilePath(space: space.id),
+                                                                                              legacy: store.settings.searchEngine),
                                          engines: WinSearchEngines.shared.freshKeywords(profilePath: store.profilePath(space: space.id)),
                                          spaceKeyword: space.searchEngine)
         func choice(_ row: SpaceSearchEngineMenu.Row) -> ToggleMenuFlyoutItem {

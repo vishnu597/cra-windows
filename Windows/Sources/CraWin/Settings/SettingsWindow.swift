@@ -88,7 +88,7 @@ final class SettingsWindow {
         }
         // An install, switch or removal elsewhere while the Extensions pane shows: its rows follow.
         ExtensionList.shared.onChange.append { [weak self] in
-            guard let self, self.shownPane == .extensions else { return }
+            guard let self, self.shownPane == .extensions || self.shownPane == .profiles else { return }
             self.syncPane()
         }
         refresh()
