@@ -64,6 +64,35 @@ enum UI {
         return r
     }
 
+    /// An open arc in a `size` square, from 12 o'clock clockwise, `fraction` of the way round (the Mac's strokeEnd), in
+    /// steps of at most 6°: a progress ring, since the projection has no ProgressRing.
+    static func arc(size: Double, radius: Double, fraction: Double) -> PathGeometry {
+        let centre = size / 2
+        func point(_ angle: Double) -> WindowsFoundation.Point {
+            WindowsFoundation.Point(x: Float(centre + radius * sin(angle)), y: Float(centre - radius * cos(angle)))
+        }
+        let sweep = min(1, max(0, fraction)) * 2 * Double.pi
+        let steps = max(1, Int((sweep / (Double.pi / 30)).rounded(.up)))
+        let figure = PathFigure()
+        figure.startPoint = point(0)
+        figure.isClosed = false
+        figure.isFilled = false
+        let segments = PathSegmentCollection()
+        if sweep > 0 {
+            for i in 1...steps {
+                let line = LineSegment()
+                line.point = point(sweep * Double(i) / Double(steps))
+                segments.append(line)
+            }
+        }
+        figure.segments = segments
+        let figures = PathFigureCollection()
+        figures.append(figure)
+        let geometry = PathGeometry()
+        geometry.figures = figures
+        return geometry
+    }
+
     static let auto = GridLength(value: 0, gridUnitType: .auto)
     static let star = GridLength(value: 1, gridUnitType: .star)
     static func pixels(_ n: Double) -> GridLength { GridLength(value: n, gridUnitType: .pixel) }

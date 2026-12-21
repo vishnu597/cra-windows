@@ -100,6 +100,10 @@ final class CommandBarView {
     private let hintLabel = TextBlock()
     private let keycap = Border()
     private let keycapLabel = TextBlock()
+    /// "or" and the Space keycap when Space also scopes ("Search YouTube  Tab or Space", CraCore CommandBarScopeHint, #2048).
+    private let orLabel = TextBlock()
+    private let spaceKeycap = Border()
+    private let spaceKeycapLabel = TextBlock()
     private let divider = Border()
     private let rowsPanel = StackPanel()
     private var rows: [Row] = []
@@ -131,7 +135,11 @@ final class CommandBarView {
     func open(mode: CommandBarMode, prefill: String?, theme: SpaceTheme) {
         // A bar session: the index's slices still valid from the last opening are kept, and stale ones are built off the
         // main thread while the bar comes up (#617), as on the Mac.
-        engine.beginSession(prepareAsync: prefill == nil)
+        engine.beginSession(prepareAsync: prefill == nil) { [weak self] in
+            // Chromium's keywords came in, changed since the last opening.
+            guard let self, self.isOpen else { return }
+            self.relist()
+        }
         noticePressed = false
         closedByEscape = false
         self.mode = mode
@@ -207,10 +215,23 @@ final class CommandBarView {
         // An input method's text still being composed lists as it goes but neither completes (a selected suffix would
         // end the composition) nor counts as typed until it is confirmed (CraCore CommandBarComposing, #1803).
         let change = CommandBarComposing.change(composing: composing, deleting: deleting)
+        // Space typed (not pasted) after a keyword scopes the bar to its engine (#944). Backspace on the empty field
+        // then gives back the keyword with its space.
+        let before = lastTyped, typed = typedSpace
+        typedSpace = false
+        if change.settles, scope == nil, let site = engine.spaceScope(before: before, after: text, typed: typed) {
+            scopeTyped = text
+            scope = .site(site)
+            pushText("")
+            return
+        }
         if change.settles { lastTyped = text }
         pendingCompletion = nil
         update(query: text, allowCompletion: change.completes)
     }
+
+    /// The last key pressed in the field was Space, its text not in yet.
+    private var typedSpace = false
 
     /// An input method is composing text in the field (between its composition's start and end).
     private var composing = false
@@ -344,6 +365,7 @@ final class CommandBarView {
         let alt = GetKeyState(0x12) < 0
         let shift = GetKeyState(0x10) < 0
         let key = KeyPress(keyCode: vk, control: control, shift: shift, alt: alt)
+        typedSpace = vk == 0x20 && !control && !alt
         if case .move = routeSelectionKey(key, visible: true) {
             args.handled = true
             return
@@ -373,8 +395,11 @@ final class CommandBarView {
         case 0x08:  // Backspace
             if scope != nil, field.text.isEmpty {
                 leaveScope()
-            } else if completionSelected {
-                // Removes the completion, keeps what was typed.
+            } else if pendingCompletion != nil, InlineCompletionDelete.removesOnlyTheSuggestion(
+                selectionStart: Int(field.selectionStart), selectionLength: Int(field.selectionLength),
+                typedLength: lastTyped.utf16.count, fieldLength: field.text.utf16.count) {
+                // Removes the completion, keeps what was typed. A selection with what was typed in it (Ctrl+A,
+                // Shift+Home) is deleted as it is, as in Arc (#1846).
                 let typed = lastTyped
                 pendingCompletion = nil
                 showText(typed, selected: false)
@@ -598,20 +623,34 @@ final class CommandBarView {
         }
 
         hint.orientation = .horizontal
-        hint.spacing = 8
+        // Arc's metrics, shared with the Mac (CommandBarScopeHint): 10 between the parts, 14 before the field.
+        hint.spacing = Double(CommandBarScopeHint.hintToKeycapGap)
         hint.verticalAlignment = .center
-        hint.margin = Thickness(left: 8, top: 0, right: 16, bottom: 0)
+        hint.margin = Thickness(left: Double(CommandBarScopeHint.leadingGap), top: 0, right: 16, bottom: 0)
         hintLabel.fontSize = 13
         hintLabel.fontWeight = UWP.FontWeight(weight: 600)
         hintLabel.verticalAlignment = .center
-        keycap.cornerRadius = CornerRadius(topLeft: 6, topRight: 6, bottomRight: 6, bottomLeft: 6)
-        keycap.padding = Thickness(left: 7, top: 2, right: 7, bottom: 2)
-        keycapLabel.text = "Tab"
-        keycapLabel.fontSize = 13
-        keycapLabel.fontWeight = UWP.FontWeight(weight: 600)
-        keycap.child = keycapLabel
+        orLabel.text = CommandBarScopeHint.connector
+        orLabel.fontSize = 13
+        orLabel.fontWeight = UWP.FontWeight(weight: 600)
+        orLabel.verticalAlignment = .center
+        for (cap, label, name) in [(keycap, keycapLabel, "Tab"), (spaceKeycap, spaceKeycapLabel, "Space")] {
+            let r = Double(CommandBarScopeHint.keycapCornerRadius)
+            cap.cornerRadius = CornerRadius(topLeft: r, topRight: r, bottomRight: r, bottomLeft: r)
+            cap.height = Double(CommandBarScopeHint.keycapHeight)
+            let pad = Double(CommandBarScopeHint.keycapPaddingX)
+            cap.padding = Thickness(left: pad, top: 0, right: pad, bottom: 0)
+            cap.verticalAlignment = .center
+            label.text = name
+            label.fontSize = 13
+            label.fontWeight = UWP.FontWeight(weight: 600)
+            label.verticalAlignment = .center
+            cap.child = label
+        }
         hint.children.append(hintLabel)
         hint.children.append(keycap)
+        hint.children.append(orLabel)
+        hint.children.append(spaceKeycap)
 
         // Arc's (i) at the end of the field: 13 pt, grey, it opens the notice.
         infoGlyph.glyph = "\u{E946}"  // Info
@@ -770,8 +809,11 @@ final class CommandBarView {
         glyph.foreground = secondaryInk
         divider.background = dark ? UI.brush(255, 255, 255, alpha: 20) : UI.brush(0, 0, 0, alpha: 20)
         hintLabel.foreground = dark ? UI.brush(255, 255, 255, alpha: 85) : UI.brush(0, 0, 0, alpha: 85)
-        keycapLabel.foreground = dark ? UI.brush(255, 255, 255, alpha: 170) : UI.brush(0, 0, 0, alpha: 170)
-        keycap.background = dark ? UI.brush(255, 255, 255, alpha: 12) : UI.brush(0, 0, 0, alpha: 10)
+        orLabel.foreground = hintLabel.foreground
+        for label in [keycapLabel, spaceKeycapLabel] {
+            label.foreground = dark ? UI.brush(255, 255, 255, alpha: 170) : UI.brush(0, 0, 0, alpha: 170)
+        }
+        for cap in [keycap, spaceKeycap] { cap.background = dark ? UI.brush(255, 255, 255, alpha: 12) : UI.brush(0, 0, 0, alpha: 10) }
         infoGlyph.foreground = dark ? UI.brush(148, 146, 140) : UI.brush(0, 0, 0, alpha: 140)
         let tones = self.tones
         info.background = Self.brush(tones.badge)
@@ -816,8 +858,13 @@ final class CommandBarView {
         }
         // Arc shows no hint for the actions Tab offers on the empty field.
         let offered = scope == nil && !previewing && result.scope != .actions ? result.scope : nil
-        hint.visibility = offered == nil ? .collapsed : .visible
-        if let offered { hintLabel.text = offered.hint }  // "Search YouTube", "Ask ChatGPT" (#828)
+        let offeredHint = offered.map { CommandBarScopeHint(text: $0.hint, acceptsSpace: result.scopeAcceptsSpace) }
+        hint.visibility = offeredHint == nil ? .collapsed : .visible
+        if let offeredHint {
+            hintLabel.text = offeredHint.text  // "Search YouTube", "Ask ChatGPT" (#828)
+            orLabel.visibility = offeredHint.showsSpace ? .visible : .collapsed
+            spaceKeycap.visibility = offeredHint.showsSpace ? .visible : .collapsed
+        }
         showLeading(leadingGlyph())
         let showsBanner = showsNoticeBanner
         info.visibility = showsNoticeBadge ? .visible : .collapsed
