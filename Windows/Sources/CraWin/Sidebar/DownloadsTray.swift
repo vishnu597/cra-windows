@@ -197,36 +197,12 @@ final class DownloadsTray {
         badge.visibility = Visibility.visible
     }
 
-    /// The arc from 12 o'clock, clockwise, `fraction` of the way round (the Mac's strokeEnd), in
-    /// steps of at most 6°.
+    /// The arc from 12 o'clock, clockwise, `fraction` of the way round (the Mac's strokeEnd).
     private func drawRing(_ fraction: Double) {
         let fraction = min(1, max(0, fraction))
         guard abs(fraction - ringValue) > 0.002 else { return }
         ringValue = fraction
-        let size = 16.0, radius = size / 2 - 2.25, centre = size / 2
-        func point(_ angle: Double) -> WindowsFoundation.Point {
-            WindowsFoundation.Point(x: Float(centre + radius * sin(angle)), y: Float(centre - radius * cos(angle)))
-        }
-        let sweep = fraction * 2 * Double.pi
-        let steps = max(1, Int((sweep / (Double.pi / 30)).rounded(.up)))
-        let figure = PathFigure()
-        figure.startPoint = point(0)
-        figure.isClosed = false
-        figure.isFilled = false
-        let segments = PathSegmentCollection()
-        if fraction > 0 {
-            for i in 1...steps {
-                let line = LineSegment()
-                line.point = point(sweep * Double(i) / Double(steps))
-                segments.append(line)
-            }
-        }
-        figure.segments = segments
-        let figures = PathFigureCollection()
-        figures.append(figure)
-        let geometry = PathGeometry()
-        geometry.figures = figures
-        ring.data = geometry
+        ring.data = UI.arc(size: 16, radius: 16 / 2 - 2.25, fraction: fraction)
     }
 
     private func startBadgeTimer(every seconds: TimeInterval, repeating: Bool) {

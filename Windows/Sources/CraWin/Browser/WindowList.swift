@@ -222,7 +222,9 @@ final class WindowList: BrowserWindowHost {
     @discardableResult
     func openLittleWindow(url: String?, opener: WebPage?, activate: Bool, space: UUID? = nil) -> LittleWindow? {
         do {
-            let w = try LittleWindow(store: store, url: url, opener: opener, index: littleWindows.count, scale: scaleUnderPointer(),
+            // Peeks and windows out of sight don't push it off the middle (#1871).
+            let cascade = LittleWindowPlacement.cascade(littleWindows.map(\.placement))
+            let w = try LittleWindow(store: store, url: url, opener: opener, index: cascade, scale: scaleUnderPointer(),
                                      dispatcher: dispatcher, list: self, space: space)
             littleWindows.append(w)
             if activate { w.activate() }
@@ -610,6 +612,13 @@ final class WindowList: BrowserWindowHost {
         let id = SpaceWindow.window(for: space, windows: normal.map { (id: $0.windowID, space: store.focusedSpaceID(window: $0.windowID)) },
                                     lastUsed: last.windowID)
         return normal.first { $0.windowID == id } ?? last
+    }
+
+    /// The browser window a Little Window's "Open in" would move its page to is in full screen (F11). Found without
+    /// opening a window: with none open there is nothing in full screen (LittleWindowGreenButton, #1849).
+    func openInTargetIsFullscreen(space: UUID) -> Bool {
+        guard windows.contains(where: { !$0.isStandalone }) else { return false }
+        return normalWindow(forSpace: space)?.window.isFullscreen == true
     }
 
     /// Top-level windows front to back (EnumWindows' order).
