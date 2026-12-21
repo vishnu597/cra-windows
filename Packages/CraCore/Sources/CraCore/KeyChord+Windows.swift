@@ -21,7 +21,10 @@ public extension KeyChord {
     }
 
     /// How Windows writes it: "Ctrl+Shift+T", in Microsoft's order (Win, Ctrl, Alt, Shift).
-    var windowsDisplay: String {
+    var windowsDisplay: String { windowsCaps.joined(separator: "+") }
+
+    /// One name per key, for the caps on Settings ▸ Shortcuts, the Essential Shortcuts card and the home page's tips: Ctrl+Shift+T is ["Ctrl", "Shift", "T"].
+    var windowsCaps: [String] {
         var parts: [String] = []
         if keys.contains(.command) { parts.append("Win") }
         if keys.contains(.control) { parts.append("Ctrl") }
@@ -39,7 +42,7 @@ public extension KeyChord {
         case Self.pageDown: parts.append("PgDn")
         default: parts.append(functionNumber.map { "F\($0)" } ?? key.uppercased())
         }
-        return parts.joined(separator: "+")
+        return parts
     }
 
     /// The keys that are not characters, which a shortcut can use without Ctrl or Alt.

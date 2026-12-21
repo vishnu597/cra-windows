@@ -104,6 +104,7 @@ struct KeyBindingsTests {
                 "Windows keeps Ctrl+Alt+Tab for itself")
         #expect(win["nextSpace"]?.primary?.windowsDisplay == "Ctrl+Alt+Right")
         #expect(win["copyURL"]?.primary?.windowsDisplay == "Ctrl+Shift+C")
+        #expect(win["copyURL"]?.primary?.windowsCaps == ["Ctrl", "Shift", "C"])
         #expect(win["copyURLMarkdown"]?.primary?.windowsDisplay == "Ctrl+Alt+Shift+C")
         #expect(win["capturePage"]?.primary?.windowsDisplay == "Ctrl+Shift+2")
         #expect(win["newIncognitoWindow"]?.primary?.windowsDisplay == "Ctrl+Shift+N")
