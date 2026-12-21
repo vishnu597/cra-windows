@@ -276,9 +276,11 @@ uintptr_t cra_link_preview_create(uintptr_t owner);
 /// The capsule with its bottom left at `left, bottom` (screen pixels), at most `max_width` DIPs
 /// wide at `scale` pixels a DIP: `lead`, `emphasis` and `trail` (UTF-8) side by side, the first
 /// and last in `dim`, `emphasis` in `bright`, on `fill` (0xRRGGBB); an address too long is cut
-/// in its middle. Shows the window.
+/// in its middle. Shows the window, at the opacity last set (0 until then).
 void cra_link_preview_show(uintptr_t preview, int left, int bottom, double max_width, double scale, const char *lead,
                            const char *emphasis, const char *trail, uint32_t fill, uint32_t dim, uint32_t bright);
+/// 0 to 1: a frame of its fade (CraCore's LinkPreviewFade), or the opacity the next show has.
+void cra_link_preview_set_opacity(uintptr_t preview, double opacity);
 void cra_link_preview_hide(uintptr_t preview);
 void cra_link_preview_destroy(uintptr_t preview);
 
