@@ -28,12 +28,12 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Area | ✅ | 🟡 | 🔜 | ❌ | ➖ |
 |---|--:|--:|--:|--:|--:|
 | Window, pages and toolbar | 23 | 18 | 0 | 8 | 7 |
-| Sidebar | 16 | 27 | 0 | 3 | 2 |
+| Sidebar | 18 | 27 | 0 | 1 | 2 |
 | Command bar and shortcuts | 8 | 8 | 0 | 3 | 1 |
 | Split view | 5 | 4 | 0 | 0 | 0 |
 | Little Windows, Peek and the Library | 2 | 8 | 0 | 3 | 0 |
 | Tabs and memory | 6 | 6 | 0 | 0 | 0 |
-| Media and capture | 1 | 5 | 0 | 2 | 2 |
+| Media and capture | 2 | 5 | 0 | 1 | 2 |
 | Profiles, privacy and site data | 8 | 3 | 0 | 4 | 0 |
 | DevTools and Developer Mode | 3 | 0 | 0 | 1 | 0 |
 | Extensions | 1 | 8 | 0 | 1 | 0 |
@@ -41,7 +41,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Import and onboarding | 0 | 7 | 0 | 2 | 2 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 7 |
 | System integration and release | 7 | 9 | 0 | 4 | 17 |
-| **All** | 84 | 114 | 0 | 34 | 39 |
+| **All** | 87 | 114 | 0 | 31 | 39 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -154,9 +154,9 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | A space's one-colour picture takes the theme's ink (#1847) | 🟡 [#253] | `MainWindowController+Library.swift` | `SpaceIconTint` | Sync #47: `SidebarStore.createSpace(tintsIconImage:)`, `finishSpaceCreation(tintsIconImage:)`. Windows [#253]: a space whose picture is tinted (`Space.tintsIconImage`, set on the Mac or synced) shows it in the dock in the theme's ink, white on a dark theme (`SpaceIconTint.tinted`). Left: Windows' icon picker has no Image tab yet, so it can't pick a picture or switch its tint. |
 | Liquid Glass favorites, selected tab glow and Clear glass | ➖ | `ClearTileIconArt.swift`, `SidebarControlGlass.swift` | `ClearGlass` | Sync #47: macOS 26 Liquid Glass. Windows has no Liquid Glass; Mica/acrylic is its own design question. |
 | ⌘/⇧-click picks pinned folders too, and a new tab ends the picks (#1972, #1931) | ❌ | `SidebarRowViews.swift` | `SidebarRowPicks`, `PicksAfterOpen` | Sync #48. Windows' multi-select doesn't pick folders, and its picks stay after a new tab. |
-| Sidebar player card opens under the pointer and folds back as Arc's (#1818) | ❌ | `NowPlayingTray.swift` | `PlayerCardMotion` | Sync #48. Windows' player card appears without the motion. |
+| Sidebar player card opens under the pointer and folds back as Arc's (#1818) | ✅ [#268] | `NowPlayingTray.swift` | `PlayerCardMotion` | Sync #48. Windows opens and folds its cards over Arc's 0.2 s and curve, the title row riding the card's top edge from behind the controls; the cards behind grow and fade with it. |
 | Space pager mounts only nearby spaces | ➖ | `SpacePagerView.swift` | `SpacePagerWindow` | Sync #48: a Mac drawing optimisation; Windows' sidebar shows one space column at a time. |
-| Delete Space: an empty space goes without asking, the window moves to the space on its left (#1944) | ❌ | `AppDelegate.swift` | `SpaceDeletion` | Sync #48. |
+| Delete Space: an empty space goes without asking, the window moves to the space on its left (#1944) | ✅ [#268] | `AppDelegate.swift` | `SpaceDeletion`, `SpaceDeleteConfirmation` | Sync #48. Windows asks through `SpaceDeleteConfirmation.prompt(deleting:in:)`, nil for an empty space. |
 
 ## Command bar and shortcuts
 
@@ -245,7 +245,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Capture in Portrait Mode: Arc's popover with a preview, the site's colour, a colour slider or the wallpaper, and a framed copy (#1295) | ✅ [#212] | `PortraitCapturePopover.swift`, `MainWindowController+Capture.swift` | `PortraitCapture` | Upstream fdfe9a89, 941ca915 (sync #43). Windows [#212]: `PortraitCapturePopover.swift` (a floating window beside the page's left edge, also under the developer bar's Capture Window button's action) draws with CraCore's `PortraitCaptureRaster` (the preview, and the 5088 px image off the main thread); the watermark's words come from DirectWrite (`cra_text_render`), the wallpaper from Control Panel ▸ Desktop. Choices in portrait-capture.json. The popover hangs beside the page, not under the developer bar button. |
 | Full-screen videos in their own Space (opt-in) | ➖ | `MainWindowController+VideoSpaces.swift`, `VideoSpaceWindow.swift` | `FullscreenVideoSpaces` | Upstream 4b4f1b78 (sync #45). macOS Spaces; Windows has no counterpart. |
 | Downloads folder rows in the downloads list; bins wait on paused downloads (#1747) | 🟡 | `DownloadsFolderWatcher.swift`, `DownloadWatchdog.swift` | `DownloadsFolderFeed`, `DownloadHistory` | Sync #48: the fork's CraCore `DownloadHistory` gains `folder`, `hideFile`, `fileTrashed` and the shared bin check (ported by hand, `DownloadHistoryBinsTests`). Windows keeps its own stall check (`BrowserWindow.checkStalledDownloads`, CEF's quiet ending) and doesn't watch the Downloads folder yet. |
-| Toasts: swipe up sends a timed toast away (#1967) | ❌ | `ShinyToast.swift` | `ToastDismissal` | Sync #48. |
+| Toasts: swipe up sends a timed toast away (#1967) | ✅ [#268] | `ShinyToast.swift` | `ToastDismissal`, `ToastWheelSwipe` | Sync #48. Windows: a drag up from the toast (its buttons act on the press, so not from them), or two fingers swiped up on a touchpad, read from wheel deltas and the touchpad's direction setting (`ToastWheelSwipe`); a mouse wheel leaves it. |
 
 ## Profiles, privacy and site data
 
@@ -4660,3 +4660,4 @@ Fork ports: CraCore `SuggestionEngine` is regenerated from upstream's engine wit
 [#255]: https://github.com/vishnu597/cra-windows/pull/255
 [#245]: https://github.com/vishnu597/cra-windows/pull/245
 [#256]: https://github.com/vishnu597/cra-windows/pull/256
+[#268]: https://github.com/vishnu597/cra-windows/pull/268
