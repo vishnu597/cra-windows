@@ -249,6 +249,7 @@ public final class CraApp: SwiftApplication {
         // document start, rather than being discovered after the page has already run its scripts,
         // and YouTube's scriptlets must run before its player (WinYouTubeRules, installed by follow()).
         WinYouTubeRules.start(clock: clock)
+        WinPopupRules.start(clock: clock)
         // Cra's own list with the ones added in Settings ▸ Privacy ▸ Block lists (#507), handed to
         // the engine once the kept copies are read, and again as lists are added, fetched or removed.
         func followBlockLists() {
@@ -269,6 +270,8 @@ public final class CraApp: SwiftApplication {
             // it commits (BrowserManager's cookieBannerCSS on the Mac); with ad blocking on, Standard's
             // YouTube rules too (WinYouTubeRules sets both page scripts).
             WinYouTubeRules.apply(ads: ads, banners: banners)
+            // And the ad tabs a click opens (EasyList's $popup rules).
+            WinPopupRules.apply(ads: ads)
         }
         follow()
         // The page menu's "Open Link in New Tab": behind the page as in Arc unless Settings ▸

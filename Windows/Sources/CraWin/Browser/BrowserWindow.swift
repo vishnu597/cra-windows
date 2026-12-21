@@ -172,6 +172,10 @@ final class BrowserWindow {
     private var homeFrame: PixelRect?
     /// How often the page has come in: the shortcut tip turns over with it (the Mac's HomeExtrasState.shows).
     private var homeShows = 0
+    /// The spaces' tabs whose page has played its first-time light here (the Mac's homeIntroSeen).
+    private var homeIntroSeen: Set<String> = []
+    /// Waits for the search to take the keys before voice typing starts (dictateOnHome).
+    private var homeDictation: WinAppSDK.DispatcherQueueTimer?
     /// Try It for a Week was pressed and Windows Settings is open on Default apps: the week starts once Cra is the
     /// default (Windows says nothing back), with the browser that had the links before. App-wide: any window sees it.
     private static var homeTrialPending: PendingTrial?
@@ -4351,7 +4355,7 @@ final class BrowserWindow {
                 self?.capturing = false
                 return
             }
-            page.sendDevToolsMethod("Page.captureScreenshot", params: params) { shot, error in self?.finishCapture(shot, error: error) }
+            page.captureScreenshot(params: params) { shot, error in self?.finishCapture(shot, error: error) }
         }
         guard fullPage else { return shoot(PageCapture.screenshotParams()) }
         showToast("Capture in Progress")
@@ -5902,6 +5906,7 @@ extension BrowserWindow {
             HomeBackgroundFiles.removeUnused(spaces: Array(store.spaces.values))
         }
         homePage.onSearch = { [weak self] in self?.openHomeSearchFromPage() }
+        homePage.onDictate = { [weak self] in self?.dictateOnHome() }
         homePage.onType = { [weak self] text in
             guard let self else { return }
             self.homeSearchFromPage = true
@@ -5977,6 +5982,7 @@ extension BrowserWindow {
         homeShown = shows
         guard shows else {
             homeFrame = nil
+            homePage.stopIntro()
             window.setCard(nil, frame: nil)
             // The page went (a site loaded, another space): its search goes with it.
             if wasShown, commandBarOnHome, commandBar.isOpen { commandBar.close() }
@@ -5995,6 +6001,7 @@ extension BrowserWindow {
         model.fill = RGB(ground.r, ground.g, ground.b)
         let accent = colors.first.flatMap(HexColor.components) ?? (r: 0.71, g: 0.33, b: 0.42)
         model.accent = RGB(accent.r, accent.g, accent.b)
+        model.palette = colors.compactMap(HexColor.components).map { RGB($0.r, $0.g, $0.b) }
         model.choices = store.settings.homePage
         model.sites = isPrivate || !model.choices.sites ? [] : HomeSites.row(added: homeRow.pinned, order: homeRow.order)
         model.greeting = HomeGreeting.text(hour: Calendar.current.component(.hour, from: Date()))
@@ -6009,8 +6016,12 @@ extension BrowserWindow {
         model.backgroundChoice = space.homeBackground
         model.background = homeBackgroundSource(space: space, isPrivate: isPrivate)
         let scale = window.scale
-        homePage.show(model, width: Double(frame.width) / scale, height: Double(frame.height) / scale)
+        homePage.show(model, width: Double(frame.width) / scale, height: Double(frame.height) / scale, scale: scale)
         window.setCard(homePage.root, frame: frame)
+        if !wasShown {
+            let key = "\(space.id)|\(selected?.uuidString ?? "none")"
+            homePage.appear(first: homeIntroSeen.insert(key).inserted)
+        }
         if commandBarOnHome, commandBar.isOpen { placeCommandBar() }
         if !wasShown {
             // The page just came in: its search opens on the box once the window is in use, so the caret is where typing
@@ -6040,6 +6051,33 @@ extension BrowserWindow {
         homeSearchFromPage = true
         defer { homeSearchFromPage = false }
         openCommandBar(.newTab)
+    }
+
+    /// The mic (the Mac's dictate, which starts macOS Dictation in the field): the search opens on the box and Windows'
+    /// own voice typing (Win+H) types into it. The keys go once the search's window has the front, a turn or two later.
+    private func dictateOnHome() {
+        openHomeSearchFromPage()
+        try? homeDictation?.stop()
+        guard let timer = try? dispatcher.createTimer() else { return }
+        homeDictation = timer
+        timer.interval = TimeSpan(duration: 50 * 10_000)
+        timer.isRepeating = true
+        var turns = 0
+        timer.tick.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            turns += 1
+            let inFront = self.commandBar.isOpen && self.commandWindow.map { GetForegroundWindow() == HWND(bitPattern: $0.hwnd) } == true
+            guard inFront || turns >= 20 else { return }
+            try? self.homeDictation?.stop()
+            self.homeDictation = nil
+            guard inFront, !self.closing else { return }
+            let windows: BYTE = 0x5B, h: BYTE = 0x48, up: DWORD = 2  // VK_LWIN, H, KEYEVENTF_KEYUP
+            keybd_event(windows, 0, 0, 0)
+            keybd_event(h, 0, 0, 0)
+            keybd_event(h, 0, up, 0)
+            keybd_event(windows, 0, up, 0)
+        }
+        try? timer.start()
     }
 
     /// Keys to the page (with no page to take them), so typing starts its search.
@@ -6255,6 +6293,8 @@ extension BrowserWindow {
         case .moveSite(let host, let step):
             guard let order = HomeSites.move(host, by: step, in: homePage.model.sites.map(\.host)) else { return }
             homeRow.order = order
+        case .reorder(let hosts):
+            homeRow.order = hosts
         case .ownSites:
             let space = store.focusedSpace(window: windowID)
             guard !isStandalone, !store.isIncognito(space: space.id) else { return }
