@@ -416,8 +416,7 @@ final class SiteControlCenterView {
         var items: [SiteControlCenter.MoreItem?] = []
         for (i, group) in SiteControlCenter.moreMenu(extensions: showsExtensions, boosts: offersBoosts).enumerated() {
             if i > 0 { items.append(nil) }
-            // Windows has no Library ▸ Boosts yet: New Boost alone.
-            items += group.filter { $0 != .manageBoosts }.map { $0 }
+            items += group.map { $0 }
         }
         guard let chosen = WinShell.popupMenu(owner: ownerWindow(), items.map { $0?.title }), let item = items[chosen] else { return }
         actions.more(item)

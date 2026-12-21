@@ -1757,6 +1757,8 @@ final class BrowserWindow {
         // Ctrl+J is a show/hide toggle like Open Library, as in Arc (LibraryShortcut, #649); the
         // other pages' commands only show their page.
         case "viewDownloads": toggleLibrary(.downloads)
+        case "newBoost": openBoostEditor()
+        case "viewBoosts": if !isIncognito { showLibrary(.boosts) }
         case "manageSpaces": if !isIncognito { showLibrary(.spaces) }
         // Edit Space…: Arc's theme editor beside the sidebar (Windows has no Edit Space sheet yet).
         case "editSpace": if !isIncognito { sidebar.showStyleEditor(space: store.focusedSpaceID(window: windowID)) }
@@ -4272,10 +4274,8 @@ final class BrowserWindow {
         case .siteSettings: openSiteSettings(for: url)
         case .manageExtensions: store.createTab(url: SiteControlCenter.manageExtensionsURL, window: windowID)
         case .addExtension: store.createTab(url: SiteControlCenter.addExtensionURL, window: windowID)
-        // The shared Mac menu can offer Boosts; Windows does not request that group yet.
         case .newBoost: openBoostEditor()
-        // Windows has no Library ▸ Boosts yet; the menu leaves it out.
-        case .manageBoosts: break
+        case .manageBoosts: showLibrary(.boosts)
         }
     }
 
@@ -4689,10 +4689,15 @@ extension BrowserWindow: LibraryActions {
     /// The Library's gift button: Share Cra with a Friend, the Library left open as on the Mac.
     func shareCra() { showShareCra() }
 
+    func openBoostedSite(_ host: String) {
+        store.createTab(url: "https://\(host)/", select: true, window: windowID)
+        closeLibrary()
+    }
+
     /// The Library takes over the sidebar, 70 DIPs wider for its rail; its search takes the keys.
     func showLibrary(_ page: LibraryPage) {
         guard !closing else { return }
-        lastLibraryPage = page
+        lastLibraryPage = page.remembered
         let opening = libraryPage == nil
         libraryPage = page
         library.show(page)

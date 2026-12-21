@@ -244,8 +244,8 @@ extension SidebarView {
         return true
     }
 
-    /// Arc's + creation menu (SidebarCreationEntries): New Space, New Folder, New Split and New
-    /// Tab with their keys; Easels and Boosts aren't on Windows yet, so their rows are left out.
+    /// Arc's + creation menu (SidebarCreationEntries): New Space, New Folder, New Boost, New
+    /// Split and New Tab with their keys; Easels aren't on Windows yet, so that row is left out.
     func showCreationMenu() {
         let selected = store.selectedTabID(window: windowID)
         let entries = SidebarCreationEntries.entries(selectedURL: selected.flatMap { store.item($0)?.tab?.url },

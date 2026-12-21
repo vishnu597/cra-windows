@@ -19,6 +19,12 @@ struct ExternalLinkTests {
         #expect(ExternalLink.links(inArguments: ["ext+containers:name=a"]).isEmpty)
     }
 
+    /// The Boosts gallery's Open in Cra from another browser (`Cra.exe --single-argument cra-boost:…`).
+    @Test func commandLineKeepsBoostLinks() {
+        #expect(ExternalLink.links(inArguments: ["--single-argument", "cra-boost:LY6xCsMw_x"]) == ["cra-boost:LY6xCsMw_x"])
+        #expect(ExternalLink.links(inArguments: ["cra-boosts:abc"]).isEmpty)
+    }
+
     @Test func windowsPathsBecomeFileURLs() {
         #expect(ExternalLink.links(inArguments: [#"C:\Users\me\My Page.html"#]) == ["file:///C:/Users/me/My%20Page.html"])
         #expect(ExternalLink.fileURL(windowsPath: #"d:/docs/a#1?.htm"#) == "file:///d:/docs/a%231%3F.htm")

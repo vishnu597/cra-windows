@@ -121,6 +121,8 @@ struct KeyBindingsTests {
         #expect(win["toggleDeveloperMode"]?.primary?.windowsDisplay == "Ctrl+Shift+D")
         #expect(win["openLibrary"]?.primary?.windowsDisplay == "Ctrl+Shift+L")
         #expect(win["viewArchive"]?.primary?.windowsDisplay == "Ctrl+H")
+        // The empty Library ▸ Boosts says to type "New Boost" in the command bar.
+        #expect(win["newBoost"]?.shortcuts == [] && win["viewBoosts"]?.shortcuts == [])
         #expect(win["viewDownloads"]?.primary?.windowsDisplay == "Ctrl+J")
         #expect(win["inspectElement"]?.shortcuts == [])
         #expect(win["newProfile"]?.shortcuts == [] && win["share"]?.shortcuts == [])

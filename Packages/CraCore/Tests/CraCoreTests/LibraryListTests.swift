@@ -27,6 +27,15 @@ struct LibraryListTests {
         archived("https://github.com/", title: "GitHub", hoursAgo: 60),
     ]
 
+    @Test func boostsAreListedBySiteAndSearchedByNameOrSite() {
+        let boosts = [Boost(host: "youtube.com", name: "Hide Shorts"), Boost(host: "github.com", name: "My Boost"),
+                      Boost(host: "example.com", name: "Big Text")]
+        #expect(LibraryList.boosts(boosts, matching: "").map(\.host) == ["example.com", "github.com", "youtube.com"])
+        #expect(LibraryList.boosts(boosts, matching: " SHORTS ").map(\.host) == ["youtube.com"])
+        #expect(LibraryList.boosts(boosts, matching: "github").map(\.name) == ["My Boost"])
+        #expect(LibraryList.boosts(boosts, matching: "nothing").isEmpty)
+    }
+
     @Test func archivedTabsGroupByDayNewestFirst() {
         let sections = LibraryList.archive(Self.archive, matching: "", now: Self.now, calendar: Self.calendar, locale: Self.locale)
         #expect(sections.map(\.title) == ["Today", "Yesterday", "Nov 5, 2026"])
