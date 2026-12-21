@@ -172,6 +172,10 @@ final class BrowserWindow {
     private var homeFrame: PixelRect?
     /// How often the page has come in: the shortcut tip turns over with it (the Mac's HomeExtrasState.shows).
     private var homeShows = 0
+    /// The spaces' tabs whose page has played its first-time light here (the Mac's homeIntroSeen).
+    private var homeIntroSeen: Set<String> = []
+    /// Waits for the search to take the keys before voice typing starts (dictateOnHome).
+    private var homeDictation: WinAppSDK.DispatcherQueueTimer?
     /// Try It for a Week was pressed and Windows Settings is open on Default apps: the week starts once Cra is the
     /// default (Windows says nothing back), with the browser that had the links before. App-wide: any window sees it.
     private static var homeTrialPending: PendingTrial?
@@ -421,6 +425,12 @@ final class BrowserWindow {
             self.sidebar.windowActive = active
             self.queueRefresh()
         }
+        window.onMinimizedChanged = { [weak self] in
+            guard let self, !self.closing else { return }
+            let minimized = self.window.isMinimized
+            for page in self.pages.values { page.windowMinimized = minimized }
+            for reader in self.readers.values { reader.windowMinimized = minimized }
+        }
         window.onMoveEnded = { [weak self] in
             self?.saveFrame()
             // Dragging the title bar made the window under a Peek the active one: the card takes
@@ -585,6 +595,7 @@ final class BrowserWindow {
     private func refresh() {
         refreshQueued = false
         guard !closing else { return }
+        sidebar.picks.sync(dragging: sidebar.drag.dragging)
         withObservationTracking {
             sidebar.build()
             slideIfSwitched(to: store.focusedSpaceID(window: windowID))
@@ -661,7 +672,10 @@ final class BrowserWindow {
         paneIDs = panes
         layoutPanes()
         for (id, page) in pages where shown[id] == nil { page.isVisible = false }
-        for page in shown.values { page.isVisible = true }
+        for page in shown.values {
+            page.windowMinimized = window.isMinimized
+            page.isVisible = true
+        }
         noteHidden(shown: Set(shown.keys))
         if !permissions.isEmpty { askNextPermission() }
         show(selected.flatMap { shown[$0.id] }, tab: selected?.id)
@@ -804,7 +818,7 @@ final class BrowserWindow {
         // A link preview of a page that's no longer on screen goes with it.
         if changed, let shown = linkPreviewTab, shown != id, !paneIDs.contains(shown) {
             linkPreviewTab = nil
-            linkPreview?.hide()
+            linkPreview?.hideNow()
         }
         if shownPage !== page {
             shownPage = page
@@ -1747,7 +1761,12 @@ final class BrowserWindow {
         case "stop": shownPage?.stopLoading()
         case "toggleToolbar": store.settings.showToolbar.toggle()
         case "hardReload": reload(ignoringCache: true)
-        case "pinTab": if let t = store.selectedTabID(window: windowID) { store.togglePinned(t) }
+        case "pinTab":
+            // With other tabs picked along with the open one, they all go (#1018).
+            if let t = store.selectedTabID(window: windowID) {
+                let picks = sidebar.picks.group(for: t)
+                if picks.count > 1 { store.togglePinned(picks, following: t) } else { store.togglePinned(t) }
+            }
         case "renameTab": renameSelectedTab()
         case "duplicateTab": if let t = store.selectedTabID(window: windowID), store.item(t)?.isTab == true { _ = store.duplicateTab(t) }
         case "muteTab": if let t = store.selectedTabID(window: windowID), store.item(t)?.isTab == true { toggleMute(t) }
@@ -1873,7 +1892,25 @@ final class BrowserWindow {
     }
 
     private func closeCurrentTab() {
-        if let id = store.selectedTabID(window: windowID) { closeTab(id) }
+        // With tabs picked in the sidebar it takes all of them. As in Arc (SidebarClose.commandW), a Today tab among them
+        // archives them all, pinned ones too; otherwise they keep their place and unload.
+        let ids = sidebar.picks.tabsToClose()
+        guard !ids.isEmpty else { return }
+        let several = ids.count > 1, open = store.selectedTabID(window: windowID)
+        sidebar.picks.clear()
+        guard several else { return closeTab(ids[0]) }
+        let action = SidebarClose.commandW(anyToday: ids.contains { !store.isPinned($0) })
+        // One Ctrl+Shift+T brings them all back, picked (ReopenClosedPicks).
+        if action == .archive {
+            store.keepClosedPicks(ids.flatMap { store.isPinned($0) ? store.paneTabIDs(for: $0) : [$0] }, front: open)
+        }
+        for id in ids {
+            if action == .keep || !store.isPinned(id) {
+                closeTab(id)
+            } else {
+                for pane in store.paneTabIDs(for: id) { store.archiveTab(pane, reason: .manual) }
+            }
+        }
     }
 
     // MARK: Tab sleeping
@@ -2282,6 +2319,9 @@ final class BrowserWindow {
         guard !isIncognito else { return }  // private tabs leave nothing to restore
         let peek = closedPeek.map { ReopenClosedTab.ClosedPeek(url: $0.url, tabID: $0.tabID, closedAt: $0.at) }
         let outcome = store.reopenLastClosed(in: windowID, peek: peek)
+        // The picks of one Ctrl+W come back picked, so a second one closes them together again.
+        let reopened = store.takeReopenedPicks()
+        if !reopened.isEmpty { sidebar.picks.restore(.init(picks: reopened, anchor: store.selectedTabID(window: windowID))) }
         if case .pinned(let id, _, _, let panes)? = outcome {
             // The store put the panes back on the pages they were on; pages already loaded (none,
             // normally: closing unloaded them) follow it.
@@ -2535,6 +2575,11 @@ final class BrowserWindow {
         developerTabID = on ? tab?.id : nil
         if on { developerBar.show(url: url, tabID: tab?.id, theme: store.focusedSpace(window: windowID).theme) }
         developerBar.root.visibility = on ? .visible : .collapsed
+        // The toolbar's own edit ends with the bar; another tab in it ends it too (ToolbarView.show).
+        if bar != .toolbar, pageToolbar.isEditing {
+            pageToolbar.cancelEditing()
+            focusContent()
+        }
         pageToolbar.root.visibility = bar == .toolbar ? .visible : .collapsed
         if bar == .toolbar { syncToolbar() }
         // The toolbar carries ← → ↻ and the address, so the sidebar's header doesn't (Arc).
@@ -2591,7 +2636,7 @@ final class BrowserWindow {
             ? ToolbarAutoHide.classify(point, card: card, container: container, barHeight: ToolbarView.height, shown: toolbarTracker.shown)
             : .away
         // A press (a drag or a menu pulled from the bar) or the Site Control Center under it keeps it out.
-        let held = Self.isDown(0x01) || siteControlShown || commandBar.isOpen
+        let held = Self.isDown(0x01) || siteControlShown || commandBar.isOpen || pageToolbar.isEditing
         let was = toolbarTracker.shown
         toolbarTracker.sample(pointer, held: held, at: Date().timeIntervalSinceReferenceDate)
         guard toolbarTracker.shown != was else { return }
@@ -2667,6 +2712,7 @@ final class BrowserWindow {
         }
         state.sidebarVisible = sidebarDocked
         state.sidebarSide = store.settings.sidebarSide
+        state.editInPlace = store.settings.editAddressInPlace
         state.showFullURL = store.settings.toolbarShowsFullURL
         state.autoHide = store.settings.autoHideToolbar
         state.pins = toolbarPins(scale: window?.scale ?? 1)
@@ -2678,6 +2724,9 @@ final class BrowserWindow {
     private func makeToolbar() {
         pageToolbar.menus = (backMenu, forwardMenu, reloadMenu.menu)
         pageToolbar.onKey = { [weak self] key in self?.handleShortcut(key) ?? false }
+        pageToolbar.onEditBegan = { [weak self] in self?.window?.focusTopBar() }
+        pageToolbar.onEditEnded = { [weak self] in self?.focusContent() }
+        pageToolbar.onCommit = { [weak self] typed in self?.loadTypedInPlace(typed) }
         pageToolbar.onAction = { [weak self] id in
             guard let self else { return }
             switch id {
@@ -2692,6 +2741,18 @@ final class BrowserWindow {
             case "stop": self.shownPage?.stopLoading()
             default: _ = self.perform(id)
             }
+        }
+    }
+
+    /// An address typed in the toolbar's own field (#344): the open tab loads it, or searches; a pinned tab keeps to its
+    /// host and opens a new tab for another, as with Ctrl+L.
+    private func loadTypedInPlace(_ typed: String) {
+        guard let id = store.selectedTabID(window: windowID) else { return }
+        let current = pages[id]?.currentURL ?? store.item(id)?.tab?.url ?? ""
+        switch SidebarAddressEdit.commit(typed: typed, currentURL: current, pinned: store.isPinned(id), searchURL: { engine.searchURL($0) }) {
+        case .none: break
+        case .load(let url): loadInSelectedTab(url)
+        case .newTab(let url): store.createTab(url: url, window: windowID, fresh: true)
         }
     }
 
@@ -2710,11 +2771,19 @@ final class BrowserWindow {
     /// window (`.window`), unless `editingText`.
     private func handleShortcut(_ key: KeyPress, editingText: Bool = false) -> Bool {
         if case .move = commandBar.routeSelectionKey(key, visible: commandBarHasFront) { return true }
+        if !editingText, dropPicks(key) { return true }
         if fullscreenKey(key) || fullscreenEscape(key, origin: .window, editingText: editingText) { return true }
         guard !WinKeyboard.typesCharacter(key) else { return false }
         guard let chord = KeyChord(windowsVirtualKey: key.keyCode, control: key.control, shift: key.shift, alt: key.alt),
               let action = WinKeyBindings.shared.action(matching: chord) else { return runExtensionShortcut(key) }
         return perform(action.id)
+    }
+
+    /// Esc lets the sidebar's picks go before anything else sees it, as on the Mac.
+    private func dropPicks(_ key: KeyPress) -> Bool {
+        guard key.keyCode == 0x1B, !key.control, !key.shift, !key.alt, !sidebar.picks.ids.isEmpty else { return false }
+        sidebar.picks.clear(anchor: store.selectedTabID(window: windowID))
+        return true
     }
 
     /// Dark Website for This Site where it changed nothing: Dark websites is off (the toast turns it on), or the page
@@ -3005,6 +3074,17 @@ final class BrowserWindow {
             self.syncPaneBars()
         }
         bar.onAction = { [weak self] action in self?.paneBarAction(action, index: index) }
+        // An edit in place is the pane's own: it takes the focus first, as the Mac's does.
+        bar.onEditBegan = { [weak self] in
+            guard let self, self.paneIDs.indices.contains(index) else { return }
+            if self.store.selectedTabID(window: self.windowID) != self.paneIDs[index] {
+                self.store.selectTab(self.paneIDs[index], window: self.windowID)
+                self.refresh()
+            }
+            self.window?.focusPaneBar(index)
+        }
+        bar.onEditEnded = { [weak self] in self?.focusContent() }
+        bar.onCommit = { [weak self] typed in self?.loadTypedInPlace(typed) }
         bar.onPaneDrag = { [weak self] phase in self?.paneBarDrag(phase, index: index) }
         return bar
     }
@@ -3034,6 +3114,7 @@ final class BrowserWindow {
             state.sidebarVisible = sidebarDocked
             state.sidebarSide = store.settings.sidebarSide
             state.showFullURL = store.settings.toolbarShowsFullURL
+            state.editInPlace = store.settings.editAddressInPlace
             state.inSplit = true
             state.focusedPane = selected == id
             state.hovered = hoveredPaneBar == i
@@ -4205,6 +4286,15 @@ final class BrowserWindow {
             })
             return
         }
+        // With tabs picked in the sidebar, every picked tab's, one per line (#322).
+        if !markdown, !sidebar.picks.ids.isEmpty {
+            let urls = CleanURL.tabsToCopy(picked: sidebar.picks.ids, listed: store.listedTabIDs(in: store.focusedSpaceID(window: windowID), window: windowID),
+                                           open: store.selectedTabID(window: windowID)).compactMap { store.item($0)?.tab?.url }
+            if urls.count > 1 {
+                if WinShell.copy(CleanURL.links(urls)) { showToast("Copied item links") }
+                return
+            }
+        }
         // Arc: "Copy the current tab's URL without trackers" (utm_* and click ids go).
         guard let tab = store.selectedTab(window: windowID), let address = tab.tab?.url, !address.isEmpty else { return }
         let url = CleanURL.withoutTrackers(address)
@@ -4899,8 +4989,8 @@ extension BrowserWindow: WebPageDelegate {
     func page(_ page: WebPage, didChangeStatusMessage message: String) {
         guard !closing, let id = tabID(of: page), pages[id] === page else { return }
         if message.isEmpty {
+            // linkPreviewTab stays: the preview waits and fades out over that page's pane.
             guard linkPreviewTab == id else { return }
-            linkPreviewTab = nil
             linkPreview?.hide()
             return
         }
@@ -5379,7 +5469,7 @@ extension BrowserWindow: WebPageDelegate {
             // The clicked link's capsule goes with the click: the page under the Peek never hears the pointer leave
             // the link, so it stayed, beside the Peek's own (#246, PC test 18 Dec 2026).
             self.linkPreviewTab = nil
-            self.linkPreview?.hide()
+            self.linkPreview?.hideNow()
             self.host?.openPeek(url: url, over: self, fromTab: id)
         }
         return true
@@ -5406,7 +5496,7 @@ extension BrowserWindow: WebPageDelegate {
     /// handleUnhandledKey if it leaves them alone (the Mac's handleReservedKey).
     func page(_ page: WebPage, handleKey key: KeyPress) -> Bool {
         if tabSwitcher?.isOpen == true { return switcherKey(key) }
-        if fullscreenKey(key, page: page) { return true }
+        if fullscreenKey(key, page: page) || dropPicks(key) { return true }
         // Only noted: the page has it first, and hands it back (handleUnhandledKey) if it doesn't use it.
         _ = fullscreenEscape(key, origin: .reachingPage)
         switch commandBar.routeSelectionKey(key, visible: commandBarHasFront) {
@@ -5569,6 +5659,7 @@ extension BrowserWindow: WebPageDelegate {
     /// A new page's own first focus, without a click, gives the keyboard back to the focused pane.
     func pageDidReceiveFocus(_ page: WebPage) {
         guard !closing else { return }
+        if findBarKeepsKeys(from: page) { return }
         if newPages[ObjectIdentifier(page)] == nil, handKeyboardToPeek() { return }
         if let made = newPages.removeValue(forKey: ObjectIdentifier(page)), Date().timeIntervalSince(made) < Self.newPageFocusWindow,
            !Self.mouseButtonDown, page !== shownPage {
@@ -5582,6 +5673,20 @@ extension BrowserWindow: WebPageDelegate {
         guard !refreshQueued, let id = tabID(of: page), id != store.selectedTabID(window: windowID),
               paneIDs.contains(id) else { return }
         store.selectTab(id, window: windowID)
+    }
+
+    /// The find bar keeps the keyboard when the page it searches takes it without a press, as Chromium's new view does
+    /// when the page navigates or reloads: the next letter went to the page (FindBarKeys, #1927). The bar is a window of
+    /// its own here, so the page taking the keys is this window becoming the active one in the bar's place.
+    private func findBarKeepsKeys(from page: WebPage) -> Bool {
+        guard let took = window.takeActivation(), findVisible, let findWindow, took.from == findWindow.hwnd,
+              FindBarKeys.barKeeps(fromItsOwnPage: page === shownPage, onPress: took.onPress || Self.mouseButtonDown) else { return false }
+        // Not from inside Chromium's focus callback.
+        _ = try? dispatcher.tryEnqueue { [weak self] in
+            guard let self, !self.closing, self.findVisible, UInt(bitPattern: GetForegroundWindow()) == self.hwnd else { return }
+            findWindow.show { [weak self] in self?.findBar.refocusField() }
+        }
+        return true
     }
 
     /// A Peek over the window keeps the keyboard while it is up: the window or a page of its
@@ -5796,6 +5901,7 @@ extension BrowserWindow {
             HomeBackgroundFiles.removeUnused(spaces: Array(store.spaces.values))
         }
         homePage.onSearch = { [weak self] in self?.openHomeSearchFromPage() }
+        homePage.onDictate = { [weak self] in self?.dictateOnHome() }
         homePage.onType = { [weak self] text in
             guard let self else { return }
             self.homeSearchFromPage = true
@@ -5871,6 +5977,7 @@ extension BrowserWindow {
         homeShown = shows
         guard shows else {
             homeFrame = nil
+            homePage.stopIntro()
             window.setCard(nil, frame: nil)
             // The page went (a site loaded, another space): its search goes with it.
             if wasShown, commandBarOnHome, commandBar.isOpen { commandBar.close() }
@@ -5889,6 +5996,7 @@ extension BrowserWindow {
         model.fill = RGB(ground.r, ground.g, ground.b)
         let accent = colors.first.flatMap(HexColor.components) ?? (r: 0.71, g: 0.33, b: 0.42)
         model.accent = RGB(accent.r, accent.g, accent.b)
+        model.palette = colors.compactMap(HexColor.components).map { RGB($0.r, $0.g, $0.b) }
         model.choices = store.settings.homePage
         model.sites = isPrivate || !model.choices.sites ? [] : HomeSites.row(added: homeRow.pinned, order: homeRow.order)
         model.greeting = HomeGreeting.text(hour: Calendar.current.component(.hour, from: Date()))
@@ -5903,8 +6011,12 @@ extension BrowserWindow {
         model.backgroundChoice = space.homeBackground
         model.background = homeBackgroundSource(space: space, isPrivate: isPrivate)
         let scale = window.scale
-        homePage.show(model, width: Double(frame.width) / scale, height: Double(frame.height) / scale)
+        homePage.show(model, width: Double(frame.width) / scale, height: Double(frame.height) / scale, scale: scale)
         window.setCard(homePage.root, frame: frame)
+        if !wasShown {
+            let key = "\(space.id)|\(selected?.uuidString ?? "none")"
+            homePage.appear(first: homeIntroSeen.insert(key).inserted)
+        }
         if commandBarOnHome, commandBar.isOpen { placeCommandBar() }
         if !wasShown {
             // The page just came in: its search opens on the box once the window is in use, so the caret is where typing
@@ -5934,6 +6046,33 @@ extension BrowserWindow {
         homeSearchFromPage = true
         defer { homeSearchFromPage = false }
         openCommandBar(.newTab)
+    }
+
+    /// The mic (the Mac's dictate, which starts macOS Dictation in the field): the search opens on the box and Windows'
+    /// own voice typing (Win+H) types into it. The keys go once the search's window has the front, a turn or two later.
+    private func dictateOnHome() {
+        openHomeSearchFromPage()
+        try? homeDictation?.stop()
+        guard let timer = try? dispatcher.createTimer() else { return }
+        homeDictation = timer
+        timer.interval = TimeSpan(duration: 50 * 10_000)
+        timer.isRepeating = true
+        var turns = 0
+        timer.tick.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            turns += 1
+            let inFront = self.commandBar.isOpen && self.commandWindow.map { GetForegroundWindow() == HWND(bitPattern: $0.hwnd) } == true
+            guard inFront || turns >= 20 else { return }
+            try? self.homeDictation?.stop()
+            self.homeDictation = nil
+            guard inFront, !self.closing else { return }
+            let windows: BYTE = 0x5B, h: BYTE = 0x48, up: DWORD = 2  // VK_LWIN, H, KEYEVENTF_KEYUP
+            keybd_event(windows, 0, 0, 0)
+            keybd_event(h, 0, 0, 0)
+            keybd_event(h, 0, up, 0)
+            keybd_event(windows, 0, up, 0)
+        }
+        try? timer.start()
     }
 
     /// Keys to the page (with no page to take them), so typing starts its search.
@@ -6149,6 +6288,8 @@ extension BrowserWindow {
         case .moveSite(let host, let step):
             guard let order = HomeSites.move(host, by: step, in: homePage.model.sites.map(\.host)) else { return }
             homeRow.order = order
+        case .reorder(let hosts):
+            homeRow.order = hosts
         case .ownSites:
             let space = store.focusedSpace(window: windowID)
             guard !isStandalone, !store.isIncognito(space: space.id) else { return }

@@ -42,6 +42,7 @@ const GUID kPixelFormat32bppBGRA = {0x6fddc324, 0x4e03, 0x4bfe, {0xb1, 0x85, 0x3
 const CLSID kFileSaveDialog = {0xc0b4e2f3, 0xba21, 0x4773, {0x8d, 0xba, 0x33, 0x5e, 0xc9, 0x46, 0xeb, 0x8b}};
 // BHID_DataObject (shlguid.h), the shell item's IDataObject.
 const GUID kBindDataObject = {0xb8c0bd9f, 0xed24, 0x455c, {0x83, 0xe6, 0xd5, 0x39, 0x0c, 0x4f, 0xe8, 0xc4}};
+const CLSID kVirtualDesktopManager = {0xaa509086, 0x5ca9, 0x4c25, {0x8f, 0x95, 0x58, 0x9d, 0x3c, 0x07, 0xb4, 0x8a}};
 const CLSID kFileOpenDialog = {0xdc1c5a9c, 0xe88a, 0x4dde, {0xa5, 0xa1, 0x60, 0xf8, 0x2a, 0x20, 0xae, 0xf7}};
 
 std::wstring Wide(const char *utf8) {
@@ -499,4 +500,13 @@ extern "C" int cra_drag_file_out(const char *path) {
     }
     if (SUCCEEDED(ole)) OleUninitialize();
     return result;
+}
+
+// The shell's own answer (Task View's desktops), on every version Cra runs on.
+extern "C" int cra_window_on_current_desktop(uintptr_t hwnd) {
+    ComPtr<IVirtualDesktopManager> manager;
+    if (FAILED(CoCreateInstance(kVirtualDesktopManager, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&manager)))) return -1;
+    BOOL current = FALSE;
+    if (FAILED(manager->IsWindowOnCurrentVirtualDesktop(reinterpret_cast<HWND>(hwnd), &current))) return -1;
+    return current ? 1 : 0;
 }
