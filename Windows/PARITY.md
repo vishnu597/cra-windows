@@ -38,10 +38,10 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | DevTools and Developer Mode | 3 | 0 | 0 | 1 | 0 |
 | Extensions | 1 | 8 | 0 | 1 | 0 |
 | Settings | 5 | 10 | 0 | 1 | 2 |
-| Import and onboarding | 0 | 7 | 0 | 2 | 2 |
+| Import and onboarding | 1 | 7 | 0 | 1 | 2 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 7 |
 | System integration and release | 7 | 9 | 0 | 4 | 17 |
-| **All** | 99 | 115 | 0 | 17 | 40 |
+| **All** | 100 | 115 | 0 | 16 | 40 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -327,7 +327,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Safari | ➖ | `SafariImporter.swift` | | No Safari on Windows. |
 | Onboarding: import, theme colour, address bar placement | 🟡 [#121] | `ImportFlow.swift`, `ImportFlowArt.swift`, `ImportFlowViews.swift`, `OnboardingSteps.swift` | `Onboarding` (`isNeeded`, `Flow`, `presetPins`, `pinCandidates`), `TopSite` (`historyQuery`, `ranked`, `faviconQuery`), `ImportSourceList` | Windows: on a fresh install a card over the first window runs the cover, default browser (with open at sign-in), the import list, pinned tabs (the imported browser's most visited sites and Dia's presets, with their icons), the space's colour and the outro (`OnboardingView`, `OnboardingSites`). Windows [#121]: the privacy step (Dia's DisclosureView) with "Block third-party ads and trackers" (Settings ▸ Privacy's switch), between the default browser and the import (`Onboarding.windowsFlow`), and Make it yours' "Choose where the address bar goes:" with Sidebar and Toolbar (`AddressBarPlacement`, Settings ▸ Tabs ▸ Address bar). Not yet: the privacy step's usage-stats row (no Windows sender), Dia's artwork (the layout pictures) and slide transitions. The Mac reads the shared step rules and pin suggestions. Sync #23: Mac onboarding lists every supported browser and dims those without readable data; Windows still uses its available-source list. |
 | Arc import extras: ⌘T's picks, Arc's Peek/Little Window/Max switches, the pages visited in the other browser (#1726, #1761) | 🟡 | `Importers.swift`, `ChromiumImporter.swift`, `FirefoxImporter.swift` | `ImportedCommandBarPicks`, `ArcHabitsImport`, `ImportedVisitHistory` | Sync #47: CraCore's `ArcImporter` reads the ranking file and archive limit for both apps. Windows [#242]: Arc for Windows' StorableCommandBarAdditionalRanking.json comes over through the shared plan and apply (page and tab picks into commandbar.json, Cra's own win, a second import adds nothing); every import also brings the 3,000 pages visited last in each imported Chromium/Arc profile and in Firefox's and Zen's default profile, after the typed addresses and without a typed count (`ImportedTypedHistory.Batch.visited`, `SidebarStore.adoptTypedHistory`). Left: Arc's Peek/Little Window/Max switches: Arc for Windows' preferences file isn't known, so Windows passes no `Preferences.habits` (as for Show Toolbar and auto-archive). |
-| First launch: Cra's mark intro before the cover | ❌ | `FirstLaunchIntroView.swift` | `FirstLaunchIntro` | Sync #48. |
+| First launch: Cra's mark intro before the cover | ✅ [#278](https://github.com/vishnu597/cra-windows/pull/278) | `FirstLaunchIntroView.swift` | `FirstLaunchIntro` | Windows [#278](https://github.com/vishnu597/cra-windows/pull/278): the same show on the onboarding card (`FirstLaunchIntro.Place.windowsCard`), once per PC, skipped with Escape and not played with Windows' animation effects off. XAML has no multiply blend, so the mark's picture takes over from the strokes once they have curled. |
 | Import brings the whole history into the profile's Chromium history (#1726, #1761, #2108) | ❌ | `Importers.swift` | `WholeHistoryImport` | Sync #48: the Mac hands the copy to its engine's history service. CEF exposes no history writer, so Windows keeps the newest pages in history.json only. |
 | Archive travels through CloudKit sync (#2166) | ➖ | `CloudSyncMirror.swift` | `ArchiveSync` | Sync #48: CloudKit is Mac only. |
 

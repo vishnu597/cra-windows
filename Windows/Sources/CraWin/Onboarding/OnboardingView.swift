@@ -16,6 +16,8 @@ import WinUI
 final class OnboardingView {
     static let width = 600.0
     static let height = 470.0
+    private static let marginLeft = 44.0
+    private static let marginTop = 38.0
 
     struct Source {
         let source: WindowsImportSource
@@ -54,6 +56,11 @@ final class OnboardingView {
     var finish: () -> Void = {}
 
     let root = Grid()
+    /// The step on show, inside the card's margins; the first launch's intro plays over the whole card.
+    private let page = Grid()
+    private var intro: FirstLaunchIntroWin?
+    /// The cover's parts, which the intro brings in (FirstLaunchIntro.Cover).
+    private var cover: [(part: FrameworkElement, shown: (FirstLaunchIntro.Cover) -> Double)] = []
     private let body = StackPanel()
     private let footer = Grid()
     private var flow = Onboarding.Flow(offersDefaultBrowser: false, offersPrivacy: false, offersPinnedTabs: false)
@@ -91,28 +98,72 @@ final class OnboardingView {
         self.favicons = favicons
         root.background = Self.card
         root.requestedTheme = .dark
-        root.padding = Thickness(left: 44, top: 38, right: 44, bottom: 28)
-        for height in [UI.star, UI.auto] { root.rowDefinitions.append(UI.row(height)) }
+        root.children.append(page)
+        page.padding = Thickness(left: Self.marginLeft, top: Self.marginTop, right: 44, bottom: 28)
+        for height in [UI.star, UI.auto] { page.rowDefinitions.append(UI.row(height)) }
         body.orientation = .vertical
-        root.children.append(body)
+        page.children.append(body)
         try? Grid.setRow(footer, 1)
         for width in [UI.auto, UI.star, UI.auto] { footer.columnDefinitions.append(UI.column(width)) }
-        root.children.append(footer)
+        page.children.append(footer)
         root.keyDown.addHandler { [weak self] _, args in
-            guard let self, let args, Int32(truncatingIfNeeded: args.key.rawValue) == 0x0D, let primary = self.primary else { return }  // Return
+            guard let self, let args else { return }
+            let key = Int32(truncatingIfNeeded: args.key.rawValue)
+            if key == 0x1B, let intro = self.intro {  // Escape: the intro has no button for it
+                intro.skip()
+                args.handled = true
+                return
+            }
+            guard key == 0x0D, let primary = self.primary else { return }  // Return
             if primary.isEnabled { self.pressPrimary() }
             args.handled = true
         }
     }
 
     /// Starts at the cover. `isDefaultBrowser` and `launchesAtLogin` set the default browser
-    /// step's boxes (it shows only while Cra isn't the default).
-    func start(flow: Onboarding.Flow, sources: [Source], launchesAtLogin: Bool) {
+    /// step's boxes (it shows only while Cra isn't the default). `playsIntro`: the first launch's intro comes before
+    /// the cover, once `beginIntro()` says the card is on screen.
+    func start(flow: Onboarding.Flow, sources: [Source], launchesAtLogin: Bool, playsIntro: Bool) {
         self.flow = flow
         self.sources = sources
         wantsDefault = true
         wantsLaunchAtLogin = launchesAtLogin
         show(.cover)
+        guard playsIntro else { return }
+        let intro = FirstLaunchIntroWin(mark: Self.markImage(size: 56, pixels: 512))
+        intro.onFrame = { [weak self] in self?.reveal($0) }
+        intro.onEnd = { [weak self] in self?.endIntro() }
+        root.children.append(intro.root)
+        self.intro = intro
+        reveal(.hidden)
+    }
+
+    /// The card is on screen: the intro's clock starts.
+    func beginIntro() { intro?.begin() }
+
+    private func endIntro() {
+        guard intro != nil else { return }
+        intro = nil
+        reveal(.shown)
+        root.children.removeAtEnd()  // the intro, over the page
+        focus()
+    }
+
+    /// The cover's parts as far in as the intro has them: up from 8 DIPs below as they fade in.
+    private func reveal(_ c: FirstLaunchIntro.Cover) {
+        for (part, shown) in cover {
+            let v = shown(c)
+            part.opacity = v
+            let move = CompositeTransform()
+            move.translateY = 8 * (1 - v)
+            part.renderTransform = move
+        }
+    }
+
+    /// Cra's mark in colour, `size` DIPs, from a picture `pixels` wide.
+    private static func markImage(size: Double, pixels: Int) -> WinUI.Image? {
+        guard let data = ShareCraSheet.markPNG(), let bitmap = Pixels.decode(data, side: pixels)?.bitmap() else { return nil }
+        return UI.image(bitmap, size: size)
     }
 
     /// The step's main button takes the keyboard.
@@ -124,7 +175,8 @@ final class OnboardingView {
 
     private var primaryAction: () -> Void = {}
 
-    private func pressPrimary() { primaryAction() }
+    /// Get Started is there, unseen, while the intro plays: it waits for the cover.
+    private func pressPrimary() { if intro == nil { primaryAction() } }
 
     private func show(_ next: Onboarding.Step) {
         step = next
@@ -152,9 +204,23 @@ final class OnboardingView {
     }
 
     private func showCover() {
-        body.children.append(title("A calmer way\nto browse", size: 34, top: 40))
-        body.children.append(paragraph("Cra is a browser with a sidebar instead of a tab strip. Spaces, pinned tabs, a command bar that learns, and an archive that tidies up after you."))
+        cover = []
+        // The intro lands its mark on this one's place (FirstLaunchIntro.Place.windowsCard).
+        let place = FirstLaunchIntro.Place.windowsCard.coverMark
+        if let mark = Self.markImage(size: Double(place.width), pixels: 168) {
+            mark.horizontalAlignment = .left
+            mark.margin = Thickness(left: Double(place.minX) - Self.marginLeft, top: Double(place.minY) - Self.marginTop, right: 0, bottom: 0)
+            body.children.append(mark)
+            cover.append((mark, { $0.mark }))
+        }
+        let heading = title("A calmer way\nto browse", size: 34, top: 18)
+        body.children.append(heading)
+        cover.append((heading, { $0.title }))
+        let words = paragraph("Cra is a browser with a sidebar instead of a tab strip. Spaces, pinned tabs, a command bar that learns, and an archive that tidies up after you.")
+        body.children.append(words)
+        cover.append((words, { $0.body }))
         setButtons(primary: "Get Started", back: false) { [weak self] in self?.advance() }
+        if let primary { cover.append((primary, { $0.button })) }
     }
 
     private func showDefaultBrowser() {
