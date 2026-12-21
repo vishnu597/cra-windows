@@ -615,6 +615,12 @@ void cra_browser_set_frame(CraBrowser *browser, int x, int y, int width, int hei
 void cra_browser_set_parent(CraBrowser *browser, uintptr_t parent);
 /// Shows or hides the page (a background tab is hidden; Chromium also throttles it).
 void cra_browser_set_visible(CraBrowser *browser, int visible);
+/// Lays a picture of the page, as it is on screen now, over it until cra_browser_uncover: 1 when one
+/// is up (the first stays when asked again), 0 when the page isn't on screen or can't be read and
+/// `fallback` (0xRRGGBB) is -1. The mouse goes through it. A new size or place, hiding the page and
+/// closing it take it away too.
+int cra_browser_cover(CraBrowser *browser, int fallback);
+void cra_browser_uncover(CraBrowser *browser);
 void cra_browser_set_focused(CraBrowser *browser, int focused);
 
 void cra_browser_load_url(CraBrowser *browser, const char *url);

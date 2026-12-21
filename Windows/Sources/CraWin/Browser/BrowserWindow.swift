@@ -4350,7 +4350,7 @@ final class BrowserWindow {
                 self?.capturing = false
                 return
             }
-            page.sendDevToolsMethod("Page.captureScreenshot", params: params) { shot, error in self?.finishCapture(shot, error: error) }
+            page.captureScreenshot(params: params) { shot, error in self?.finishCapture(shot, error: error) }
         }
         guard fullPage else { return shoot(PageCapture.screenshotParams()) }
         showToast("Capture in Progress")
