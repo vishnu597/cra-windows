@@ -1388,7 +1388,14 @@ final class BrowserWindow {
     /// Ctrl+T (`newTab`) or Ctrl+L (`editURL`): the bar over the page, as MainWindowController opens it.
     /// After the event that asks for it: its window taking the front inside a click handler (a
     /// press-mode button) or a page's key callback would take the rest of that input with it.
+    /// With New tab opens ▸ Web Page a new tab loads that page and no bar comes (#2008, the Mac's openCommandBar).
     func openCommandBar(_ mode: CommandBarMode, fromSidebarAddress: Bool = false) {
+        if mode == .newTab, !fromSidebarAddress, !homeSearchFromPage,
+           HomePage.newTab(opens: store.settings.newTabOpens, homeShown: homeShown, forGroup: pendingBarGroup != nil,
+                           standalone: isStandalone) == .pageTab {
+            openWebPageTab()
+            return
+        }
         commandBarOpenings += 1
         _ = try? dispatcher.tryEnqueue { [weak self] in self?.presentCommandBar(mode, fromSidebarAddress: fromSidebarAddress) }
     }
@@ -1397,12 +1404,20 @@ final class BrowserWindow {
     /// Settings' ChatGPT in the Command Bar off (the Mac's MainWindowController.newChatGPTMessage). The bar opens a
     /// turn later, so the scope follows it on the same queue.
     func newChatGPTMessage() {
-        openCommandBar(.newTab)
+        // The bar itself, also with New tab opens ▸ Web Page: the message is typed in it.
+        openCommandBar(.newTab, query: nil)
         guard ChatGPTCommandBar.newMessage(enabled: store.settings.chatGPTInCommandBar) == .scopedToChatGPT else { return }
         _ = try? dispatcher.tryEnqueue { [weak self] in
             guard let self, !self.closing, self.commandBar.isOpen else { return }
             self.commandBar.openScoped(to: ChatGPTCommandBar.site)
         }
+    }
+
+    /// New tab opens ▸ Web Page: a new tab, selected, loading the page set in Settings (CraCore NewTabPage).
+    private func openWebPageTab() {
+        if commandBar.isOpen { commandBar.close() }
+        store.createTab(url: NewTabPage.address(typed: store.settings.newTabPageAddress), window: windowID)
+        refresh()
     }
 
     /// A link from another app soon after starting on a new tab: its tab is what the window
@@ -1498,8 +1513,8 @@ final class BrowserWindow {
         commandWindow.show { [weak self] in self?.commandBar.focusField() }
     }
 
-    /// Centred on the window, the field where a full bar would put it, so rows coming and going
-    /// don't move what you type into (MainWindowController.positionCommandPanel).
+    /// Centred across the window, its top where Arc's is (CraCore CommandBarPlacement, #2006), so rows coming and
+    /// going don't move what you type into (MainWindowController.positionCommandPanel).
     private func placeCommandBar() {
         guard let commandWindow, commandBar.isOpen, let window else { return }
         let scale = window.scale
@@ -1525,8 +1540,7 @@ final class BrowserWindow {
         }
         let position = window.appWindow.position, size = window.appWindow.size
         let width = min(CommandBarView.width, Double(size.width) / scale - 80) * scale
-        let fullHeight = CommandBarView.height(forRows: SuggestionEngine.maxRows) * scale
-        let top = Double(position.y) + Double(size.height) / 2 - fullHeight / 2 - 40 * scale
+        let top = Double(position.y) + Double(size.height) / 2 - CommandBarPlacement.topAboveMiddle * scale
         let left = Double(position.x) + (Double(size.width) - width) / 2
         commandWindow.place(origin: PointInt32(x: Int32(left.rounded()), y: Int32(top.rounded())),
                             size: SizeInt32(width: Int32(width.rounded()), height: Int32((commandBarHeight * scale).rounded())))
@@ -1716,7 +1730,14 @@ final class BrowserWindow {
             if let tab = store.selectedTab(window: windowID), let url = tab.tab?.url, !url.isEmpty {
                 share(url: url, title: tab.displayTitle)
             }
-        case "newTab": beginNewTab()
+        case "newTab":
+            // A second Ctrl+T closes the Ctrl+T bar, as Arc's does (#2010).
+            if CommandBarShortcut.newTabClosesBar(openMode: commandBar.isOpen ? commandBar.mode : nil,
+                                                  overPage: !commandBarOnHome && !commandBar.compact) {
+                commandBar.close()
+            } else {
+                beginNewTab()
+            }
         case "editURL": openCommandBar(.editURL)
         case ChatGPTCommandBar.actionID: newChatGPTMessage()
         case "reopenClosedTab": reopenClosedTab()
@@ -5874,12 +5895,16 @@ extension BrowserWindow {
         let accent = colors.first.flatMap(HexColor.components) ?? (r: 0.71, g: 0.33, b: 0.42)
         model.accent = RGB(accent.r, accent.g, accent.b)
         model.choices = store.settings.homePage
-        model.sites = isPrivate || !model.choices.sites ? [] : HomeSites.row(added: model.choices.pinnedSites, order: model.choices.siteOrder)
+        model.sites = isPrivate || !model.choices.sites ? [] : HomeSites.row(added: homeRow.pinned, order: homeRow.order)
         model.greeting = HomeGreeting.text(hour: Calendar.current.component(.hour, from: Date()))
         model.spaceTitle = [space.emoji, space.title].filter { !$0.isEmpty }.joined(separator: " ")
         model.isPrivate = isPrivate
         if !wasShown { homeShows += 1 }
         homeExtras(&model)
+        // The page's menus count the row it shows: the space's own or the shared one (#1920).
+        model.choices.pinnedSites = homeRow.pinned
+        model.choices.siteOrder = homeRow.order
+        model.ownSites = space.homeSites != nil
         model.backgroundChoice = space.homeBackground
         model.background = homeBackgroundSource(space: space, isPrivate: isPrivate)
         let scale = window.scale
@@ -6042,6 +6067,23 @@ extension BrowserWindow {
             .map { HomePageView.Tip(keys: $0.keys, text: $0.text) }
     }
 
+    /// The row the focused space's page shows and edits (#1920; the Mac's homeRow): its own once Sites for This Space
+    /// Only is ticked there, otherwise the shared one in settings.json.
+    private var homeRow: HomeSpaceSites {
+        get { HomeSpaceSites.row(own: store.focusedSpace(window: windowID).homeSites, shared: store.settings.homePage) }
+        set {
+            let space = store.focusedSpace(window: windowID)
+            if space.homeSites != nil {
+                store.setHomeSites(newValue, forSpace: space.id)
+            } else {
+                var choices = store.settings.homePage
+                choices.pinnedSites = newValue.pinned
+                choices.siteOrder = newValue.order
+                store.settings.homePage = choices
+            }
+        }
+    }
+
     /// The page's switches and its sites' menus (the Mac's homeExtra).
     private func homeAction(_ action: HomePageView.Action) {
         switch action {
@@ -6088,29 +6130,34 @@ extension BrowserWindow {
         case .toggle(let extra):
             store.settings.homePage.set(extra, !store.settings.homePage.shows(extra))
         case .addWebsite(let url, let name):
-            guard let site = HomePage.site(typed: url, name: name), store.settings.homePage.canAdd(site) else {
+            guard let site = HomePage.site(typed: url, name: name), homeRow.canAdd(site) else {
                 _ = MessageBeep(0xFFFFFFFF)
                 return
             }
-            store.settings.homePage.add(site)
+            homeRow.add(site)
+            // The row turns on to show it (HomePageChoices.add).
+            store.settings.homePage.sites = true
             store.settings.homeHiddenSites.removeAll { $0 == site.host }
         case .editSite(let old, let url, let name):
             guard let site = HomePage.site(typed: url, name: name) else {
                 _ = MessageBeep(0xFFFFFFFF)
                 return
             }
-            let e = HomeSites.edit(old, to: site, row: homePage.model.sites.map(\.host), pinned: store.settings.homePage.pinnedSites,
+            let e = HomeSites.edit(old, to: site, row: homePage.model.sites.map(\.host), pinned: homeRow.pinned,
                                    hidden: store.settings.homeHiddenSites)
-            store.settings.homePage.pinnedSites = e.pinned
-            store.settings.homePage.siteOrder = e.order
+            homeRow = HomeSpaceSites(pinned: e.pinned, order: e.order)
             store.settings.homeHiddenSites = e.hidden
         case .removeSite(let site):
-            let r = HomeSites.remove(site, pinned: store.settings.homePage.pinnedSites, hidden: store.settings.homeHiddenSites)
-            store.settings.homePage.pinnedSites = r.pinned
+            let r = HomeSites.remove(site, pinned: homeRow.pinned, hidden: store.settings.homeHiddenSites)
+            homeRow.pinned = r.pinned
             store.settings.homeHiddenSites = r.hidden
         case .moveSite(let host, let step):
             guard let order = HomeSites.move(host, by: step, in: homePage.model.sites.map(\.host)) else { return }
-            store.settings.homePage.siteOrder = order
+            homeRow.order = order
+        case .ownSites:
+            let space = store.focusedSpace(window: windowID)
+            guard !isStandalone, !store.isIncognito(space: space.id) else { return }
+            store.setHomeSites(HomeSpaceSites.toggled(space.homeSites, shared: store.settings.homePage), forSpace: space.id)
         }
         refresh()
     }

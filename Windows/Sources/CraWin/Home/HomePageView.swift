@@ -23,6 +23,8 @@ final class HomePageView {
         var accent = RGB(0.25, 0.43, 0.96)
         var sites: [FrequentSites.Site] = []
         var choices = HomePageChoices()
+        /// Sites for This Space Only is ticked: the row is the space's own (#1920), and `choices` holds that row.
+        var ownSites = false
         /// "Good afternoon", shown over the mark while the greeting is switched on.
         var greeting = ""
         /// The space's emoji and name under the greeting.
@@ -57,6 +59,8 @@ final class HomePageView {
         case editSite(FrequentSites.Site, url: String, name: String)
         case removeSite(FrequentSites.Site)
         case moveSite(String, Int)
+        /// Sites for This Space Only in the page's menu (#1920).
+        case ownSites
         /// What's New's See What's New, and its × for that version.
         case whatsNew, dismissWhatsNew(String)
         /// The Default Browser bar: Set Cra as Default, Try It for a Week, its ×; at the week's end Keep Cra, or go back.
@@ -530,6 +534,14 @@ final class HomePageView {
                 add.isEnabled = model.choices.pinnedSites.count < FrequentSites.limit
                 add.margin = Thickness(left: 16, top: 0, right: 0, bottom: 0)
                 menu.items.append(add)
+                // #1920, not in Arc: this space's row apart from the others'.
+                let own = ToggleMenuFlyoutItem()
+                own.text = "Sites for This Space Only"
+                own.isChecked = model.ownSites
+                own.margin = Thickness(left: 16, top: 0, right: 0, bottom: 0)
+                own.click.addHandler { [weak self] _, _ in self?.onAction(.ownSites) }
+                menu.items.append(own)
+                kept.append(own)
             }
         }
     }
