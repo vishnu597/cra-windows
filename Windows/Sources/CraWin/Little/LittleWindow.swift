@@ -77,6 +77,8 @@ final class LittleWindow {
     private var toast: ToastView!
     /// Arc's link preview at the page's bottom left (#1771), with a Peek's or a Little Window's click words.
     private var linkPreview: LinkPreviewView?
+    /// Little Arc's download card over the page's bottom left corner (#1928); never in a Peek.
+    private var downloadCard: LittleDownloadCardView?
     /// The page's wait for its first response, as in a browser window (SlowResponseNotice).
     private var slowResponse = SlowResponseNotice()
     private var slowResponseShown = false
@@ -156,6 +158,7 @@ final class LittleWindow {
 
         window.onLayout = { [weak self] frame in
             self?.page?.frame = frame
+            self?.downloadCard?.refit()
             self?.placeCommandBar()
             self?.placePermissionPrompt()
         }
@@ -164,6 +167,7 @@ final class LittleWindow {
             self?.placePermissionPrompt()
             self?.toast?.ownerMoved()
             self?.linkPreview?.place()
+            self?.downloadCard?.refit()
         }
         window.onFocus = { [weak self] in
             guard let self, !self.closing, !self.commandBar.isOpen else { return }
@@ -171,6 +175,7 @@ final class LittleWindow {
         }
         window.onActivate = { [weak self] in self?.refresh() }
         window.onMoveEnded = { [weak self] in self?.saveSize() }
+        window.shouldMaximize = { [weak self] in self?.maximizes() ?? true }
         window.shouldClose = { [weak self] in
             guard let self, !self.readyToClose else { return true }
             self.beginClosing()
@@ -206,6 +211,9 @@ final class LittleWindow {
         makePermissionPrompt()
         toast = ToastView(owner: window) { [weak self] in self?.pageOnScreen() }
         makeLinkPreview()
+        if !isPeek {
+            downloadCard = LittleDownloadCardView(owner: window, clock: clock, page: { [weak self] in self?.pageArea() })
+        }
 
         let frame = window.contentFrame
         let made: WebPage
@@ -592,6 +600,36 @@ final class LittleWindow {
         return (topLeft.x, topLeft.y, topLeft.x + frame.width, window.scale)
     }
 
+    /// The page's area on screen in physical pixels, for the download card.
+    private func pageArea() -> LittleDownloadCardView.PageArea? {
+        guard hasPageArea, let window, let host = HWND(bitPattern: window.hwnd), !IsIconic(host) else { return nil }
+        let frame = window.contentFrame
+        var bottomLeft = POINT(x: frame.x, y: frame.y + frame.height)
+        _ = ClientToScreen(host, &bottomLeft)
+        return LittleDownloadCardView.PageArea(left: bottomLeft.x, bottom: bottomLeft.y, width: frame.width, height: frame.height,
+                                               scale: window.scale)
+    }
+
+    private var hasPageArea: Bool { page != nil && !closing && !promoted }
+
+    /// What this window is to the next Little Window's place (LittleWindowPlacement, #1871).
+    var placement: LittleWindowPlacement.Other {
+        guard !closing, let window, let host = HWND(bitPattern: window.hwnd) else { return .init(isPeek: isPeek, isShown: false) }
+        return .init(isPeek: isPeek, isShown: IsWindowVisible(host) && !IsIconic(host))
+    }
+
+    /// The maximize button maximizes the window, unless the browser window "Open in <Space>" uses is in full screen: then
+    /// the page moves there, as the Mac's green button does (LittleWindowGreenButton, #1849).
+    private func maximizes() -> Bool {
+        guard !closing, !promoted, let list else { return true }
+        let fullScreen = list.openInTargetIsFullscreen(space: store.littleWindowDestination(targetSpaceID))
+        guard LittleWindowGreenButton.movesPage(hasPage: hasPage, isPeek: isPeek, browserWindowInFullScreen: fullScreen) else { return true }
+        print("Cra: little window: maximize moves its page into the full-screen browser window")
+        // Not inside the title bar's own message.
+        _ = try? dispatcher.tryEnqueue { [weak self] in self?.promote(to: nil) }
+        return false
+    }
+
     // MARK: Peek
 
     /// Puts the Peek on screen over its window, the page behind fading (Arc's open without the
@@ -710,6 +748,7 @@ final class LittleWindow {
         livePages.remove(ObjectIdentifier(page))
         for request in permissionQueue where request.page.page === page { request.answer(false) }
         permissionQueue.removeAll { $0.page.page === page }
+        downloadCard?.close()
         // A Peek's Expand: into the window under it when that still shows the space.
         let into = peekParent.flatMap { store.focusedSpaceID(window: $0.windowID) == destination ? $0 : nil }
         list.adopt(page, url: currentURLOf(page), title: title, space: destination, into: into)
@@ -865,6 +904,7 @@ final class LittleWindow {
         toast.hide()
         linkPreview?.close()
         linkPreview = nil
+        downloadCard?.close()
         permissionWindow?.hide()
         for request in permissionQueue { request.answer(false) }
         permissionQueue.removeAll()
@@ -1126,15 +1166,16 @@ extension LittleWindow: WebPageDelegate {
         return true
     }
 
-    /// Recorded by a browser window, whose downloads list shows it (the Mac's goes to app.main). A link that only
-    /// downloads closes its blank Peek as the download starts, as Arc's does (PeekDownload, #1756): the page goes to the
-    /// window under the Peek, out of sight, as a tab's that only downloaded does (DownloadOnlyTabs), because Chromium
-    /// reports a download only to the page it came from.
+    /// Recorded by a browser window, whose downloads list shows it (the Mac's goes to app.main), then shown on this
+    /// Little Window's own card (#1928). A link that only downloads closes its blank Peek as the download starts, as Arc's
+    /// does (PeekDownload, #1756): the page goes to the window under the Peek, out of sight, as a tab's that only
+    /// downloaded does (DownloadOnlyTabs), because Chromium reports a download only to the page it came from.
     func page(_ page: WebPage, didUpdateDownload download: DownloadInfo) {
         guard page === self.page, let parent = peekParent,
               PeekDownload.closesPeek(isPeek: isPeek, closing: closing, pageCommitted: page.hasDocument)
         else {
             list?.recordDownload(download, from: page)
+            if page === self.page { downloadCard?.report(download) }
             return
         }
         promoted = true
