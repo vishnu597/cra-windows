@@ -46,6 +46,16 @@ struct Pixels: Sendable {
         return ok != 0 ? Pixels(taking: &image) : nil
     }
 
+    /// A photo the same way, turned upright as its EXIF says (CraCore PhotoOrientation): WIC hands over the pixels as
+    /// stored, a portrait photo lying on its side.
+    static func photo(_ data: Data, fitting maxSide: Int) -> Pixels? {
+        guard let stored = decode(data, fitting: maxSide) else { return nil }
+        let orientation = PhotoOrientation.read(data)
+        guard orientation != 1 else { return stored }
+        let up = PhotoOrientation.upright(stored.bgra, width: stored.width, height: stored.height, orientation: orientation)
+        return Pixels(width: up.width, height: up.height, bgra: up.pixels)
+    }
+
     /// A line of text in Segoe UI at `size` pixels, black on clear (cra_text_render).
     static func text(_ text: String, size: Double, weight: Int = 400) -> Pixels? {
         var image = CraImage()
@@ -144,11 +154,17 @@ struct Pixels: Sendable {
     @MainActor
     func bitmap() -> WriteableBitmap? {
         let bitmap = WriteableBitmap(Int32(width), Int32(height))
+        return write(to: bitmap) ? bitmap : nil
+    }
+
+    /// Into a bitmap of the same size, which draws anew: an animation's next frame. False when it has no room.
+    @MainActor
+    func write(to bitmap: WriteableBitmap) -> Bool {
         guard let buffer = bitmap.pixelBuffer, let target = try? buffer.buffer,
-              Int(buffer.capacity) >= bgra.count else { return nil }
+              Int(buffer.capacity) >= bgra.count else { return false }
         bgra.withUnsafeBufferPointer { target.update(from: $0.baseAddress!, count: $0.count) }
         try? bitmap.invalidate()
-        return bitmap
+        return true
     }
 }
 
