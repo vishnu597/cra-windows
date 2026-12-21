@@ -122,11 +122,38 @@ enum SettingsPanes {
             pickerRow("New tab opens",
                       detail: "With Home Page, a window or space with no tab shows the home page too: a search that works as the command bar does. "
                           + "Right-click the page to add your own sites under it. With Command Bar, a window with no tab stays empty, as in Arc.",
-                      // Web Page (upstream #2008) waits for Windows' ⌘T to make its tab (HomePage.NewTab.pageTab).
-                      choices: NewTabOpens.allCases.filter { $0 != .webPage }, label: { $0 == .homePage ? "Home Page" : "Command Bar" },
+                      choices: NewTabOpens.allCases, label: {
+                          switch $0 {
+                          case .commandBar: "Command Bar"
+                          case .homePage: "Home Page"
+                          case .webPage: "Web Page"
+                          }
+                      },
                       get: { store.settings.newTabOpens }, set: { store.settings.newTabOpens = $0 },
                       palette: palette, syncs: &syncs),
         ], palette: palette))
+
+        // Web Page (#2008): the address Ctrl+T's tab loads; empty is Chrome's new tab page, which an extension can replace.
+        let address = TextBox()
+        address.width = 200
+        address.placeholderText = NewTabPage.chromeNewTab
+        address.text = store.settings.newTabPageAddress
+        try? AutomationProperties.setName(address, "New tab web page")
+        address.textChanged.addHandler { [weak address] _, _ in
+            guard let address, store.settings.newTabPageAddress != address.text else { return }
+            store.settings.newTabPageAddress = address.text
+        }
+        let webPage = card([cardRow("Web page", detail: "Leave it empty for an extension’s new tab page.", trailing: address, palette: palette)],
+                           palette: palette)
+        webPage.margin = Thickness(left: 0, top: 8, right: 0, bottom: 0)
+        // The sync holds the field: its handler's weak capture needs a Swift owner.
+        let syncWebPage = {
+            webPage.visibility = store.settings.newTabOpens == .webPage ? .visible : .collapsed
+            if address.text != store.settings.newTabPageAddress { address.text = store.settings.newTabPageAddress }
+        }
+        syncWebPage()
+        syncs.append(syncWebPage)
+        stack.children.append(webPage)
 
         let data = header("Your data", palette: palette)
         data.margin = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 20, right: 0, bottom: 8)
