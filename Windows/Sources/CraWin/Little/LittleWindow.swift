@@ -301,6 +301,7 @@ final class LittleWindow {
                 targetSpaceID = store.littleWindowTarget(requested: requestedSpaceID)
             }
             drawStrip()
+            page?.applyStyles(store.settings)
         } onChange: { [weak self] in
             onMain { self?.queueRefresh() }
         }
@@ -953,6 +954,7 @@ extension LittleWindow: WebPageDelegate {
     func page(_ page: WebPage, didChangeURL url: String) {
         guard page === self.page else { return }
         self.url = url == "about:blank" ? "" : url
+        page.applyStyles(store.settings, newDocument: true)
         drawStrip()
     }
 
@@ -975,6 +977,7 @@ extension LittleWindow: WebPageDelegate {
 
     func page(_ page: WebPage, didFinishLoadingURL url: String, statusCode: Int) {
         guard page === self.page, !url.isEmpty, url != "about:blank" else { return }
+        page.applyStyles(store.settings, newDocument: true, runScript: true)
         store.recordVisit(url: url, title: page.currentTitle, profile: profileID)
     }
 

@@ -152,6 +152,9 @@ final class WebPage: @unchecked Sendable {
     /// The page's background ("#RRGGBB") as it last reported it; nil before it did.
     fileprivate(set) var backgroundColor: String?
     private var handle: OpaquePointer?
+    /// The Boosts' and the kept-light stylesheet its document has now (PageStyle), empty without one.
+    var boostCSS = ""
+    var keptLightCSS = ""
 
     /// The profile folder the page loads in (SidebarStore.profilePath); nil is Default, and
     /// always for an incognito page. A page can't change profile: one in the wrong one is closed
