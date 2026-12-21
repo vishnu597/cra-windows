@@ -2429,11 +2429,12 @@ final class SidebarView {
     }
 
     /// GitHub #306, not in Arc: the engine the command bar searches in this space (SpaceSearchEngineMenu,
-    /// the Mac's SpaceMenu.addSearchEngines). Windows reads no Chromium engine list, so Cra's own stands in.
+    /// the Mac's SpaceMenu.addSearchEngines): the profile's Chromium engines, or Cra's own until it has any.
     private func searchEngineMenu(_ space: Space) -> MenuFlyoutSubItem {
         let sub = MenuFlyoutSubItem()
         sub.text = "Search Engine"
-        let rows = SpaceSearchEngineMenu(defaultEngine: ChromiumSearchEngine(store.settings.searchEngine), engines: [],
+        let rows = SpaceSearchEngineMenu(defaultEngine: ChromiumSearchEngine(store.settings.searchEngine),
+                                         engines: WinSearchEngines.shared.freshKeywords(profilePath: store.profilePath(space: space.id)),
                                          spaceKeyword: space.searchEngine)
         func choice(_ row: SpaceSearchEngineMenu.Row) -> ToggleMenuFlyoutItem {
             let item = ToggleMenuFlyoutItem()

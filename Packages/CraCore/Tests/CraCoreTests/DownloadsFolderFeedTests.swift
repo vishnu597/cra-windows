@@ -117,4 +117,17 @@ struct DownloadsFolderFeedTests {
         let downloads = [entry("downloaded.zip", minutesAgo: 20)]
         #expect(DownloadList.library(entries: downloads, live: [], query: "") { _ in true }.map(\.name) == ["downloaded.zip"])
     }
+
+    /// Windows' own paths: a file straight in Downloads, whichever separator or case, not one in a folder there.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1747"))
+    func windowsPathsInTheFolder() {
+        let downloads = "C:\\Users\\me\\Downloads"
+        #expect(DownloadsFolderFeed.isTopLevel(downloads + "\\report.pdf", of: downloads))
+        #expect(DownloadsFolderFeed.isTopLevel("c:/users/me/downloads/report.pdf", of: downloads))
+        #expect(DownloadsFolderFeed.isTopLevel("D:\\report.pdf", of: "D:\\"))
+        #expect(!DownloadsFolderFeed.isTopLevel(downloads + "\\Photos\\a.jpg", of: downloads))
+        #expect(!DownloadsFolderFeed.isTopLevel("C:\\Users\\me\\Desktop\\report.pdf", of: downloads))
+        let mine = DownloadList.Entry(id: UUID(), path: downloads + "\\report.pdf", date: now)
+        #expect(DownloadsFolderFeed.hiding(mine, downloadsFolder: downloads) == .path)
+    }
 }

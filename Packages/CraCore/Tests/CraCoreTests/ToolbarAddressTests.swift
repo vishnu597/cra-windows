@@ -7,7 +7,15 @@ struct ToolbarAddressTests {
         let host = ToolbarAddress.parts(url: "https://www.example.com/docs/page?q=1", showFullURL: false)
         #expect(host.host == "example.com" && host.path == "")
         let full = ToolbarAddress.parts(url: "https://www.example.com/docs/page?q=1", showFullURL: true)
-        #expect(full.host == "example.com" && full.path == "/docs/page?q=1")
+        #expect(full.lead == "https://www." && full.host == "example.com" && full.path == "/docs/page?q=1")
+    }
+
+    /// Show Full URL shows the scheme too, on Chromium's own pages as well (#2000).
+    @Test func fullURLIsTheWholeAddress() {
+        for url in ["https://www.example.com:8080/a?b=c", "chrome://extensions/", "http://localhost:3000/x"] {
+            let full = ToolbarAddress.parts(url: url, showFullURL: true)
+            #expect(full.lead + full.host + full.path == ChromePageAddress.display(url))
+        }
     }
 
     @Test func anAddressWithNoHostShowsAsTyped() {

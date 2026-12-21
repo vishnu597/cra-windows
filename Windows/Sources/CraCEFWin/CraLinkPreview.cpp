@@ -42,8 +42,45 @@ void StartGdiplus() {
     }
 }
 
+/// The capsule as last drawn, kept so a fade only blends it again, and the opacity it shows at.
+struct Preview {
+    HDC memory = nullptr;
+    HBITMAP bitmap = nullptr;
+    HGDIOBJ before = nullptr;
+    SIZE size{0, 0};
+    BYTE alpha = 0;
+
+    void Drop() {
+        if (memory && before) SelectObject(memory, before);
+        if (bitmap) DeleteObject(bitmap);
+        if (memory) DeleteDC(memory);
+        memory = nullptr;
+        bitmap = nullptr;
+        before = nullptr;
+    }
+};
+
+Preview *PreviewOf(HWND hwnd) { return hwnd ? reinterpret_cast<Preview *>(GetWindowLongPtrW(hwnd, GWLP_USERDATA)) : nullptr; }
+
+/// Puts the kept capsule on screen at its opacity; `origin` moves the window there too.
+void Blend(HWND hwnd, Preview *p, POINT *origin) {
+    if (!p || !p->memory) return;
+    POINT zero{0, 0};
+    BLENDFUNCTION blend{AC_SRC_OVER, 0, p->alpha, AC_SRC_ALPHA};
+    HDC screen = GetDC(nullptr);
+    UpdateLayeredWindow(hwnd, screen, origin, &p->size, p->memory, &zero, 0, &blend, ULW_ALPHA);
+    ReleaseDC(nullptr, screen);
+}
+
 LRESULT CALLBACK LinkPreviewProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
+    case WM_NCDESTROY:
+        if (Preview *p = PreviewOf(hwnd)) {
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+            p->Drop();
+            delete p;
+        }
+        break;
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
     case WM_NCHITTEST:
@@ -98,13 +135,15 @@ extern "C" uintptr_t cra_link_preview_create(uintptr_t owner) {
     RegisterLinkPreviewClass();
     HWND hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, kLinkPreviewClass, L"",
                                 WS_POPUP, 0, 0, 1, 1, reinterpret_cast<HWND>(owner), nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (hwnd) SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(new Preview()));
     return reinterpret_cast<uintptr_t>(hwnd);
 }
 
 extern "C" void cra_link_preview_show(uintptr_t preview, int left, int bottom, double max_width, double scale, const char *lead,
                                       const char *emphasis, const char *trail, uint32_t fill, uint32_t dim, uint32_t bright) {
     HWND hwnd = reinterpret_cast<HWND>(preview);
-    if (!hwnd || scale <= 0 || max_width <= 2 * kPadding) return;
+    Preview *kept = PreviewOf(hwnd);
+    if (!kept || scale <= 0 || max_width <= 2 * kPadding) return;
     StartGdiplus();
     std::wstring parts[3] = {Wide(lead), Wide(emphasis), Wide(trail)};
     const uint32_t inks[3] = {dim, bright, dim};
@@ -171,16 +210,29 @@ extern "C" void cra_link_preview_show(uintptr_t preview, int left, int bottom, d
                 x += pw;
             }
         }
-        POINT origin{left, bottom - h}, zero{0, 0};
-        SIZE size{w, h};
-        BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-        UpdateLayeredWindow(hwnd, screen, &origin, &size, memory, &zero, 0, &blend, ULW_ALPHA);
-        SelectObject(memory, old);
+        kept->Drop();
+        kept->memory = memory;
+        kept->bitmap = dib;
+        kept->before = old;
+        kept->size = SIZE{w, h};
+        POINT origin{left, bottom - h};
+        Blend(hwnd, kept, &origin);
         SetWindowPos(hwnd, HWND_TOP, origin.x, origin.y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    } else {
+        if (dib) DeleteObject(dib);
+        DeleteDC(memory);
     }
-    if (dib) DeleteObject(dib);
-    DeleteDC(memory);
     ReleaseDC(nullptr, screen);
+}
+
+extern "C" void cra_link_preview_set_opacity(uintptr_t preview, double opacity) {
+    HWND hwnd = reinterpret_cast<HWND>(preview);
+    Preview *kept = PreviewOf(hwnd);
+    if (!kept) return;
+    const BYTE alpha = static_cast<BYTE>(std::lround(std::clamp(opacity, 0.0, 1.0) * 255));
+    if (alpha == kept->alpha) return;
+    kept->alpha = alpha;
+    if (IsWindowVisible(hwnd)) Blend(hwnd, kept, nullptr);
 }
 
 extern "C" void cra_link_preview_hide(uintptr_t preview) {

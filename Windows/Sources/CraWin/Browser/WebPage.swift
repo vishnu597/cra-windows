@@ -200,6 +200,8 @@ final class WebPage: @unchecked Sendable {
         // next tab switch (PC test, 24 Nov 2026). Hiding it afterwards didn't reach Chromium's
         // window. The window's layout shows it once a tab adopts it (isVisible = true).
         isVisible = false
+        // Observers don't run in an initializer: Chromium already has it hidden.
+        drawsNow = false
     }
 
     /// A spare taken by a tab: it moves into the tab's window and loads the tab's address.
@@ -252,8 +254,18 @@ final class WebPage: @unchecked Sendable {
     var frame: PixelRect = PixelRect(x: 0, y: 0, width: 0, height: 0) {
         didSet { if let handle, frame != oldValue { cra_browser_set_frame(handle, frame.x, frame.y, frame.width, frame.height) } }
     }
-    var isVisible = true {
-        didSet { if let handle, isVisible != oldValue { cra_browser_set_visible(handle, isVisible ? 1 : 0) } }
+    var isVisible = true { didSet { applyVisibility() } }
+    /// The window showing the page is minimized: the page goes out of sight as a background tab's does, so it draws
+    /// nothing and its document is hidden, until the window is back (AppHiddenPages, #1912).
+    var windowMinimized = false { didSet { applyVisibility() } }
+    /// What Chromium was last told.
+    private var drawsNow = true
+
+    private func applyVisibility() {
+        let draws = isVisible && !AppHiddenPages.viewHidden(appHidden: windowMinimized, inOwnSpace: false)
+        guard let handle, draws != drawsNow else { return }
+        drawsNow = draws
+        cra_browser_set_visible(handle, draws ? 1 : 0)
     }
 
     /// Moves the live page into another window (a Little Window's page going into a browser

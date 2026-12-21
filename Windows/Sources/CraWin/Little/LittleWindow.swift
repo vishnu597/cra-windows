@@ -129,8 +129,7 @@ final class LittleWindow {
         } else {
             profileID = store.littleWindowProfile(forSpace: targetSpaceID)
         }
-        engine = SuggestionEngine(store: store, commands: { WinKeyBindings.shared.barCommands(display: \.windowsDisplay) },
-                                  load: WinSuggestLoader.load)
+        engine = SuggestionEngine(store: store) { WinKeyBindings.shared.barCommands(display: \.windowsDisplay) }
         commandBar = CommandBarView(engine: engine, store: store, windowID: parent?.windowID ?? store.lastNormalWindowID)
 
         if let parent {
@@ -175,6 +174,10 @@ final class LittleWindow {
         }
         window.onActivate = { [weak self] in self?.refresh() }
         window.onMoveEnded = { [weak self] in self?.saveSize() }
+        window.onMinimizedChanged = { [weak self] in
+            guard let self, !self.closing else { return }
+            self.page?.windowMinimized = self.window.isMinimized
+        }
         window.shouldMaximize = { [weak self] in self?.maximizes() ?? true }
         window.shouldClose = { [weak self] in
             guard let self, !self.readyToClose else { return true }

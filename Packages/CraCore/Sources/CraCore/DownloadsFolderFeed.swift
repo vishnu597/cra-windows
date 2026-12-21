@@ -84,11 +84,15 @@ public enum DownloadsFolderFeed {
         return download.incognito ? .pathThisRun : .path
     }
 
-    /// Whether a path is a file or folder directly in `folder`, not deeper.
+    /// Whether a path is a file or folder directly in `folder`, not deeper. A Windows folder (`C:\Users\me\Downloads`)
+    /// takes either separator and any case, as Windows does.
     public static func isTopLevel(_ path: String, of folder: String) -> Bool {
-        let base = folder.hasSuffix("/") ? folder : folder + "/"
-        guard path.hasPrefix(base) else { return false }
-        let name = path.dropFirst(base.count)
+        let windows = folder.dropFirst().first == ":" || folder.hasPrefix("\\\\")
+        func plain(_ p: String) -> String { p.replacingOccurrences(of: "\\", with: "/").lowercased() }
+        let file = windows ? plain(path) : path, parent = windows ? plain(folder) : folder
+        let base = parent.hasSuffix("/") ? parent : parent + "/"
+        guard file.hasPrefix(base) else { return false }
+        let name = file.dropFirst(base.count)
         return !name.isEmpty && !name.contains("/")
     }
 

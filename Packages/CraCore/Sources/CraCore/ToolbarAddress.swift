@@ -4,11 +4,10 @@ import Foundation
 /// does unless "Show Full URL" is on (#88), then the rest of the address dimmed after it. An
 /// easel's bar shows the easel's name.
 public enum ToolbarAddress {
-    public static func parts(url: String, showFullURL: Bool, easelTitle: String? = nil) -> (host: String, path: String) {
-        if Easel.id(fromURL: url) != nil, let easelTitle { return (easelTitle, "") }
-        let human = SuggestionEngine.humanURL(url)
-        let host = AppSettings.siteKey(for: url) ?? human
-        return (host, showFullURL && human.hasPrefix(host) ? String(human.dropFirst(host.count)) : "")
+    public static func parts(url: String, showFullURL: Bool, easelTitle: String? = nil) -> ToolbarAddressText {
+        if Easel.id(fromURL: url) != nil, let easelTitle { return ToolbarAddressText(host: easelTitle) }
+        let host = AppSettings.siteKey(for: url).map(IDNDisplay.host) ?? SuggestionEngine.humanURL(url)
+        return ToolbarAddressText.make(url: url, host: host, showsFullURL: showFullURL)
     }
 }
 
