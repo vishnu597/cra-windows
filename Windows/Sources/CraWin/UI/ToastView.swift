@@ -11,7 +11,8 @@ import WinUI
 /// look (CraCore's ToastTones, #1531): the space's colours at 80 % under a sheen, semibold text.
 /// Its window is opaque, so it paints what Arc's shows over the page's background. It floats in a window of its own that never takes the
 /// keyboard, and goes 4.85 s after the last message, or once the pointer leaves it. One shown
-/// with `onClose` (the slow-response notice) stays until its ✕ is pressed or it is hidden.
+/// with `onClose` (the slow-response notice) stays until its ✕ is pressed or it is hidden. A drag up,
+/// or two fingers swiped up on a touchpad, sends a timed one away (ToastSwipe, #1967).
 @MainActor
 final class ToastView {
     struct Action {
@@ -35,6 +36,10 @@ final class ToastView {
     private var shown: (text: String, theme: SpaceTheme, page: String?)?
     private var window: FloatingWindow?
     private var timer: WinAppSDK.DispatcherQueueTimer?
+    /// The button held on the toast, and where the pointer was at the last move of it.
+    private var drag = ToastSwipe()
+    private var dragPoint: (x: Double, y: Double)?
+    private var wheel = ToastWheelSwipe()
     /// The page's frame on screen in physical pixels, and the scale: where the toast goes.
     private let page: () -> (left: Int32, top: Int32, right: Int32, scale: Double)?
     /// The window the toast belongs to, which takes the front back when the button is pressed.
@@ -140,7 +145,42 @@ final class ToastView {
         action = nil
         onClose = nil
         shown = nil
+        endDrag()
         window?.hide()
+    }
+
+    // MARK: Sent away by a drag or a swipe up (#1967)
+
+    /// The press on the toast, off its buttons: those act on the press itself (UI.button).
+    private func beginDrag(_ args: PointerRoutedEventArgs?) {
+        guard isShown, !isPersistent, let point = position(args) else { return }
+        dragPoint = point
+        drag.begin()
+    }
+
+    private func moveDrag(_ args: PointerRoutedEventArgs?) {
+        guard isShown, !isPersistent, let last = dragPoint, let point = position(args) else { return }
+        dragPoint = point
+        // Up is smaller y here and + for the swipe.
+        if drag.move(dx: CGFloat(point.x - last.x), dy: CGFloat(last.y - point.y), inverted: false) { hide() }
+    }
+
+    private func endDrag() {
+        drag.end()
+        dragPoint = nil
+    }
+
+    private func position(_ args: PointerRoutedEventArgs?) -> (x: Double, y: Double)? {
+        guard let args, let point = try? args.getCurrentPoint(root) else { return nil }
+        return (Double(point.position.x), Double(point.position.y))
+    }
+
+    private func scrolled(_ args: PointerRoutedEventArgs?) {
+        guard isShown, !isPersistent, let args, let point = try? args.getCurrentPoint(root), let properties = point.properties else { return }
+        let direction = WinRegistry.dword(#"Software\Microsoft\Windows\CurrentVersion\PrecisionTouchPad"#, "ScrollDirection")
+        args.handled = true
+        if wheel.move(delta: Int(properties.mouseWheelDelta), horizontal: properties.isHorizontalMouseWheel,
+                      inverted: ToastWheelSwipe.inverted(scrollDirection: direction), at: ProcessInfo.processInfo.systemUptime) { hide() }
     }
 
     /// The window moved: a toast that stays goes along, a passing one goes.
@@ -214,5 +254,15 @@ final class ToastView {
         try? AutomationProperties.setName(closeButton, "Close")
         row.children.append(closeButton)
         root.child = row
+        root.pointerPressed.addHandler { [weak self] _, args in
+            guard let self, let args else { return }
+            self.beginDrag(args)
+            // The toast is 42 DIPs tall: the drag goes on past its top.
+            if self.dragPoint != nil { _ = try? self.root.capturePointer(args.pointer) }
+        }
+        root.pointerMoved.addHandler { [weak self] _, args in self?.moveDrag(args) }
+        root.pointerReleased.addHandler { [weak self] _, _ in self?.endDrag() }
+        root.pointerCaptureLost.addHandler { [weak self] _, _ in self?.endDrag() }
+        root.pointerWheelChanged.addHandler { [weak self] _, args in self?.scrolled(args) }
     }
 }
