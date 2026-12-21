@@ -44,10 +44,8 @@ final class SidebarDragState {
     /// Past Windows' drag distance: the press is a drag now, not a click.
     var dragging = false
     var target: SidebarDragTarget?
-    /// Puts back what the press did (a folder opened or closed by it).
-    var undoPress: (() -> Void)?
-    /// What a press on one of several picks does once let go without a drag: it would drop the picks the drag takes along.
-    var click: (() -> Void)?
+    /// What the press does once let go, or takes back once it is a drag; nil before a press and once it is a drag.
+    var press: SidebarPress?
     var timer: WinAppSDK.DispatcherQueueTimer?
     var lastTick = Date()
     /// The space icon the drag rests on, and since when (it comes forward after a while).
@@ -181,27 +179,25 @@ extension SidebarView {
     }
 
     /// A row, tile or space icon was pressed: a drag starts if the mouse moves on before it is let
-    /// go. `undo` puts back what the press itself did, should it become a drag; `click` waits for the release
-    /// and runs only if it didn't.
-    func dragPressed(_ source: SidebarDragSource, undo: (() -> Void)? = nil, click: (() -> Void)? = nil) {
+    /// go. `press` is told which it was.
+    func dragPressed(_ source: SidebarDragSource, _ press: SidebarPress = .acted()) {
         // Keys (Space, Return) press buttons too; only the mouse drags.
         var p = POINT()
         guard Self.buttonDown(), drag.source == nil, GetCursorPos(&p) else {
-            click?()
+            press.released()
             return
         }
         drag.source = source
         drag.start = p
         drag.dragging = false
         drag.target = nil
-        drag.undoPress = undo
-        drag.click = click
+        drag.press = press
         drag.tabBeforePress = store.selectedTabID(window: windowID)
         drag.lastTick = Date()
         guard let queue = (try? WinAppSDK.DispatcherQueue.getForCurrentThread()) ?? nil, let timer = try? queue.createTimer() else {
             drag.source = nil
-            drag.click = nil
-            click?()
+            drag.press = nil
+            press.released()
             return
         }
         timer.interval = TimeSpan(duration: 16 * 10_000)
@@ -219,9 +215,9 @@ extension SidebarView {
         if !drag.dragging {
             // Let go before moving far: it was a click, which the button already took, but for one that waited.
             guard Self.buttonDown() else {
-                let click = drag.click
+                let press = drag.press
                 endDrag()
-                click?()
+                press?.released()
                 return
             }
             var p = POINT()
@@ -251,9 +247,8 @@ extension SidebarView {
     private func beginDrag() {
         clickTracker.cancel()
         drag.dragging = true
-        drag.undoPress?()
-        drag.undoPress = nil
-        drag.click = nil
+        drag.press?.becameDrag()
+        drag.press = nil
         captureMouse()
         let text: String
         switch drag.source {
@@ -282,8 +277,7 @@ extension SidebarView {
         drag.source = nil
         drag.dragging = false
         drag.target = nil
-        drag.undoPress = nil
-        drag.click = nil
+        drag.press = nil
         drag.spaceHover = nil
         let parts: [UIElement] = [drag.line, drag.ring, drag.outline, drag.half, drag.ghost]
         for part in parts { part.visibility = .collapsed }
