@@ -165,6 +165,8 @@ final class SidebarView {
     private var rowClickCount = 1
     /// What is being renamed (Rename…, Rename Space…, a new folder, a double-click).
     let renaming = SidebarRenaming()
+    /// The rows picked with Ctrl- or Shift-click.
+    let picks: SidebarPicks
 
     // MARK: Drag and drop (SidebarDrag.swift)
 
@@ -226,6 +228,7 @@ final class SidebarView {
     init(store: SidebarStore, windowID: UUID, actions: SidebarActions, favicons: Favicons = .shared) {
         self.store = store
         self.windowID = windowID
+        picks = SidebarPicks(store: store, windowID: windowID)
         self.favicons = favicons
         self.actions = actions
         for height in [UI.auto, UI.auto, UI.star, UI.auto] { root.rowDefinitions.append(UI.row(height)) }
@@ -869,10 +872,10 @@ final class SidebarView {
                       subtitle: item.tab?.sidebarSubtitle(developerMode: developer),
                       depth: depth, selected: selected, ring: developer && selected, unread: item.isUnread, closable: closable, fade: fade,
                       sound: TabSound.button(muted: item.tab?.muted ?? false, audible: audibleTabIDs.contains(item.id), editing: renaming.itemID == item.id).map { (item.id, $0) },
-                      peek: peekBadge?.tabID == item.id ? .favicon(peekBadge?.iconKey) : nil, menu: tabMenu(item), renames: item.id,
-                      homeIcon: away ? (item.id, homeKey) : nil) { [weak self] in
-                self?.dragPressed(.item(item.id))
-                self?.clickTab(item.id, awayFromHome: away)
+                      peek: peekBadge?.tabID == item.id ? .favicon(peekBadge?.iconKey) : nil, menu: pickedMenu(on: item.id) ?? tabMenu(item), renames: item.id,
+                      homeIcon: away ? (item.id, homeKey) : nil,
+                      look: SidebarRowPicks.look(picked: picks.ids.contains(item.id), open: selected, picking: !picks.ids.isEmpty)) { [weak self] in
+                self?.pressTab(item.id, awayFromHome: away)
             }
             if let hex = store.container(ofItem: item.id)?.color.hex { addContainerBar(hex, to: row) }
             addKeyRing(.item(item.id), to: row, element: row)
@@ -930,9 +933,12 @@ final class SidebarView {
         let row = appendRow(icon: .folder(open: open, look: FolderIconLook.drawn(folder, enabled: store.settings.moreFolderIcons),
                                          style: folder.folderIcon, peeking: header.peekDots && !peeked.isEmpty, plugin: folder.liveFolder),
                   title: folder.displayTitle, depth: depth, selected: false, unread: false, closable: nil,
-                  menu: menu, renames: folder.isLiveFolder ? nil : id,
+                  menu: pickedMenu(on: id) ?? menu, renames: folder.isLiveFolder ? nil : id,
                   header: cards ? (semibold: header.semibold, chevron: header.chevron, color: tones.title.map { UI.brush($0) }) : nil,
-                  restFill: header.showsBox(color: color, hovered: false) ? UI.brush(tones.box, alpha: UI.byte(tones.boxAlpha)) : nil) { [weak self] in
+                  restFill: header.showsBox(color: color, hovered: false) ? UI.brush(tones.box, alpha: UI.byte(tones.boxAlpha)) : nil,
+                  look: picks.ids.contains(id) ? .picked : .plain) { [weak self] in
+            // Ctrl and Shift pick the folder, which stays open or closed (#1972). A live folder isn't picked.
+            if !folder.isLiveFolder, self?.pickPressed(id) == true { return }
             // A drag that starts here leaves the folder as it was.
             self?.dragPressed(.item(id)) { [weak self] in self?.setExpanded(id, open) }
             self?.setExpanded(id, FolderPeek.clickOpens(expanded: open))
@@ -1587,7 +1593,7 @@ final class SidebarView {
                            unread: Bool, closable: UUID?, fade: Double = 1, sound: (UUID, TabSound)? = nil, peek: RowIcon? = nil, menu: MenuFlyout?, renames: UUID? = nil,
                            homeIcon: (id: UUID, key: String?)? = nil,
                            header: (semibold: Bool, chevron: TabGroupCards.Header.Chevron?, color: Brush?)? = nil,
-                           restFill: Brush? = nil, _ action: @escaping @MainActor () -> Void) -> Grid {
+                           restFill: Brush? = nil, look: SidebarRowPicks.Look? = nil, _ action: @escaping @MainActor () -> Void) -> Grid {
         let row = Grid()
         row.columnDefinitions.append(UI.column(UI.star))
         row.columnDefinitions.append(UI.column(UI.auto))
@@ -1728,7 +1734,13 @@ final class SidebarView {
             try? Grid.setColumn(badge, 1)
             content = inside
         }
-        let pick = UI.button(content, fill: selected ? palette.selected : restFill) { [weak self] in
+        // Picked with Ctrl- or Shift-click, a row that isn't the open tab takes Arc's pick fill, the same under the pointer.
+        let look = look ?? (selected ? .open : .plain)
+        let pickFill = SidebarRowPicks.fill(dark: palette.isDark)
+        let shade: UInt8 = pickFill.white ? 255 : 0
+        let pickedFill = UI.brush(shade, shade, shade, alpha: UI.byte(pickFill.alpha))
+        let rowFill: Brush? = look == .open ? palette.selected : look == .picked ? pickedFill : restFill
+        let pick = UI.button(content, fill: rowFill) { [weak self] in
             guard let self else { return }
             let clicks: Int
             if let id = renames {
@@ -1744,6 +1756,9 @@ final class SidebarView {
             self.rowClickCount = clicks
             action()
             self.rowClickCount = 1
+        }
+        if look == .picked {
+            for key in ["ButtonBackgroundPointerOver", "ButtonBackgroundPressed"] { _ = pick.resources.insert(key, pickedFill) }
         }
         pick.horizontalAlignment = .stretch
         pick.horizontalContentAlignment = peek == nil ? .left : .stretch
@@ -1786,6 +1801,8 @@ final class SidebarView {
                 } else {
                     self.actions?.closeTab(id)
                 }
+                // It acts on its own row, picked or not; Ctrl+W takes every pick.
+                self.picks.remove(id)
             }
             close.width = Self.closeSize
             close.height = Self.closeSize
@@ -1911,6 +1928,7 @@ final class SidebarView {
     }
 
     private func select(_ id: UUID) {
+        picks.clear(anchor: id)
         store.selectTab(id, window: windowID)
     }
 
@@ -1930,6 +1948,29 @@ final class SidebarView {
         return clickTracker.press(target, at: Double(GetTickCount64()) / 1000, x: Double(point.x), y: Double(point.y),
                                   modifiers: Self.clickModifiers, interval: Double(GetDoubleClickTime()) / 1000,
                                   distanceX: Double(GetSystemMetrics(36)) / 2, distanceY: Double(GetSystemMetrics(37)) / 2)
+    }
+
+    /// A press on a tab row. With Ctrl or Shift it picks the tab (off a pinned tab's way-home icon, whose Ctrl-click moves
+    /// the page out). On one of several picks it waits for the release, as opening the tab drops the picks a drag would
+    /// take along (SidebarRowPress.selectsOnPress).
+    private func pressTab(_ id: UUID, awayFromHome: Bool) {
+        let onIcon = iconPress.map { $0.id == id && GetTickCount64() &- $0.at < 2000 } ?? false
+        if !onIcon, pickPressed(id) { return }
+        if picks.group(for: id).count > 1 {
+            dragPressed(.item(id), click: { [weak self] in self?.clickTab(id, awayFromHome: awayFromHome) })
+        } else {
+            dragPressed(.item(id))
+            clickTab(id, awayFromHome: awayFromHome)
+        }
+    }
+
+    /// Ctrl or Shift is held: the press picks row `id` (SidebarRowPicks). A drag that starts here puts the picks back first.
+    private func pickPressed(_ id: UUID) -> Bool {
+        guard let range = SidebarRowPicks.picks(command: Self.clickModifiers & 1 != 0, shift: Self.clickModifiers & 2 != 0) else { return false }
+        let before = picks.state
+        dragPressed(.item(id), undo: { [weak self] in self?.picks.restore(before) })
+        picks.pick(id, range: range)
+        return true
     }
 
     /// A click on a tab row (on its release): on the favicon of a pinned tab away from its page
@@ -1963,6 +2004,102 @@ final class SidebarView {
     }
 
     // MARK: Menus
+
+    /// The menu on a row that is one of several picks (#356, #1972): Arc's rows for all of them (PickedTabsMenu, the Mac's
+    /// SidebarMenus.picked); nil on any other row. Share N Items… waits for Windows with Share Folder… (FolderShareLink).
+    private func pickedMenu(on clicked: UUID) -> MenuFlyout? {
+        guard picks.showsPickedMenu(on: clicked) else { return nil }
+        let ids = picks.group(for: clicked)
+        let folders = ids.filter { store.item($0)?.isFolder == true }
+        let tabs = ids.compactMap { id in store.item(id)?.tab.map { (id: id, tab: $0) } }
+        let shown = PickedTabsMenu.Picks(count: ids.count, anyEasel: tabs.contains { Easel.id(fromURL: $0.tab.url) != nil },
+                                         clickedInToday: !store.isPinned(clicked),
+                                         allMuted: !tabs.isEmpty && tabs.allSatisfy { $0.tab.muted },
+                                         // Windows can't hear every player (AudibleProbe), so Mute is always offered, as on one tab.
+                                         anySound: !tabs.isEmpty,
+                                         anyInSplit: ids.contains { store.splitContaining($0) != nil },
+                                         paneLimit: store.splitPaneLimit, cards: store.settings.folderCards, anyFolder: !folders.isEmpty)
+        let menu = MenuFlyout()
+        for section in PickedTabsMenu.shown(for: shown) {
+            if !menu.items.isEmpty { menu.items.append(MenuFlyoutSeparator()) }
+            for row in section where row != "share" {
+                if row == "moveTo" {
+                    if let move = movePickedMenu(ids) { menu.items.append(move) }
+                    continue
+                }
+                let entry = UI.menuItem(PickedTabsMenu.title(row, for: shown)) { [weak self] in
+                    self?.runPicked(row, ids: ids, allMuted: shown.allMuted)
+                }
+                entry.isEnabled = PickedTabsMenu.isEnabled(row, for: shown)
+                    && !(row == "newFolder" && shown.cards && store.newGroupPlace(with: ids) == nil)
+                menu.items.append(entry)
+            }
+        }
+        return menu
+    }
+
+    private func runPicked(_ row: String, ids: [UUID], allMuted: Bool) {
+        switch row {
+        case "copyLinks":
+            // A picked folder's tabs too, each link without trackers, one per line (#322).
+            let urls = ids.flatMap { id in
+                store.item(id)?.isFolder == true ? store.tabs(under: id).compactMap { $0.tab?.url } : [store.item(id)?.tab?.url].compactMap { $0 }
+            }
+            guard !urls.isEmpty, WinShell.copy(CleanURL.links(urls)) else { return }
+            actions?.showToast("Copied item links", action: nil)
+        case "mute":
+            for id in ids where store.item(id)?.tab?.muted == allMuted { actions?.toggleMute(id) }
+        case "openInSplitView":
+            guard let split = store.createSplit(with: ids) else { return }
+            picks.clear()
+            store.selectTab(store.paneID(for: ids[0], in: split) ?? ids[0], window: windowID)
+        case "duplicate":
+            for id in ids { _ = store.duplicateTab(id, window: windowID) }
+        case "newFolder":
+            var made: UUID?
+            if store.settings.folderCards {
+                made = store.newGroup(with: ids)
+            } else {
+                store.withPinningWindow(windowID) { made = store.createFolder(with: ids).id }
+            }
+            if let made { beginRename(item: made) }
+        case "archive":
+            // Every pick, pinned ones too, without asking; the open tab last. A folder goes as Delete Folder does.
+            let open = store.selectedTabID(window: windowID)
+            for id in ids where store.item(id)?.isFolder == true { store.deleteFolder(id) }
+            let tabs = ids.filter { store.item($0)?.isTab == true }
+            for id in tabs.filter({ $0 != open }) + tabs.filter({ $0 == open }) {
+                if store.isPinned(id) { store.archiveTab(id, reason: .manual) } else { actions?.closeTab(id) }
+            }
+            picks.clear()
+        default:
+            break  // Change Icon… and Archive Tabs Below are dimmed.
+        }
+    }
+
+    /// Move to ▸ for picked rows: every space, their own ticked, then New Space…, which takes them along. None from a
+    /// private window.
+    private func movePickedMenu(_ ids: [UUID]) -> MenuFlyoutSubItem? {
+        guard let first = ids.first, !store.isIncognito(item: first) else { return nil }
+        let move = MenuFlyoutSubItem()
+        move.text = "Move to"
+        let own = store.spaceID(ofItem: first)
+        let go: @MainActor (UUID) -> Void = { [weak self] space in
+            guard let self else { return }
+            for id in ids { self.store.moveTab(id, toSpace: space, window: self.windowID) }
+            self.picks.clear()
+        }
+        for space in store.orderedSpaces where !store.isIncognito(space: space.id) {
+            let entry = ToggleMenuFlyoutItem()
+            entry.text = "\(space.emoji) \(space.title)"
+            entry.isChecked = space.id == own
+            entry.click.addHandler { _, _ in if space.id != own { go(space.id) } }
+            move.items.append(entry)
+        }
+        move.items.append(MenuFlyoutSeparator())
+        move.items.append(UI.menuItem("New Space…") { [weak self] in self?.beginSpaceCreation { made in go(made) } })
+        return move
+    }
 
     private func tabMenu(_ item: SidebarItem) -> MenuFlyout {
         let id = item.id
@@ -2296,7 +2433,8 @@ final class SidebarView {
     private func searchEngineMenu(_ space: Space) -> MenuFlyoutSubItem {
         let sub = MenuFlyoutSubItem()
         sub.text = "Search Engine"
-        let rows = SpaceSearchEngineMenu(defaultEngine: ChromiumSearchEngine(store.settings.searchEngine),
+        let rows = SpaceSearchEngineMenu(defaultEngine: WinSearchEngines.shared.defaultEngine(profilePath: store.profilePath(space: space.id),
+                                                                                              legacy: store.settings.searchEngine),
                                          engines: WinSearchEngines.shared.freshKeywords(profilePath: store.profilePath(space: space.id)),
                                          spaceKeyword: space.searchEngine)
         func choice(_ row: SpaceSearchEngineMenu.Row) -> ToggleMenuFlyoutItem {

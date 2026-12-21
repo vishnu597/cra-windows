@@ -2,10 +2,11 @@ import CraCEFWin
 import CraCore
 import Foundation
 import WinAppSDK
+import WindowsFoundation
 
 /// Chromium's search engines, which chrome://settings/searchEngines edits (the Mac's SearchEngines): each profile's
-/// keywords from its Web Data, and whether Space starts one. Profiles are named by their folder, nil for Default.
-/// The default engine is still Cra's own setting here.
+/// default engine from its live prefs (#1057), its keywords from its Web Data, and whether Space starts one. Profiles
+/// are named by their folder, nil for Default.
 @MainActor
 final class WinSearchEngines {
     static let shared = WinSearchEngines()
@@ -16,6 +17,116 @@ final class WinSearchEngines {
     private var waiting: [String: [@MainActor () -> Void]] = [:]
     /// Profiles whose space-trigger choice was looked at this run (#944).
     private var spaceDefaultChecked: Set<String> = []
+    /// Profiles whose older Cra engine setting went to Chromium this run (once, whatever came of it).
+    private var adopted: Set<String> = []
+    /// Picks waiting for their profile to load, by profile folder ("" is Default).
+    private var pending: [String: ChromiumSearchEngine] = [:]
+    private var pendingTimer: WinAppSDK.DispatcherQueueTimer?
+    /// Picks waiting for the extension that holds the profile's engine to be turned off (#1987).
+    private var held: [String: (engine: ChromiumSearchEngine, profileID: UUID?)] = [:]
+
+    // MARK: The default
+
+    /// The engine typed searches go to in the profile (the Mac's defaultEngine): `legacy` is Cra's own setting, which
+    /// Chromium gets once while the profile has never picked one, and which stands in until it has loaded.
+    func defaultEngine(profilePath: String?, legacy: SearchEngine) -> ChromiumSearchEngine {
+        let key = profilePath ?? ""
+        func resolve() -> ProfileSearchEngine.Default {
+            ProfileSearchEngine.resolve(waiting: pending[key],
+                                        pick: Self.preference(ProfileSearchEngine.pickPref, profilePath),
+                                        current: Self.preference(ProfileSearchEngine.currentPref, profilePath),
+                                        guid: Self.preference(ProfileSearchEngine.pickedGUIDPref, profilePath),
+                                        file: try? Data(contentsOf: file(profilePath, "Preferences")),
+                                        legacy: legacy, adopted: adopted.contains(key))
+        }
+        if case .engine(let engine) = resolve() { return engine }
+        adopted.insert(key)
+        let engine = ChromiumSearchEngine.migrating(legacy, among: keywords(profilePath: profilePath))
+        if write(engine, profilePath: profilePath) { return engine }
+        if case .engine(let current) = resolve() { return current }
+        return ChromiumSearchEngine(legacy)
+    }
+
+    /// Settings ▸ Profiles' pick: that profile's default only, as in Arc (#1057); a profile that hasn't loaded takes it
+    /// once it has. Cra's own setting follows Default's pick only.
+    func setDefault(_ engine: ChromiumSearchEngine, profileID: UUID?, store: SidebarStore) {
+        let path = store.profilePath(profile: profileID), key = path ?? ""
+        let own = ProfileSearchEngine.own(engine, among: keywords(profilePath: path))
+        held[key] = nil
+        if Self.preference(ProfileSearchEngine.pickPref, path) != nil {
+            pending[key] = nil
+            guard write(own, profilePath: path) else { return print("Cra: the profile refused \(own.keyword) as its search engine") }
+        } else {
+            pending[key] = own
+            watchPending()
+        }
+        if ProfileSearchEngine.appSettingFollows(profile: profileID),
+           let legacy = SearchEngine.allCases.first(where: { ChromiumSearchEngine($0).keyword == engine.keyword }) {
+            store.settings.searchEngine = legacy
+        }
+    }
+
+    /// The turned-on extension that sets the profile's engine, when picking `engine` needs it off (#1987).
+    func blocker(of engine: ChromiumSearchEngine, current: String, profileID: UUID?, store: SidebarStore) -> ExtensionList.Entry? {
+        let path = store.profilePath(profile: profileID)
+        guard let found = ExtensionList.shared.searchController(profilePath: path, chromiumCache: store.chromiumCache),
+              ExtensionSearchControl.mustTurnOff(controller: found.id, current: current, picked: engine.keyword) else { return nil }
+        return found
+    }
+
+    /// `engine` becomes the profile's as soon as the extension that holds it is off. Stock CEF has no call to turn an
+    /// extension off, so the user does it on chrome://extensions, which Settings opens.
+    func setDefaultOnceFree(_ engine: ChromiumSearchEngine, profileID: UUID?, store: SidebarStore) {
+        held[store.profilePath(profile: profileID) ?? ""] = (engine, profileID)
+        guard !followsExtensions else { return }
+        followsExtensions = true
+        ExtensionList.shared.onChange.append { [weak self, weak store] in
+            // A turn later: told from inside Chromium's own change.
+            _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue { [weak self, weak store] in
+                guard let self, let store else { return }
+                for (key, wait) in self.held where ExtensionList.shared.searchController(profilePath: key.isEmpty ? nil : key,
+                                                                                         chromiumCache: store.chromiumCache) == nil {
+                    self.setDefault(wait.engine, profileID: wait.profileID, store: store)
+                }
+            }
+        }
+    }
+    private var followsExtensions = false
+
+    private func write(_ engine: ChromiumSearchEngine, profilePath: String?) -> Bool {
+        guard let data = try? JSONSerialization.data(withJSONObject: engine.templateURLData) else { return false }
+        return cra_cef_set_preference_json(profilePath, ProfileSearchEngine.pickPref, String(decoding: data, as: UTF8.self)) == 1
+    }
+
+    /// A profile's live pref as JSON, nil until it has loaded.
+    private static func preference(_ name: String, _ profilePath: String?) -> String? {
+        guard let json = cra_cef_preference_json(profilePath, name) else { return nil }
+        defer { cra_data_free(json) }
+        return String(cString: json)
+    }
+
+    /// Chromium takes a profile's prefs only once it has loaded it (a space's page loads it): until then the pick waits
+    /// here, and searches and Settings read it.
+    private func watchPending() {
+        guard pendingTimer == nil else { return }
+        pendingTimer = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.createTimer()
+        pendingTimer?.interval = WindowsFoundation.TimeSpan(duration: 500 * 10_000)
+        pendingTimer?.isRepeating = true
+        pendingTimer?.tick.addHandler { [weak self] _, _ in self?.applyPending() }
+        try? pendingTimer?.start()
+    }
+
+    private func applyPending() {
+        for (key, engine) in pending where Self.preference(ProfileSearchEngine.pickPref, key.isEmpty ? nil : key) != nil {
+            pending[key] = nil
+            if !write(engine, profilePath: key.isEmpty ? nil : key) { print("Cra: the profile refused \(engine.keyword) as its search engine") }
+        }
+        guard pending.isEmpty else { return }
+        try? pendingTimer?.stop()
+        pendingTimer = nil
+    }
+
+    // MARK: Keywords
 
     /// The keywords as last read, or read now the first time.
     func keywords(profilePath: String?) -> [ChromiumSearchEngine] {
@@ -84,7 +195,8 @@ extension SuggestionEngine {
     convenience init(store: SidebarStore, commands: @escaping @MainActor () -> [CommandBarCommand]) {
         self.init(store: store, commands: commands, load: WinSuggestLoader.load,
                   engines: { profile, legacy in
-                      (ChromiumSearchEngine(legacy), WinSearchEngines.shared.keywords(profilePath: profile))
+                      (WinSearchEngines.shared.defaultEngine(profilePath: profile, legacy: legacy),
+                       WinSearchEngines.shared.keywords(profilePath: profile))
                   },
                   spaceTriggers: { WinSearchEngines.shared.spaceTriggers(profilePath: $0) })
         warmKeywords = { WinSearchEngines.shared.warm(profilePath: $0, changed: $1) }

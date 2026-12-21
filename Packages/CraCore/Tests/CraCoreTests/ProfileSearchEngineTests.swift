@@ -37,4 +37,45 @@ struct ProfileSearchEngineTests {
         let waiting = try JSONSerialization.data(withJSONObject: ["default_search_provider_data": both])
         #expect(ProfileSearchEngine.engine(inPreferencesFile: waiting)?.keyword == "duckduckgo.com", "a pick not taken yet comes first")
     }
+
+    private func json(_ engine: ChromiumSearchEngine) throws -> String {
+        String(decoding: try JSONSerialization.data(withJSONObject: engine.templateURLData), as: UTF8.self)
+    }
+
+    /// Windows: what a profile searches with, from its live prefs or, before it has loaded, its file (#1057).
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1057"))
+    func aProfilesDefaultComesFromItsOwnPrefs() throws {
+        let bing = ChromiumSearchEngine(.bing), google = ChromiumSearchEngine(.google)
+        func resolve(waiting: ChromiumSearchEngine? = nil, pick: String?, current: String? = nil, guid: String? = nil, file: Data? = nil,
+                     legacy: SearchEngine = .google, adopted: Bool = false) -> ProfileSearchEngine.Default {
+            ProfileSearchEngine.resolve(waiting: waiting, pick: pick, current: current, guid: guid, file: file, legacy: legacy, adopted: adopted)
+        }
+        #expect(resolve(waiting: duck, pick: try json(bing)) == .engine(duck), "a pick waiting for the profile comes first")
+        #expect(resolve(pick: try json(bing), current: try json(google)) == .engine(bing))
+        #expect(resolve(pick: "{}", current: try json(duck)) == .engine(duck), "taken: Chromium's copy of the default")
+        // Not loaded: its file, else Cra's setting, and nothing is given to Chromium.
+        let file = try JSONSerialization.data(withJSONObject: ["default_search_provider_data": ["mirrored_template_url_data": duck.templateURLData]])
+        #expect(resolve(pick: nil, file: file, legacy: .bing) == .engine(duck))
+        #expect(resolve(pick: nil, legacy: .bing) == .engine(bing))
+    }
+
+    /// Cra's older setting goes to a profile that never picked, once; one with a pick of its own keeps it (#1057).
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1057"))
+    func theAppSettingReachesOnlyAProfileThatNeverPicked() throws {
+        let google = try json(ChromiumSearchEngine(.google))
+        func resolve(guid: String?, legacy: SearchEngine, adopted: Bool = false) -> ProfileSearchEngine.Default {
+            ProfileSearchEngine.resolve(waiting: nil, pick: "{}", current: google, guid: guid, file: nil, legacy: legacy, adopted: adopted)
+        }
+        #expect(resolve(guid: "\"\"", legacy: .duckduckgo) == .adoptsAppSetting)
+        #expect(resolve(guid: nil, legacy: .duckduckgo) == .adoptsAppSetting)
+        #expect(resolve(guid: "\"485bf7d3\"", legacy: .duckduckgo) == .engine(ChromiumSearchEngine(.google)))
+        #expect(resolve(guid: "\"\"", legacy: .duckduckgo, adopted: true) != .adoptsAppSetting, "once a run")
+        #expect(resolve(guid: "\"\"", legacy: .google) != .adoptsAppSetting, "Google is Chromium's default already")
+    }
+
+    @Test func aPickIsTheProfilesOwnRowWhereItHasOne() {
+        let row = ChromiumSearchEngine(id: 4, name: "Bing", keyword: "bing", url: "https://www.bing.com/search?q={searchTerms}", prepopulateID: 3, syncGUID: "g")
+        #expect(ProfileSearchEngine.own(ChromiumSearchEngine(.bing), among: [duck, row]) == row)
+        #expect(ProfileSearchEngine.own(ChromiumSearchEngine(.kagi), among: [duck, row]) == ChromiumSearchEngine(.kagi))
+    }
 }

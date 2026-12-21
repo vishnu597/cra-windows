@@ -1,4 +1,6 @@
 #1912  Packages/CraCore/Tests/CraCoreTests/AppHiddenPagesTests.swift::aShownPageIsHiddenWhileCraIsHidden  c1d86bc1e55b
+#1912  Packages/CraCore/Tests/CraCoreTests/AppHiddenPagesWindowsTests.swift::aMinimizedWindowHidesItsPagesUntilItIsBack  3b8d2bed3f53
+#1912  Packages/CraCore/Tests/CraCoreTests/AppHiddenPagesWindowsTests.swift::aPeekGoesAndComesWithTheWindowUnderIt  96d4d136509a
 #1912  Packages/CraCore/Tests/CraCoreTests/ObserveChangesTests.swift::externalRefreshesDoNotMultiplyObservers  54718746ca00
 #1912  Packages/CraCore/Tests/CraCoreTests/ObserveChangesTests.swift::rearmSwitchesDependenciesAndIgnoresStaleCallbacks  05dea97e9ed5
 #1912  Packages/CraCore/Tests/CraCoreTests/ObserveChangesTests.swift::scheduleCoalescesWithMutationsAndSynchronousSync  f57f06b17fb3

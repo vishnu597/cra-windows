@@ -174,6 +174,10 @@ final class LittleWindow {
         }
         window.onActivate = { [weak self] in self?.refresh() }
         window.onMoveEnded = { [weak self] in self?.saveSize() }
+        window.onMinimizedChanged = { [weak self] in
+            guard let self, !self.closing else { return }
+            self.page?.windowMinimized = self.window.isMinimized
+        }
         window.shouldMaximize = { [weak self] in self?.maximizes() ?? true }
         window.shouldClose = { [weak self] in
             guard let self, !self.readyToClose else { return true }

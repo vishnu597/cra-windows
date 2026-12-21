@@ -199,6 +199,9 @@ int cra_pick_folder_dialog(uintptr_t owner, const char *title, char *out, size_t
 int cra_pick_file_dialog(uintptr_t owner, const char *title, char *out, size_t capacity);
 /// One existing file matching a named shell filter (for example "*.html;*.htm"). Modal.
 int cra_pick_file_dialog_filtered(uintptr_t owner, const char *title, const char *filter_name, const char *extensions, char *out, size_t capacity);
+/// Whether a top-level window is on the virtual desktop the user is on (Task View): 1 yes, 0 no,
+/// -1 when Windows couldn't say. Not from inside a message another process sent (COM refuses).
+int cra_window_on_current_desktop(uintptr_t hwnd);
 /// The file itself on the clipboard, as Explorer's Copy puts it (CF_HDROP): it pastes into
 /// Explorer, Mail or a chat. 1 when it's there.
 int cra_clipboard_set_file(const char *path);
@@ -283,9 +286,11 @@ uintptr_t cra_link_preview_create(uintptr_t owner);
 /// The capsule with its bottom left at `left, bottom` (screen pixels), at most `max_width` DIPs
 /// wide at `scale` pixels a DIP: `lead`, `emphasis` and `trail` (UTF-8) side by side, the first
 /// and last in `dim`, `emphasis` in `bright`, on `fill` (0xRRGGBB); an address too long is cut
-/// in its middle. Shows the window.
+/// in its middle. Shows the window, at the opacity last set (0 until then).
 void cra_link_preview_show(uintptr_t preview, int left, int bottom, double max_width, double scale, const char *lead,
                            const char *emphasis, const char *trail, uint32_t fill, uint32_t dim, uint32_t bright);
+/// 0 to 1: a frame of its fade (CraCore's LinkPreviewFade), or the opacity the next show has.
+void cra_link_preview_set_opacity(uintptr_t preview, double opacity);
 void cra_link_preview_hide(uintptr_t preview);
 void cra_link_preview_destroy(uintptr_t preview);
 

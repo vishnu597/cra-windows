@@ -10,9 +10,10 @@ extension DownloadHistory {
         if cra_cef_control_download(id, action) == 0 { print("Cra: download control: no download in progress by that id") }
     }
 
-    /// Arc's Move to Trash: the file goes to the Recycle Bin, the row with it.
+    /// Arc's Move to Trash: the file goes to the Recycle Bin, the row with it. Its path isn't
+    /// hidden: a new file of that name lists as any other.
     func moveToRecycleBin(_ entry: Entry) {
-        if cra_shell_recycle(entry.path) != 0 { hide(.finished(entry)) }
+        if cra_shell_recycle(entry.path) != 0 { fileTrashed(entry) }
     }
 }
 

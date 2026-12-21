@@ -628,6 +628,8 @@ enum SettingsPanes {
             checkbox("Show the address in a toolbar above the page", get: { store.settings.addressBarPlacement == .toolbar },
                      set: { store.settings.addressBarPlacement = $0 ? .toolbar : .sidebar }),
             checkbox("Show the full URL in the toolbar", \.toolbarShowsFullURL),
+            // #344, not in Arc, whose address opens the command bar. The sidebar's address doesn't have it on Windows yet.
+            checkbox("Edit the toolbar’s address in place", \.editAddressInPlace),
             // Not in Arc (Zen's compact mode): the toolbar floats over the page's top until wanted.
             checkbox("Hide the toolbar until the pointer reaches the top of the page", \.autoHideToolbar),
             note("Off keeps the address at the top of the sidebar, as in Arc. Toggle Toolbar in the command bar switches it too.", palette: palette),
@@ -949,12 +951,14 @@ enum SettingsPanes {
                 // Chromium's language page changes them while the pane is away.
                 + "\n" + rows.map { websiteLanguages(profileID: $0.1?.id, store: store).joined(separator: ",") }.joined(separator: "|")
                 + "\n" + archiveChoices
+                // Chromium's own page can change it too, and so can an extension.
+                + "\n" + rows.map { searchEngine(profileID: $0.1?.id, store: store).keyword }.joined(separator: "|")
             guard signature != shown else { return }
             shown = signature
             var parts: [AnyObject] = []
             holder.child = card(rows.map { name, profile, spaces in
                 profileRow(name: name, profile: profile, spaces: spaces, store: store, palette: palette, owner: owner,
-                           openProfilePage: openProfilePage, presentDialog: presentDialog) { parts.append($0) }
+                           openProfilePage: openProfilePage, presentDialog: presentDialog, changed: rebuild) { parts.append($0) }
             }, palette: palette)
             kept = parts
         }
@@ -989,6 +993,7 @@ enum SettingsPanes {
                                    palette: SettingsPalette, owner: @escaping @MainActor () -> UInt,
                                    openProfilePage: @escaping @MainActor (String, UUID?) -> Void,
                                    presentDialog: @escaping @MainActor (AppDialog, @escaping (Int?) -> Void) -> Void,
+                                   changed: @escaping @MainActor () -> Void,
                                    keep: (AnyObject) -> Void) -> Grid {
         let row = Grid()
         row.minHeight = Double(DiaSettingsMetrics.cardRowHeight) + 8
@@ -1008,6 +1013,16 @@ enum SettingsPanes {
                                     size: 11, color: palette.secondaryText, trimmed: false)
         languagesLine.textWrapping = .wrap
         labels.children.append(languagesLine)
+        let search = StackPanel()
+        search.orientation = .horizontal
+        search.spacing = 6
+        search.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
+        let searchLabel = UI.text("Search engine", size: 11, color: palette.secondaryText)
+        searchLabel.verticalAlignment = .center
+        search.children.append(searchLabel)
+        search.children.append(searchEngineButton(name: name, profileID: profile?.id, store: store, openProfilePage: openProfilePage,
+                                                  presentDialog: presentDialog, picked: changed, keep: keep))
+        labels.children.append(search)
         let archive = StackPanel()
         archive.orientation = .horizontal
         archive.spacing = 6
