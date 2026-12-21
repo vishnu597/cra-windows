@@ -55,6 +55,10 @@ public final class SidebarPicks {
         return SidebarRowPicks.acted(ids, order: store.pickableRows(in: shown, window: windowID).map(\.id), folders: store.folderChain(of:))
     }
 
+    /// The tab a drag of `id` puts on the page: the pressed tab alone, also when it is one of several picks, since the
+    /// Mac's drag carries only that row (PageSplitDrop). None for a folder or a split.
+    public func pageTab(dragging id: UUID) -> UUID? { store.item(id)?.isTab == true ? id : nil }
+
     /// The menu on `id` is the picks' (PickedTabsMenu).
     public func showsPickedMenu(on id: UUID) -> Bool { ids.count > 1 && ids.contains(id) }
 

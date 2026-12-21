@@ -126,12 +126,14 @@ public enum SidebarDropPlan {
                 } else {
                     target = .into(rid)
                 }
-            } else if middle && isTab && item.isTab {
+            } else if middle && isTab && item.isTab && SplitDropPicks.fit(group.count, into: 1, limit: store.splitPaneLimit) {
                 // Arc combines two tabs into a split wherever the target sits (#191), in the
-                // target's place: on a pinned tab it is a pinned split (#180).
+                // target's place: on a pinned tab it is a pinned split (#180). Picked tabs go in together, so more
+                // than the split holds reorder instead (SplitDropPicks).
                 target = .split(with: rid, leading: p.x < r.midX)
             } else if middle && isTab && item.isSplit {
-                target = .into(rid)
+                // A full split takes no more (#498), and picked tabs go in together or not at all.
+                target = SplitDropPicks.fit(group.count, into: item.children.count, limit: store.splitPaneLimit) ? .into(rid) : nil
             } else if middle && !combines {
                 // Arc 1.173.1 takes no link on a tab's middle.
                 target = nil

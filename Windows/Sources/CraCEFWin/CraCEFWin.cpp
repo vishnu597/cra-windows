@@ -6,6 +6,7 @@
 // that into CefDoMessageLoopWork calls from WinUI's own message loop. This is cefclient's
 // MainMessageLoopExternalPumpWin, and it keeps every callback on the main thread as on macOS.
 #include "CraCEFWin.h"
+#include "CraPageCover.h"
 
 #include <windows.h>
 #include <shlobj.h>
@@ -639,7 +640,15 @@ struct CraBrowser {
         return devtools_browser && devtools_hosted_docked ? devtools_browser->GetHost()->GetWindowHandle() : nullptr;
     }
 
+    HWND cover = nullptr;  // the page's picture over it (CraPageCover.cpp)
+
+    void Uncover() {
+        if (cover && IsWindow(cover)) DestroyWindow(cover);
+        cover = nullptr;
+    }
+
     void ApplyFrame() {
+        Uncover();  // it was the page at its old size and place
         if (!browser) return;
         HWND hwnd = browser->GetHost()->GetWindowHandle();
         if (!hwnd) return;
@@ -1522,6 +1531,7 @@ public:
                                    const CefString &error_string) override {
         LOG(ERROR) << "Cra: a renderer ended (status " << static_cast<int>(status) << ", code " << error_code << ", "
                    << error_string.ToString() << ")";
+        if (CraBrowser *o = Live()) o->Uncover();  // the crash page never draws a page's paint
     }
 
     // Keyboard ------------------------------------------------------------
@@ -1986,6 +1996,7 @@ void CraBrowser::Finish() {
     std::erase(g_pendingCreation, this);
     client->Detach();
     DestroyDevToolsHandle();
+    Uncover();
     if (devtools_client) devtools_client->Detach();
     devtools_client = nullptr;
     devtools_browser = nullptr;
@@ -2632,6 +2643,17 @@ extern "C" void cra_browser_set_visible(CraBrowser *b, int visible) {
     b->visible = visible != 0;
     b->ApplyFrame();
     if (b->browser) b->browser->GetHost()->WasHidden(!b->visible);
+}
+
+extern "C" int cra_browser_cover(CraBrowser *b, int fallback) {
+    if (!b || !b->browser || !b->visible || b->close_requested) return 0;
+    if (b->cover && IsWindow(b->cover)) return 1;
+    b->cover = CraPageCoverCreate(b->browser->GetHost()->GetWindowHandle(), fallback);
+    return b->cover ? 1 : 0;
+}
+
+extern "C" void cra_browser_uncover(CraBrowser *b) {
+    if (b) b->Uncover();
 }
 
 extern "C" void cra_browser_set_focused(CraBrowser *b, int focused) {

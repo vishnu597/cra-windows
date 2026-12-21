@@ -79,6 +79,8 @@ final class BrowserWindow {
     private var downloadOnlyPages: [ObjectIdentifier: WebPage] = [:]
     /// Delete Space…'s question while it is up.
     private var deleteSpaceSheet: AppDialog?
+    /// The share link's warning while it is up.
+    private var shareLinkSheet: AppDialog?
     private var finishedDownloads: Set<UInt32> = []
     private var downloadWatchdog: WinAppSDK.DispatcherQueueTimer?
     private let dispatcher: WinAppSDK.DispatcherQueue
@@ -3823,11 +3825,16 @@ final class BrowserWindow {
         }
         onboarding = view
         let flow = Onboarding.windowsFlow(isDefaultBrowser: DefaultBrowser.isDefault, favoriteCount: favoriteHosts.count)
-        view.start(flow: flow, sources: sources, launchesAtLogin: LaunchAtLogin.isEnabled)
+        // Once per PC, before the cover; never with Windows' animation effects off.
+        let intro = FirstLaunchIntro.start(firstRun: true, played: store.settings.introPlayed, reduceMotion: WinAppearance.reduceMotion)
+        print("Cra: first launch intro: \(intro)")
+        if intro.plays { store.settings.introPlayed = true }
+        view.start(flow: flow, sources: sources, launchesAtLogin: LaunchAtLogin.isEnabled, playsIntro: intro.plays)
         _ = try? dispatcher.tryEnqueue { [weak self] in
             guard let self, let window = self.onboardingWindow, !self.closing else { return }
             self.placeOnboarding()
             window.show { [weak self] in self?.onboarding?.focus() }
+            self.onboarding?.beginIntro()
         }
     }
 
@@ -4388,7 +4395,7 @@ final class BrowserWindow {
                 self?.capturing = false
                 return
             }
-            page.sendDevToolsMethod("Page.captureScreenshot", params: params) { shot, error in self?.finishCapture(shot, error: error) }
+            page.captureScreenshot(params: params) { shot, error in self?.finishCapture(shot, error: error) }
         }
         guard fullPage else { return shoot(PageCapture.screenshotParams()) }
         showToast("Capture in Progress")
@@ -4881,6 +4888,33 @@ extension BrowserWindow: SidebarActions {
             guard let self, !self.closing else { return }
             dialog.present(over: self.window) { [weak self] picked in
                 if picked == 0 { self?.store.deleteFolder(id) }
+            }
+        }
+    }
+
+    /// Copies a crabrowser.app link (FolderShareLink) after Arc's warning, unless "Never show me this again." was ticked
+    /// (the Mac's SidebarMenus.confirmShare), and says `toast`.
+    func copyShareLink(_ link: String, kind: String, toast: String) {
+        guard !closing, shareLinkSheet == nil else { return }
+        let copy: @MainActor () -> Void = { [weak self] in
+            guard WinShell.copy(link) else { return }
+            self?.showToast(toast)
+        }
+        let key = #"Software\Cra"#
+        if WinRegistry.string(key, ShareLinkPrompt.skipsWarningKey) == "1" { return copy() }
+        let sheet = AppDialog.shareLink(kind: kind)
+        shareLinkSheet = sheet
+        // After the menu's click, as Delete Space's question.
+        _ = try? dispatcher.tryEnqueue { [weak self] in
+            guard let self, !self.closing else { self?.shareLinkSheet = nil; return }
+            sheet.present(over: self.window) { [weak self] picked in
+                guard let self else { return }
+                self.shareLinkSheet = nil
+                if picked == 0 {
+                    if sheet.isSuppressed { _ = WinRegistry.setString(key, ShareLinkPrompt.skipsWarningKey, "1") }
+                    copy()
+                }
+                self.focusContent()
             }
         }
     }

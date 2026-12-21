@@ -47,6 +47,8 @@ protocol SidebarActions: AnyObject {
     func newTabInGroup(_ id: UUID)
     /// The window's toast at the bottom of the page (Copied item links).
     func showToast(_ text: String, action: ToastView.Action?)
+    /// Share Folder…, Share N Items… and Share Split View…: Arc's warning, then `link` on the clipboard and `toast`.
+    func copyShareLink(_ link: String, kind: String, toast: String)
     /// Ctrl-click on a pinned tab's favicon away from its page: the page moves to a new Today
     /// tab and the pinned tab goes home (Separate From Pinned Tab).
     func separatePinnedTab(_ id: UUID)
@@ -191,6 +193,8 @@ final class SidebarView {
     var keyRing: SidebarKeyRing.Stop? {
         didSet { if keyRing != oldValue { build() } }
     }
+    /// The Share rows of the folders' and splits' menus as drawn, dimmed as their menu opens (shareRow).
+    private var shareRows: [UUID: MenuFlyoutItem] = [:]
     /// The list's rows as the ring passes them, top to bottom (noteRow and the New Tab row).
     var keyRingRows: [SidebarKeyRing.Stop?] = []
     /// The row or tile wearing the ring, brought into view once drawn.
@@ -323,6 +327,7 @@ final class SidebarView {
         kept = []
         liveSpinner.reset()
         folderRows = [:]
+        shareRows = [:]
         rowMeta = []
         keyRingRows = []
         keyRingElement = nil
@@ -1016,12 +1021,38 @@ final class SidebarView {
             })
             menu.items.append(folderIconColorMenu(folder))
         }
+        if !folder.isLiveFolder {
+            menu.items.append(MenuFlyoutSeparator())
+            menu.items.append(shareRow(TabGroupEdits.shareRow(cards: cards), in: menu, for: id, kind: TabGroupEdits.containerName(cards: cards)))
+        }
         // Arc's Move to ▸ (upstream #662): the folder goes to the end of that space's Pinned with
         // all it holds.
         if let move = moveToMenu(id) { menu.items.append(move) }
         menu.items.append(MenuFlyoutSeparator())
         menu.items.append(UI.menuItem("Delete Folder (archives tabs)") { [weak self] in self?.store.deleteFolder(id) })
         return menu
+    }
+
+    /// A Share row that copies `id`'s link (FolderShareLink, #357), dimmed with no web page to share. The folder is read as
+    /// the menu opens, not as the sidebar draws: a closed folder's tabs would redraw it with every title they get.
+    private func shareRow(_ title: String, in menu: MenuFlyout, for id: UUID, kind: String) -> MenuFlyoutItem {
+        let row = UI.menuItem(title) { [weak self] in
+            guard let self, let link = self.sharedItem(id).flatMap(FolderShareLink.url(for:)) else { return }
+            self.actions?.copyShareLink(link, kind: kind, toast: ShareLinkPrompt.toast(kind: kind))
+        }
+        // Held here: the menu's own handler holding the row would keep both for good.
+        shareRows[id] = row
+        menu.opening.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            self.shareRows[id]?.isEnabled = (self.sharedItem(id)?.linkCount ?? 0) > 0
+        }
+        return row
+    }
+
+    /// What a row's link carries: a split's panes as the pages they are on, a folder with all it holds.
+    private func sharedItem(_ id: UUID) -> FolderShareLink.Folder? {
+        guard let item = store.item(id) else { return nil }
+        return item.isSplit ? FolderShareLink.picked(store.children(of: id)) : FolderShareLink.folder(item) { store.children(of: $0) }
     }
 
     // MARK: Live folders
@@ -1284,7 +1315,7 @@ final class SidebarView {
                     entry.isEnabled = !urls.isEmpty
                     menu.items.append(entry)
                 case .shareGroup:
-                    break  // Share Folder… waits for Windows (FolderShareLink).
+                    menu.items.append(shareRow(TabGroupEdits.shareRow(cards: true), in: menu, for: id, kind: TabGroupEdits.containerName(cards: true)))
                 case .moveTo: if let move = moveToMenu(id) { menu.items.append(move) }
                 case .remove:
                     menu.items.append(UI.menuItem(TabGroupEdits.removeRow(belowLine: !pinned, cards: true)) { [weak self] in
@@ -2006,7 +2037,7 @@ final class SidebarView {
     // MARK: Menus
 
     /// The menu on a row that is one of several picks (#356, #1972): Arc's rows for all of them (PickedTabsMenu, the Mac's
-    /// SidebarMenus.picked); nil on any other row. Share N Items… waits for Windows with Share Folder… (FolderShareLink).
+    /// SidebarMenus.picked); nil on any other row.
     private func pickedMenu(on clicked: UUID) -> MenuFlyout? {
         guard picks.showsPickedMenu(on: clicked) else { return nil }
         let ids = picks.group(for: clicked)
@@ -2022,7 +2053,7 @@ final class SidebarView {
         let menu = MenuFlyout()
         for section in PickedTabsMenu.shown(for: shown) {
             if !menu.items.isEmpty { menu.items.append(MenuFlyoutSeparator()) }
-            for row in section where row != "share" {
+            for row in section {
                 if row == "moveTo" {
                     if let move = movePickedMenu(ids) { menu.items.append(move) }
                     continue
@@ -2032,14 +2063,23 @@ final class SidebarView {
                 }
                 entry.isEnabled = PickedTabsMenu.isEnabled(row, for: shown)
                     && !(row == "newFolder" && shown.cards && store.newGroupPlace(with: ids) == nil)
+                    && !(row == "share" && sharedPicks(ids).linkCount == 0)
                 menu.items.append(entry)
             }
         }
         return menu
     }
 
+    /// The picks as one link carries them (Share N Items…), a picked folder as a folder of its own.
+    private func sharedPicks(_ ids: [UUID]) -> FolderShareLink.Folder {
+        FolderShareLink.picked(ids.compactMap { store.item($0) }) { store.children(of: $0) }
+    }
+
     private func runPicked(_ row: String, ids: [UUID], allMuted: Bool) {
         switch row {
+        case "share":
+            guard let link = FolderShareLink.url(for: sharedPicks(ids)) else { return }
+            actions?.copyShareLink(link, kind: "Folder", toast: ShareLinkPrompt.toast(kind: "Folder"))
         case "copyLinks":
             // A picked folder's tabs too, each link without trackers, one per line (#322).
             let urls = ids.flatMap { id in
@@ -2355,6 +2395,8 @@ final class SidebarView {
         let id = split.id
         let menu = MenuFlyout()
         let panes = store.children(of: id).filter(\.isTab)
+        menu.items.append(shareRow("Share Split View…", in: menu, for: id, kind: "Split View"))
+        menu.items.append(MenuFlyoutSeparator())
         menu.items.append(UI.menuItem("Separate All Tabs") { [weak self] in self?.store.separateAll(id) })
         // Arc greys it out while the split is closed (no pane to add next to).
         let add = UI.menuItem("Add Tab…") { [weak self] in self?.actions?.addPane(toSplit: id) }

@@ -240,7 +240,7 @@ extension SidebarView {
             endDrag(landing: true)
             if let source, let target {
                 land(source, on: target, group: group)
-            } else if case .item(let id)? = source, group.count == 1 {
+            } else if case .item(let id)? = source {
                 tearOff(id)
             }
             return
@@ -346,7 +346,9 @@ extension SidebarView {
         guard let id = drag.draggedItem, store.item(id) != nil else { return nil }
         // Off the sidebar: the page may offer a split.
         if let bounds = frame(of: root), !bounds.contains(p) {
-            return store.item(id)?.isTab == true && draggedGroup.count == 1 && actions?.splitDragMoved(tab: id, before: drag.tabBeforePress) == true ? .page : nil
+            // Of several picks the pressed tab alone makes the split, as on the Mac.
+            guard let tab = picks.pageTab(dragging: id), actions?.splitDragMoved(tab: tab, before: drag.tabBeforePress) == true else { return nil }
+            return .page
         }
         // Another space's icon.
         for cell in spaceCells where cell.id != store.spaceID(ofItem: id) {
@@ -505,7 +507,7 @@ extension SidebarView {
     // MARK: Letting go
 
     /// A tab let go where nothing took it and over no Cra window (#219): it opens alone in a new
-    /// Blank Window centred on the pointer (TabTearOff).
+    /// Blank Window centred on the pointer (TabTearOff). Of several picks the pressed one goes, as on the Mac.
     private func tearOff(_ id: UUID) {
         var p = POINT()
         guard GetCursorPos(&p), let item = store.item(id) else { return }

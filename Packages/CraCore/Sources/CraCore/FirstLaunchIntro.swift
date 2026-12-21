@@ -8,7 +8,8 @@ import Foundation
 /// and circle the middle; they stretch and curl into Cra's mark, which settles where the cover shows it as the cover's
 /// words come in. It is silent and has no buttons (Escape skips it), plays once, and not at all with Reduce Motion on.
 ///
-/// Everything here is in the onboarding window's points (928 × 544, origin top left).
+/// Everything here is in the onboarding window's points (origin top left): the Mac's 928 × 544 window, or another
+/// platform's card (`Place`).
 public enum FirstLaunchIntro {
     /// The show ends and the cover is live.
     public static let length: Double = 5.1
@@ -36,6 +37,28 @@ public enum FirstLaunchIntro {
 
     /// Escape ends the intro this fast: the show fades and the cover comes in whole.
     public static let skipFade: Double = 0.4
+
+    // MARK: - Where it plays
+
+    /// Where the show happens in an onboarding window: its middle, and the cover's mark it lands on.
+    public struct Place: Equatable, Sendable {
+        public var heroCenter: CGPoint
+        /// The mark at the show's middle.
+        public var heroSize: Double
+        public var coverMark: CGRect
+
+        public init(heroCenter: CGPoint, heroSize: Double, coverMark: CGRect) {
+            self.heroCenter = heroCenter
+            self.heroSize = heroSize
+            self.coverMark = coverMark
+        }
+
+        public static let mac = Place(heroCenter: FirstLaunchIntro.heroCenter, heroSize: FirstLaunchIntro.heroSize,
+                                      coverMark: FirstLaunchIntro.coverMark)
+        /// Windows' onboarding card, 600 × 470 DIPs (OnboardingView).
+        public static let windowsCard = Place(heroCenter: CGPoint(x: 300, y: 235), heroSize: FirstLaunchIntro.heroSize,
+                                              coverMark: CGRect(x: 44, y: 58, width: 56, height: 56))
+    }
 
     // MARK: - The beats
 
@@ -113,13 +136,13 @@ public enum FirstLaunchIntro {
     }
 
     /// Where colour `k` circles at `t`: on the orbit, straight out from its arc's middle in the turning mark.
-    public static func orbitPoint(_ k: Int, at t: Double) -> CGPoint {
+    public static func orbitPoint(_ k: Int, at t: Double, in place: Place = .mac) -> CGPoint {
         let a = (markArcs[k].middle + spin(at: t)) * .pi / 180
-        return CGPoint(x: heroCenter.x + orbit * cos(a), y: heroCenter.y + orbit * sin(a))
+        return CGPoint(x: place.heroCenter.x + orbit * cos(a), y: place.heroCenter.y + orbit * sin(a))
     }
 
     /// The four colours at `t`, until the curl takes them over.
-    public static func dots(at t: Double) -> [Dot] {
+    public static func dots(at t: Double, in place: Place = .mac) -> [Dot] {
         guard t < Beat.curl.lowerBound else { return [] }
         return Beat.dots.enumerated().map { k, at in
             let x = min(max((t - at) / Beat.pop, 0), 1)
@@ -127,7 +150,7 @@ public enum FirstLaunchIntro {
             let size = dotSize * ease(x) * (1 + 0.3 * sin(.pi * x))
             let r = min(max((t - at) / Beat.ripple, 0), 1)
             let rippleOut = 1 - pow(1 - r, 3)
-            return Dot(colour: k, center: orbitPoint(k, at: t), size: size, opacity: x > 0 ? 1 : 0,
+            return Dot(colour: k, center: orbitPoint(k, at: t, in: place), size: size, opacity: x > 0 ? 1 : 0,
                        ripple: dotSize / 2 + (rippleRadius - dotSize / 2) * rippleOut,
                        rippleOpacity: r > 0 && r < 1 ? 0.55 * (1 - r) : 0)
         }
@@ -180,19 +203,42 @@ public enum FirstLaunchIntro {
         public var strokes: [Stroke]
     }
 
-    public static func mark(at t: Double) -> Mark? {
+    public static func mark(at t: Double, in place: Place = .mac) -> Mark? {
         guard t >= Beat.curl.lowerBound else { return nil }
-        let settle = progress(t, Beat.settle)
-        let center = lerp(heroCenter, CGPoint(x: coverMark.midX, y: coverMark.midY), settle)
-        let size = lerp(heroSize, coverMark.width, settle)
+        let (center, size) = markPlace(at: t, in: place)
         let turn = spin(at: t)
         let span = Beat.curl.upperBound - Beat.curl.lowerBound - Beat.curlStagger * 3
         let strokes = markArcs.indices.map { k -> Stroke in
             let p = progress(t, from: Beat.curl.lowerBound + Beat.curlStagger * Double(k), for: span)
-            return stroke(markArcs[k], colour: k, morph: p, from: orbitPoint(k, at: t), center: center,
+            return stroke(markArcs[k], colour: k, morph: p, from: orbitPoint(k, at: t, in: place), center: center,
                           scale: size / markViewBox, turn: turn)
         }
         return Mark(strokes: strokes)
+    }
+
+    /// The mark's middle and size at `t`: large in the show's middle, then on its way to the cover.
+    static func markPlace(at t: Double, in place: Place) -> (center: CGPoint, size: Double) {
+        let settle = progress(t, Beat.settle)
+        return (lerp(place.heroCenter, CGPoint(x: place.coverMark.midX, y: place.coverMark.midY), settle),
+                lerp(place.heroSize, Double(place.coverMark.width), settle))
+    }
+
+    /// The mark as one picture, where the platform can't multiply the strokes' colours over each other as they are drawn
+    /// (XAML): once they have curled into it, it fades in over them exactly where they are, turning with them, and is
+    /// all there by the time the turning stops.
+    public struct Picture: Equatable, Sendable {
+        public var center: CGPoint
+        public var size: Double
+        /// Degrees, clockwise.
+        public var turn: Double
+        public var opacity: Double
+    }
+
+    public static func picture(at t: Double, in place: Place) -> Picture? {
+        guard t >= Beat.curl.upperBound, t < length else { return nil }
+        let (center, size) = markPlace(at: t, in: place)
+        return Picture(center: center, size: size, turn: spin(at: t),
+                       opacity: progress(t, Beat.curl.upperBound...Beat.spin.upperBound))
     }
 
     /// One arc part way from a colour's dot (`morph` 0: a dot at `from`) to its place in the mark (1). Its middle
@@ -251,13 +297,13 @@ public enum FirstLaunchIntro {
         public var ended: Bool
     }
 
-    public static func frame(at t: Double) -> Frame {
+    public static func frame(at t: Double, in place: Place = .mac) -> Frame {
         let done = t >= length
         return Frame(
             stage: 1 - progress(t, Beat.stageOut),
             show: done ? 0 : 1,
-            dots: dots(at: t),
-            mark: done ? nil : mark(at: t),
+            dots: dots(at: t, in: place),
+            mark: done ? nil : mark(at: t, in: place),
             // The cover's own mark takes over from the drawn one when the show ends, in the same place.
             cover: Cover(mark: done ? 1 : 0, title: progress(t, Beat.coverTitle), body: progress(t, Beat.coverBody),
                          button: progress(t, Beat.coverButton)),
@@ -266,10 +312,10 @@ public enum FirstLaunchIntro {
 
     /// After Escape at `skippedAt`: the show as it was then fades out over `skipFade` while the cover comes in
     /// whole.
-    public static func frame(at t: Double, skippedAt: Double?) -> Frame {
-        guard let s = skippedAt, s < length else { return frame(at: t) }
+    public static func frame(at t: Double, skippedAt: Double?, in place: Place = .mac) -> Frame {
+        guard let s = skippedAt, s < length else { return frame(at: t, in: place) }
         let k = 1 - progress(t, s...(s + skipFade))
-        var f = frame(at: s)
+        var f = frame(at: s, in: place)
         f.stage *= k
         f.show = k
         func up(_ v: Double) -> Double { v + (1 - v) * (1 - k) }

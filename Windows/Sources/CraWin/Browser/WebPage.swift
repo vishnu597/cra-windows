@@ -1,6 +1,7 @@
 import CraCEFWin
 import CraCore
 import Foundation
+import WinAppSDK
 
 /// A key press on a page, as Chromium reports it (CraKeyEvent).
 struct KeyPress: Equatable, Sendable {
@@ -488,6 +489,90 @@ final class WebPage: @unchecked Sendable {
         method.withCString { m in params.withCString { p in cra_browser_send_dev_tools_method(handle, m, p, box, done) } }
     }
 
+    // MARK: What was on screen stays there
+
+    /// The page has shown something a navigation would leave (PageHandover.leavesPage).
+    fileprivate var showsPage = false
+    /// The colour a navigation would leave (PageHandover.colour).
+    private var handoverColor: String?
+    /// Which cover is up: an answer or a time limit of an earlier one takes nothing away.
+    private var coverGeneration = 0
+    /// The cover's time limit and the next question to the page, held: a timer let go doesn't fire.
+    private var coverTimer: WinScheduler?
+    private var coverLimit: ScheduledWork?
+    private var coverAsk: ScheduledWork?
+
+    /// The page's background, or "" as the next document commits: the page left then stays on screen until the new one
+    /// has drawn, not Chromium's white (PageHandover, #2070). Chromium has no frame of the new one yet at that point.
+    @MainActor
+    fileprivate func reportedBackground(_ hex: String) {
+        handoverColor = PageHandover.colour(after: hex, leaving: handoverColor)
+        guard hex.isEmpty, showsPage, let handle, !isClosed,
+              cra_browser_cover(handle, PageHandover.rgb(handoverColor).map { Int32($0) } ?? -1) != 0 else { return }
+        coverGeneration += 1
+        uncover(coverGeneration, after: PageHandover.holdLimit)
+        uncoverWhenPainted(coverGeneration, since: ProcessInfo.processInfo.systemUptime)
+    }
+
+    @MainActor
+    private func uncoverWhenPainted(_ generation: Int, since start: Double) {
+        sendDevToolsMethod("Runtime.evaluate", params: PageHandover.paintParams) { [weak self] reply, _ in
+            guard let self, generation == self.coverGeneration, !self.isClosed else { return }
+            let waited = ProcessInfo.processInfo.systemUptime - start
+            if PageHandover.capturesNow(painted: PageHandover.painted(reply: reply), waited: waited) {
+                self.showsPage = true
+                self.uncover(generation)
+                return
+            }
+            self.coverAsk?.cancel()
+            self.coverAsk = self.coverTimer?.after(PageHandover.paintCheckInterval) { [weak self] in
+                guard let self, generation == self.coverGeneration else { return }
+                self.uncoverWhenPainted(generation, since: start)
+            }
+        }
+    }
+
+    @MainActor
+    private func uncover(_ generation: Int) {
+        guard generation == coverGeneration, let handle else { return }
+        coverGeneration += 1
+        coverLimit?.cancel()
+        coverAsk?.cancel()
+        (coverLimit, coverAsk) = (nil, nil)
+        cra_browser_uncover(handle)
+    }
+
+    @MainActor
+    private func uncover(_ generation: Int, after seconds: Double) {
+        if coverTimer == nil, let queue = (try? WinAppSDK.DispatcherQueue.getForCurrentThread()) ?? nil {
+            coverTimer = WinScheduler(queue: queue)
+        }
+        guard let coverTimer else { return uncover(generation) }
+        coverLimit?.cancel()
+        coverLimit = coverTimer.after(seconds) { [weak self] in self?.uncover(generation) }
+    }
+
+    /// Page.captureScreenshot. One past the viewport (Capture Full Page) has Chromium lay the live page out at the
+    /// capture's size: a picture of the page covers it until Chromium has drawn it at its own size again
+    /// (PageCaptureFreeze, #1834). `completion` doesn't wait for that.
+    @MainActor
+    func captureScreenshot(params: String, completion: @escaping @MainActor (String?, String?) -> Void) {
+        guard PageCaptureFreeze.capturesBeyondViewport(paramsJSON: params), let handle, !isClosed, cra_browser_cover(handle, -1) != 0 else {
+            return sendDevToolsMethod("Page.captureScreenshot", params: params, completion: completion)
+        }
+        coverGeneration += 1
+        let generation = coverGeneration
+        uncover(generation, after: PageCaptureFreeze.maxFreezeDuration)
+        sendDevToolsMethod("Page.captureScreenshot", params: params) { [weak self] shot, error in
+            completion(shot, error)
+            guard let self, generation == self.coverGeneration else { return }
+            self.uncover(generation, after: PageCaptureFreeze.restoreBarrierTimeout)
+            self.sendDevToolsMethod("Page.captureScreenshot", params: PageCaptureFreeze.restoreBarrierParams) { [weak self] _, _ in
+                self?.uncover(generation)
+            }
+        }
+    }
+
     /// File ▸ Save Page As (the Mac's PageCommands.savePageAs): Windows' Save dialog with
     /// Chrome's two kinds, then the file from DevTools (SavePage). `report` gets the toast.
     @MainActor func savePageAs(owner: UInt, title: String, report: @escaping @MainActor (String) -> Void) {
@@ -591,7 +676,10 @@ final class WebPage: @unchecked Sendable {
             WebPage.with(ctx) { $0.delegate?.page($0, didChangeProgress: progress) }
         }
         cb.load_finished = { ctx, url, status in
-            WebPage.with(ctx) { $0.delegate?.page($0, didFinishLoadingURL: string(url), statusCode: Int(status)) }
+            WebPage.with(ctx) {
+                $0.showsPage = PageHandover.leavesPage(loaded: string(url))
+                $0.delegate?.page($0, didFinishLoadingURL: string(url), statusCode: Int(status))
+            }
         }
         cb.favicon_loaded = { ctx, iconURL, png, length in
             guard let png else { return }
@@ -606,6 +694,7 @@ final class WebPage: @unchecked Sendable {
         }
         cb.background_color_reported = { ctx, hex in
             WebPage.with(ctx) {
+                $0.reportedBackground(string(hex))
                 $0.backgroundColor = string(hex)
                 $0.delegate?.page($0, didReportBackgroundColor: string(hex))
             }
