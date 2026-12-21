@@ -27,7 +27,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 <!-- summary: parity.py summary --write -->
 | Area | ✅ | 🟡 | 🔜 | ❌ | ➖ |
 |---|--:|--:|--:|--:|--:|
-| Window, pages and toolbar | 23 | 18 | 0 | 8 | 7 |
+| Window, pages and toolbar | 25 | 18 | 0 | 6 | 7 |
 | Sidebar | 16 | 27 | 0 | 3 | 2 |
 | Command bar and shortcuts | 8 | 8 | 0 | 3 | 1 |
 | Split view | 5 | 4 | 0 | 0 | 0 |
@@ -41,7 +41,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Import and onboarding | 0 | 7 | 0 | 2 | 2 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 7 |
 | System integration and release | 7 | 9 | 0 | 4 | 17 |
-| **All** | 84 | 114 | 0 | 34 | 39 |
+| **All** | 86 | 114 | 0 | 32 | 39 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -93,8 +93,8 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | A tab shown in another window says so, with Show Here (#1499) | ✅ [#246](https://github.com/vishnu597/cra-windows/pull/246) | `PageStandInCard.swift` | `PageElsewhere`, `PageElsewhere+Part` | Windows [#246](https://github.com/vishnu597/cra-windows/pull/246): one live page per tab across browser windows (`PageElsewhere.part`): the window in use takes it from the one holding it (`giveUpPage`, `adopt`), and another window showing the tab gets `ElsewhereCard`, a floating card with Show Here centred over the pane, where the Mac blurs a snapshot (Windows draws none). Private windows keep their own pages. |
 | Mac window plumbing: drawn outline and shadow, full-screen title bar backing, window raise and reopen order, pixel grid, page fill, tooltip gate, sidebar resize strip, Picture in Picture readouts | ➖ | `FullScreenTitleBarBacking.swift`, `ResizeHandleView.swift`, `PictureInPictureCursorReadouts.swift`, `PictureInPictureOrderWatch.swift` | `WindowOutline`, `FullScreenTitleBar`, `ChildWindowRaise`, `ReopenWindow`, `PixelGrid`, `PageFill`, `TooltipGate`, `IncognitoLook` | Sync #47: AppKit window behaviour (Mission Control outline, macOS 26/27 shadows, Raycast reopen). Windows' own window code covers its equivalents; `IncognitoLook` (an incognito window's empty card stays dark) applies to Windows' private window and can be adopted with the Settings/theme work. |
 | Pages keep URL escapes as written (#1660) | ✅ | `PageStyle.swift` | `SerializedURL` | Sync #47: shared parsing; Windows reads addresses through CraCore. `PageStyle.swift` gathers the Mac's per-page boosts, hiding and theme data for tabs, Little Windows and Peeks. |
-| Links from other apps open in a window on the desktop you're on (#1930) | ❌ | `AppDelegate.swift` | `LinkWindow` | Sync #48. Windows opens such links in the last normal window; its virtual desktops aren't asked yet (`IVirtualDesktopManager.IsWindowOnCurrentVirtualDesktop` would give `LinkWindow.Candidate.onShowingDesktop`). |
-| Hidden or minimized Cra stops drawing its pages (#1912) | ❌ | `AppDelegate.swift` | `AppHiddenPages` | Sync #48: with ⌘H the Mac marks every page hidden, as Chrome does. Windows could do the same for a minimized window through CEF's `was_hidden`. |
+| Links from other apps open in a window on the desktop you're on (#1930) | ✅ [#270](https://github.com/vishnu597/cra-windows/pull/270) | `AppDelegate.swift` | `LinkWindow` | Windows [#270](https://github.com/vishnu597/cra-windows/pull/270): the same decision over Windows' virtual desktops (`IVirtualDesktopManager`). When Windows can't say where a window is, the link opens in the window in use, as before. |
+| Hidden or minimized Cra stops drawing its pages (#1912) | ✅ [#270](https://github.com/vishnu597/cra-windows/pull/270) | `AppDelegate.swift` | `AppHiddenPages`, `AppHiddenPages+Windows` | Windows [#270](https://github.com/vishnu597/cra-windows/pull/270): a minimized window's pages, readers and Peek are hidden as background tabs are, until it is back. Windows has no ⌘H. |
 | Edit in place widens the centred address about the bar's middle (#2105) | ❌ | `PaneToolbarView.swift` | `ToolbarAddressText` | Sync #48. Windows' toolbar address still grows from its left end. |
 | Window and page corners: macOS 27 concentric corners, the see-through window's light rim | ➖ | `LayerCorners.swift`, `WindowRimLayer.swift` | `WindowCorners` | Sync #48: AppKit window drawing; Windows 11 rounds its own windows. |
 | Cards drawn in the browser window: find bar, Ask on Page and Peek (#1927), their soft shadow | 🟡 | `InWindowPanel.swift`, `PeekInWindow.swift`, `PeekInWindowHost.swift` | `CardShadow`, `FindBarKeys` | Sync #48: the Mac moves these panels into the window. Windows draws its find bar and Peek in the window already; who has the keys while the find bar is up (`FindBarKeys`) and the shadow mask (`CardShadow`, Apple-only CGPath) are to adopt. |
