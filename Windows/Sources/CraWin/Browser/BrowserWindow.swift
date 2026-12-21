@@ -338,9 +338,9 @@ final class BrowserWindow {
         self.host = host
         self.dispatcher = dispatcher
         let incognito = session.isIncognito
-        engine = SuggestionEngine(store: store,
-                                  commands: { WinKeyBindings.shared.barCommands(display: \.windowsDisplay, inPrivateWindow: incognito) },
-                                  load: WinSuggestLoader.load)
+        engine = SuggestionEngine(store: store) {
+            WinKeyBindings.shared.barCommands(display: \.windowsDisplay, inPrivateWindow: incognito)
+        }
         commandBar = CommandBarView(engine: engine, store: store, windowID: session.id)
         sidebar = SidebarView(store: store, windowID: session.id, actions: self)
         downloads = DownloadsTray(history: .shared, incognito: isIncognito, dispatcher: dispatcher)
@@ -813,7 +813,7 @@ final class BrowserWindow {
         // A link preview of a page that's no longer on screen goes with it.
         if changed, let shown = linkPreviewTab, shown != id, !paneIDs.contains(shown) {
             linkPreviewTab = nil
-            linkPreview?.hide()
+            linkPreview?.hideNow()
         }
         if shownPage !== page {
             shownPage = page
@@ -2544,6 +2544,11 @@ final class BrowserWindow {
         developerTabID = on ? tab?.id : nil
         if on { developerBar.show(url: url, tabID: tab?.id, theme: store.focusedSpace(window: windowID).theme) }
         developerBar.root.visibility = on ? .visible : .collapsed
+        // The toolbar's own edit ends with the bar; another tab in it ends it too (ToolbarView.show).
+        if bar != .toolbar, pageToolbar.isEditing {
+            pageToolbar.cancelEditing()
+            focusContent()
+        }
         pageToolbar.root.visibility = bar == .toolbar ? .visible : .collapsed
         if bar == .toolbar { syncToolbar() }
         // The toolbar carries ← → ↻ and the address, so the sidebar's header doesn't (Arc).
@@ -2600,7 +2605,7 @@ final class BrowserWindow {
             ? ToolbarAutoHide.classify(point, card: card, container: container, barHeight: ToolbarView.height, shown: toolbarTracker.shown)
             : .away
         // A press (a drag or a menu pulled from the bar) or the Site Control Center under it keeps it out.
-        let held = Self.isDown(0x01) || siteControlShown || commandBar.isOpen
+        let held = Self.isDown(0x01) || siteControlShown || commandBar.isOpen || pageToolbar.isEditing
         let was = toolbarTracker.shown
         toolbarTracker.sample(pointer, held: held, at: Date().timeIntervalSinceReferenceDate)
         guard toolbarTracker.shown != was else { return }
@@ -2676,6 +2681,7 @@ final class BrowserWindow {
         }
         state.sidebarVisible = sidebarDocked
         state.sidebarSide = store.settings.sidebarSide
+        state.editInPlace = store.settings.editAddressInPlace
         state.showFullURL = store.settings.toolbarShowsFullURL
         state.autoHide = store.settings.autoHideToolbar
         state.pins = toolbarPins(scale: window?.scale ?? 1)
@@ -2687,6 +2693,9 @@ final class BrowserWindow {
     private func makeToolbar() {
         pageToolbar.menus = (backMenu, forwardMenu, reloadMenu.menu)
         pageToolbar.onKey = { [weak self] key in self?.handleShortcut(key) ?? false }
+        pageToolbar.onEditBegan = { [weak self] in self?.window?.focusTopBar() }
+        pageToolbar.onEditEnded = { [weak self] in self?.focusContent() }
+        pageToolbar.onCommit = { [weak self] typed in self?.loadTypedInPlace(typed) }
         pageToolbar.onAction = { [weak self] id in
             guard let self else { return }
             switch id {
@@ -2701,6 +2710,18 @@ final class BrowserWindow {
             case "stop": self.shownPage?.stopLoading()
             default: _ = self.perform(id)
             }
+        }
+    }
+
+    /// An address typed in the toolbar's own field (#344): the open tab loads it, or searches; a pinned tab keeps to its
+    /// host and opens a new tab for another, as with Ctrl+L.
+    private func loadTypedInPlace(_ typed: String) {
+        guard let id = store.selectedTabID(window: windowID) else { return }
+        let current = pages[id]?.currentURL ?? store.item(id)?.tab?.url ?? ""
+        switch SidebarAddressEdit.commit(typed: typed, currentURL: current, pinned: store.isPinned(id), searchURL: { engine.searchURL($0) }) {
+        case .none: break
+        case .load(let url): loadInSelectedTab(url)
+        case .newTab(let url): store.createTab(url: url, window: windowID, fresh: true)
         }
     }
 
@@ -3014,6 +3035,17 @@ final class BrowserWindow {
             self.syncPaneBars()
         }
         bar.onAction = { [weak self] action in self?.paneBarAction(action, index: index) }
+        // An edit in place is the pane's own: it takes the focus first, as the Mac's does.
+        bar.onEditBegan = { [weak self] in
+            guard let self, self.paneIDs.indices.contains(index) else { return }
+            if self.store.selectedTabID(window: self.windowID) != self.paneIDs[index] {
+                self.store.selectTab(self.paneIDs[index], window: self.windowID)
+                self.refresh()
+            }
+            self.window?.focusPaneBar(index)
+        }
+        bar.onEditEnded = { [weak self] in self?.focusContent() }
+        bar.onCommit = { [weak self] typed in self?.loadTypedInPlace(typed) }
         bar.onPaneDrag = { [weak self] phase in self?.paneBarDrag(phase, index: index) }
         return bar
     }
@@ -3043,6 +3075,7 @@ final class BrowserWindow {
             state.sidebarVisible = sidebarDocked
             state.sidebarSide = store.settings.sidebarSide
             state.showFullURL = store.settings.toolbarShowsFullURL
+            state.editInPlace = store.settings.editAddressInPlace
             state.inSplit = true
             state.focusedPane = selected == id
             state.hovered = hoveredPaneBar == i
@@ -4543,9 +4576,13 @@ extension BrowserWindow: SpacesManagerActions {
     /// Delete Space…: Arc's question first, since the space's tabs and folders are archived; the
     /// last space only says it has to stay (SpaceDeleteConfirmation).
     func confirmDeleteSpace(_ id: UUID) {
-        guard let space = store.space(id) else { return }
-        guard !closing, deleteSpaceSheet == nil else { return }
-        let prompt = SpaceDeleteConfirmation.prompt(title: space.title, spaceCount: store.spaceOrder.count)
+        guard store.space(id) != nil, !closing, deleteSpaceSheet == nil else { return }
+        // An empty space goes at once, as in Arc (#1944); the store takes this window to the space on its left.
+        guard let prompt = SpaceDeleteConfirmation.prompt(deleting: id, in: store) else {
+            store.deleteSpace(id)
+            focusContent()
+            return
+        }
         // Arc's dialog sheet, as the Mac asks (AppDialog): Delete in red, Cancel with Escape.
         let sheet = AppDialog(title: prompt.title, message: prompt.message ?? "", actions: prompt.actions)
         deleteSpaceSheet = sheet
@@ -4904,8 +4941,8 @@ extension BrowserWindow: WebPageDelegate {
     func page(_ page: WebPage, didChangeStatusMessage message: String) {
         guard !closing, let id = tabID(of: page), pages[id] === page else { return }
         if message.isEmpty {
+            // linkPreviewTab stays: the preview waits and fades out over that page's pane.
             guard linkPreviewTab == id else { return }
-            linkPreviewTab = nil
             linkPreview?.hide()
             return
         }
@@ -5384,7 +5421,7 @@ extension BrowserWindow: WebPageDelegate {
             // The clicked link's capsule goes with the click: the page under the Peek never hears the pointer leave
             // the link, so it stayed, beside the Peek's own (#246, PC test 18 Dec 2026).
             self.linkPreviewTab = nil
-            self.linkPreview?.hide()
+            self.linkPreview?.hideNow()
             self.host?.openPeek(url: url, over: self, fromTab: id)
         }
         return true
@@ -5574,6 +5611,7 @@ extension BrowserWindow: WebPageDelegate {
     /// A new page's own first focus, without a click, gives the keyboard back to the focused pane.
     func pageDidReceiveFocus(_ page: WebPage) {
         guard !closing else { return }
+        if findBarKeepsKeys(from: page) { return }
         if newPages[ObjectIdentifier(page)] == nil, handKeyboardToPeek() { return }
         if let made = newPages.removeValue(forKey: ObjectIdentifier(page)), Date().timeIntervalSince(made) < Self.newPageFocusWindow,
            !Self.mouseButtonDown, page !== shownPage {
@@ -5587,6 +5625,20 @@ extension BrowserWindow: WebPageDelegate {
         guard !refreshQueued, let id = tabID(of: page), id != store.selectedTabID(window: windowID),
               paneIDs.contains(id) else { return }
         store.selectTab(id, window: windowID)
+    }
+
+    /// The find bar keeps the keyboard when the page it searches takes it without a press, as Chromium's new view does
+    /// when the page navigates or reloads: the next letter went to the page (FindBarKeys, #1927). The bar is a window of
+    /// its own here, so the page taking the keys is this window becoming the active one in the bar's place.
+    private func findBarKeepsKeys(from page: WebPage) -> Bool {
+        guard let took = window.takeActivation(), findVisible, let findWindow, took.from == findWindow.hwnd,
+              FindBarKeys.barKeeps(fromItsOwnPage: page === shownPage, onPress: took.onPress || Self.mouseButtonDown) else { return false }
+        // Not from inside Chromium's focus callback.
+        _ = try? dispatcher.tryEnqueue { [weak self] in
+            guard let self, !self.closing, self.findVisible, UInt(bitPattern: GetForegroundWindow()) == self.hwnd else { return }
+            findWindow.show { [weak self] in self?.findBar.refocusField() }
+        }
+        return true
     }
 
     /// A Peek over the window keeps the keyboard while it is up: the window or a page of its

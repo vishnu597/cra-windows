@@ -135,7 +135,11 @@ final class CommandBarView {
     func open(mode: CommandBarMode, prefill: String?, theme: SpaceTheme) {
         // A bar session: the index's slices still valid from the last opening are kept, and stale ones are built off the
         // main thread while the bar comes up (#617), as on the Mac.
-        engine.beginSession(prepareAsync: prefill == nil)
+        engine.beginSession(prepareAsync: prefill == nil) { [weak self] in
+            // Chromium's keywords came in, changed since the last opening.
+            guard let self, self.isOpen else { return }
+            self.relist()
+        }
         noticePressed = false
         closedByEscape = false
         self.mode = mode
@@ -211,10 +215,23 @@ final class CommandBarView {
         // An input method's text still being composed lists as it goes but neither completes (a selected suffix would
         // end the composition) nor counts as typed until it is confirmed (CraCore CommandBarComposing, #1803).
         let change = CommandBarComposing.change(composing: composing, deleting: deleting)
+        // Space typed (not pasted) after a keyword scopes the bar to its engine (#944). Backspace on the empty field
+        // then gives back the keyword with its space.
+        let before = lastTyped, typed = typedSpace
+        typedSpace = false
+        if change.settles, scope == nil, let site = engine.spaceScope(before: before, after: text, typed: typed) {
+            scopeTyped = text
+            scope = .site(site)
+            pushText("")
+            return
+        }
         if change.settles { lastTyped = text }
         pendingCompletion = nil
         update(query: text, allowCompletion: change.completes)
     }
+
+    /// The last key pressed in the field was Space, its text not in yet.
+    private var typedSpace = false
 
     /// An input method is composing text in the field (between its composition's start and end).
     private var composing = false
@@ -348,6 +365,7 @@ final class CommandBarView {
         let alt = GetKeyState(0x12) < 0
         let shift = GetKeyState(0x10) < 0
         let key = KeyPress(keyCode: vk, control: control, shift: shift, alt: alt)
+        typedSpace = vk == 0x20 && !control && !alt
         if case .move = routeSelectionKey(key, visible: true) {
             args.handled = true
             return

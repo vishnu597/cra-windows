@@ -145,6 +145,9 @@ void cra_cef_set_link_menu_background(int background);
 /// loaded, while quitting, or for a preference it doesn't have. Free with cra_data_free.
 char *cra_cef_preference_json(const char *profile_path, const char *name);
 
+/// Sets a profile preference from JSON, as its settings page would: same profiles as above. 1 once Chromium took it.
+int cra_cef_set_preference_json(const char *profile_path, const char *name, const char *json);
+
 /// An Explorer window on the file's folder with the file selected (Finder's "Show in Finder").
 /// Reuses a window already open on that folder, as Explorer's own "Open file location" does.
 void cra_shell_show_in_folder(const char *path);
@@ -279,9 +282,11 @@ uintptr_t cra_link_preview_create(uintptr_t owner);
 /// The capsule with its bottom left at `left, bottom` (screen pixels), at most `max_width` DIPs
 /// wide at `scale` pixels a DIP: `lead`, `emphasis` and `trail` (UTF-8) side by side, the first
 /// and last in `dim`, `emphasis` in `bright`, on `fill` (0xRRGGBB); an address too long is cut
-/// in its middle. Shows the window.
+/// in its middle. Shows the window, at the opacity last set (0 until then).
 void cra_link_preview_show(uintptr_t preview, int left, int bottom, double max_width, double scale, const char *lead,
                            const char *emphasis, const char *trail, uint32_t fill, uint32_t dim, uint32_t bright);
+/// 0 to 1: a frame of its fade (CraCore's LinkPreviewFade), or the opacity the next show has.
+void cra_link_preview_set_opacity(uintptr_t preview, double opacity);
 void cra_link_preview_hide(uintptr_t preview);
 void cra_link_preview_destroy(uintptr_t preview);
 
@@ -396,6 +401,8 @@ typedef struct CraSQLiteStatement CraSQLiteStatement;
 /// Opens a database read-write (`create` also makes it); NULL when it can't. A busy database
 /// waits up to 500 ms.
 CraSQLite *cra_sqlite_open(const char *path, int create);
+/// Opens a database read-only and takes no locks (SQLite's `immutable`), for one Chromium holds locked while it runs.
+CraSQLite *cra_sqlite_open_immutable(const char *path);
 void cra_sqlite_close(CraSQLite *db);
 /// Runs statements that return no rows. 1 on success.
 int cra_sqlite_exec(CraSQLite *db, const char *sql);

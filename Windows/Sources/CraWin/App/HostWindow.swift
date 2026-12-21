@@ -91,6 +91,14 @@ final class HostWindow {
     /// child windows count as the window (SidebarBackdrop.windowActive).
     private(set) var activeLook = true
     private var appActive = true, holdsActive = true
+    /// How the window last became the active one: the window it took that from (0 for another app's) and whether a press
+    /// did it (WA_CLICKACTIVE). Nil while another window is active, or once `takeActivation` has read it.
+    private var activation: (from: UInt, onPress: Bool)?
+
+    func takeActivation() -> (from: UInt, onPress: Bool)? {
+        defer { activation = nil }
+        return activation
+    }
 
     /// Out of sight as a whole: minimized, or a card whose window is (AppHiddenPages).
     private(set) var isMinimized = false
@@ -401,6 +409,13 @@ final class HostWindow {
         _ = SetFocus(window)
     }
 
+    /// The same for a split pane's bar (setPaneBars).
+    func focusPaneBar(_ index: Int) {
+        guard paneXaml.indices.contains(index), let bridge = paneXaml[index].siteBridge,
+              let window = HWND(bitPattern: UInt(bridge.windowId.value)) else { return }
+        _ = SetFocus(window)
+    }
+
     /// Moves Win32 focus into the XAML column (from a page), for a programmatic XAML focus to
     /// take.
     func focusXAML() {
@@ -502,6 +517,7 @@ final class HostWindow {
         case Self.wmActivate:
             // WA_INACTIVE is 0; WA_ACTIVE and WA_CLICKACTIVE are not.
             let activated = wParam & 0xFFFF != 0
+            activation = activated ? (from: UInt(bitPattern: Int(lParam)), onPress: wParam & 0xFFFF == 2) : nil
             // Going inactive, lParam is the window becoming active: one this window owns keeps the look.
             holdsActive = activated || owns(UInt(bitPattern: Int(lParam)))
             updateActiveLook()

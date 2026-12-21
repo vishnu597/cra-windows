@@ -385,7 +385,8 @@ final class SpaceCreationPageView {
     /// The command bar's engines for the draft (SpaceSearchEngineMenu): Default (the one Settings
     /// uses), then the others.
     private var engineRows: SpaceSearchEngineMenu {
-        SpaceSearchEngineMenu(defaultEngine: ChromiumSearchEngine(store.settings.searchEngine), engines: [],
+        SpaceSearchEngineMenu(defaultEngine: ChromiumSearchEngine(store.settings.searchEngine),
+                              engines: WinSearchEngines.shared.keywords(profilePath: store.profilePath(profile: draft.profile)),
                               spaceKeyword: draft.searchEngine)
     }
 
