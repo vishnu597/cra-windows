@@ -46,6 +46,8 @@ final class SidebarDragState {
     var target: SidebarDragTarget?
     /// Puts back what the press did (a folder opened or closed by it).
     var undoPress: (() -> Void)?
+    /// What a press on one of several picks does once let go without a drag: it would drop the picks the drag takes along.
+    var click: (() -> Void)?
     var timer: WinAppSDK.DispatcherQueueTimer?
     var lastTick = Date()
     /// The space icon the drag rests on, and since when (it comes forward after a while).
@@ -166,8 +168,11 @@ extension SidebarView {
         let position = store.item(parent)?.children.firstIndex(of: item.id) ?? 0
         rowMeta.append(SidebarRowMeta(element: element, itemID: item.id, parent: parent, index: position, depth: depth))
         keyRingRows.append(.item(item.id))
-        if item.id == drag.draggedItem { element.opacity = 0.4 }
+        if draggedGroup.contains(item.id) { element.opacity = 0.4 }
     }
+
+    /// The rows the drag moves: the one pressed, with the other picks when it is one of them.
+    var draggedGroup: [UUID] { drag.draggedItem.map(picks.group(for:)) ?? [] }
 
     // MARK: Following the mouse
 
@@ -176,21 +181,27 @@ extension SidebarView {
     }
 
     /// A row, tile or space icon was pressed: a drag starts if the mouse moves on before it is let
-    /// go. `undo` puts back what the press itself did, should it become a drag.
-    func dragPressed(_ source: SidebarDragSource, undo: (() -> Void)? = nil) {
+    /// go. `undo` puts back what the press itself did, should it become a drag; `click` waits for the release
+    /// and runs only if it didn't.
+    func dragPressed(_ source: SidebarDragSource, undo: (() -> Void)? = nil, click: (() -> Void)? = nil) {
         // Keys (Space, Return) press buttons too; only the mouse drags.
-        guard Self.buttonDown(), drag.source == nil else { return }
         var p = POINT()
-        guard GetCursorPos(&p) else { return }
+        guard Self.buttonDown(), drag.source == nil, GetCursorPos(&p) else {
+            click?()
+            return
+        }
         drag.source = source
         drag.start = p
         drag.dragging = false
         drag.target = nil
         drag.undoPress = undo
+        drag.click = click
         drag.tabBeforePress = store.selectedTabID(window: windowID)
         drag.lastTick = Date()
         guard let queue = (try? WinAppSDK.DispatcherQueue.getForCurrentThread()) ?? nil, let timer = try? queue.createTimer() else {
             drag.source = nil
+            drag.click = nil
+            click?()
             return
         }
         timer.interval = TimeSpan(duration: 16 * 10_000)
@@ -206,8 +217,13 @@ extension SidebarView {
         let dt = min(now.timeIntervalSince(drag.lastTick), 0.05)
         drag.lastTick = now
         if !drag.dragging {
-            // Let go before moving far: it was a click, which the button already took.
-            guard Self.buttonDown() else { return endDrag() }
+            // Let go before moving far: it was a click, which the button already took, but for one that waited.
+            guard Self.buttonDown() else {
+                let click = drag.click
+                endDrag()
+                click?()
+                return
+            }
             var p = POINT()
             guard GetCursorPos(&p) else { return }
             guard abs(p.x - drag.start.x) > GetSystemMetrics(Self.dragWidth) / 2 || abs(p.y - drag.start.y) > GetSystemMetrics(Self.dragHeight) / 2
@@ -220,10 +236,11 @@ extension SidebarView {
             updateTarget(dt: 0)
             let target = drag.target
             let source = drag.source
+            let group = draggedGroup
             endDrag(landing: true)
             if let source, let target {
-                land(source, on: target)
-            } else if case .item(let id)? = source {
+                land(source, on: target, group: group)
+            } else if case .item(let id)? = source, group.count == 1 {
                 tearOff(id)
             }
             return
@@ -236,10 +253,13 @@ extension SidebarView {
         drag.dragging = true
         drag.undoPress?()
         drag.undoPress = nil
+        drag.click = nil
         captureMouse()
         let text: String
         switch drag.source {
-        case .item(let id)?: text = store.item(id).map(dragTitle) ?? ""
+        case .item(let id)?:
+            let count = draggedGroup.count
+            text = count > 1 ? "\(count) Items" : store.item(id).map(dragTitle) ?? ""
         case .space(let id)?: text = store.space(id).map { $0.emoji.isEmpty ? $0.title : "\($0.emoji)  \($0.title)" } ?? ""
         case nil: text = ""
         }
@@ -263,6 +283,7 @@ extension SidebarView {
         drag.dragging = false
         drag.target = nil
         drag.undoPress = nil
+        drag.click = nil
         drag.spaceHover = nil
         let parts: [UIElement] = [drag.line, drag.ring, drag.outline, drag.half, drag.ghost]
         for part in parts { part.visibility = .collapsed }
@@ -325,7 +346,7 @@ extension SidebarView {
         guard let id = drag.draggedItem, store.item(id) != nil else { return nil }
         // Off the sidebar: the page may offer a split.
         if let bounds = frame(of: root), !bounds.contains(p) {
-            return store.item(id)?.isTab == true && actions?.splitDragMoved(tab: id, before: drag.tabBeforePress) == true ? .page : nil
+            return store.item(id)?.isTab == true && draggedGroup.count == 1 && actions?.splitDragMoved(tab: id, before: drag.tabBeforePress) == true ? .page : nil
         }
         // Another space's icon.
         for cell in spaceCells where cell.id != store.spaceID(ofItem: id) {
@@ -358,7 +379,7 @@ extension SidebarView {
         let line = divider.flatMap(frame(of:))
         let layout = SidebarDropPlan.Layout(rows: rows, pinnedMinY: top, pinnedMaxY: line.map { $0.y - 6 } ?? top,
                                             todayMinY: line.map { $0.maxY + 6 } ?? top, rowSpacing: Double(list.spacing))
-        return SidebarDropPlan.resolve(dragged: id, at: p, layout: layout, space: space, store: store)
+        return SidebarDropPlan.resolve(dragged: id, group: id == drag.draggedItem ? draggedGroup : nil, at: p, layout: layout, space: space, store: store)
     }
 
     /// Resting on another space's icon brings that space forward, so the drop can go anywhere in it.
@@ -468,7 +489,8 @@ extension SidebarView {
 
         // The dragged row, tile or icon fades where it was; its stand-in follows the pointer
         // while the pointer is over the sidebar.
-        for row in rowMeta { row.element.opacity = row.itemID == d.draggedItem ? 0.4 : 1 }
+        let group = draggedGroup
+        for row in rowMeta { row.element.opacity = group.contains(row.itemID) ? 0.4 : 1 }
         for tile in favoriteTiles { tile.element.opacity = tile.id == d.draggedItem ? 0.4 : 1 }
         for cell in spaceCells { cell.element.opacity = cell.id == d.draggedSpace ? 0.4 : 1 }
         if let bounds = frame(of: root), bounds.contains(p), !d.ghostText.text.isEmpty {
@@ -500,14 +522,17 @@ extension SidebarView {
         return process == GetCurrentProcessId()
     }
 
-    private func land(_ source: SidebarDragSource, on target: SidebarDragTarget) {
+    private func land(_ source: SidebarDragSource, on target: SidebarDragTarget, group: [UUID]) {
         switch (source, target) {
         case (.item, .list(let drop)):
-            SidebarDropPlan.apply(drop, store: store, window: windowID)
+            let ends = SidebarDropPlan.endsPicks(drop, store: store)
+            store.withPinningWindow(windowID) { _ = SidebarDropPlan.apply(drop, group: group, store: store, window: windowID) }
+            if ends { picks.clear() }
         case (.item(let id), .favorites(let slot)):
             SidebarDropPlan.dropOnFavorites(id, slot: slot, space: store.focusedSpaceID(window: windowID), store: store)
         case (.item(let id), .space(let space)):
-            SidebarDropPlan.dropOnSpace(id, space: space, store: store)
+            SidebarDropPlan.dropOnSpace(id, group: group, space: space, store: store)
+            if store.focusedSpaceID(window: windowID) != space { picks.clear() }
         case (.item(let id), .page):
             actions?.splitDragEnded(tab: id, drop: true)
         case (.space(let id), .spaceCell(let cell)):
