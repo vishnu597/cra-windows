@@ -108,7 +108,7 @@ public enum BoostZap {
     // Built from elements: a page that requires Trusted Types (YouTube, Gmail, Google Meet) refuses HTML as a plain
     // string, and the script stopped before it set anything up (#1346).
     const css=document.createElement('style');css.textContent=`
-    *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,sans-serif;-webkit-font-smoothing:antialiased}
+    *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI Variable Text','Segoe UI',sans-serif;-webkit-font-smoothing:antialiased}
     .hl{position:fixed;border:1px solid \(p3(highlight, highlightBorderAlpha));border-radius:3px}
     .dim{position:fixed;inset:0;background:rgba(0,0,0,.36);display:none}
     .pop{position:fixed;display:none;min-width:364px;border-radius:14px;overflow:hidden;pointer-events:auto;

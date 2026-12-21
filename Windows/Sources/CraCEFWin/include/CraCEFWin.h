@@ -183,8 +183,12 @@ int cra_share_link_attempt(uintptr_t owner, const char *url, const char *title);
 /// layered alpha 0 too, so alpha can't tell a dead sheet from a live one: PR #37's PC test.)
 int cra_foreground_draws_nothing(void);
 /// A native menu at the pointer, owned by `owner` (an HWND): `titles[i]` is item i, and NULL or
-/// "" a separator. Returns the chosen item's index plus one, 0 when none was chosen. Modal.
-int cra_popup_menu(uintptr_t owner, const char *const *titles, size_t count);
+/// "" a separator; `disabled` (NULL for none) greys item i where `disabled[i]` isn't 0. Returns the
+/// chosen item's index plus one, 0 when none was chosen. Modal.
+int cra_popup_menu(uintptr_t owner, const char *const *titles, const uint8_t *disabled, size_t count);
+/// Windows 11's rounded corners and border off for `window` (an HWND): a bar that continues the
+/// page above it (the Zap shelf). Nothing on Windows 10, whose windows are square.
+void cra_window_set_square(uintptr_t window);
 /// Windows' folder picker titled `title`, over `owner` (an HWND). The chosen folder's path goes
 /// to `out` (UTF-8, `capacity` bytes). 1 when a folder was chosen. Modal.
 int cra_pick_folder_dialog(uintptr_t owner, const char *title, char *out, size_t capacity);

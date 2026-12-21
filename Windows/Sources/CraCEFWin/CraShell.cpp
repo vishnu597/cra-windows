@@ -289,7 +289,7 @@ extern "C" int cra_foreground_draws_nothing(void) {
     return front && SUCCEEDED(DwmGetWindowAttribute(front, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked ? 1 : 0;
 }
 
-extern "C" int cra_popup_menu(uintptr_t owner, const char *const *titles, size_t count) {
+extern "C" int cra_popup_menu(uintptr_t owner, const char *const *titles, const uint8_t *disabled, size_t count) {
     HWND window = reinterpret_cast<HWND>(owner);
     HMENU menu = CreatePopupMenu();
     if (!menu || !titles) return 0;
@@ -297,7 +297,7 @@ extern "C" int cra_popup_menu(uintptr_t owner, const char *const *titles, size_t
         if (!titles[i] || !*titles[i]) {
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         } else {
-            AppendMenuW(menu, MF_STRING, static_cast<UINT_PTR>(i + 1), Wide(titles[i]).c_str());
+            AppendMenuW(menu, MF_STRING | (disabled && disabled[i] ? MF_GRAYED : 0u), static_cast<UINT_PTR>(i + 1), Wide(titles[i]).c_str());
         }
     }
     POINT p = {};
@@ -307,6 +307,15 @@ extern "C" int cra_popup_menu(uintptr_t owner, const char *const *titles, size_t
     int chosen = static_cast<int>(TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, window, nullptr));
     DestroyMenu(menu);
     return chosen;
+}
+
+extern "C" void cra_window_set_square(uintptr_t window) {
+    HWND hwnd = reinterpret_cast<HWND>(window);
+    // DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_DONOTROUND, DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE: by
+    // number, for an SDK without Windows 11's names.
+    const DWORD square = 1, none = 0xFFFFFFFE;
+    DwmSetWindowAttribute(hwnd, 33, &square, sizeof(square));
+    DwmSetWindowAttribute(hwnd, 34, &none, sizeof(none));
 }
 
 extern "C" int cra_downloads_folder(char *out, size_t capacity) {

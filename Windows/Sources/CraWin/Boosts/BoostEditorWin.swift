@@ -11,7 +11,8 @@ import WinUI
 /// (Done), the Boost's name with its menu (Rename this Boost…, Shuffle, Reset all Edits, Delete
 /// this Boost), Undo. Then the colour wheel (CraCore BoostWheel), Invert lightness, Advanced colour
 /// controls (Contrast, Brightness, Original Saturation) and Reset to original colours, the 20 "Aa"
-/// fonts, Size and Case, and Code, which widens the panel to 480 DIPs with a CSS / JS switch. Each
+/// fonts, Size and Case, Zap (BoostPageTools, with its shelf under the page), and Code, which widens the
+/// panel to 480 DIPs with a CSS / JS switch, the selector picker and the page's DevTools. Each
 /// change goes to WinBoosts at once, and the pages on the site restyle as their windows refresh.
 @MainActor
 final class BoostEditorWin {
@@ -28,12 +29,38 @@ final class BoostEditorWin {
     private var root = Grid()
     /// Controls built from Swift are only wrappers: kept here so their handlers find them.
     private var kept: [AnyObject] = []
+    /// The code panel's strip of tools, while the code shows.
+    private var toolStrip: StackPanel?
     private var wheel: BoostWheelView?
+    /// Zap and the selector picker on the page.
+    private let tools = BoostPageTools()
 
     private static let width = 183.0, codeWidth = 480.0, height = 588.0
 
     /// The Boost the editor shows, nil while it is closed.
     var editing: UUID? { window == nil ? nil : boost.id }
+
+    private init() {
+        tools.onZapped = { [weak self] selectors in self?.change { b in for s in selectors { b.zap(s) } } }
+        tools.onUnzap = { [weak self] selector in self?.change { $0.unzap(selector) } }
+        tools.onEnded = { [weak self] in self?.build() }
+    }
+
+    /// The window the editor is over closes: so does the editor.
+    func ownerCloses(_ window: BrowserWindow) { if owner === window { close() } }
+
+    /// The page's DevTools opened or closed (the hammer, Ctrl+Shift+I or their own ✕), told from inside
+    /// Chromium's callback: the hammer follows a turn later.
+    func devToolsChanged(_ page: WebPage) {
+        guard window != nil, showingCode, page === owner?.boostToolPage else { return }
+        _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue { [weak self] in self?.drawTools() }
+    }
+
+    /// Zap's button or the eyedropper: on, off, or over from the other.
+    private func toggle(_ tool: BoostPageTools.Tool) {
+        if tools.tool == tool { tools.stop() } else if let owner { tools.start(tool, in: owner, zapped: boost.zapped) }
+        if tool == .pick { drawTools() } else { build() }
+    }
 
     /// Opens `boost` over `owner`'s window (the same one again keeps its history).
     func open(_ boost: Boost, over owner: BrowserWindow, host: HostWindow) {
@@ -62,6 +89,7 @@ final class BoostEditorWin {
 
     func close() {
         guard let window else { return }
+        tools.stop()
         let id = boost.id
         self.window = nil
         // A turn later: Done's click runs inside the window's own messages.
@@ -104,6 +132,7 @@ final class BoostEditorWin {
     private func set(_ b: Boost) {
         boost = b
         WinBoosts.shared.update(b)
+        tools.show(zapped: b.zapped)
         build()
     }
 
@@ -113,6 +142,7 @@ final class BoostEditorWin {
     }
 
     private func setCode(_ on: Bool) {
+        if !on, tools.tool == .pick { tools.stop() }
         showingCode = on
         build()
         place()
@@ -128,7 +158,9 @@ final class BoostEditorWin {
     private static let secondary = UI.brush(140, 140, 140)
 
     private func build() {
+        guard window != nil else { return }
         kept = []
+        toolStrip = nil
         root.children.clear()
         root.rowDefinitions.clear()
         root.requestedTheme = .light
@@ -258,6 +290,12 @@ final class BoostEditorWin {
         pair.children.append(wide("Size", width: 69) { [weak self] in self?.pickSize() })
         pair.children.append(wide("Case", width: 69) { [weak self] in self?.pickCase() })
         column.children.append(pair)
+        // Arc 1.172.2: with something zapped the bolt gives way to the count.
+        let zapping = tools.tool == .zap
+        let zap = wide("Zap", trailing: "bolt.fill", count: boost.zapped.count, on: zapping, width: 147) { [weak self] in self?.toggle(.zap) }
+        ArcTip.set(zap, "Click things on the page to hide them")
+        try? AutomationProperties.setName(zap, boost.zapped.isEmpty ? "Zap" : "Zap, \(boost.zapped.count)")
+        column.children.append(zap)
         column.children.append(wide("Code", trailing: "curlybraces", width: 147) { [weak self] in self?.setCode(true) })
         return column
     }
@@ -363,10 +401,11 @@ final class BoostEditorWin {
 
     private func codeBody() -> FrameworkElement {
         let panel = Grid()
-        panel.padding = Thickness(left: 10, top: 10, right: 10, bottom: 10)
         panel.rowDefinitions.append(UI.row(UI.star))
-        panel.rowDefinitions.append(UI.row(UI.auto))
+        // Arc's strip under the code: 69 DIPs, its squares 15 in.
+        panel.rowDefinitions.append(UI.row(UI.pixels(69)))
         let field = TextBox()
+        field.margin = Thickness(left: 10, top: 10, right: 10, bottom: 0)
         field.acceptsReturn = true
         field.textWrapping = .noWrap
         field.fontFamily = FontFamily("Cascadia Mono, Consolas")
@@ -385,13 +424,34 @@ final class BoostEditorWin {
         kept.append(field)
         panel.children.append(field)
         try? Grid.setRow(field, 0)
-        if js {
-            let reload = UI.button("Refresh this Page") { [weak self] in self?.owner?.reloadShownPage() }
-            reload.margin = Thickness(left: 0, top: 8, right: 0, bottom: 0)
-            panel.children.append(reload)
-            try? Grid.setRow(reload, 1)
-        }
+        let strip = StackPanel()
+        strip.orientation = .horizontal
+        strip.spacing = 10
+        strip.padding = Thickness(left: 15, top: 0, right: 15, bottom: 0)
+        strip.verticalAlignment = .center
+        toolStrip = strip
+        drawTools()
+        panel.children.append(strip)
+        try? Grid.setRow(strip, 1)
         return panel
+    }
+
+    /// The code panel's strip: the selector picker, the page's DevTools and, for JavaScript, Refresh this Page.
+    /// Drawn on its own, so the code keeps its caret.
+    private func drawTools() {
+        guard let strip = toolStrip else { return }
+        strip.children.clear()
+        let picking = tools.tool == .pick
+        strip.children.append(square("eyedropper", on: picking, help: picking ? "Hide Selector Picker" : "Show Selector Picker", width: 38) { [weak self] in
+            self?.toggle(.pick)
+        })
+        let open = owner?.boostToolPage?.devTools.showsOpen ?? false
+        strip.children.append(square("hammer", on: open, help: open ? "Hide Developer Tools" : "Show Developer Tools", width: 38) { [weak self] in
+            self?.owner?.boostToolPage?.runDevTools(.toggle)
+        })
+        if codeIsJS {
+            strip.children.append(square("arrow.clockwise", on: false, help: "Refresh this Page", width: 38) { [weak self] in self?.owner?.reloadShownPage() })
+        }
     }
 
     // MARK: Parts
@@ -409,14 +469,17 @@ final class BoostEditorWin {
         return b
     }
 
-    /// A 42 × 38 grey button with a glyph, darker while on.
-    private func square(_ symbol: String, on: Bool, help: String, _ action: @escaping @MainActor () -> Void) -> Button {
+    /// A 42 × 38 grey button with a glyph, white on the ink while on.
+    private func square(_ symbol: String, on: Bool, help: String, width: Double = 42, _ action: @escaping @MainActor () -> Void) -> Button {
         let glyph = FontIcon()
         glyph.glyph = WinGlyph.code(symbol)
         glyph.fontSize = 15
-        glyph.foreground = Self.ink
-        let b = UI.button(glyph, fill: Self.shade(BoostEditorLook.buttonFill(hovered: on)), padding: Thickness(left: 0, top: 0, right: 0, bottom: 0), action)
-        b.width = 42
+        glyph.foreground = on ? UI.brush(255, 255, 255) : Self.ink
+        let b = UI.button(glyph, fill: on ? Self.ink : Self.shade(BoostEditorLook.button), padding: Thickness(left: 0, top: 0, right: 0, bottom: 0), action)
+        for key in ["ButtonBackgroundPointerOver", "ButtonBackgroundPressed"] {
+            _ = b.resources.insert(key, on ? Self.ink : Self.shade(BoostEditorLook.buttonFill(hovered: true)))
+        }
+        b.width = width
         b.height = 38
         b.cornerRadius = CornerRadius(topLeft: 9, topRight: 9, bottomRight: 9, bottomLeft: 9)
         ArcTip.set(b, help)
@@ -424,22 +487,32 @@ final class BoostEditorWin {
         return b
     }
 
-    private func wide(_ title: String, trailing: String? = nil, width: Double, _ action: @escaping @MainActor () -> Void) -> Button {
+    /// `count`: shown in place of the glyph when there is one. `on`: white on the ink.
+    private func wide(_ title: String, trailing: String? = nil, count: Int = 0, on: Bool = false, width: Double, _ action: @escaping @MainActor () -> Void) -> Button {
         let line = Grid()
         line.columnDefinitions.append(UI.column(UI.star))
         line.columnDefinitions.append(UI.column(UI.auto))
-        let words = UI.text(title, size: 13, color: Self.ink)
+        let ink = on ? UI.brush(255, 255, 255) : Self.ink
+        let words = UI.text(title, size: 13, color: ink)
         words.fontWeight = UWP.FontWeight(weight: 600)
         line.children.append(words)
-        if let trailing {
+        if count > 0 {
+            let number = UI.text("\(count)", size: 13, color: ink)
+            number.fontWeight = UWP.FontWeight(weight: 600)
+            line.children.append(number)
+            try? Grid.setColumn(number, 1)
+        } else if let trailing {
             let glyph = FontIcon()
             glyph.glyph = WinGlyph.code(trailing)
             glyph.fontSize = 13
-            glyph.foreground = Self.ink
+            glyph.foreground = ink
             line.children.append(glyph)
             try? Grid.setColumn(glyph, 1)
         }
-        let b = UI.button(line, fill: Self.shade(BoostEditorLook.button), padding: Thickness(left: 12, top: 0, right: 12, bottom: 0), action)
+        let b = UI.button(line, fill: on ? Self.ink : Self.shade(BoostEditorLook.button), padding: Thickness(left: 12, top: 0, right: 12, bottom: 0), action)
+        for key in ["ButtonBackgroundPointerOver", "ButtonBackgroundPressed"] {
+            _ = b.resources.insert(key, on ? Self.ink : Self.shade(BoostEditorLook.buttonFill(hovered: true)))
+        }
         b.width = width
         b.height = 38
         b.horizontalContentAlignment = .stretch

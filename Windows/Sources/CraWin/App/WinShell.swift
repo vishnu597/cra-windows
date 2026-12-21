@@ -156,8 +156,9 @@ enum WinShell {
         if failed, request.isValid() { request.onFailure() }
     }
 
-    /// A native menu at the pointer: `items` with nil for a separator. The chosen one's index.
-    static func popupMenu(owner: UInt, _ items: [String?]) -> Int? {
+    /// A native menu at the pointer: `items` with nil for a separator, those in `disabled` greyed. The
+    /// chosen one's index.
+    static func popupMenu(owner: UInt, _ items: [String?], disabled: Set<Int> = []) -> Int? {
         let copies: [UnsafeMutablePointer<CChar>?] = items.map { item in
             guard let item else { return nil }
             let utf8 = item.utf8CString
@@ -167,7 +168,8 @@ enum WinShell {
         }
         defer { copies.forEach { $0?.deallocate() } }
         let pointers = copies.map { $0.map { UnsafePointer($0) } }
-        let chosen = pointers.withUnsafeBufferPointer { cra_popup_menu(owner, $0.baseAddress, $0.count) }
+        let grey: [UInt8] = items.indices.map { disabled.contains($0) ? 1 : 0 }
+        let chosen = pointers.withUnsafeBufferPointer { cra_popup_menu(owner, $0.baseAddress, grey, $0.count) }
         return chosen > 0 ? Int(chosen) - 1 : nil
     }
 

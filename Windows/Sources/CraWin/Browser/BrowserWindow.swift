@@ -107,6 +107,9 @@ final class BrowserWindow {
     private var livePages: Set<ObjectIdentifier> = []
     /// The selected tab's page: the focused pane, which takes the keyboard and the commands.
     private weak var shownPage: WebPage?
+    /// The Boost editor's Zap shelf and the tab whose page ends above it.
+    private(set) var zapShelf: ZapShelfWin?
+    private var zapShelfTab: UUID?
     /// When each page this window made was created, until its first focus: Chromium focuses a
     /// new browser by itself once it has a window, after the redraw that showed it (a split's
     /// new pane after Add To Split), and that focus mustn't select its tab.
@@ -401,6 +404,7 @@ final class BrowserWindow {
             self?.placeSidebarEdge()
             self?.repositionPeeks()
             self?.placeFindBar()
+            self?.placeZapShelf()
             self?.syncReaders()
             self?.placePermissionPrompt()
             self?.hideSiteControlCenter()
@@ -852,6 +856,7 @@ final class BrowserWindow {
         commandBar.close()
         hideFindBar()
         hideSiteControlCenter()
+        BoostEditorWin.shared.ownerCloses(self)
         for reader in readers.values { reader.close() }
         readers.removeAll()
         portraitPopover?.close()
@@ -2943,7 +2948,13 @@ final class BrowserWindow {
             return PixelRect(x: c.x, y: c.y + top, width: c.width, height: c.height - top)
         } : cards
         paneGaps = result.gaps.map(pixels)
+        // Zap's shelf takes the page's bottom (BoostZap.shelfHeight).
+        if let id = zapShelfTab, zapShelf != nil, var frame = paneFrames[id] {
+            frame.height -= min(frame.height, Int32((BoostZap.shelfHeight * scale).rounded()))
+            paneFrames[id] = frame
+        }
         for (id, frame) in paneFrames { pages[id]?.frame = frame }
+        placeZapShelf()
         placePaneBars()
         window.pill = paneDrag.flatMap { drag in
             paneGaps.indices.contains(drag.divider) && result.dividers.indices.contains(drag.divider)
@@ -2953,6 +2964,33 @@ final class BrowserWindow {
         syncReaders()
         // The home page in the card with nothing to show, at the card's new size.
         syncHomePage(panes: paneIDs)
+    }
+
+    /// The page the Boost editor's tools work on: the one in front.
+    var boostToolPage: WebPage? { shownPage }
+    /// This window, for the picker's menu over its page.
+    var boostToolWindow: UInt { hwnd }
+
+    /// The Zap shelf's colours: the bar over the page and the space's theme.
+    var zapShelfTones: ZapShelfTones {
+        let remembered = store.selectedTab(window: windowID)?.tab?.themeColor
+        return ZapShelfTones(theme: store.focusedSpace(window: windowID).theme.resolved(systemDark: WinAppearance.isDark),
+                             toolbarHex: ToolbarColor.hex(reported: nil, remembered: remembered))
+    }
+
+    /// The Zap shelf under the page in front, which ends above it; nil takes it away.
+    func showZapShelf(_ shelf: ZapShelfWin?) {
+        zapShelf?.close()
+        zapShelf = shelf
+        zapShelfTab = shelf == nil ? nil : shownTabID
+        layoutPanes()
+    }
+
+    private func placeZapShelf() {
+        guard let zapShelf, let window else { return }
+        guard let id = zapShelfTab, paneIDs.contains(id), let frame = paneFrames[id] else { return zapShelf.place(nil, owner: window) }
+        let height = Int32((BoostZap.shelfHeight * window.scale).rounded())
+        zapShelf.place(PixelRect(x: frame.x, y: frame.y + frame.height, width: frame.width, height: height), owner: window)
     }
 
     /// Shows a bar over each pane of a split (none over a lone page, whose bar is the window's).

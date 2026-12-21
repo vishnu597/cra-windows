@@ -134,6 +134,9 @@ enum WinGlyph {
         case "arrow.counterclockwise": return "\u{E7A7}"  // Undo
         case "lightbulb": return "\u{EA80}"  // Lightbulb
         case "nosign": return "\u{F140}"  // Blocked2
+        case "hammer": return "\u{E90F}"  // Repair
+        case "eyedropper": return "\u{EF3C}"  // Eyedropper
+        case "square.slash": return "\u{F140}"  // Blocked2, a zapped element's cell
         case "curlybraces": return "\u{E943}"  // Code
         case "puzzlepiece.fill": return "\u{EA86}"  // Puzzle
         case "clock.fill": return "\u{E823}"  // Recent

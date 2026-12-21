@@ -684,10 +684,16 @@ final class WebPage: @unchecked Sendable {
             WebPage.with(ctx) { $0.delegate?.pageDidReceiveFocus($0) }
         }
         cb.dev_tools_opened = { ctx in
-            WebPage.with(ctx) { $0.devTools.didOpen() }
+            WebPage.with(ctx) { page in
+                page.devTools.didOpen()
+                BoostEditorWin.shared.devToolsChanged(page)
+            }
         }
         cb.dev_tools_closed = { ctx in
-            WebPage.with(ctx) { page in page.performDevTools(page.devTools.didClose()) }
+            WebPage.with(ctx) { page in
+                page.performDevTools(page.devTools.didClose())
+                BoostEditorWin.shared.devToolsChanged(page)
+            }
         }
         cb.dev_tools_panel = { ctx, panel in
             let panel = string(panel)
