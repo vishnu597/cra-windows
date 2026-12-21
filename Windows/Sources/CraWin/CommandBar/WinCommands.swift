@@ -64,7 +64,7 @@ enum WinGlyph {
         case "plus": return "\u{E710}"  // Add
         // Arc's Create a Space page: its Profile and Choose a Theme rows, and the (i) on a row.
         case "face.smiling": return "\u{E76E}"  // Emoji2
-        case "paintbrush.fill": return "\u{E771}"  // Personalize
+        case "paintbrush.pointed", "paintbrush.pointed.fill", "paintbrush.fill": return "\u{E771}"  // Personalize
         case "info.circle": return "\u{E946}"  // Info
         // A tab's speaker (TabSound).
         case "speaker.wave.3": return "\u{E995}"  // Volume3
@@ -134,6 +134,9 @@ enum WinGlyph {
         case "arrow.counterclockwise": return "\u{E7A7}"  // Undo
         case "lightbulb": return "\u{EA80}"  // Lightbulb
         case "nosign": return "\u{F140}"  // Blocked2
+        case "hammer": return "\u{E90F}"  // Repair
+        case "eyedropper": return "\u{EF3C}"  // Eyedropper
+        case "square.slash": return "\u{F140}"  // Blocked2, a zapped element's cell
         case "curlybraces": return "\u{E943}"  // Code
         case "puzzlepiece.fill": return "\u{EA86}"  // Puzzle
         case "clock.fill": return "\u{E823}"  // Recent

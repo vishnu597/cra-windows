@@ -360,12 +360,27 @@ final class WebPage: @unchecked Sendable {
     /// this page loads it, and Chrome asks "Open <app>?" over it as for a link followed in place;
     /// a scheme Chrome never hands to Windows (or cra:) does nothing. True when it was one.
     func opensAppLinkHere(_ url: String) -> Bool {
+        if BoostOffer.isLink(url) {
+            offerBoost(url)
+            return true
+        }
         switch AppLinks.kind(of: url) {
         case .page: return false
         case .refused: return true
         case .asksFirst, .opens:
             loadURL(url)
             return true
+        }
+    }
+
+    /// Asks about a shared boost whose link was clicked here (WindowList.offerBoost).
+    static var boostLinkClicked: (String, WebPage) -> Void = { _, _ in }
+
+    private func offerBoost(_ url: String) {
+        // A turn later: this runs inside Chromium's navigation.
+        _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue { [weak self] in
+            guard let self, !self.isClosed else { return }
+            Self.boostLinkClicked(url, self)
         }
     }
 
@@ -723,7 +738,8 @@ final class WebPage: @unchecked Sendable {
                 // An ad the page opens in a new tab, often on a click anywhere on it, which Chromium's pop-up
                 // blocker lets through (BrowserManager's popupHostForURL).
                 if WinPopupRules.stops(url: url, opener: page.currentURL) { return 0 }
-                if page.opensAppLinkHere(url) { return 0 }
+                // A boost's link is offered on a click (opens_peek), never for a page that opens one by itself.
+                if BoostOffer.isLink(url) || page.opensAppLinkHere(url) { return 0 }
                 return page.delegate?.page(page, popupHostForURL: url, inBackground: background != 0)?.opaque.map { UInt(bitPattern: $0) } ?? 0
             }
             return OpaquePointer(bitPattern: host)
@@ -732,6 +748,10 @@ final class WebPage: @unchecked Sendable {
             let url = string(url)
             return WebPage.with(ctx, false) { page in
                 // Asked before popup_host_requested: a page's ad tab opens in no Peek either, and that call stops it.
+                if BoostOffer.isLink(url) {
+                    page.offerBoost(url)
+                    return true
+                }
                 if newTab != 0, WinPopupRules.stops(url: url, opener: page.currentURL) { return false }
                 return page.delegate?.page(page, opensPeekForURL: url, shiftClick: shift != 0, newTab: newTab != 0) ?? false
             } ? 1 : 0
@@ -785,10 +805,16 @@ final class WebPage: @unchecked Sendable {
             WebPage.with(ctx) { $0.delegate?.pageDidReceiveFocus($0) }
         }
         cb.dev_tools_opened = { ctx in
-            WebPage.with(ctx) { $0.devTools.didOpen() }
+            WebPage.with(ctx) { page in
+                page.devTools.didOpen()
+                BoostEditorWin.shared.devToolsChanged(page)
+            }
         }
         cb.dev_tools_closed = { ctx in
-            WebPage.with(ctx) { page in page.performDevTools(page.devTools.didClose()) }
+            WebPage.with(ctx) { page in
+                page.performDevTools(page.devTools.didClose())
+                BoostEditorWin.shared.devToolsChanged(page)
+            }
         }
         cb.dev_tools_panel = { ctx, panel in
             let panel = string(panel)

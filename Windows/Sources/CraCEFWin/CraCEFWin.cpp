@@ -1117,6 +1117,9 @@ CefRefPtr<CefDictionaryValue> DocumentStartInfo(CefRefPtr<CefDictionaryValue> ex
     return extra;
 }
 
+/// A shared boost's address (CraCore SharedBoost.installScheme); Chromium lowercases an address's scheme.
+bool IsBoostLink(const std::string &url) { return url.rfind("cra-boost:", 0) == 0; }
+
 /// The page menu's "Open Link in New Tab" leaves the page in front (Arc, #276) unless Settings ▸
 /// Tabs says to switch (cra_cef_set_link_menu_background). Ctrl-click and Ctrl+Shift-click say
 /// what they want and don't follow it.
@@ -1476,6 +1479,13 @@ public:
     bool OnBeforeBrowse(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request, bool user_gesture,
                         bool is_redirect) override {
         CraBrowser *o = Live();
+        // A shared boost's link (CraCore SharedBoost) never loads or goes to Windows from here: Cra asks about it on a
+        // click, in any frame, and a page that opens one by itself gets nothing.
+        std::string target = request->GetURL().ToString();
+        if (IsBoostLink(target)) {
+            if (o && user_gesture && o->callbacks.opens_peek) o->callbacks.opens_peek(o->callbacks.context, target.c_str(), 0, 0);
+            return true;
+        }
         if (!o || !frame->IsMain()) return false;
         if (user_gesture && !is_redirect && o->callbacks.opens_peek) {
             cef_transition_type_t tt = request->GetTransitionType();
@@ -1510,6 +1520,7 @@ public:
         if (o && user_gesture && target_disposition == CEF_WOD_NEW_WINDOW && o->callbacks.opens_peek &&
             o->callbacks.opens_peek(o->callbacks.context, target_url.ToString().c_str(), 1, 0))
             return true;
+        if (!user_gesture && IsBoostLink(target_url.ToString())) return true;
         if (!o || !o->callbacks.new_tab_requested) return false;
         bool background = target_disposition == CEF_WOD_NEW_BACKGROUND_TAB;
         o->callbacks.new_tab_requested(o->callbacks.context, target_url.ToString().c_str(), background ? 1 : 0);

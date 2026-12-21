@@ -127,6 +127,7 @@ public final class CraApp: SwiftApplication {
             DefaultBrowser.updateRegistrationIfMoved()
             DefaultBrowser.registerScheme()
             DefaultBrowser.registerContainerScheme()
+            DefaultBrowser.registerBoostScheme()
         }
     }
 

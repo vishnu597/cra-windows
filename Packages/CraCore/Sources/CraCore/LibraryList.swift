@@ -56,6 +56,13 @@ public enum LibraryList {
         return grouped(shown, date: edited, now: now, calendar: calendar, locale: locale)
     }
 
+    /// The Boosts whose name or site holds the search, by site.
+    public static func boosts(_ boosts: [Boost], matching query: String) -> [Boost] {
+        let needle = needle(query)
+        let shown = needle.isEmpty ? boosts : boosts.filter { $0.name.lowercased().contains(needle) || $0.host.contains(needle) }
+        return shown.sorted { $0.host < $1.host }
+    }
+
     /// A path's last component, for either platform's separators.
     public static func fileName(_ path: String) -> String {
         String(path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last ?? Substring(path))

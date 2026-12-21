@@ -16,6 +16,14 @@ public struct DevToolsToggle: Equatable, Sendable {
 
     public init() {}
 
+    /// What a button for them shows: open, or on their way there.
+    public var showsOpen: Bool {
+        switch state {
+        case .opening, .open, .closing(reopen: true): true
+        case .closed, .closing(reopen: false): false
+        }
+    }
+
     /// The shortcut, the developer bar's button, the menu item.
     public mutating func toggle() -> Effect {
         switch state {

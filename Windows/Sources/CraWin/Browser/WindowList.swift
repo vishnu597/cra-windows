@@ -76,6 +76,7 @@ final class WindowList: BrowserWindowHost {
         self.dispatcher = dispatcher
         // Whether a tab has a page in any window (the store asks before it unloads or sleeps one).
         store.hasPage = { [weak self] id in self?.windows.contains { $0.hasPage(id) } ?? false }
+        WebPage.boostLinkClicked = { [weak self] url, page in self?.offerBoost(url, from: page) }
         // A tip over a browser window takes its space's tones; Little Windows keep Little Arc's navy.
         ArcTip.tones = { [weak self] hwnd in self?.windows.first { $0.nativeHandle == hwnd }?.tooltipTones }
     }
@@ -363,6 +364,7 @@ final class WindowList: BrowserWindowHost {
     func openExternal(_ url: String) {
         // An `ext+container:` link (#1716) names its own container; it never loads as a page.
         if ContainerLink.isLink(url) { return offerContainerLink(url) }
+        if BoostOffer.isLink(url) { return offerBoost(url, from: nil) }
         let target = ExternalLink.target(for: url, settings: store.settings, allowsScripting: Self.allowsScripting,
                                          spaceExists: { [store] in store.space($0) != nil })
         switch target {
@@ -430,6 +432,27 @@ final class WindowList: BrowserWindowHost {
                 ?? self.store.addContainer(name: parsed.name, color: parsed.colorForNew(among: self.store.tabContainers))
             self.openInContainer(parsed.url, container: container.id)
             print("Cra: container link opened \(site) in \(container.name), \(self.store.tabContainers.count) containers")
+        }
+    }
+
+    /// A shared boost (the gallery's Open in Cra button, #704; BoostOffer, the Mac's BoostInstall), from a page here or
+    /// another app: asked about over the page's window, and nothing is added without a yes.
+    private func offerBoost(_ link: String, from page: WebPage?) {
+        let little = page?.delegate as? LittleWindow
+        let browser = page?.delegate as? BrowserWindow
+        guard let owner = little?.window ?? browser?.window ?? lastNormalWindow()?.window else { return }
+        // One question at a time: a page asking again while it is up gets nothing.
+        guard !AppDialog.isShowing(over: owner) else { return }
+        if page == nil { lastNormalWindow()?.activate() }
+        let offer = BoostOffer(link: link, boosts: WinBoosts.shared.boosts, enabled: store.settings.boostsEnabled)
+        let from = page.map { URL(string: $0.currentURL)?.host ?? "a page" } ?? "another app"
+        print("Cra: boost link from \(from) \(offer.boost.map { "offers \($0.host)" } ?? "refused: \(offer.prompt.title)")")
+        AppDialog(offer.prompt).present(over: owner) { [weak self] picked in
+            guard let self, picked == 0, let boost = offer.boost else { return }
+            WinBoosts.shared.add(boost)
+            self.store.settings.boostsEnabled = true
+            print("Cra: boost added for \(boost.host)")
+            (browser ?? self.lastNormalWindow())?.showToast("Boost Added")
         }
     }
 

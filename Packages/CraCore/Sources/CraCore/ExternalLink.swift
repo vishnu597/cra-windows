@@ -55,8 +55,9 @@ public enum ExternalLink {
         arguments.compactMap(link)
     }
 
-    /// `ext+container:` links (#1716, ContainerLink) come along too: the app asks before opening one.
-    private static let schemes = ["http://", "https://", "file://", "cra://", ContainerLink.scheme + ":"]
+    /// `ext+container:` links (#1716, ContainerLink) and shared boosts (`cra-boost:`, BoostOffer) come along too: the
+    /// app asks before opening either.
+    private static let schemes = ["http://", "https://", "file://", "cra://", ContainerLink.scheme + ":", SharedBoost.installScheme + ":"]
 
     private static func link(_ argument: String) -> String? {
         let s = argument.trimmingCharacters(in: .whitespacesAndNewlines)

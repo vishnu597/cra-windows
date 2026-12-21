@@ -1,3 +1,4 @@
+import CraCore
 import Foundation
 import WinSDK
 
@@ -80,6 +81,22 @@ enum DefaultBrowser {
             (containerScheme + #"\shell\open\command"#, "", openCommand(exe)),
         ]
         if !values.allSatisfy({ WinRegistry.setString($0.0, $0.1, $0.2) }) { print("Cra: ext+container: links could not be registered") }
+    }
+
+    private static let boostScheme = #"Software\Classes\"# + SharedBoost.installScheme
+
+    /// `cra-boost:` links (the Boosts gallery's Open in Cra, SharedBoost) from any browser, as the Mac's Info.plist
+    /// claims them. Cra asks before adding one (WindowList.offerBoost).
+    static func registerBoostScheme() {
+        guard let exe = LaunchAtLogin.executablePath,
+              WinRegistry.string(boostScheme + #"\shell\open\command"#, "") != openCommand(exe) else { return }
+        let values: [(String, String, String)] = [
+            (boostScheme, "", "URL:Cra Boost"),
+            (boostScheme, "URL Protocol", ""),
+            (boostScheme + #"\DefaultIcon"#, "", "\"\(exe)\",0"),
+            (boostScheme + #"\shell\open\command"#, "", openCommand(exe)),
+        ]
+        if !values.allSatisfy({ WinRegistry.setString($0.0, $0.1, $0.2) }) { print("Cra: cra-boost: links could not be registered") }
     }
 
     @discardableResult

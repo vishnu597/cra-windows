@@ -98,4 +98,17 @@ struct DevToolsToggleTests {
         r = plain.run(.toggle)
         #expect(r.effect == .show && r.frontend == nil, "the toggle opens DevTools as they were")
     }
+
+    @Test func aButtonShowsWhereTheyAreHeaded() {
+        var t = DevToolsToggle()
+        #expect(!t.showsOpen)
+        _ = t.toggle()
+        #expect(t.showsOpen, "opening")
+        t.didOpen()
+        #expect(t.showsOpen)
+        _ = t.toggle()
+        #expect(!t.showsOpen, "closing")
+        _ = t.toggle()
+        #expect(t.showsOpen, "closing, to open again")
+    }
 }

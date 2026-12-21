@@ -20,6 +20,13 @@ protocol LibraryActions: AnyObject {
     func previewMedia(_ files: [MediaLibrary.File], at index: Int)
     /// Share Cra with a Friend over the window, the Library staying open (the rail's gift button).
     func shareCra()
+    /// A Boost's site in a new tab, and the Library closes.
+    func openBoostedSite(_ host: String)
+    /// The keyboard into a name's field in the list, its text selected.
+    func focusRenameField(_ field: TextBox)
+    func showToast(_ text: String, action: ToastView.Action?)
+    /// The space's tones a Boost's switch wears: its dark shade, a light knob.
+    var zapShelfTones: ZapShelfTones { get }
 }
 
 /// Arc's Library as a mode of the sidebar (the Mac's LibraryView): the page rail on the left,
@@ -28,8 +35,8 @@ protocol LibraryActions: AnyObject {
 /// shortcut, Escape or the arrow, and opens it again on the page last shown.
 @MainActor
 final class LibraryView {
-    /// The pages Windows has, in the rail's order: no Easels (EaselCanvasView) or Boosts yet. A
-    /// private window has no Spaces page (it shows only its own space).
+    /// The pages Windows has, in the rail's order: no Easels (EaselCanvasView) yet. A
+    /// private window has no Spaces page (it shows only its own space) and no Boosts (LibraryPage.offered).
     let pages: [LibraryPage]
 
     let root = Grid()
@@ -79,6 +86,8 @@ final class LibraryView {
     private var builtShape: Int?
     private var builtKeys: [String?] = []
     private var downloadRows: [String: (row: Button, detail: TextBlock)] = [:]
+    /// The Boosts page's rows, kept while a Boost changes: its switch slides and the pointer stays on it.
+    private var boostRows: [UUID: LibraryBoostRow] = [:]
     /// The line addRow made last.
     private var lastDetail: TextBlock?
 
@@ -86,7 +95,7 @@ final class LibraryView {
          spaces: SpacesManagerView? = nil, actions: LibraryActions) {
         self.store = store
         self.spaces = spaces
-        pages = spaces == nil ? [.media, .downloads, .archive] : [.media, .downloads, .spaces, .archive]
+        pages = spaces == nil ? [.media, .downloads, .archive] : [.media, .downloads, .spaces, .boosts, .archive]
         self.history = history
         self.incognito = incognito
         self.favicons = favicons
@@ -170,8 +179,17 @@ final class LibraryView {
             key.combine(media.files.map(\.path))
             key.combine(media.revision)
         }
-        // What a progress report changes: refreshed in place when nothing else did.
+        let boosts = page == .boosts ? LibraryList.boosts(WinBoosts.shared.boosts, matching: query) : []
+        if page == .boosts {
+            key.combine(boosts.map(\.id))
+            key.combine(palette.ink.r)
+            key.combine(palette.ink.g)
+            key.combine(palette.ink.b)
+        }
+        // What a progress report or a Boost's switch changes: refreshed in place when nothing else did.
         let shape = key.finalize()
+        key.combine(boosts.map { "\($0.name)|\($0.host)|\($0.enabled)" })
+        if page == .boosts { key.combine(favicons.revision) }
         let lines = listed.map { "\($0.subtitle(now: Date()))|\(LibraryDownloadRefresh.speedTip($0) ?? "")" }
         key.combine(lines)
         let built = key.finalize()
@@ -192,8 +210,14 @@ final class LibraryView {
             for row in listed { showProgress(row) }
             return
         }
-        builtShape = page == .downloads ? shape : nil
+        if page == .boosts, shape == builtShape {
+            builtFrom = built
+            for boost in boosts { boostRows[boost.id]?.show(boost, icon: boostIcon(boost)) }
+            return
+        }
+        builtShape = page == .downloads || page == .boosts ? shape : nil
         builtKeys = keys
+        boostRows = [:]
         downloadRows = [:]
         // Read again when the page shows or its folders change; the scan is off the UI thread.
         if page == .media, store.settings.mediaLibraryEnabled, builtFrom == nil || mediaScanned != store.settings.mediaFolders {
@@ -227,7 +251,10 @@ final class LibraryView {
             let files = MediaLibrary.shown(media.files, query: query, hidden: Set(store.settings.mediaHidden))
             for pair in MediaLibrary.rows(files) { addMediaRow(pair, in: files, dark: dark) }
             showEmpty(files.isEmpty, LibraryList.empty(.media, hasAny: !media.files.isEmpty))
-        case .easels, .boosts, .spaces:
+        case .boosts:
+            for boost in boosts { addBoost(boost) }
+            showEmpty(boosts.isEmpty, LibraryList.empty(.boosts, hasAny: !WinBoosts.shared.boosts.isEmpty))
+        case .easels, .spaces:
             showEmpty(true, LibraryList.Empty(symbol: page.symbol, title: "Not on Windows yet", detail: nil))
         }
     }
@@ -647,6 +674,67 @@ final class LibraryView {
             self?.actions?.restoreArchived(id)
         }
         if !url.isEmpty { ArcTip.set(row, url, placement: .cursor) }
+    }
+
+    private func addBoost(_ boost: Boost) {
+        let id = boost.id
+        let menu = MenuFlyout()
+        let row = LibraryBoostRow(boost, icon: boostIcon(boost), palette: palette, tones: actions?.zapShelfTones
+                                      ?? ZapShelfTones(theme: SpaceTheme.presets[0], toolbarHex: nil), menu: menu)
+        // Filled as it opens, for the Boost as it is then.
+        menu.opening.addHandler { [weak self, weak row] _, _ in
+            guard let self, let row else { return }
+            self.fillBoostMenu(menu, row: row)
+        }
+        row.onOpen = { [weak self, weak row] in
+            guard let host = row?.boost.host else { return }
+            // A turn later: the Library goes, and this click's row with it.
+            _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue { self?.actions?.openBoostedSite(host) }
+        }
+        row.onFlip = { if let now = WinBoosts.shared.boost(id) { WinBoosts.shared.setEnabled(id, !now.enabled) } }
+        row.onRenamed = { [weak self] typed in
+            let name = typed?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !name.isEmpty, var now = WinBoosts.shared.boost(id), now.name != name {
+                now.name = name
+                WinBoosts.shared.update(now)
+            }
+            // Escape and Return leave the keyboard in the Library; a click elsewhere took it already.
+            _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue { self?.actions?.focusLibrary() }
+        }
+        boostRows[id] = row
+        rows.children.append(row.root)
+    }
+
+    /// Arc's Rename and Delete with Cra's Share Boost… between; a Boost built into Cra keeps its name and stays, so it
+    /// only turns off and on.
+    private func fillBoostMenu(_ menu: MenuFlyout, row: LibraryBoostRow) {
+        menu.items.clear()
+        let boost = row.boost
+        guard !BuiltInBoosts.isBuiltIn(boost.id) else {
+            menu.items.append(UI.menuItem(boost.enabled ? "Turn Off" : "Turn On") { WinBoosts.shared.setEnabled(boost.id, !boost.enabled) })
+            return
+        }
+        menu.items.append(UI.menuItem("Rename") { [weak self, weak row] in
+            // Once the menu has gone and given the keyboard back.
+            _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue {
+                row?.beginRename { self?.actions?.focusRenameField($0) }
+            }
+        })
+        let share = UI.menuItem("Share Boost…") { [weak self] in
+            let shared = BoostOffer.share(boost)
+            if let link = shared.link { _ = WinShell.copy(link) }
+            self?.actions?.showToast(shared.toast, action: nil)
+        }
+        share.isEnabled = BoostOffer.share(boost).link != nil
+        menu.items.append(share)
+        menu.items.append(UI.menuItem("Delete") { WinBoosts.shared.delete(boost.id) })
+    }
+
+    /// The site's icon, else that of a tab on it (icons are kept per page).
+    private func boostIcon(_ boost: Boost) -> WriteableBitmap? {
+        if let icon = favicons.bitmap(forKey: boost.host, onDark: false) { return icon }
+        let key = store.allTabs().lazy.compactMap(\.tab).first { Boost.siteHost(FaviconKey.key(for: $0.url) ?? "") == boost.host }?.iconKey
+        return favicons.bitmap(forKey: key, onDark: false)
     }
 
     /// A download's row: a finished file's preview (or its type's icon while it runs), its name
