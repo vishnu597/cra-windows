@@ -37,11 +37,11 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Profiles, privacy and site data | 8 | 3 | 0 | 4 | 0 |
 | DevTools and Developer Mode | 3 | 0 | 0 | 1 | 0 |
 | Extensions | 1 | 8 | 0 | 1 | 0 |
-| Settings | 4 | 10 | 0 | 3 | 1 |
+| Settings | 5 | 10 | 0 | 2 | 1 |
 | Import and onboarding | 0 | 7 | 0 | 2 | 2 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 7 |
 | System integration and release | 7 | 9 | 0 | 4 | 17 |
-| **All** | 84 | 114 | 0 | 34 | 39 |
+| **All** | 85 | 114 | 0 | 33 | 39 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -313,7 +313,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Search Settings | ✅ [#215](https://github.com/vishnu597/cra-windows/pull/215) | `SettingsWindowController.swift`, `SettingsKit.swift` | `SettingsSearch`, `SettingsIndex+Entries` | Sync #39: the Mac searches generated settings entries, opens the matching tab and highlights the row (discussion #1089). Windows [#215](https://github.com/vishnu597/cra-windows/pull/215): a Search Settings field over the pane list; the panes name their headers, rows, form groups and checkboxes as they are built (`SettingsIndexRecorder`), CraCore `WindowsSettingsSearch` ranks them as `SettingsSearch` does, and a pick opens the pane scrolled to the row and lights it. |
 | Settings rows: one-line descriptions, rows fit their picture, macOS 27 tab bar | ➖ | `SettingsWindowController.swift` | `SettingsRowFit`, `SettingsTabBarLook` | Sync #48: the Mac's Settings window look; Windows' Settings keeps its own layout. |
 | Picking a search engine an extension sets asks to turn the extension off (#1987) | ❌ | `SearchEngines.swift` | `ExtensionSearchControl` | Sync #48. |
-| Home page: Sites for This Space Only (#1920) | ❌ | `MainWindowController+HomePage.swift` | `HomeSpaceSites` | Sync #48: belongs with the Home page work. |
+| Home page: Sites for This Space Only (#1920) | ✅ [#NEW] | `MainWindowController+HomePage.swift` | `HomeSpaceSites` | Sync #48. Windows [#NEW]: under Sites in the page's menu (right-click and the corner button). Ticked, the space starts with a copy of the row it showed, and Add Website…, Edit…, Move and Remove change only its own (`BrowserWindow.homeRow`); unticked, the shared row is back. Not in incognito or Blank Windows. |
 
 ## Import and onboarding
 
