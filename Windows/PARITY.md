@@ -313,7 +313,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Search Settings | ✅ [#215](https://github.com/vishnu597/cra-windows/pull/215) | `SettingsWindowController.swift`, `SettingsKit.swift` | `SettingsSearch`, `SettingsIndex+Entries` | Sync #39: the Mac searches generated settings entries, opens the matching tab and highlights the row (discussion #1089). Windows [#215](https://github.com/vishnu597/cra-windows/pull/215): a Search Settings field over the pane list; the panes name their headers, rows, form groups and checkboxes as they are built (`SettingsIndexRecorder`), CraCore `WindowsSettingsSearch` ranks them as `SettingsSearch` does, and a pick opens the pane scrolled to the row and lights it. |
 | Settings rows: one-line descriptions, rows fit their picture, macOS 27 tab bar | ➖ | `SettingsWindowController.swift` | `SettingsRowFit`, `SettingsTabBarLook` | Sync #48: the Mac's Settings window look; Windows' Settings keeps its own layout. |
 | Picking a search engine an extension sets asks to turn the extension off (#1987) | ❌ | `SearchEngines.swift` | `ExtensionSearchControl` | Sync #48. |
-| Home page: Sites for This Space Only (#1920) | ✅ [#NEW] | `MainWindowController+HomePage.swift` | `HomeSpaceSites` | Sync #48. Windows [#NEW]: under Sites in the page's menu (right-click and the corner button). Ticked, the space starts with a copy of the row it showed, and Add Website…, Edit…, Move and Remove change only its own (`BrowserWindow.homeRow`); unticked, the shared row is back. Not in incognito or Blank Windows. |
+| Home page: Sites for This Space Only (#1920) | ✅ [#266] | `MainWindowController+HomePage.swift` | `HomeSpaceSites` | Sync #48. Windows [#266]: under Sites in the page's menu (right-click and the corner button). Ticked, the space starts with a copy of the row it showed, and Add Website…, Edit…, Move and Remove change only its own (`BrowserWindow.homeRow`); unticked, the shared row is back. Not in incognito or Blank Windows. |
 
 ## Import and onboarding
 
@@ -4660,3 +4660,4 @@ Fork ports: CraCore `SuggestionEngine` is regenerated from upstream's engine wit
 [#255]: https://github.com/vishnu597/cra-windows/pull/255
 [#245]: https://github.com/vishnu597/cra-windows/pull/245
 [#256]: https://github.com/vishnu597/cra-windows/pull/256
+[#266]: https://github.com/vishnu597/cra-windows/pull/266
