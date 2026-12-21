@@ -9,12 +9,18 @@ import WinSDK
 /// bottom left of its page, a dark capsule in the space's colour (LinkPreview.fill) with the
 /// address dim, and while Shift, Ctrl or Alt is held what a click will do there ("Open <address>
 /// in Peek"), the address bright (LinkPreview.text, the keys read as LinkPreview.modifiers(windowsKeys:), Ctrl as ⌘ and Alt as ⌥).
+/// It comes and goes as Chrome's status bubble does (LinkPreviewFade, #1810): up once the pointer rests on a link, kept
+/// up across short gaps between links, faded in and out.
 /// It floats in a window the mouse goes through (cra_link_preview_*), so the page keeps its hover.
 @MainActor
 final class LinkPreviewView {
     private let preview: UInt
+    /// The link shown: the last one's, kept while the preview waits to go and fades out.
     private var status = ""
     private var keys = -1
+    private var fade = LinkPreviewFade()
+    /// The wait or the fade under way; the next one replaces it.
+    private var stepTimer: WinAppSDK.DispatcherQueueTimer?
     private var poll: WinAppSDK.DispatcherQueueTimer?
 
     /// Where the link is: a Peek's or a Little Window's preview names other clicks than a tab's.
@@ -35,38 +41,101 @@ final class LinkPreviewView {
         preview = UInt(cra_link_preview_create(UInt(owner)))
     }
 
-    var isShown: Bool { !status.isEmpty }
-
-    /// What the page says is under the pointer; empty hides the preview.
+    /// What the page says is under the pointer; empty lets the preview go.
     func show(status: String) {
+        guard !status.isEmpty else {
+            run(fade.hide(at: Self.now))
+            return
+        }
         self.status = status
-        keys = -1
+        run(fade.show(at: Self.now))
         draw()
-        // The keys held are read again while it shows: the page has the keyboard, not Cra.
-        if status.isEmpty {
-            try? poll?.stop()
-            poll = nil
-        } else if poll == nil {
-            poll = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.createTimer()
-            poll?.interval = TimeSpan(duration: 1_000_000)
-            poll?.isRepeating = true
-            poll?.tick.addHandler { [weak self] _, _ in
-                guard let self, Self.heldKeys() != self.keys else { return }
-                self.draw()
+    }
+
+    /// The window moved: draw again where the page is now.
+    func place() { draw() }
+
+    /// The pointer left the links.
+    func hide() { show(status: "") }
+
+    /// The link's page is no longer on screen: gone at once, without the wait and the fade.
+    func hideNow() {
+        fade = LinkPreviewFade()
+        run(.hide)
+    }
+
+    func close() {
+        stopStep()
+        stopPoll()
+        cra_link_preview_destroy(UInt(preview))
+    }
+
+    private static var now: Double { ProcessInfo.processInfo.systemUptime }
+
+    /// Does what LinkPreviewFade answers.
+    private func run(_ step: LinkPreviewFade.Step) {
+        switch step {
+        case .nothing:
+            break
+        case .wait(let seconds):
+            startStep(every: seconds, repeats: false) { [weak self] in
+                guard let self else { return }
+                self.stopStep()
+                self.run(self.fade.waitEnded(at: Self.now))
             }
-            try? poll?.start()
+        case .cancelWait:
+            stopStep()
+        case .fade(_, let over):
+            let end = Self.now + over
+            cra_link_preview_set_opacity(UInt(preview), fade.opacity(at: Self.now))
+            draw()
+            startPoll()
+            startStep(every: 0.016, repeats: true) { [weak self] in
+                guard let self else { return }
+                let now = Self.now
+                cra_link_preview_set_opacity(UInt(self.preview), self.fade.opacity(at: now))
+                guard now >= end else { return }
+                self.stopStep()
+                self.run(self.fade.fadeEnded())
+            }
+        case .hide:
+            stopStep()
+            stopPoll()
+            cra_link_preview_set_opacity(UInt(preview), 0)
+            cra_link_preview_hide(UInt(preview))
         }
     }
 
-    /// The window moved or the page went: draw again where the page is now, or hide.
-    func place() { draw() }
+    private func startStep(every seconds: Double, repeats: Bool, _ tick: @escaping @MainActor () -> Void) {
+        stopStep()
+        stepTimer = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.createTimer()
+        stepTimer?.interval = TimeSpan(duration: Int64(seconds * 10_000_000))
+        stepTimer?.isRepeating = repeats
+        stepTimer?.tick.addHandler { _, _ in tick() }
+        try? stepTimer?.start()
+    }
 
-    func hide() { show(status: "") }
+    private func stopStep() {
+        try? stepTimer?.stop()
+        stepTimer = nil
+    }
 
-    func close() {
+    /// The keys held are read again while it shows: the page has the keyboard, not Cra.
+    private func startPoll() {
+        guard poll == nil else { return }
+        poll = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.createTimer()
+        poll?.interval = TimeSpan(duration: 1_000_000)
+        poll?.isRepeating = true
+        poll?.tick.addHandler { [weak self] _, _ in
+            guard let self, Self.heldKeys() != self.keys else { return }
+            self.draw()
+        }
+        try? poll?.start()
+    }
+
+    private func stopPoll() {
         try? poll?.stop()
         poll = nil
-        cra_link_preview_destroy(UInt(preview))
     }
 
     /// 1 Shift, 2 Ctrl, 4 Alt, as the bridge reports a click's keys.
@@ -75,7 +144,8 @@ final class LinkPreviewView {
     }
 
     private func draw() {
-        guard !status.isEmpty, let page = page(), page.width > 0 else {
+        guard fade.isOnScreen else { return }
+        guard let page = page(), page.width > 0 else {
             cra_link_preview_hide(UInt(preview))
             return
         }

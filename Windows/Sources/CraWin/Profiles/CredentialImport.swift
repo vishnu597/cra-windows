@@ -221,6 +221,12 @@ final class SQLiteDatabase {
         self.db = db
     }
 
+    /// Read-only and without locks, for a database Chromium holds locked while it runs.
+    init?(immutable url: URL) {
+        guard let db = url.withUnsafeFileSystemRepresentation({ path in path.flatMap { cra_sqlite_open_immutable($0) } }) else { return nil }
+        self.db = db
+    }
+
     deinit { close() }
 
     func close() {
@@ -231,12 +237,22 @@ final class SQLiteDatabase {
 
     func exec(_ sql: String) -> Bool { cra_sqlite_exec(db, sql) == 1 }
 
-    func rows(_ sql: String, _ values: [Any?] = []) -> [[String: Any]] {
-        guard let statement = cra_sqlite_prepare(db, sql) else { return [] }
+    func rows(_ sql: String, _ values: [Any?] = []) -> [[String: Any]] { read(sql, values).rows }
+
+    /// The rows, or nil when the query failed before its end (a page being written).
+    func completeRows(_ sql: String) -> [[String: Any]]? {
+        let result = read(sql, [])
+        return result.complete ? result.rows : nil
+    }
+
+    private func read(_ sql: String, _ values: [Any?]) -> (rows: [[String: Any]], complete: Bool) {
+        guard let statement = cra_sqlite_prepare(db, sql) else { return ([], false) }
         defer { cra_sqlite_finalize(statement) }
-        guard bind(statement, values) else { return [] }
+        guard bind(statement, values) else { return ([], false) }
         var out: [[String: Any]] = []
-        while cra_sqlite_step(statement) == 1 {
+        var step = cra_sqlite_step(statement)
+        while step == 1 {
+            defer { step = cra_sqlite_step(statement) }
             var row: [String: Any] = [:]
             for i in 0..<cra_sqlite_column_count(statement) {
                 guard let name = cra_sqlite_column_name(statement, i).map({ String(cString: $0) }) else { continue }
@@ -252,7 +268,7 @@ final class SQLiteDatabase {
             }
             out.append(row)
         }
-        return out
+        return (out, step == 0)
     }
 
     func columns(of table: String) -> [ChromiumCredentialRows.Column] {
