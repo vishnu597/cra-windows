@@ -421,6 +421,12 @@ final class BrowserWindow {
             self.sidebar.windowActive = active
             self.queueRefresh()
         }
+        window.onMinimizedChanged = { [weak self] in
+            guard let self, !self.closing else { return }
+            let minimized = self.window.isMinimized
+            for page in self.pages.values { page.windowMinimized = minimized }
+            for reader in self.readers.values { reader.windowMinimized = minimized }
+        }
         window.onMoveEnded = { [weak self] in
             self?.saveFrame()
             // Dragging the title bar made the window under a Peek the active one: the card takes
@@ -661,7 +667,10 @@ final class BrowserWindow {
         paneIDs = panes
         layoutPanes()
         for (id, page) in pages where shown[id] == nil { page.isVisible = false }
-        for page in shown.values { page.isVisible = true }
+        for page in shown.values {
+            page.windowMinimized = window.isMinimized
+            page.isVisible = true
+        }
         noteHidden(shown: Set(shown.keys))
         if !permissions.isEmpty { askNextPermission() }
         show(selected.flatMap { shown[$0.id] }, tab: selected?.id)

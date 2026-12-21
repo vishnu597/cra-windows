@@ -361,8 +361,13 @@ final class WindowList: BrowserWindowHost {
     func openExternal(_ url: String) {
         // An `ext+container:` link (#1716) names its own container; it never loads as a page.
         if ContainerLink.isLink(url) { return offerContainerLink(url) }
-        switch ExternalLink.target(for: url, settings: store.settings, allowsScripting: Self.allowsScripting,
-                                   spaceExists: { [store] in store.space($0) != nil }) {
+        let target = ExternalLink.target(for: url, settings: store.settings, allowsScripting: Self.allowsScripting,
+                                         spaceExists: { [store] in store.space($0) != nil })
+        switch target {
+        case .internalURL, .ignored: break
+        case .littleWindow, .space, .mostRecentSpace: useNormalWindowOnCurrentDesktop()
+        }
+        switch target {
         case .internalURL:
             if let link = CraLink(url) { openCraLink(link) }
         case .ignored:
@@ -589,6 +594,28 @@ final class WindowList: BrowserWindowHost {
         return reopen(closedNormalSession())
     }
 
+    /// A link from another app (#1930): the normal window in use, unless it is on a virtual desktop the user has left
+    /// and another is on the one they're on (LinkWindow), so Windows doesn't switch desktops for it. A window Windows
+    /// can't place counts as on this desktop: the link then goes where it always went.
+    private func useNormalWindowOnCurrentDesktop() {
+        let normal = normalWindowsFrontToBack()
+        guard normal.count > 1, let inUse = lastNormalWindow() else { return }
+        let candidates = normal.map {
+            LinkWindow.Candidate(id: $0.windowID, onShowingDesktop: cra_window_on_current_desktop(UInt($0.nativeHandle)) != 0)
+        }
+        let chosen = LinkWindow.choose(inUse: inUse.windowID, windows: candidates)
+        guard chosen != inUse.windowID else { return }
+        print("Cra: link opens in the window on this desktop")
+        store.activeWindowID = chosen
+    }
+
+    /// The normal browser windows, front to back.
+    private func normalWindowsFrontToBack(excluding: BrowserWindow? = nil) -> [BrowserWindow] {
+        let order = Self.zOrder()
+        return windows.filter { !$0.isStandalone && $0 !== excluding }
+            .sorted { (order.firstIndex(of: $0.window.hwnd) ?? .max) < (order.firstIndex(of: $1.window.hwnd) ?? .max) }
+    }
+
     /// The session the last normal window left (kept while Little Windows stayed open).
     private func closedNormalSession() -> WindowSession {
         store.prefs.windows.first { !store.isStandalone(window: $0.id) && $0.id == store.lastNormalWindowID }
@@ -604,9 +631,7 @@ final class WindowList: BrowserWindowHost {
 
     private func normalWindow(forSpace space: UUID, excluding: BrowserWindow? = nil) -> BrowserWindow? {
         guard let last = lastNormalWindow() else { return nil }
-        let order = Self.zOrder()
-        let normal = windows.filter { !$0.isStandalone && $0 !== excluding }
-            .sorted { (order.firstIndex(of: $0.window.hwnd) ?? .max) < (order.firstIndex(of: $1.window.hwnd) ?? .max) }
+        let normal = normalWindowsFrontToBack(excluding: excluding)
         let id = SpaceWindow.window(for: space, windows: normal.map { (id: $0.windowID, space: store.focusedSpaceID(window: $0.windowID)) },
                                     lastUsed: last.windowID)
         return normal.first { $0.windowID == id } ?? last
