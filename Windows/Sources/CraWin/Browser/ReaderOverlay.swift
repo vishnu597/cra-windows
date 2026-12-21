@@ -82,6 +82,12 @@ final class ReaderOverlay: WebPageDelegate {
         shown = true
     }
 
+    /// The window is minimized: the article stops drawing with the page under it (WebPage.windowMinimized).
+    var windowMinimized: Bool {
+        get { page.windowMinimized }
+        set { page.windowMinimized = newValue }
+    }
+
     /// The keys go to the article.
     func focus() { page.setFocused(true) }
 

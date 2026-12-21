@@ -250,6 +250,8 @@ final class DownloadsTray {
     private func startWatching() {
         if hoverStarted == nil { hoverStarted = Date() }
         guard hoverTimer == nil else { return }
+        // The Downloads folder's files, read as the list may show, never at launch (#1747).
+        if !incognito { DownloadsFolderWatcherWin.shared.wanted() }
         hoverTimer = try? dispatcher.createTimer()
         hoverTimer?.interval = TimeSpan(duration: 70 * 10_000)
         hoverTimer?.isRepeating = true
