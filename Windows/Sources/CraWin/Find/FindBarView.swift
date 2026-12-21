@@ -44,6 +44,11 @@ final class FindBarView {
         try? field.selectAll()
     }
 
+    /// The field has the keyboard again, its selection and caret where they were.
+    func refocusField() {
+        _ = try? field.focus(.programmatic)
+    }
+
     /// Use Selection to Find: `text` in the field. A change searches, as typing does.
     func setQuery(_ text: String) {
         guard field.text != text else { return }

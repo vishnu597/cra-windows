@@ -103,7 +103,8 @@ public enum SidebarDropPlan {
         guard let space = store.space(spaceID) else { return Drop(draggedID: id) }
         let group = group ?? [id]
         let items = layout.rows
-        let isTab = store.item(id)?.isTab == true
+        // A picked folder among the dragged rows makes no split (#1972): only tabs go into one.
+        let isTab = store.item(id)?.isTab == true && group.allSatisfy { store.item($0)?.isTab == true }
         let combines = id != link
         let half = layout.rowSpacing / 2
         let p = point
@@ -115,7 +116,7 @@ public enum SidebarDropPlan {
             let middle = (0.25..<0.75).contains(f)
             let before = Target.insert(parent: r.parent, index: r.index)
             let after = Target.insert(parent: r.parent, index: r.index + 1)
-            if group.contains(rid) || isInside(rid, id, store: store) {
+            if group.contains(rid) || group.contains(where: { isInside(rid, $0, store: store) }) {
                 target = nil
             } else if item.isFolder {
                 if f < 0.25 {
@@ -150,7 +151,7 @@ public enum SidebarDropPlan {
 
         // Dropping next to itself, or a folder into itself, changes nothing.
         if case .insert(let parent, let index)? = target {
-            if parent == id || isInside(parent, id, store: store) {
+            if group.contains(where: { parent == $0 || isInside(parent, $0, store: store) }) {
                 target = nil
             } else if group.count == 1, store.item(id)?.parentID == parent, let old = store.item(parent)?.children.firstIndex(of: id),
                       index == old || index == old + 1 {
@@ -200,16 +201,26 @@ public enum SidebarDropPlan {
             store.moveItems(group, to: parent, index: index)
         case .split(let tab, let leading):
             // Arc opens the tab a drag picks up, so the new split ends up open on its pane (#180).
-            if store.combineIntoSplit(id, onto: tab, leading: leading) != nil { store.selectTab(id, window: window) }
+            if store.combineIntoSplit(id, picks: group, onto: tab, leading: leading) != nil { store.selectTab(id, window: window) }
         case .into(let into):
             if store.item(into)?.isFolder == true {
                 store.dropIntoFolder(group, folder: into)
             } else {
-                store.moveItem(id, to: into, index: nil)
+                for t in group { store.moveItem(t, to: into, index: nil) }
             }
         }
         for t in group where store.item(t)?.isTab == true { store.tookTab(t, into: window) }
         return true
+    }
+
+    /// Whether `drop` ends the picks: tabs that went into a split are no longer picked (PicksAfterDrop). Read before `apply`.
+    @MainActor
+    public static func endsPicks(_ drop: Drop, store: SidebarStore) -> Bool {
+        switch drop.target {
+        case .split?: PicksAfterDrop.end(at: .split)
+        case .into(let into)?: PicksAfterDrop.end(at: store.item(into)?.isFolder == true ? .folder : .splitRow)
+        case .insert?, nil: false
+        }
     }
 
     /// Where a link let go on the list opens as a new tab: at the insertion point, or at the top
