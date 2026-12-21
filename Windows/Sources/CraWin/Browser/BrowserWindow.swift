@@ -5886,12 +5886,16 @@ extension BrowserWindow {
         let accent = colors.first.flatMap(HexColor.components) ?? (r: 0.71, g: 0.33, b: 0.42)
         model.accent = RGB(accent.r, accent.g, accent.b)
         model.choices = store.settings.homePage
-        model.sites = isPrivate || !model.choices.sites ? [] : HomeSites.row(added: model.choices.pinnedSites, order: model.choices.siteOrder)
+        model.sites = isPrivate || !model.choices.sites ? [] : HomeSites.row(added: homeRow.pinned, order: homeRow.order)
         model.greeting = HomeGreeting.text(hour: Calendar.current.component(.hour, from: Date()))
         model.spaceTitle = [space.emoji, space.title].filter { !$0.isEmpty }.joined(separator: " ")
         model.isPrivate = isPrivate
         if !wasShown { homeShows += 1 }
         homeExtras(&model)
+        // The page's menus count the row it shows: the space's own or the shared one (#1920).
+        model.choices.pinnedSites = homeRow.pinned
+        model.choices.siteOrder = homeRow.order
+        model.ownSites = space.homeSites != nil
         model.backgroundChoice = space.homeBackground
         model.background = homeBackgroundSource(space: space, isPrivate: isPrivate)
         let scale = window.scale
@@ -6054,6 +6058,23 @@ extension BrowserWindow {
             .map { HomePageView.Tip(keys: $0.keys, text: $0.text) }
     }
 
+    /// The row the focused space's page shows and edits (#1920; the Mac's homeRow): its own once Sites for This Space
+    /// Only is ticked there, otherwise the shared one in settings.json.
+    private var homeRow: HomeSpaceSites {
+        get { HomeSpaceSites.row(own: store.focusedSpace(window: windowID).homeSites, shared: store.settings.homePage) }
+        set {
+            let space = store.focusedSpace(window: windowID)
+            if space.homeSites != nil {
+                store.setHomeSites(newValue, forSpace: space.id)
+            } else {
+                var choices = store.settings.homePage
+                choices.pinnedSites = newValue.pinned
+                choices.siteOrder = newValue.order
+                store.settings.homePage = choices
+            }
+        }
+    }
+
     /// The page's switches and its sites' menus (the Mac's homeExtra).
     private func homeAction(_ action: HomePageView.Action) {
         switch action {
@@ -6100,29 +6121,34 @@ extension BrowserWindow {
         case .toggle(let extra):
             store.settings.homePage.set(extra, !store.settings.homePage.shows(extra))
         case .addWebsite(let url, let name):
-            guard let site = HomePage.site(typed: url, name: name), store.settings.homePage.canAdd(site) else {
+            guard let site = HomePage.site(typed: url, name: name), homeRow.canAdd(site) else {
                 _ = MessageBeep(0xFFFFFFFF)
                 return
             }
-            store.settings.homePage.add(site)
+            homeRow.add(site)
+            // The row turns on to show it (HomePageChoices.add).
+            store.settings.homePage.sites = true
             store.settings.homeHiddenSites.removeAll { $0 == site.host }
         case .editSite(let old, let url, let name):
             guard let site = HomePage.site(typed: url, name: name) else {
                 _ = MessageBeep(0xFFFFFFFF)
                 return
             }
-            let e = HomeSites.edit(old, to: site, row: homePage.model.sites.map(\.host), pinned: store.settings.homePage.pinnedSites,
+            let e = HomeSites.edit(old, to: site, row: homePage.model.sites.map(\.host), pinned: homeRow.pinned,
                                    hidden: store.settings.homeHiddenSites)
-            store.settings.homePage.pinnedSites = e.pinned
-            store.settings.homePage.siteOrder = e.order
+            homeRow = HomeSpaceSites(pinned: e.pinned, order: e.order)
             store.settings.homeHiddenSites = e.hidden
         case .removeSite(let site):
-            let r = HomeSites.remove(site, pinned: store.settings.homePage.pinnedSites, hidden: store.settings.homeHiddenSites)
-            store.settings.homePage.pinnedSites = r.pinned
+            let r = HomeSites.remove(site, pinned: homeRow.pinned, hidden: store.settings.homeHiddenSites)
+            homeRow.pinned = r.pinned
             store.settings.homeHiddenSites = r.hidden
         case .moveSite(let host, let step):
             guard let order = HomeSites.move(host, by: step, in: homePage.model.sites.map(\.host)) else { return }
-            store.settings.homePage.siteOrder = order
+            homeRow.order = order
+        case .ownSites:
+            let space = store.focusedSpace(window: windowID)
+            guard !isStandalone, !store.isIncognito(space: space.id) else { return }
+            store.setHomeSites(HomeSpaceSites.toggled(space.homeSites, shared: store.settings.homePage), forSpace: space.id)
         }
         refresh()
     }
