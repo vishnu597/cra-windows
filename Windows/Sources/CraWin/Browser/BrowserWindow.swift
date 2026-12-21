@@ -1379,7 +1379,14 @@ final class BrowserWindow {
     /// Ctrl+T (`newTab`) or Ctrl+L (`editURL`): the bar over the page, as MainWindowController opens it.
     /// After the event that asks for it: its window taking the front inside a click handler (a
     /// press-mode button) or a page's key callback would take the rest of that input with it.
+    /// With New tab opens ▸ Web Page a new tab loads that page and no bar comes (#2008, the Mac's openCommandBar).
     func openCommandBar(_ mode: CommandBarMode, fromSidebarAddress: Bool = false) {
+        if mode == .newTab, !fromSidebarAddress, !homeSearchFromPage,
+           HomePage.newTab(opens: store.settings.newTabOpens, homeShown: homeShown, forGroup: pendingBarGroup != nil,
+                           standalone: isStandalone) == .pageTab {
+            openWebPageTab()
+            return
+        }
         commandBarOpenings += 1
         _ = try? dispatcher.tryEnqueue { [weak self] in self?.presentCommandBar(mode, fromSidebarAddress: fromSidebarAddress) }
     }
@@ -1388,12 +1395,20 @@ final class BrowserWindow {
     /// Settings' ChatGPT in the Command Bar off (the Mac's MainWindowController.newChatGPTMessage). The bar opens a
     /// turn later, so the scope follows it on the same queue.
     func newChatGPTMessage() {
-        openCommandBar(.newTab)
+        // The bar itself, also with New tab opens ▸ Web Page: the message is typed in it.
+        openCommandBar(.newTab, query: nil)
         guard ChatGPTCommandBar.newMessage(enabled: store.settings.chatGPTInCommandBar) == .scopedToChatGPT else { return }
         _ = try? dispatcher.tryEnqueue { [weak self] in
             guard let self, !self.closing, self.commandBar.isOpen else { return }
             self.commandBar.openScoped(to: ChatGPTCommandBar.site)
         }
+    }
+
+    /// New tab opens ▸ Web Page: a new tab, selected, loading the page set in Settings (CraCore NewTabPage).
+    private func openWebPageTab() {
+        if commandBar.isOpen { commandBar.close() }
+        store.createTab(url: NewTabPage.address(typed: store.settings.newTabPageAddress), window: windowID)
+        refresh()
     }
 
     /// A link from another app soon after starting on a new tab: its tab is what the window
@@ -1489,8 +1504,8 @@ final class BrowserWindow {
         commandWindow.show { [weak self] in self?.commandBar.focusField() }
     }
 
-    /// Centred on the window, the field where a full bar would put it, so rows coming and going
-    /// don't move what you type into (MainWindowController.positionCommandPanel).
+    /// Centred across the window, its top where Arc's is (CraCore CommandBarPlacement, #2006), so rows coming and
+    /// going don't move what you type into (MainWindowController.positionCommandPanel).
     private func placeCommandBar() {
         guard let commandWindow, commandBar.isOpen, let window else { return }
         let scale = window.scale
@@ -1516,8 +1531,7 @@ final class BrowserWindow {
         }
         let position = window.appWindow.position, size = window.appWindow.size
         let width = min(CommandBarView.width, Double(size.width) / scale - 80) * scale
-        let fullHeight = CommandBarView.height(forRows: SuggestionEngine.maxRows) * scale
-        let top = Double(position.y) + Double(size.height) / 2 - fullHeight / 2 - 40 * scale
+        let top = Double(position.y) + Double(size.height) / 2 - CommandBarPlacement.topAboveMiddle * scale
         let left = Double(position.x) + (Double(size.width) - width) / 2
         commandWindow.place(origin: PointInt32(x: Int32(left.rounded()), y: Int32(top.rounded())),
                             size: SizeInt32(width: Int32(width.rounded()), height: Int32((commandBarHeight * scale).rounded())))
@@ -1707,7 +1721,14 @@ final class BrowserWindow {
             if let tab = store.selectedTab(window: windowID), let url = tab.tab?.url, !url.isEmpty {
                 share(url: url, title: tab.displayTitle)
             }
-        case "newTab": beginNewTab()
+        case "newTab":
+            // A second Ctrl+T closes the Ctrl+T bar, as Arc's does (#2010).
+            if CommandBarShortcut.newTabClosesBar(openMode: commandBar.isOpen ? commandBar.mode : nil,
+                                                  overPage: !commandBarOnHome && !commandBar.compact) {
+                commandBar.close()
+            } else {
+                beginNewTab()
+            }
         case "editURL": openCommandBar(.editURL)
         case ChatGPTCommandBar.actionID: newChatGPTMessage()
         case "reopenClosedTab": reopenClosedTab()
