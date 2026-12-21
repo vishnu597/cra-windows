@@ -127,8 +127,7 @@ final class LittleWindow {
         } else {
             profileID = store.littleWindowProfile(forSpace: targetSpaceID)
         }
-        engine = SuggestionEngine(store: store, commands: { WinKeyBindings.shared.barCommands(display: \.windowsDisplay) },
-                                  load: WinSuggestLoader.load)
+        engine = SuggestionEngine(store: store) { WinKeyBindings.shared.barCommands(display: \.windowsDisplay) }
         commandBar = CommandBarView(engine: engine, store: store, windowID: parent?.windowID ?? store.lastNormalWindowID)
 
         if let parent {

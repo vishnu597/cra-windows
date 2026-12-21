@@ -338,9 +338,9 @@ final class BrowserWindow {
         self.host = host
         self.dispatcher = dispatcher
         let incognito = session.isIncognito
-        engine = SuggestionEngine(store: store,
-                                  commands: { WinKeyBindings.shared.barCommands(display: \.windowsDisplay, inPrivateWindow: incognito) },
-                                  load: WinSuggestLoader.load)
+        engine = SuggestionEngine(store: store) {
+            WinKeyBindings.shared.barCommands(display: \.windowsDisplay, inPrivateWindow: incognito)
+        }
         commandBar = CommandBarView(engine: engine, store: store, windowID: session.id)
         sidebar = SidebarView(store: store, windowID: session.id, actions: self)
         downloads = DownloadsTray(history: .shared, incognito: isIncognito, dispatcher: dispatcher)

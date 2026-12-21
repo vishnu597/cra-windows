@@ -145,6 +145,9 @@ void cra_cef_set_link_menu_background(int background);
 /// loaded, while quitting, or for a preference it doesn't have. Free with cra_data_free.
 char *cra_cef_preference_json(const char *profile_path, const char *name);
 
+/// Sets a profile preference from JSON, as its settings page would: same profiles as above. 1 once Chromium took it.
+int cra_cef_set_preference_json(const char *profile_path, const char *name, const char *json);
+
 /// An Explorer window on the file's folder with the file selected (Finder's "Show in Finder").
 /// Reuses a window already open on that folder, as Explorer's own "Open file location" does.
 void cra_shell_show_in_folder(const char *path);
@@ -393,6 +396,8 @@ typedef struct CraSQLiteStatement CraSQLiteStatement;
 /// Opens a database read-write (`create` also makes it); NULL when it can't. A busy database
 /// waits up to 500 ms.
 CraSQLite *cra_sqlite_open(const char *path, int create);
+/// Opens a database read-only and takes no locks (SQLite's `immutable`), for one Chromium holds locked while it runs.
+CraSQLite *cra_sqlite_open_immutable(const char *path);
 void cra_sqlite_close(CraSQLite *db);
 /// Runs statements that return no rows. 1 on success.
 int cra_sqlite_exec(CraSQLite *db, const char *sql);
