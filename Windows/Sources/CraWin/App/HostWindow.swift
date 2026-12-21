@@ -70,6 +70,9 @@ final class HostWindow {
     /// The user asked to close (title bar, Alt+F4). Return false to keep the window open for
     /// now and call `close()` later.
     var shouldClose: (() -> Bool)?
+    /// The title bar's maximize button (a double-click on the title bar, the window menu's Maximize). Return false to
+    /// leave the window as it is.
+    var shouldMaximize: (() -> Bool)?
     /// The window is going away.
     var onClose: (() -> Void)?
     /// The keyboard came to the window itself rather than a page or the sidebar: Windows does
@@ -440,6 +443,7 @@ final class HostWindow {
     private static let wmMouseMove: UINT = 0x0200, wmLeftDown: UINT = 0x0201, wmLeftUp: UINT = 0x0202
     private static let wmCaptureChanged: UINT = 0x0215
     private static let wmActivate: UINT = 0x0006, wmExitSizeMove: UINT = 0x0232, wmActivateApp: UINT = 0x001C
+    private static let wmSysCommand: UINT = 0x0112, sysCommandMaximize: WPARAM = 0xF030  // SC_MAXIMIZE
     private static let clipChildren: UInt32 = 0x0200_0000  // WS_CLIPCHILDREN
     private static let hitClient = 1  // HTCLIENT
     private static let doubleClickWidth: Int32 = 36, doubleClickHeight: Int32 = 37  // SM_CXDOUBLECLK, SM_CYDOUBLECLK
@@ -514,6 +518,10 @@ final class HostWindow {
             if appActive { holdsActive = owns(GetForegroundWindow().map { UInt(bitPattern: $0) } ?? 0) || holdsActive }
             updateActiveLook()
             return nil
+        case Self.wmSysCommand:
+            // The low four bits are Windows' own (a double-click on the title bar sets one).
+            guard wParam & 0xFFF0 == Self.sysCommandMaximize, shouldMaximize?() == false else { return nil }
+            return 0
         case Self.wmExitSizeMove:
             onMoveEnded?()
             return nil

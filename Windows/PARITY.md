@@ -29,19 +29,19 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 |---|--:|--:|--:|--:|--:|
 | Window, pages and toolbar | 24 | 18 | 0 | 7 | 7 |
 | Sidebar | 16 | 27 | 0 | 3 | 2 |
-| Command bar and shortcuts | 8 | 8 | 0 | 3 | 1 |
+| Command bar and shortcuts | 8 | 10 | 0 | 1 | 1 |
 | Split view | 5 | 4 | 0 | 0 | 0 |
-| Little Windows, Peek and the Library | 3 | 8 | 0 | 2 | 0 |
+| Little Windows, Peek and the Library | 4 | 8 | 0 | 3 | 0 |
 | Tabs and memory | 6 | 6 | 0 | 0 | 0 |
 | Media and capture | 1 | 5 | 0 | 2 | 2 |
 | Profiles, privacy and site data | 8 | 3 | 0 | 4 | 0 |
 | DevTools and Developer Mode | 3 | 0 | 0 | 1 | 0 |
 | Extensions | 1 | 8 | 0 | 1 | 0 |
-| Settings | 4 | 10 | 0 | 3 | 1 |
+| Settings | 5 | 10 | 0 | 2 | 1 |
 | Import and onboarding | 0 | 7 | 0 | 2 | 2 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 7 |
 | System integration and release | 7 | 9 | 0 | 4 | 17 |
-| **All** | 86 | 114 | 0 | 32 | 39 |
+| **All** | 88 | 116 | 0 | 30 | 39 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -178,8 +178,8 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Shortcuts: Arc's Exit (Esc) can take other keys, and the full-screen hint links to the shortcut (#1512) | ✅ [#250] | `KeyBindings.swift`, `ShortcutsPane.swift` | `ExitShortcut` | Upstream 500813d44 (sync #46). Windows [#250]: Exit (Esc) is in Windows' table and Settings ▸ Shortcuts; a Peek and the window's full screen read its keys (`WinShortcutRouting.isExit`), the registry never looks it up by key, and the full-screen toasts show its keys with Arc's "Edit the shortcut" (Settings ▸ Shortcuts). |
 | Quick Actions: typed aliases that open a saved address (`quickActions`) | 🟡 [#250] | `QuickActionsView.swift`, `CommandBarController.swift` | `QuickActions` | Sync #47: `SuggestionEngine` lists an alias row from `SidebarStore.quickActions`. Windows [#250]: the Quick Actions… command opens the card (`CommandBar/QuickActionsDialog.swift`: Alias, URL, Add/Save, Cancel, the store's refusal, Edit and Remove per alias) over the browser window. Left: Settings' Quick Actions… row (the Mac's sheet over Settings ▸ Design). |
 | Command bar type, IME composition and Copy URL of the row (⇧⌘C) | 🟡 [#250] | `CommandFieldEditor.swift`, `FieldEditorTint.swift`, `ArcArrowImage.swift`, `CommandBarView.swift` | `CommandBarType`, `CommandBarComposing`, `CopyURL` | Sync #47: Arc's 13 pt rows and arrow, rows following an input method's composition, ⇧⌘C copying the highlighted page. Windows [#250]: 13 pt medium titles, pill names and trailing words, an 18 pt medium field (`CommandBarType`); the field lists while an input method composes and completes only once it confirms (`CommandBarComposing`, TextBox composition events); Ctrl+Shift+C with the bar on a page's row copies that page and closes the bar (`CopyURL.source`). Left: Arc's drawn arrow on the trailing tile. |
-| Bar placement, scope hint, Delete with an inline completion, a second ⌘T closes the bar (#2006, #2048, #1846) | ❌ | `CommandBarController.swift` | `CommandBarPlacement`, `CommandBarScopeHint`, `InlineCompletionDelete` | Sync #48: the decisions are shared; Windows' bar still opens at its old height and shows no trailing hint. Archived tabs' Delete Suggestion and the site scope's empty Return (its home page) come through CraCore's `SuggestionEngine` already. |
-| New tab opens ▸ Web Page (#2008) | ❌ | `MainWindowController+Tabs.swift` | `NewTabPage` | Sync #48: `HomePage.newTab` answers `.pageTab`; Windows' Settings leaves the choice out until its ⌘T makes the tab. |
+| Bar placement, scope hint, Delete with an inline completion, a second ⌘T closes the bar (#2006, #2048, #1846) | 🟡 [#267] | `CommandBarController.swift` | `CommandBarPlacement`, `CommandBarScopeHint`, `InlineCompletionDelete` | Windows [#267]: the bar's top is 168.5 DIP above the window's middle, Backspace takes only the completion away when just that is selected, a second Ctrl+T closes the bar, and the hint has Arc's spacing. Missing: its "or Space", since Windows doesn't read Chromium's keyword list yet (Site Search row). Archived tabs' Delete Suggestion and the site scope's empty Return (its home page) come through CraCore's `SuggestionEngine`. |
+| New tab opens ▸ Web Page (#2008) | 🟡 [#267] | `MainWindowController+Tabs.swift` | `NewTabPage` | Windows [#267]: Settings ▸ General ▸ New tab opens has Web Page and its address field; Ctrl+T, + New Tab, a new window and starting on a new tab open it as a tab. New ChatGPT Message still opens the bar. An extension's own new tab page is not checked on a PC yet. |
 | ⌘. over a page stays a shortcut (#1990) | ➖ | `AppDelegate.swift` | `CommandPeriodKey` | Sync #48: ⌘. is the Mac's Esc chord. |
 | Settings ▸ Shortcuts: big keys in the accent colour, dark key chips (#2156) | ❌ | `ShortcutsPane.swift` | `ShortcutKeyCapColors` | Sync #48. |
 
@@ -212,8 +212,13 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Now-playing player in the sidebar | 🟡 [#163] | `NowPlayingTray.swift`, `NowPlaying.swift` | `AudibleHold` (Mac's WebKit tabs), `PlayerCardSession`, `NowPlayingList`, `AudibleProbe`, `NowPlayingTint` | Windows shows Arc's cards over the bottom of the tab list for tabs that played sound and aren't on screen (`NowPlayingList`, from what each page's script says, `AudibleProbe`): at rest the newest card (favicon back to the tab, previous, play/pause, next); the pointer over it opens every card with the page's title, Picture in Picture for a video and ✕ (pauses and dismisses). A ding under 5 s makes no card (#411); a tab that navigates while quiet loses its card. Stock CEF reports no media session, so previous and next stay dimmed, play/pause runs the page's media elements, and players in other sites' frames make no card. Left: the volume drawer, the stacked edges behind the resting card, the open/close animation, and no card for a tab in Picture in Picture. Windows counterpart for media keys: System Media Transport Controls. Upstream 44cce5e: on the Mac's Chromium engine the card follows the page's media session (`PlayerCardSession`); CEF pages follow the audible state. Sync #37: `NowPlayingIsland.swift`, `NowPlayingArtwork.swift` and `NowPlayingIsland` add the optional slim artwork player, clean titles and Live state (discussion #761). Windows still uses its existing player, with no artwork island. Final snapshot: `NowPlayingFill.swift` and shared NowPlayingTint/NowPlayingIsland changes refine native Mac glass/artwork. Windows does not consume those layers or live desktop captures. Sync #39: `NowPlayingTint` refines pale/bright artwork colours; Windows does not consume the Mac artwork-island layer. |
 | Downloads rename card | 🟡 | `DownloadRenameCard.swift` | `TidyDownloads` | The Windows list has open and Show in Folder; the rename card comes with Tidy Downloads. |
 | Peek: a download-only link closes its blank Peek, ⌘ ⌥ ⇧ clicks in a Peek or Little Window (#1756, #1771) | ✅ [#245] | `LittleWindowController+Peek.swift`, `LittleWindowController.swift` | `PeekDownload`, `WindowLinkClick`, `LinkSplitClick`, `LittleWindowTrigger`, `DownloadOnlyTabs` | Sync #47. Windows [#245], with Ctrl as ⌘ and Alt as ⌥ (`WindowLinkClick+Windows`: `WindowLinkClick.modifiers(windowsKeys:)`): the bridge keeps each page's last left or middle press with its keys (`cra_browser_last_click`), and a Peek's or Little Window's new tab, new window, popup or Alt-click download asks what that click meant. Shift- and Alt+Shift-click open a new window on the window's space; in a Peek, Alt-click closes it into Split View with its tab ("Cannot Add New Pane" when full) and Ctrl+Alt-click opens a Little Window (Split View with the switch off); in a Little Window, Alt-click, Ctrl-click, a middle click and Ctrl+Shift-click load in it and Ctrl+Alt-click opens a second one (`WindowLinkClick.windowsNewTab`). The page menu's Open Link in New Tab still opens another Little Window. Settings ▸ Tabs ▸ Little Window gains "Open Little Window when clicking on links with Ctrl+Alt held" (on by default, `littleWindowOnOptionCommandClick`), which a tab's Ctrl+Alt-click follows too (`LittleWindowTrigger`), in place of Split View. A blank Peek whose link only downloads closes as the download starts (`PeekDownload`); its page waits out of sight in the window under it until the download ends (`DownloadOnlyTabs.hold`). Left: Alt+Return on a focused link, the link preview's words (link preview row). |
+<<<<<<< HEAD
 | Little Window: download card, placement on its screen, green button into a full-screen window (#1928, #1849) | ❌ | `LittleDownloadCardPanel.swift`, `LittleWindowController.swift` | `LittleDownloadCard`, `LittleWindowPlacement`, `LittleWindowGreenButton` | Sync #48. Windows' Little Window shows downloads in the main window's list only, and opens where the last one was. |
 | Link preview fades in and out as Chrome's (#1810) | ✅ [#272](https://github.com/vishnu597/cra-windows/pull/272) | `Overlays.swift` | `LinkPreviewFade` | Sync #48. Windows [#272](https://github.com/vishnu597/cra-windows/pull/272): `LinkPreviewView` runs the shared `LinkPreviewFade` (80 ms on a link before it shows, 250 ms off the links before it goes, 120 ms and 200 ms fades) and the bridge blends the drawn capsule at each frame's opacity (`cra_link_preview_set_opacity`). Leaving the tab or opening a Peek still hides it at once. Not yet looked at on a PC. |
+=======
+| Little Window: download card, placement on its screen, green button into a full-screen window (#1928, #1849) | ✅ [#271] | `LittleDownloadCardPanel.swift`, `LittleWindowController.swift` | `LittleDownloadCard`, `LittleWindowPlacement`, `LittleWindowGreenButton` | Sync #48. Windows [#271]: `LittleDownloadCardView` is a window of its own over the page's bottom left corner, as the toast is, with the badge, the name, the progress line and the ✕ under the pointer; not in a Peek. A new window opens in the middle of the monitor under the pointer and cascades only off Little Windows on screen (`LittleWindowPlacement.cascade`, not Peeks or minimized ones). The title bar's maximize button (or a double-click on it) moves the page into the browser window "Open in" uses when that one is in full screen (F11), else maximizes. Not run on a PC yet. |
+| Link preview fades in and out as Chrome's (#1810) | ❌ | `Overlays.swift` | `LinkPreviewFade` | Sync #48. Windows' link preview shows and hides at once. |
+>>>>>>> origin/main
 
 ## Tabs and memory
 
@@ -313,7 +318,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Search Settings | ✅ [#215](https://github.com/vishnu597/cra-windows/pull/215) | `SettingsWindowController.swift`, `SettingsKit.swift` | `SettingsSearch`, `SettingsIndex+Entries` | Sync #39: the Mac searches generated settings entries, opens the matching tab and highlights the row (discussion #1089). Windows [#215](https://github.com/vishnu597/cra-windows/pull/215): a Search Settings field over the pane list; the panes name their headers, rows, form groups and checkboxes as they are built (`SettingsIndexRecorder`), CraCore `WindowsSettingsSearch` ranks them as `SettingsSearch` does, and a pick opens the pane scrolled to the row and lights it. |
 | Settings rows: one-line descriptions, rows fit their picture, macOS 27 tab bar | ➖ | `SettingsWindowController.swift` | `SettingsRowFit`, `SettingsTabBarLook` | Sync #48: the Mac's Settings window look; Windows' Settings keeps its own layout. |
 | Picking a search engine an extension sets asks to turn the extension off (#1987) | ❌ | `SearchEngines.swift` | `ExtensionSearchControl` | Sync #48. |
-| Home page: Sites for This Space Only (#1920) | ❌ | `MainWindowController+HomePage.swift` | `HomeSpaceSites` | Sync #48: belongs with the Home page work. |
+| Home page: Sites for This Space Only (#1920) | ✅ [#266] | `MainWindowController+HomePage.swift` | `HomeSpaceSites` | Sync #48. Windows [#266]: under Sites in the page's menu (right-click and the corner button). Ticked, the space starts with a copy of the row it showed, and Add Website…, Edit…, Move and Remove change only its own (`BrowserWindow.homeRow`); unticked, the shared row is back. Not in incognito or Blank Windows. |
 
 ## Import and onboarding
 
@@ -4660,3 +4665,6 @@ Fork ports: CraCore `SuggestionEngine` is regenerated from upstream's engine wit
 [#255]: https://github.com/vishnu597/cra-windows/pull/255
 [#245]: https://github.com/vishnu597/cra-windows/pull/245
 [#256]: https://github.com/vishnu597/cra-windows/pull/256
+[#271]: https://github.com/vishnu597/cra-windows/pull/271
+[#267]: https://github.com/vishnu597/cra-windows/pull/267
+[#266]: https://github.com/vishnu597/cra-windows/pull/266
