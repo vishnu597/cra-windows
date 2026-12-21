@@ -78,6 +78,7 @@ public final class CraApp: SwiftApplication {
             self.clock = clock
             self.store = store
             startContentBlocking(store: store, clock: clock)
+            DownloadsFolderWatcherWin.shared.start(store: store, clock: clock, dispatcher: dispatcher)
             // Live folders: the plugins load, older GitHub/GitLab folders move onto theirs, and the
             // folders refresh on their schedule (LiveFolderManager).
             LiveFolderManager.shared.start(store: store)
