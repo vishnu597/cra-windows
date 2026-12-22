@@ -9,8 +9,8 @@ import WindowsFoundation
 @MainActor
 final class WinScheduler: Scheduler {
     private let queue: WinAppSDK.DispatcherQueue
-    /// Started timers, kept alive until they are cancelled or have fired for the last time.
-    private var running: [ObjectIdentifier: DispatcherQueueTimer] = [:]
+    /// Started timers and their work, held until they are cancelled or have fired for the last time.
+    private let running = RunningWork()
 
     init(queue: WinAppSDK.DispatcherQueue) { self.queue = queue }
 
@@ -25,21 +25,13 @@ final class WinScheduler: Scheduler {
     }
 
     private func timer(_ interval: TimeInterval, repeats: Bool, _ work: @escaping @MainActor () -> Void) -> ScheduledWork {
-        guard let timer = try? queue.createTimer() else { return ScheduledWork {} }
-        let key = ObjectIdentifier(timer)
-        timer.interval = TimeSpan(duration: Int64(max(0, interval) * 10_000_000))
-        timer.isRepeating = repeats
-        let handle = ScheduledWork { [weak self] in
-            try? timer.stop()
-            self?.running[key] = nil
+        running.start(repeats: repeats, work) { fire in
+            guard let timer = try? queue.createTimer() else { return nil }
+            timer.interval = TimeSpan(duration: Int64(max(0, interval) * 10_000_000))
+            timer.isRepeating = repeats
+            timer.tick.addHandler { _, _ in fire() }
+            try? timer.start()
+            return { _ = try? timer.stop() }
         }
-        timer.tick.addHandler { [weak self, weak handle] _, _ in
-            guard let handle, !handle.isCancelled else { return }
-            if !repeats { self?.running[key] = nil }
-            work()
-        }
-        running[key] = timer
-        try? timer.start()
-        return handle
     }
 }

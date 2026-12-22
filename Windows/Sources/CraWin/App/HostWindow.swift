@@ -143,17 +143,19 @@ final class HostWindow {
     /// `owner`: a card over that window (the Peek): a border without a title bar, which Windows 11
     /// rounds and shadows, never on the taskbar or in Alt+Tab, always over its owner. It opens
     /// hidden; `placeClient` puts it on screen.
+    /// `frameless`: a card without that border, its rounding and its shadow, for one that cuts its own shape (a window
+    /// region): Windows draws the border round the whole window, 8 px outside what the region leaves (PC test, 22 Dec 2026).
     /// `browser`: a browser window, which gets no smaller than the Mac's (WindowFrame.minimumBrowserSize).
     /// `background`: its colour from the first frame, before any XAML or page has drawn (at launch that takes a second).
     init(content: UIElement, topBar: UIElement? = nil, sidebarWidth: Double, frame: WindowFrame? = nil,
          width: Double = 1280, height: Double = 820, owner: HostWindow? = nil,
-         browser: Bool = false, background: HostColor? = nil) throws {
+         frameless: Bool = false, browser: Bool = false, background: HostColor? = nil) throws {
         if let owner {
             guard let presenter = try OverlappedPresenter.create() else { throw FloatingWindowError.noPresenter }
             presenter.isResizable = false
             presenter.isMaximizable = false
             presenter.isMinimizable = false
-            try presenter.setBorderAndTitleBar(true, false)
+            try presenter.setBorderAndTitleBar(!frameless, false)
             guard let window = try AppWindow.create(presenter, owner.appWindow.id) else { throw FloatingWindowError.noWindow }
             appWindow = window
             appWindow.isShownInSwitchers = false
@@ -164,6 +166,8 @@ final class HostWindow {
         isBrowser = browser
         if let background { self.background = background }
         hwnd = UInt(appWindow.id.value)
+        // Windows 11 draws its thin line round a window without a border too.
+        if frameless { cra_window_set_square(hwnd) }
         self.sidebarWidth = sidebarWidth
         try xaml.initialize(appWindow.id)
         xaml.content = content
