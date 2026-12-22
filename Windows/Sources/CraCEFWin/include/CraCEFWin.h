@@ -192,6 +192,9 @@ int cra_popup_menu(uintptr_t owner, const char *const *titles, const uint8_t *di
 /// Windows 11's rounded corners and border off for `window` (an HWND): a bar that continues the
 /// page above it (the Zap shelf). Nothing on Windows 10, whose windows are square.
 void cra_window_set_square(uintptr_t window);
+/// `window`'s frame (an HWND) drawn dark, `ground` where it has any width and `rim` as the line round it (both
+/// 0xRRGGBB), in place of Windows' light ones. 1 when Windows draws that line (Windows 11), else 0.
+int cra_window_paint_dark_frame(uintptr_t window, uint32_t ground, uint32_t rim);
 /// Keeps `window` (an HWND of Cra's) out of sight while it is shown, drawing and taking keys as usual
 /// (DWM's cloak), or with 0 lets it be seen, once the frame it has handed over is composed.
 void cra_window_set_cloaked(uintptr_t window, int cloaked);
@@ -569,8 +572,8 @@ typedef struct CraBrowserCallbacks {
     int (*dev_tools_key_event)(void *context, const CraKeyEvent *event);
     /// Chromium is done with the page; the CraBrowser is freed after this returns.
     void (*closed)(void *context);
-    /// cra_browser_has_committed_load changed: the main frame committed (CEF's OnLoadStart), or
-    /// a new navigation started and waits for its answer (the Mac's didChangeCommittedLoad).
+    /// The main frame committed (CEF's OnLoadStart; the Mac's didChangeCommittedLoad), or, with 0,
+    /// a new navigation started and waits for its answer: at each one, also while the last still waits.
     void (*committed_load_changed)(void *context, int committed);
     /// The link menu's extra items for this page, asked as the menu opens: bits of CraCore's
     /// LinkMenuExtra (1 Open Link in Split View, 2 Open Link in Little Window), under Open Link
@@ -650,6 +653,8 @@ double cra_browser_last_click(CraBrowser *browser, int *keys);
 void cra_browser_take_click(CraBrowser *browser);
 /// The main-frame navigations the page has started, redirects not counted.
 int cra_browser_navigation_starts(CraBrowser *browser);
+/// Seconds since the last of them started, -1 before the first.
+double cra_browser_navigation_age(CraBrowser *browser);
 /// The address the main frame is navigating to (or last navigated to), redirects followed;
 /// UTF-8, valid until the next call into this browser.
 const char *cra_browser_navigating_url(CraBrowser *browser);

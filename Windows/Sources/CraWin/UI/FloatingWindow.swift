@@ -21,6 +21,8 @@ final class FloatingWindow {
     private var wasInFront = false
     /// Shown but out of sight until its content is drawn (`show(focus:drawn:)`).
     private var firstDraw: FirstDraw?
+    /// The client area the XAML was last sized to.
+    private var filled: SizeInt32?
     private var frames: EventCleanup?
     private var drawLimit: WinAppSDK.DispatcherQueueTimer?
     private var onDrawn: (() -> Void)?
@@ -60,20 +62,30 @@ final class FloatingWindow {
     /// Places the window: `origin` its client area's top left on screen, `size` that area, in
     /// physical pixels.
     func place(origin: PointInt32, size: SizeInt32) {
-        try? appWindow.resizeClient(size)
-        // resizeClient sizes the frame as if the window had a title bar, leaving the client area
-        // a title bar taller (an unpainted strip under the rows): take the difference off.
-        var client = appWindow.clientSize
-        if client.width != size.width || client.height != size.height {
-            let outer = appWindow.size
-            try? appWindow.resize(SizeInt32(width: outer.width - (client.width - size.width),
-                                            height: outer.height - (client.height - size.height)))
-            client = appWindow.clientSize
+        let wanted = FloatingPlacement(x: Int(origin.x), y: Int(origin.y), width: Int(size.width), height: Int(size.height))
+        // In one step (FloatingPlacement), not by resizeClient: it sizes the frame as if the window had a title bar,
+        // which left an unpainted strip under the content for a frame. A move to a monitor of another scale changes
+        // the border, so it is measured again.
+        for _ in 0..<2 {
+            let position = appWindow.position, outer = appWindow.size, inner = appWindow.clientSize
+            let now = FloatingPlacement(x: Int(position.x), y: Int(position.y), width: Int(outer.width), height: Int(outer.height))
+            guard let frame = FloatingPlacement.move(client: wanted, outer: now,
+                                                     inner: (width: Int(inner.width), height: Int(inner.height))) else { break }
+            try? appWindow.moveAndResize(RectInt32(x: Int32(frame.x), y: Int32(frame.y),
+                                                   width: Int32(frame.width), height: Int32(frame.height)))
         }
-        // The frame has invisible resize borders left and right; the client area is what's centred.
-        let border = max(0, (appWindow.size.width - client.width) / 2)
-        try? appWindow.move(PointInt32(x: origin.x - border, y: origin.y))
-        try? xaml.siteBridge?.moveAndResize(RectInt32(x: 0, y: 0, width: client.width, height: client.height))
+        let client = appWindow.clientSize
+        if filled.map({ $0.width != client.width || $0.height != client.height }) ?? true {
+            filled = client
+            try? xaml.siteBridge?.moveAndResize(RectInt32(x: 0, y: 0, width: client.width, height: client.height))
+        }
+    }
+
+    /// The window's own edge in a card's colours: Windows draws a light line round a window that doesn't say it is dark.
+    /// Whether Windows draws `rim` round it (Windows 11); otherwise the card draws its own.
+    func paintFrame(_ ground: RGB, rim: RGB) -> Bool {
+        func pack(_ c: RGB) -> UInt32 { UInt32(UI.byte(c.r)) << 16 | UInt32(UI.byte(c.g)) << 8 | UInt32(UI.byte(c.b)) }
+        return cra_window_paint_dark_frame(hwnd, pack(ground), pack(rim)) != 0
     }
 
     /// Shows the window in front and gives its XAML the keyboard; `focus` then focuses a field.
@@ -90,11 +102,20 @@ final class FloatingWindow {
     /// `show(focus:)` for a window's first time: a new window is white until its XAML's first frame, so it stays out
     /// of sight until then (FirstDraw decides). `drawn` runs as it comes into sight.
     func show(focus: @escaping () -> Void, drawn: @escaping () -> Void) {
+        showOnceDrawn(drawn) { show(focus: focus) }
+    }
+
+    /// `showInactive()` for a window's first time, out of sight until its XAML's first frame.
+    func showInactiveOnceDrawn() {
+        showOnceDrawn({}) { showInactive() }
+    }
+
+    private func showOnceDrawn(_ drawn: @escaping () -> Void, _ show: () -> Void) {
         reveal()
         firstDraw = FirstDraw()
         onDrawn = drawn
         cra_window_set_cloaked(hwnd, 1)
-        show(focus: focus)
+        show()
         frames = CompositionTarget.rendering.addHandler { [weak self] _, _ in
             guard let self else { return }
             let loaded = (self.xaml.content as? FrameworkElement)?.isLoaded ?? true

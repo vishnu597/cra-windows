@@ -319,6 +319,17 @@ extern "C" void cra_window_set_square(uintptr_t window) {
     DwmSetWindowAttribute(hwnd, 34, &none, sizeof(none));
 }
 
+extern "C" int cra_window_paint_dark_frame(uintptr_t window, uint32_t ground, uint32_t rim) {
+    HWND hwnd = reinterpret_cast<HWND>(window);
+    const auto color = [](uint32_t c) -> COLORREF { return RGB((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF); };
+    // DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_CAPTION_COLOR (the frame's) and DWMWA_BORDER_COLOR, by number as above.
+    const BOOL dark = TRUE;
+    const COLORREF fill = color(ground), line = color(rim);
+    DwmSetWindowAttribute(hwnd, 20, &dark, sizeof(dark));
+    DwmSetWindowAttribute(hwnd, 35, &fill, sizeof(fill));
+    return SUCCEEDED(DwmSetWindowAttribute(hwnd, 34, &line, sizeof(line))) ? 1 : 0;
+}
+
 extern "C" void cra_window_set_cloaked(uintptr_t window, int cloaked) {
     const BOOL on = cloaked ? TRUE : FALSE;
     if (!on) DwmFlush();  // the frame just handed over is composed first

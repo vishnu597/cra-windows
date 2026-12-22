@@ -1245,3 +1245,7 @@ issue when a change touches that code anyway.
   turn it back on and the old pull does not return. Check both open browser windows and restart
   to confirm the setting stays off. Core tests cover classification and a disabled pending
   lift; these native WinUI routing, touchpad and timer checks have not been run.
+- **Windows Little Window download card's edges:** start a large download from a Little Window over a white page and a
+  dark one: from its first frame the card is dark with a thin grey rim along its rounded corners, no light line on any
+  edge, and nothing shows under it while it counts or the window moves. `FloatingPlacementTests` pin that it isn't moved
+  without need; the frame is Windows' own drawing.

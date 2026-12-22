@@ -26,17 +26,24 @@ public struct SlowResponseNotice: Equatable, Sendable {
 
     /// The tab's loading phase as of `now`. `navigation` counts the main-frame navigations the
     /// page started (not redirects): another one while still waiting starts the clock again.
-    public mutating func update(_ phase: LoadingIndicator.Phase, navigation: Int, now: Date) {
+    /// `startedAt`: when the last of them started, if known. The count can be read long after it
+    /// went up (Chromium says that a load began just before it counts the navigation), and a wait
+    /// counted from the reading would never reach its ten seconds in time.
+    public mutating func update(_ phase: LoadingIndicator.Phase, navigation: Int, startedAt: Date? = nil, now: Date) {
+        let started = navigation != self.navigation
+        self.navigation = navigation
         guard phase == .waiting else {
             waitingSince = nil
             closed = false
             return
         }
-        if waitingSince == nil || navigation != self.navigation {
+        if started {
+            waitingSince = min(startedAt ?? now, now)
+            closed = false
+        } else if waitingSince == nil {
             waitingSince = now
             closed = false
         }
-        self.navigation = navigation
     }
 
     public func isShown(at now: Date) -> Bool {
