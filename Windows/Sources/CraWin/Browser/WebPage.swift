@@ -250,10 +250,10 @@ final class WebPage: @unchecked Sendable {
     var canGoBack: Bool { handle.map { cra_browser_can_go_back($0) != 0 } ?? false }
     var canGoForward: Bool { handle.map { cra_browser_can_go_forward($0) != 0 } ?? false }
     var isCreated: Bool { handle.map { cra_browser_is_created($0) != 0 } ?? false }
-    /// The page closed itself (window.close()).
     /// False while the page has shown nothing: its only navigation became a download.
     var hasDocument: Bool { handle.map { cra_browser_has_document($0) != 0 } ?? false }
-    var closedByPage: Bool { handle.map { cra_browser_closed_by_page($0) != 0 } ?? false }
+    /// The page closed itself (window.close()). Set before `pageDidClose`, by when the handle that knows has gone.
+    private(set) var closedByPage = false
 
     var frame: PixelRect = PixelRect(x: 0, y: 0, width: 0, height: 0) {
         didSet { if let handle, frame != oldValue { cra_browser_set_frame(handle, frame.x, frame.y, frame.width, frame.height) } }
@@ -650,6 +650,7 @@ final class WebPage: @unchecked Sendable {
 
     fileprivate func didClose() {
         isClosed = true
+        closedByPage = handle.map { cra_browser_closed_by_page($0) != 0 } ?? false
         handle = nil
         onMain { delegate?.pageDidClose(self) }
     }

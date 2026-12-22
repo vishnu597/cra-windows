@@ -1243,8 +1243,6 @@ public:
     }
 
     bool DoClose(CefRefPtr<CefBrowser> browser) override {
-        // window.close() from the page, as opposed to cra_browser_close.
-        if (CraBrowser *o = owner_; o && !o->close_requested) o->closed_by_page = true;
         return false;  // let CEF destroy the window
     }
 
@@ -1252,6 +1250,9 @@ public:
         CEF_REQUIRE_UI_THREAD();
         CraBrowser *o = owner_;
         if (!o) return;
+        // window.close() from the page, as opposed to cra_browser_close. Read here, not in DoClose: every close
+        // comes through here.
+        o->closed_by_page = !o->close_requested;
         o->browser = nullptr;
         o->Finish();
     }
