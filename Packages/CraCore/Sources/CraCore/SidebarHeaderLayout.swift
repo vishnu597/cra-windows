@@ -40,6 +40,13 @@ public enum SidebarHeaderLayout {
         return toolbarShown || splitShown ? .toggleOnly : .navigation
     }
 
+    /// Whether the sidebar shows its address field: not while the toolbar has the address, nor under the Library, whose
+    /// search row takes its place. A window that redraws with the Library open asks this again: Windows' put the field
+    /// back under it, so a long address ran into the search box.
+    public static func showsAddress(toolbarHasIt: Bool, libraryShown: Bool) -> Bool {
+        !toolbarHasIt && !libraryShown
+    }
+
     /// A narrow sidebar's ← → ••• sit this far in, docked or floating, 2 pt nearer the edge than Arc's docked 6 pt, so
     /// the row stays put when the sidebar floats (#1472). From Victor's 2x capture of Arc's floating sidebar beside
     /// Cra's (9 Dec 2026, #1400) Arc's ← starts 3 pt right of Cra's. By eye, 3 and 4.5 pt in read too far right, 5 and
