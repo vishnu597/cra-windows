@@ -179,12 +179,12 @@ extension SidebarView {
     }
 
     /// A row, tile or space icon was pressed: a drag starts if the mouse moves on before it is let
-    /// go. `press` is told which it was.
-    func dragPressed(_ source: SidebarDragSource, _ press: SidebarPress = .acted()) {
+    /// go. `press` is told which it was; none for a press that acts at once with nothing to take back.
+    func dragPressed(_ source: SidebarDragSource, _ press: SidebarPress? = nil) {
         // Keys (Space, Return) press buttons too; only the mouse drags.
         var p = POINT()
         guard Self.buttonDown(), drag.source == nil, GetCursorPos(&p) else {
-            press.released()
+            press?.released()
             return
         }
         drag.source = source
@@ -197,7 +197,7 @@ extension SidebarView {
         guard let queue = (try? WinAppSDK.DispatcherQueue.getForCurrentThread()) ?? nil, let timer = try? queue.createTimer() else {
             drag.source = nil
             drag.press = nil
-            press.released()
+            press?.released()
             return
         }
         timer.interval = TimeSpan(duration: 16 * 10_000)
