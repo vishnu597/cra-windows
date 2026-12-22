@@ -360,6 +360,14 @@ int cra_image_decode(const uint8_t *bytes, size_t length, int side, CraImage *ou
 /// The same at its own size, shrunk (its shape kept) only past `max_side` pixels a side: a page
 /// screenshot or the desktop wallpaper for Capture in Portrait Mode. 1 on success. Any thread.
 int cra_image_decode_fit(const uint8_t *bytes, size_t length, int max_side, CraImage *out);
+/// A site's icon file (PNG, ICO, JPEG, GIF, WebP or BMP), shrunk (its shape kept) only past `max_side` pixels a side:
+/// the widest of the sizes an .ico holds, passing over any that claims more than 1024 pixels a side. 1 on success. Any thread.
+int cra_site_icon_decode(const uint8_t *bytes, size_t length, int max_side, CraImage *out);
+/// An SVG icon drawn into a `side` × `side` square, its shape kept. 1 on success. Any thread.
+int cra_svg_render(const uint8_t *bytes, size_t length, int side, CraImage *out);
+/// The numeric addresses `host` resolves to ("192.168.1.1", "fe80::1%4"), one a line; NULL when it doesn't resolve.
+/// Free with cra_data_free. Blocks on the resolver: never the UI thread.
+char *cra_host_addresses(const char *host);
 /// Straight RGBA, top-down, `width * 4` bytes a row, as a compressed PNG file (WIC's encoder):
 /// Capture in Portrait Mode's 5088 px image, which CraCore's stored-deflate PNGFile would leave
 /// tens of megabytes. A buffer to free with cra_data_free and its length, or NULL. Any thread.

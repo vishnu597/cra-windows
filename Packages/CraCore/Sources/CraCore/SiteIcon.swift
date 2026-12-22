@@ -44,6 +44,43 @@ public enum SiteIcon {
         "public.png", "public.jpeg", "com.compuserve.gif", "com.microsoft.ico", "org.webmproject.webp", "com.microsoft.bmp",
     ]
 
+    /// What ImageIO would call the bytes' format, for Windows, which has no ImageIO: one of `imageTypes` by the
+    /// file's first bytes, nil for anything else (an SVG, which `isIcon` reads as text, or a format no favicon comes in).
+    public static func imageType(of data: Data) -> String? {
+        let head = [UInt8](data.prefix(12))
+        func starts(_ bytes: [UInt8], at i: Int = 0) -> Bool { head.dropFirst(i).starts(with: bytes) }
+        if starts([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) { return "public.png" }
+        if starts([0xFF, 0xD8, 0xFF]) { return "public.jpeg" }
+        if starts(Array("GIF87a".utf8)) || starts(Array("GIF89a".utf8)) { return "com.compuserve.gif" }
+        if starts([0, 0, 1, 0]) { return "com.microsoft.ico" }
+        if starts(Array("RIFF".utf8)), starts(Array("WEBP".utf8), at: 8) { return "org.webmproject.webp" }
+        if starts(Array("BM".utf8)) { return "com.microsoft.bmp" }
+        return nil
+    }
+
+    /// What one response may download: a home page's head is near its top, and an icon is small.
+    public static let pageLimit = 512 * 1024, iconLimit = 1024 * 1024
+    /// How many of a page's declared icons are tried, best first.
+    public static let candidateLimit = 4
+
+    /// The site's icon as `read` returns it: the first of the home page's best icons whose bytes are an icon
+    /// that `read` can decode. `get` answers a 2xx response's body, up to a little past the limit it is given, and
+    /// the address it came from; nil for another status, which still leaves /favicon.ico to try; and
+    /// throws when the site can't be reached, which ends the search.
+    public static func first(at origin: URL, get: (URL, Int) async throws -> (data: Data, url: URL)?,
+                             read: (Data) -> Data?) async -> Data? {
+        let page: (data: Data, url: URL)?
+        do { page = try await get(origin, pageLimit) } catch { return nil }
+        let html = page.map { String(decoding: $0.data.prefix(pageLimit), as: UTF8.self) } ?? ""
+        for url in candidates(html: html, base: page?.url ?? origin).filter({ mayFetch($0, for: origin) }).prefix(candidateLimit) {
+            guard !Task.isCancelled else { return nil }
+            guard let data = try? await get(url, iconLimit)?.data, data.count <= iconLimit,
+                  isIcon(imageType: imageType(of: data), data: data), let icon = read(data) else { continue }
+            return icon
+        }
+        return nil
+    }
+
     /// Whether a site's bytes may be read as an icon: in one of `imageTypes`, as ImageIO typed them, or
     /// SVG text, which ImageIO doesn't type.
     public static func isIcon(imageType: String?, data: Data) -> Bool {

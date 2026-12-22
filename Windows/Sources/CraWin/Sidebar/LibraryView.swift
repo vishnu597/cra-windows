@@ -730,11 +730,14 @@ final class LibraryView {
         menu.items.append(UI.menuItem("Delete") { WinBoosts.shared.delete(boost.id) })
     }
 
-    /// The site's icon, else that of a tab on it (icons are kept per page).
+    /// The site's icon, else that of a tab on it (icons are kept per page), else none until the site's own has been fetched.
     private func boostIcon(_ boost: Boost) -> WriteableBitmap? {
         if let icon = favicons.bitmap(forKey: boost.host, onDark: false) { return icon }
         let key = store.allTabs().lazy.compactMap(\.tab).first { Boost.siteHost(FaviconKey.key(for: $0.url) ?? "") == boost.host }?.iconKey
-        return favicons.bitmap(forKey: key, onDark: false)
+        if let icon = favicons.bitmap(forKey: key, onDark: false) { return icon }
+        // Stored, it bumps favicons.revision, which draws the page's rows again.
+        WinSiteIconLoader.shared.want(.init(url: "https://\(boost.host)/", iconKey: boost.host, incognito: false), into: favicons)
+        return nil
     }
 
     /// A download's row: a finished file's preview (or its type's icon while it runs), its name

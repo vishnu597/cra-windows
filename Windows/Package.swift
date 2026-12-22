@@ -68,6 +68,7 @@ let package = Package(
                 .linkedLibrary("dwmapi"),  // DwmGetWindowAttribute (a Share sheet that draws nothing)
                 .linkedLibrary("d2d1"),  // an emoji drawn to pixels for the dock (CraEmoji.cpp)
                 .linkedLibrary("dwrite"),
+                .linkedLibrary("ws2_32"),  // getaddrinfo (CraSiteIcon.cpp)
                 .linkedLibrary("shlwapi"),  // AssocQueryString (Library ▸ Media's "Open in …")
                 .linkedLibrary("userenv"),  // CreateAppContainerProfile (the plugin host's sandbox)
             ]
