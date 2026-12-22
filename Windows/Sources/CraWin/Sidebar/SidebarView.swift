@@ -943,10 +943,9 @@ final class SidebarView {
                   restFill: header.showsBox(color: color, hovered: false) ? UI.brush(tones.box, alpha: UI.byte(tones.boxAlpha)) : nil,
                   look: picks.ids.contains(id) ? .picked : .plain) { [weak self] in
             // Ctrl and Shift pick the folder, which stays open or closed (#1972). A live folder isn't picked.
-            if !folder.isLiveFolder, self?.pickPressed(id) == true { return }
-            // A drag that starts here leaves the folder as it was.
-            self?.dragPressed(.item(id)) { [weak self] in self?.setExpanded(id, open) }
-            self?.setExpanded(id, FolderPeek.clickOpens(expanded: open))
+            guard let self else { return }
+            if !folder.isLiveFolder, self.pickPressed(id) { return }
+            self.dragPressed(.item(id), .folder(id, store: self.store, window: self.windowID))
         }
         noteRow(folder, depth: depth, at: rowsHost.children.count - 1)
         addKeyRing(.item(id), to: row, element: row)
@@ -1988,7 +1987,7 @@ final class SidebarView {
         let onIcon = iconPress.map { $0.id == id && GetTickCount64() &- $0.at < 2000 } ?? false
         if !onIcon, pickPressed(id) { return }
         if picks.group(for: id).count > 1 {
-            dragPressed(.item(id), click: { [weak self] in self?.clickTab(id, awayFromHome: awayFromHome) })
+            dragPressed(.item(id), .waits { [weak self] in self?.clickTab(id, awayFromHome: awayFromHome) })
         } else {
             dragPressed(.item(id))
             clickTab(id, awayFromHome: awayFromHome)
@@ -1999,7 +1998,7 @@ final class SidebarView {
     private func pickPressed(_ id: UUID) -> Bool {
         guard let range = SidebarRowPicks.picks(command: Self.clickModifiers & 1 != 0, shift: Self.clickModifiers & 2 != 0) else { return false }
         let before = picks.state
-        dragPressed(.item(id), undo: { [weak self] in self?.picks.restore(before) })
+        dragPressed(.item(id), .acted { [weak self] in self?.picks.restore(before) })
         picks.pick(id, range: range)
         return true
     }
