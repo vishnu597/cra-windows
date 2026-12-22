@@ -298,4 +298,19 @@ struct HomeExtrasContentTests {
         let row = HomeSites.arrange(top: [s("a"), s("b"), s("c")], pinned: [s("c"), s("z"), s("h")], hidden: ["h"], limit: 3)
         #expect(row.map(\.host) == ["c", "z", "a"])
     }
+
+    /// The Windows PC test, 22 Dec 2026: in a narrow window Set Cra as Default was cut off and its × was gone.
+    @Test func theDefaultBarKeepsItsButtonAndCloseHoweverNarrow() {
+        func row(_ room: Double) -> HomeDefaultBrowser.Row { HomeDefaultBrowser.row(room: room, text: 240, secondary: 125, primary: 135) }
+        #expect(row(900) == .init(mark: true, text: 240, secondary: true, primary: 135))
+        // Narrower: the line ends in "…", then the quiet button, the line and the mark go, and last the button narrows.
+        #expect(row(500).secondary && row(500).text < 240)
+        #expect(!row(420).secondary && row(420).text > 200)
+        #expect(row(220) == .init(mark: true, text: 0, secondary: false, primary: 135))
+        #expect(row(180) == .init(mark: false, text: 0, secondary: false, primary: 135))
+        #expect(row(120) == .init(mark: false, text: 0, secondary: false, primary: 88))
+        for room in stride(from: 40.0, through: 900, by: 1) {
+            #expect(HomeDefaultBrowser.width(row(room), secondary: 125) <= room)
+        }
+    }
 }

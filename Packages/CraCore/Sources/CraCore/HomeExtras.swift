@@ -69,6 +69,41 @@ public enum HomeDefaultBrowser {
     }
 
     public static let keepLabel = "Keep Cra"
+
+    /// The bar's parts in the room it has, left to right: the mark, the line, the quiet button, the main one, ×.
+    public struct Row: Equatable, Sendable {
+        public var mark: Bool
+        /// The line's width; 0 leaves it out.
+        public var text: Double
+        public var secondary: Bool
+        public var primary: Double
+    }
+    /// The mark's side, the gap between parts, the line's own space after it, and × with the space before it.
+    public static let markSize: Double = 16
+    public static let gap: Double = 10
+    public static let textMargin: Double = 6
+    public static let closeWidth: Double = 22
+    /// The line isn't shown narrower than this, and the quiet button goes before the line is under the second.
+    static let leastText: Double = 60
+    static let leastTextBesideBoth: Double = 120
+
+    /// What fits in `room`, from each part's own width. × is always there and the main button before all else: a narrower
+    /// bar ends the line in "…", then loses the quiet button, the line, the mark, and last narrows the main button.
+    public static func row(room: Double, text: Double, secondary: Double, primary: Double) -> Row {
+        let right = primary + gap + closeWidth
+        func line(_ taken: Double) -> Double { min(text, room - markSize - gap - textMargin - gap - taken) }
+        let both = line(secondary + gap + right)
+        if both >= min(text, leastTextBesideBoth) { return Row(mark: true, text: both, secondary: true, primary: primary) }
+        let one = line(right)
+        if one >= min(text, leastText) { return Row(mark: true, text: one, secondary: false, primary: primary) }
+        return Row(mark: markSize + gap + right <= room, text: 0, secondary: false, primary: max(0, min(primary, room - gap - closeWidth)))
+    }
+
+    /// How wide `row` is drawn.
+    public static func width(_ row: Row, secondary: Double) -> Double {
+        (row.mark ? markSize + gap : 0) + (row.text > 0 ? row.text + textMargin + gap : 0) + (row.secondary ? secondary + gap : 0)
+            + row.primary + gap + closeWidth
+    }
 }
 
 /// The greeting over the mark.
