@@ -192,6 +192,9 @@ int cra_popup_menu(uintptr_t owner, const char *const *titles, const uint8_t *di
 /// Windows 11's rounded corners and border off for `window` (an HWND): a bar that continues the
 /// page above it (the Zap shelf). Nothing on Windows 10, whose windows are square.
 void cra_window_set_square(uintptr_t window);
+/// Keeps `window` (an HWND of Cra's) out of sight while it is shown, drawing and taking keys as usual
+/// (DWM's cloak), or with 0 lets it be seen, once the frame it has handed over is composed.
+void cra_window_set_cloaked(uintptr_t window, int cloaked);
 /// Windows' folder picker titled `title`, over `owner` (an HWND). The chosen folder's path goes
 /// to `out` (UTF-8, `capacity` bytes). 1 when a folder was chosen. Modal.
 int cra_pick_folder_dialog(uintptr_t owner, const char *title, char *out, size_t capacity);

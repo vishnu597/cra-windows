@@ -319,6 +319,12 @@ extern "C" void cra_window_set_square(uintptr_t window) {
     DwmSetWindowAttribute(hwnd, 34, &none, sizeof(none));
 }
 
+extern "C" void cra_window_set_cloaked(uintptr_t window, int cloaked) {
+    const BOOL on = cloaked ? TRUE : FALSE;
+    if (!on) DwmFlush();  // the frame just handed over is composed first
+    DwmSetWindowAttribute(reinterpret_cast<HWND>(window), DWMWA_CLOAK, &on, sizeof(on));
+}
+
 extern "C" int cra_downloads_folder(char *out, size_t capacity) {
     if (!out || capacity == 0) return 0;
     out[0] = '\0';
