@@ -241,4 +241,5 @@ foreach ($plugin in Get-ChildItem (Join-Path $out 'live-folder-plugins') -Direct
     }
     Write-Host "Live folder plugin $($plugin.Name): $($value.folderTitle)"
 }
+& (Join-Path $PSScriptRoot 'test-native.ps1') -HostExe $hostExe
 Write-Host "Built $out"

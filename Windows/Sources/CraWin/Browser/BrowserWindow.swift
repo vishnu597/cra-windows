@@ -3825,6 +3825,7 @@ final class BrowserWindow {
             let window = try FloatingWindow(owner: self.window, content: view.root)
             // Alt+F4: put away for now; the next launch shows it again.
             window.onClose = { [weak self] in self?.hideOnboarding() }
+            window.setGround(OnboardingTones.ground, rim: OnboardingTones.rim)
             onboardingWindow = window
         } catch {
             print("The onboarding's window could not be made: \(error)")

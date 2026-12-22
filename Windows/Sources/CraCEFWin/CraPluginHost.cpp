@@ -87,6 +87,27 @@ bool GrantFolder(const std::wstring &folder, PSID sid, DWORD *code) {
     return true;
 }
 
+/// The job the host runs in: one process, its memory capped, gone when Cra's handle to the job closes.
+HANDLE MakeJob() {
+    HANDLE job = CreateJobObjectW(nullptr, nullptr);
+    if (!job) return nullptr;
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS |
+        JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
+    limits.BasicLimitInformation.ActiveProcessLimit = 1;
+    limits.ProcessMemoryLimit = 512 * 1024 * 1024;
+    JOBOBJECT_BASIC_UI_RESTRICTIONS ui = {};
+    ui.UIRestrictionsClass = JOB_OBJECT_UILIMIT_DESKTOP | JOB_OBJECT_UILIMIT_DISPLAYSETTINGS | JOB_OBJECT_UILIMIT_EXITWINDOWS |
+        JOB_OBJECT_UILIMIT_GLOBALATOMS | JOB_OBJECT_UILIMIT_HANDLES | JOB_OBJECT_UILIMIT_READCLIPBOARD |
+        JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS | JOB_OBJECT_UILIMIT_WRITECLIPBOARD;
+    if (SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits) &&
+        SetInformationJobObject(job, JobObjectBasicUIRestrictions, &ui, sizeof ui)) return job;
+    DWORD code = GetLastError();
+    CloseHandle(job);
+    SetLastError(code);
+    return nullptr;
+}
+
 void CloseAll(CraPluginHost *host) {
     for (HANDLE *h : {&host->input, &host->output, &host->process, &host->job}) {
         if (*h) CloseHandle(*h);
@@ -109,11 +130,18 @@ extern "C" CraPluginHost *cra_plugin_host_start(const char *exe_path, char *erro
     DWORD code = 0;
     GrantFolder(folder, sid, &code);
 
+    HANDLE job = MakeJob();
+    if (!job) {
+        Fail(error, error_size, "Could not confine the plug-in host", GetLastError());
+        FreeSid(sid);
+        return nullptr;
+    }
+
     SECURITY_ATTRIBUTES inherit = {sizeof inherit, nullptr, TRUE};
     HANDLE childIn = nullptr, parentIn = nullptr, parentOut = nullptr, childOut = nullptr;
     if (!CreatePipe(&childIn, &parentIn, &inherit, 0) || !CreatePipe(&parentOut, &childOut, &inherit, 0)) {
         Fail(error, error_size, "Could not make the plug-in pipe", GetLastError());
-        for (HANDLE h : {childIn, parentIn, parentOut, childOut}) if (h) CloseHandle(h);
+        for (HANDLE h : {childIn, parentIn, parentOut, childOut, job}) if (h) CloseHandle(h);
         FreeSid(sid);
         return nullptr;
     }
@@ -125,15 +153,18 @@ extern "C" CraPluginHost *cra_plugin_host_start(const char *exe_path, char *erro
     HANDLE inherited[] = {childIn, childOut};
     DWORD childPolicy = PROCESS_CREATION_CHILD_PROCESS_RESTRICTED;
     SIZE_T size = 0;
-    InitializeProcThreadAttributeList(nullptr, 3, 0, &size);
+    InitializeProcThreadAttributeList(nullptr, 4, 0, &size);
     auto *attributes = static_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(HeapAlloc(GetProcessHeap(), 0, size));
-    bool ready = attributes && InitializeProcThreadAttributeList(attributes, 3, 0, &size) &&
+    bool ready = attributes && InitializeProcThreadAttributeList(attributes, 4, 0, &size) &&
         UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, &capabilities,
                                   sizeof capabilities, nullptr, nullptr) &&
         UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited, sizeof inherited,
                                   nullptr, nullptr) &&
         UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY, &childPolicy,
-                                  sizeof childPolicy, nullptr, nullptr);
+                                  sizeof childPolicy, nullptr, nullptr) &&
+        // Born in the job. Put there after it started, the host stayed behind, suspended for good, when Cra ended
+        // between the two (seen on a PC, 53 minutes old).
+        UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &job, sizeof job, nullptr, nullptr);
 
     STARTUPINFOEXW startup = {};
     startup.StartupInfo.cb = sizeof startup;
@@ -149,7 +180,7 @@ extern "C" CraPluginHost *cra_plugin_host_start(const char *exe_path, char *erro
     // in its DLLs' start-up with 0xC0000142 before it ran a line (PC test, 13 Dec 2026). Its stdin and stdout are the
     // pipes in STARTUPINFO, which the C runtime takes without a console.
     bool started = ready && CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, TRUE,
-                                           EXTENDED_STARTUPINFO_PRESENT | DETACHED_PROCESS | CREATE_SUSPENDED,
+                                           EXTENDED_STARTUPINFO_PRESENT | DETACHED_PROCESS,
                                            nullptr, folder.c_str(), &startup.StartupInfo, &info);
     DWORD startError = GetLastError();
     if (attributes) {
@@ -162,6 +193,7 @@ extern "C" CraPluginHost *cra_plugin_host_start(const char *exe_path, char *erro
     auto *host = new CraPluginHost();
     host->input = parentIn;
     host->output = parentOut;
+    host->job = job;
     if (!started) {
         Fail(error, error_size, "Could not start the plug-in host", startError);
         CloseAll(host);
@@ -170,30 +202,6 @@ extern "C" CraPluginHost *cra_plugin_host_start(const char *exe_path, char *erro
     }
     host->process = info.hProcess;
 
-    // One process, its memory capped, gone when Cra's handle to the job closes.
-    host->job = CreateJobObjectW(nullptr, nullptr);
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {};
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS |
-        JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
-    limits.BasicLimitInformation.ActiveProcessLimit = 1;
-    limits.ProcessMemoryLimit = 512 * 1024 * 1024;
-    JOBOBJECT_BASIC_UI_RESTRICTIONS ui = {};
-    ui.UIRestrictionsClass = JOB_OBJECT_UILIMIT_DESKTOP | JOB_OBJECT_UILIMIT_DISPLAYSETTINGS | JOB_OBJECT_UILIMIT_EXITWINDOWS |
-        JOB_OBJECT_UILIMIT_GLOBALATOMS | JOB_OBJECT_UILIMIT_HANDLES | JOB_OBJECT_UILIMIT_READCLIPBOARD |
-        JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS | JOB_OBJECT_UILIMIT_WRITECLIPBOARD;
-    bool jailed = host->job &&
-        SetInformationJobObject(host->job, JobObjectExtendedLimitInformation, &limits, sizeof limits) &&
-        SetInformationJobObject(host->job, JobObjectBasicUIRestrictions, &ui, sizeof ui) &&
-        AssignProcessToJobObject(host->job, info.hProcess);
-    if (!jailed) {
-        Fail(error, error_size, "Could not confine the plug-in host", GetLastError());
-        TerminateProcess(info.hProcess, 1);
-        CloseHandle(info.hThread);
-        CloseAll(host);
-        delete host;
-        return nullptr;
-    }
-    ResumeThread(info.hThread);
     CloseHandle(info.hThread);
     return host;
 }
