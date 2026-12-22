@@ -1022,7 +1022,10 @@ enum SettingsPanes {
         search.children.append(searchLabel)
         search.children.append(searchEngineButton(name: name, profileID: profile?.id, store: store, openProfilePage: openProfilePage,
                                                   presentDialog: presentDialog, picked: changed, keep: keep))
-        labels.children.append(search)
+        // In a row of their own under the buttons too: beside them the pickers were cut off (PC test, 22 Dec 2026).
+        let pickers = StackPanel()
+        pickers.orientation = .vertical
+        pickers.children.append(search)
         let archive = StackPanel()
         archive.orientation = .horizontal
         archive.spacing = 6
@@ -1031,8 +1034,13 @@ enum SettingsPanes {
         archiveLabel.verticalAlignment = .center
         archive.children.append(archiveLabel)
         archive.children.append(autoArchiveButton(name: name, profileID: profile?.id, store: store, keep: keep))
-        labels.children.append(archive)
+        pickers.children.append(archive)
+        row.rowDefinitions.append(UI.row(UI.auto))
+        row.rowDefinitions.append(UI.row(UI.auto))
         row.children.append(labels)
+        row.children.append(pickers)
+        try? Grid.setRow(pickers, 1)
+        try? Grid.setColumnSpan(pickers, 2)
 
         let buttons = StackPanel()
         buttons.orientation = .horizontal

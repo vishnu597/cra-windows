@@ -135,6 +135,8 @@ final class ZapShelfWin {
         let row = StackPanel()
         row.orientation = .horizontal
         row.verticalAlignment = .center
+        // A TextBlock leaves the spaces at its ends out of its width: the gap between two is the row's, a space of Segoe UI.
+        let space = 13 * 0.274
         func words(_ text: String, weight: UInt16, _ brush: Brush) {
             let t = UI.text(text, size: 13, color: brush)
             t.fontWeight = UWP.FontWeight(weight: weight)
@@ -146,9 +148,10 @@ final class ZapShelfWin {
             // Centred between the shelf's left inset and Done.
             row.horizontalAlignment = .center
             row.margin = Thickness(left: BoostZap.inset, top: 0, right: BoostZap.inset + BoostZap.doneSize.width, bottom: 0)
-            words("Click elements on the page to ", weight: 500, ink)
+            row.spacing = space
+            words("Click elements on the page to", weight: 500, ink)
             words("Zap", weight: 700, tones.dark ? UI.brush(tones.cream) : ink)
-            words(" them", weight: 500, ink)
+            words("them", weight: 500, ink)
             hint.children.append(row)
         case .clickToUnzap:
             row.horizontalAlignment = .left
@@ -175,7 +178,8 @@ final class ZapShelfWin {
                                     right: BoostZap.inset * 2 + BoostZap.doneSize.width, bottom: 0)
             // On the ink the words are always light, as Arc's on its dark bar.
             let light = UI.brush(RGB.white.mixed(with: tones.cream, 0.3), alpha: UI.byte(0.9))
-            words("Restore ", weight: 700, light)
+            row.spacing = space
+            words("Restore", weight: 700, light)
             words(selector, weight: 500, light)
             pill.child = row
             hint.children.append(pill)
