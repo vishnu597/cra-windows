@@ -46,6 +46,26 @@ struct Pixels: Sendable {
         return ok != 0 ? Pixels(taking: &image) : nil
     }
 
+    /// A site's icon file, the widest size an .ico holds, shrunk only past `maxSide` (cra_site_icon_decode).
+    static func siteIcon(_ data: Data, fitting maxSide: Int) -> Pixels? {
+        var image = CraImage()
+        let ok = data.withUnsafeBytes { raw -> Int32 in
+            guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+            return cra_site_icon_decode(base, raw.count, Int32(maxSide), &image)
+        }
+        return ok != 0 ? Pixels(taking: &image) : nil
+    }
+
+    /// An SVG drawn into a `side` pixel square (cra_svg_render).
+    static func svg(_ data: Data, side: Int) -> Pixels? {
+        var image = CraImage()
+        let ok = data.withUnsafeBytes { raw -> Int32 in
+            guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+            return cra_svg_render(base, raw.count, Int32(side), &image)
+        }
+        return ok != 0 ? Pixels(taking: &image) : nil
+    }
+
     /// A photo the same way, turned upright as its EXIF says (CraCore PhotoOrientation): WIC hands over the pixels as
     /// stored, a portrait photo lying on its side.
     static func photo(_ data: Data, fitting maxSide: Int) -> Pixels? {
