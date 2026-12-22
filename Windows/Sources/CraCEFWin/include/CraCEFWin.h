@@ -645,6 +645,10 @@ void cra_browser_set_visible(CraBrowser *browser, int visible);
 /// closing it take it away too.
 int cra_browser_cover(CraBrowser *browser, int fallback);
 void cra_browser_uncover(CraBrowser *browser);
+/// The page's place shows `rgb` (0xRRGGBB), from before Chromium has made its window until this is called with -1: a
+/// new page's window is white until the page draws. It follows the page's place and hides with it, and the mouse goes
+/// through it. A crashed renderer and closing the page end it too.
+void cra_browser_set_canvas(CraBrowser *browser, int rgb);
 void cra_browser_set_focused(CraBrowser *browser, int focused);
 
 void cra_browser_load_url(CraBrowser *browser, const char *url);
