@@ -96,10 +96,6 @@ final class BrowserWindow {
         // The sidebar's faded rows and Unload Tab read which tabs are loaded (LoadedPages).
         didSet { LoadedPages.shared.set(Set(pages.keys), window: windowID) }
     }
-    /// The kept-light stylesheet each tab's document has now (KeptLightPage); none when absent.
-    private var keptLightShown: [UUID: String] = [:]
-    /// Each page's boost stylesheet as last put on its document (Boosts, `applyBoost`).
-    private var boostShown: [UUID: String] = [:]
     /// Each tab's Reader (#1202), over its page while that page shows.
     private var readers: [UUID: ReaderOverlay] = [:]
     /// Capture in Portrait Mode's popover while it is open.
@@ -618,8 +614,7 @@ final class BrowserWindow {
             syncSidebarSide()
             placeSidebarEdge()
             syncPages()
-            syncKeptLight()
-            syncBoosts()
+            for page in pages.values { page.applyStyles(store.settings) }
             syncReaders()
             syncNowPlaying()
             syncTopBar()
@@ -5274,56 +5269,11 @@ extension BrowserWindow: WebPageDelegate {
 
     // MARK: Boosts
 
-    /// Arc's Boosts (BrowserManager.applyBoost on the Mac): each page on a boosted site gets its
-    /// boosts' stylesheet, live as a Boost changes or its switch flips, and their script once its
-    /// document has loaded. Stock CEF can't draw a Boost's tint, so the stylesheet keeps its
-    /// filters (BoostLibrary.pageStyle) and BoostPageScript adds the Canvas background a filtered
-    /// page without one needs. Run from refresh(), so the Boosts and the switch are observed.
-    private func syncBoosts() {
-        for (id, page) in pages { applyBoost(page, tab: id) }
-        boostShown = boostShown.filter { pages[$0.key] != nil }
-    }
-
     /// Whether the page at `url` lights the site controls button (BoostSparks.lit): a Boost of the
     /// user's own is on for its site, with Boosts on. Cra's built-in Boosts don't.
     private func boostLit(_ url: String) -> Bool {
         guard store.settings.boostsEnabled, !url.isEmpty else { return false }
         return BoostSparks.lit(url: url, boosts: WinBoosts.shared.boosts, isBuiltIn: BuiltInBoosts.isBuiltIn)
-    }
-
-    /// `newDocument`: the page loaded another document, which has no stylesheet yet. `runScript`:
-    /// its document has loaded, so the boosts' JavaScript runs, only where the page's own address
-    /// is on their site (Boost.script, #1740).
-    private func applyBoost(_ page: WebPage, tab id: UUID, newDocument: Bool = false, runScript: Bool = false) {
-        if newDocument { boostShown[id] = nil }
-        let url = page.currentURL
-        let style = store.settings.boostsEnabled ? WinBoosts.shared.library.pageStyle(for: url) : nil
-        let css = style?.css ?? ""
-        if css != (boostShown[id] ?? "") {
-            page.executeJavaScript(BoostPageScript.script(css: css))
-            boostShown[id] = css.isEmpty ? nil : css
-        }
-        if runScript, let js = style?.js, !js.isEmpty { page.executeJavaScript(Boost.script(js, forPageAt: url)) }
-    }
-
-    // MARK: Dark websites' sites kept light
-
-    /// Dark websites' sites kept light (#1452, BrowserManager.applyKeptLight on the Mac): a page on a
-    /// listed site opts out of Chromium's force dark with KeptLightPage's stylesheet, and loses it
-    /// when its site leaves the list or the switch goes off, live without a reload. Run from
-    /// refresh(), so the list and the switch are observed.
-    private func syncKeptLight() {
-        for (id, page) in pages { applyKeptLight(page, tab: id) }
-        keptLightShown = keptLightShown.filter { pages[$0.key] != nil }
-    }
-
-    /// `newDocument`: the page loaded another document, which has no stylesheet yet.
-    private func applyKeptLight(_ page: WebPage, tab id: UUID, newDocument: Bool = false) {
-        if newDocument { keptLightShown[id] = nil }
-        let css = store.settings.keptLightCSS(url: page.currentURL)
-        guard css != (keptLightShown[id] ?? "") else { return }
-        page.executeJavaScript(KeptLightPage.script(css))
-        keptLightShown[id] = css.isEmpty ? nil : css
     }
 
     func page(_ page: WebPage, didChangeCommittedLoad committed: Bool) {
@@ -5338,8 +5288,7 @@ extension BrowserWindow: WebPageDelegate {
         routeNewTab(id, page: page, url: url)
         if !store.isIncognito(item: id) { LiveFolderManager.shared.pageChanged(tab: id, to: url) }
         if page === shownPage { showAddress(url) }
-        applyKeptLight(page, tab: id, newDocument: true)
-        applyBoost(page, tab: id, newDocument: true)
+        page.applyStyles(store.settings, newDocument: true)
         // The page went elsewhere: its Reader goes (BrowserManager.leaveReader on the Mac).
         if let reader = readers[id], reader.sourceURL != url { closeReader(id) }
         // The translate button waits for the new page to say its language.
@@ -5357,8 +5306,7 @@ extension BrowserWindow: WebPageDelegate {
             // A new tab's first page is in: the redirect grace starts (LinkRedirectState).
             if url.hasPrefix("http") { redirectStates[id]?.noteLoadFinished(at: Date()) }
             detectLanguage(page, tab: id)
-            applyKeptLight(page, tab: id, newDocument: true)
-            applyBoost(page, tab: id, newDocument: true, runScript: true)
+            page.applyStyles(store.settings, newDocument: true, runScript: true)
         }
         guard let id = tabID(of: page), !store.isIncognito(item: id) else { return }
         historyTitles[id, default: HistoryTitle()].finished(at: Date(), visit: url)
