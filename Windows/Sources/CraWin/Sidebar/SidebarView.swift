@@ -944,6 +944,7 @@ final class SidebarView {
                   look: picks.ids.contains(id) ? .picked : .plain) { [weak self] in
             // Ctrl and Shift pick the folder, which stays open or closed (#1972). A live folder isn't picked.
             guard let self else { return }
+            self.folderPreview.pressed(id)
             if !folder.isLiveFolder, self.pickPressed(id) { return }
             self.dragPressed(.item(id), .folder(id, store: self.store, window: self.windowID))
         }
@@ -953,8 +954,8 @@ final class SidebarView {
         folderRows[id] = row
         if !open {
             row.pointerEntered.addHandler { [weak self] _, _ in self?.folderPreview.entered(id) }
-            row.pointerExited.addHandler { [weak self] _, _ in self?.folderPreview.exited(id) }
-            row.pointerPressed.addHandler { [weak self] _, _ in self?.folderPreview.pressed() }
+            // The row's button keeps a left press to itself (its action above tells the preview); this is a right one.
+            row.pointerPressed.addHandler { [weak self] _, _ in self?.folderPreview.pressed(id) }
         }
         guard open else {
             for tab in peeked { addRow(tab, depth: depth + 1) }
