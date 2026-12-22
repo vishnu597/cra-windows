@@ -83,6 +83,7 @@ final class FloatingWindow {
 
     /// The window's own edge in a card's colours: Windows draws a light line round a window that doesn't say it is dark.
     /// Whether Windows draws `rim` round it (Windows 11); otherwise the card draws its own.
+    @MainActor
     func paintFrame(_ ground: RGB, rim: RGB) -> Bool {
         func pack(_ c: RGB) -> UInt32 { UInt32(UI.byte(c.r)) << 16 | UInt32(UI.byte(c.g)) << 8 | UInt32(UI.byte(c.b)) }
         return cra_window_paint_dark_frame(hwnd, pack(ground), pack(rim)) != 0

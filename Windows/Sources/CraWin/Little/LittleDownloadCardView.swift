@@ -30,8 +30,8 @@ final class LittleDownloadCardView {
     private var drawn = false
 
     /// Arc's #1C1C1C, and white at 8 % over it.
-    private static let ground = RGB(r: 28 / 255, g: 28 / 255, b: 28 / 255)
-    private static let rim = RGB(r: 46 / 255, g: 46 / 255, b: 46 / 255)
+    private static let ground = RGB(28 / 255, 28 / 255, 28 / 255)
+    private static let rim = RGB(46 / 255, 46 / 255, 46 / 255)
 
     private let root = Grid()
     private let name = TextBlock()
