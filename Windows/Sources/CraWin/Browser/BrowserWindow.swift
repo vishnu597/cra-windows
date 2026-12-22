@@ -2019,7 +2019,8 @@ final class BrowserWindow {
             return .init(id: entry.id, title: tab.savedTitle.isEmpty ? item.displayTitle : tab.savedTitle,
                          iconKey: tab.iconKey, playing: entry.playing, hasVideo: entry.hasVideo)
         }
-        nowPlayingTray.show(cards, dark: sidebar.isDark)
+        let theme = store.focusedSpace(window: windowID).theme.resolved(systemDark: WinAppearance.isDark)
+        nowPlayingTray.show(cards, themeColor: theme.accent ?? theme.colors.first, dark: sidebar.isDark)
     }
 
     private func setUpNowPlaying() {

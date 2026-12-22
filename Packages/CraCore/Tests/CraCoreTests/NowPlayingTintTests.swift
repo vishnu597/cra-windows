@@ -145,4 +145,15 @@ import Testing
         #expect(NowPlayingTint.glassGround(glass: false, fullScreen: false, reduceTransparency: false,
                                            captureAvailable: true, tintAvailable: true, floating: true) == .fill)
     }
+
+    /// Windows' card (its PC test showed tab names through it): the Mac's NowPlayingColors fill, near-black with a trace of
+    /// the space's colour in a dark space, near-white in a light one, and whole channels to paint, no opacity.
+    @Test func arcsCardIsNearBlackOrNearWhiteInTheSpacesColour() {
+        let dark = NowPlayingTint.arcFill(themeColor: "#3366CC", dark: true), light = NowPlayingTint.arcFill(themeColor: "#3366CC", dark: false)
+        #expect(dark == RGB.black.mixed(with: SpaceTheme.shadedDark("#3366CC"), 0.15))
+        #expect(max(dark.r, dark.g, dark.b) < 0.15 && dark.b > dark.r)
+        #expect(min(light.r, light.g, light.b) > 0.98 && light.b > light.r)
+        let grey = NowPlayingTint.arcFill(themeColor: nil, dark: false)
+        #expect(grey.r == grey.g && grey.g == grey.b)
+    }
 }

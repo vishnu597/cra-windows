@@ -40,6 +40,8 @@ final class NowPlayingTray {
     private let favicons: Favicons
     private var cards: [Card] = []
     private var dark = false
+    /// The cards' colour, opaque: open, they cover the list's last rows.
+    private var tone = RGB.black
     private var expanded = false
     /// Each card's title row, and the cards, oldest first: only the last one shows while the player rests.
     private var titleRows: [FrameworkElement] = []
@@ -62,9 +64,11 @@ final class NowPlayingTray {
         openness = Tween(0) { [weak self] progress in self?.place(progress) }
     }
 
-    /// Draws `cards` (oldest first) in the space's colours; nothing changes, nothing is redrawn.
-    func show(_ cards: [Card], dark: Bool) {
-        guard cards != self.cards || dark != self.dark else { return }
+    /// Draws `cards` (oldest first) in the space's colours, `themeColor` its first; nothing changes, nothing is redrawn.
+    func show(_ cards: [Card], themeColor: String?, dark: Bool) {
+        let tone = NowPlayingTint.arcFill(themeColor: themeColor, dark: dark)
+        guard cards != self.cards || dark != self.dark || tone != self.tone else { return }
+        self.tone = tone
         self.cards = cards
         self.dark = dark
         root.children.clear()
@@ -119,7 +123,7 @@ final class NowPlayingTray {
 
     // MARK: A card
 
-    private var fill: Brush { dark ? UI.brush(0, 0, 0, alpha: 46) : UI.brush(255, 255, 255, alpha: 222) }
+    private var fill: Brush { UI.brush(tone) }
     private var ink: Brush { dark ? UI.brush(255, 255, 255, alpha: 168) : UI.brush(0, 0, 0, alpha: 128) }
     private var faintInk: Brush { dark ? UI.brush(255, 255, 255, alpha: 56) : UI.brush(0, 0, 0, alpha: 43) }
 
