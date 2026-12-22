@@ -62,7 +62,7 @@ final class ExtensionPopup {
         self.extensionID = extensionID
         self.profilePath = profilePath
         self.clock = clock
-        let window = try HostWindow(content: Grid(), sidebarWidth: 0, owner: owner)
+        let window = try HostWindow(content: Grid(), sidebarWidth: 0, owner: owner, frameless: attached)
         self.window = window
         window.background = HostColor(r: 255, g: 255, b: 255)
         let scale = owner.scale
