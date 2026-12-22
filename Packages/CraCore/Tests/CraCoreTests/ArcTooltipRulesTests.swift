@@ -12,6 +12,15 @@ struct ArcTooltipRulesTests {
         #expect(ArcTooltipRules.delay(tipShowing: false, lastHiddenAt: nil, now: 10, idleDelay: 0) == 0)
     }
 
+    /// PC test, 21 Dec 2026: "Close this Split Pane" stayed for minutes after its split closed.
+    @Test func aTipNeedsThePointerOnItsControl() {
+        let centre = (x: 500.0, y: 40.0), size = (width: 37.0, height: 26.0)
+        #expect(ArcTooltipRules.pointerRests((510, 45), onControlAt: centre, size: size))
+        #expect(ArcTooltipRules.pointerRests((519, 53), onControlAt: centre, size: size), "its edge")
+        #expect(!ArcTooltipRules.pointerRests((530, 40), onControlAt: centre, size: size))
+        #expect(!ArcTooltipRules.pointerRests((500, 300), onControlAt: centre, size: size), "a jump elsewhere")
+    }
+
     @Test func labelSplitsIntoTextAndCaps() {
         #expect(ArcTooltipRules.split("Copy URL (⇧⌘C)") == ("Copy URL", ["⇧", "⌘", "C"]))
         #expect(ArcTooltipRules.split("Copy URL (Ctrl+Shift+C)") == ("Copy URL", ["Ctrl", "Shift", "C"]))

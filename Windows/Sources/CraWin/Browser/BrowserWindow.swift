@@ -2113,6 +2113,11 @@ final class BrowserWindow {
         return true
     }
 
+    /// A key a bar over the page heard: the switcher's while it is up, else a shortcut, as in the sidebar.
+    private func barKey(_ key: KeyPress) -> Bool {
+        tabSwitcher?.isOpen == true ? switcherKey(key) : handleShortcut(key)
+    }
+
     /// Selects the tab `delta` rows away in the space's favorites, pinned and Today tabs.
     private func cycleTab(_ delta: Int) {
         let tabs = store.visibleTabs(in: store.focusedSpaceID(window: windowID))
@@ -2540,7 +2545,8 @@ final class BrowserWindow {
             guard let self else { return }
             if id == "siteControls" { self.toggleSiteControlCenter() } else { _ = self.perform(id) }
         }
-        developerBar.onKey = { [weak self] key in self?.handleShortcut(key) ?? false }
+        developerBar.onKey = { [weak self] key in self?.barKey(key) ?? false }
+        developerBar.switcherIsOpen = { [weak self] in self?.tabSwitcher?.isOpen == true }
         developerBar.onEditEnded = { [weak self] in self?.focusContent() }
         developerBar.onSuggest = { [weak self] text, caret in self?.openDeveloperSuggestions(text, caret: caret) }
         // Arc's developer bar edits its full URL in place (ContentPanelTextField): what's typed
@@ -2716,6 +2722,7 @@ final class BrowserWindow {
         }
         state.sidebarVisible = sidebarDocked
         state.sidebarSide = store.settings.sidebarSide
+        (state.ground, state.groundDark) = (sidebar.palette.top, sidebar.palette.isDark)
         state.editInPlace = store.settings.editAddressInPlace
         state.showFullURL = store.settings.toolbarShowsFullURL
         state.autoHide = store.settings.autoHideToolbar
@@ -2727,7 +2734,8 @@ final class BrowserWindow {
 
     private func makeToolbar() {
         pageToolbar.menus = (backMenu, forwardMenu, reloadMenu.menu)
-        pageToolbar.onKey = { [weak self] key in self?.handleShortcut(key) ?? false }
+        pageToolbar.onKey = { [weak self] key in self?.barKey(key) ?? false }
+        pageToolbar.switcherIsOpen = { [weak self] in self?.tabSwitcher?.isOpen == true }
         pageToolbar.onEditBegan = { [weak self] in self?.window?.focusTopBar() }
         pageToolbar.onEditEnded = { [weak self] in self?.focusContent() }
         pageToolbar.onCommit = { [weak self] typed in self?.loadTypedInPlace(typed) }
@@ -3104,7 +3112,8 @@ final class BrowserWindow {
         })
         paneReloadMenus.append(menu)
         bar.reloadMenu = menu.menu
-        bar.onKey = { [weak self] key in self?.handleShortcut(key) ?? false }
+        bar.onKey = { [weak self] key in self?.barKey(key) ?? false }
+        bar.switcherIsOpen = { [weak self] in self?.tabSwitcher?.isOpen == true }
         bar.onHover = { [weak self] over in
             guard let self else { return }
             if over { self.hoveredPaneBar = index } else if self.hoveredPaneBar == index { self.hoveredPaneBar = nil }
@@ -3151,6 +3160,7 @@ final class BrowserWindow {
             state.sidebarVisible = sidebarDocked
             state.sidebarSide = store.settings.sidebarSide
             state.showFullURL = store.settings.toolbarShowsFullURL
+            (state.ground, state.groundDark) = (sidebar.palette.top, sidebar.palette.isDark)
             state.editInPlace = store.settings.editAddressInPlace
             state.inSplit = true
             state.focusedPane = selected == id

@@ -23,6 +23,8 @@ final class ToolbarView {
     var onAction: (String) -> Void = { _ in }
     /// A key the bar doesn't use itself (it has the keyboard after a click): Cra's shortcuts.
     var onKey: (KeyPress) -> Bool = { _ in false }
+    /// The tab switcher is up: every key is its, through `onKey`.
+    var switcherIsOpen: () -> Bool = { false }
     /// The window's history menus (right-click ← or →, BackForwardMenu) and reload menu (right-click
     /// ↻, ReloadMenuRows), shared with the sidebar header's buttons.
     var menus: (back: MenuFlyout, forward: MenuFlyout, reload: MenuFlyout)?
@@ -71,6 +73,9 @@ final class ToolbarView {
         var hovered = false
         /// Settings ▸ Tabs ▸ "Edit the address in place" (#344): a click on the address edits it here.
         var editInPlace = false
+        /// The window's own colour and whether it is dark, which a bar with no page takes instead of a page's white.
+        var ground: RGB?
+        var groundDark = false
         /// A Boost of the user's own is on for the page: Arc's filled sliders and sparks (#1769).
         var boosted = false
     }
@@ -136,13 +141,15 @@ final class ToolbarView {
         // Another tab or kind of page, or the setting off: the edit goes, the address back (as on the Mac).
         if isEditing, state.kind != .normal || state.pageKey != shown?.pageKey || !state.editInPlace { cancelEditing() }
         shown = state
-        let colors = PeekLayout.BarColors(reported: state.themeColor)
+        let colors = barColors(state)
         let ink = brush(colors.ink, alpha: colors.inkAlpha), dim = brush(colors.dimInk, alpha: colors.dimInkAlpha)
         // On a white bar white at 10 % shows nothing: a dark wash instead (Arc's hover reads on both).
         let hot = colors.light ? UI.brush(0, 0, 0, alpha: 20) : UI.brush(255, 255, 255, alpha: UI.byte(PeekLayout.BarColors.hoverAlpha))
         root.background = brush(colors.fill)
         root.requestedTheme = colors.light ? .light : .dark
         hairline.background = colors.light ? UI.brush(0, 0, 0, alpha: 18) : UI.brush(255, 255, 255, alpha: 18)
+        // An empty pane's bar and the pane are one surface, as on the Mac.
+        hairline.visibility = state.kind == .emptyPane ? .collapsed : .visible
 
         let bar = ToolbarComposition(kind: state.kind, inSplit: state.inSplit, sidebarVisible: state.sidebarVisible, sidebarSide: state.sidebarSide,
                                      focusedPane: state.focusedPane, hovered: state.hovered, canGoBack: state.canGoBack, canGoForward: state.canGoForward,
@@ -176,6 +183,11 @@ final class ToolbarView {
         self.menu = menu
         address.contextFlyout = menu
         placeAddress()
+    }
+
+    private func barColors(_ state: State) -> PeekLayout.BarColors {
+        guard state.kind != .normal, let ground = state.ground else { return PeekLayout.BarColors(reported: state.themeColor) }
+        return PeekLayout.BarColors(ground: ground, dark: state.groundDark, emptyPane: state.kind == .emptyPane)
     }
 
     /// Arc centres the address on the bar, not between the button groups, and moves it only as far as it must to
@@ -297,7 +309,15 @@ final class ToolbarView {
         }
         field.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, self.isEditing, let args else { return }
-            switch Int32(truncatingIfNeeded: args.key.rawValue) {
+            let key = KeyPress(keyCode: Int32(truncatingIfNeeded: args.key.rawValue), control: GetKeyState(0x11) < 0,
+                               shift: GetKeyState(0x10) < 0, alt: GetKeyState(0x12) < 0)
+            // The tab switcher's keys, while it is up too: Escape puts it away, not the edit.
+            if self.switcherIsOpen() || WindowsFieldKeys.goesToShortcutsFirst(virtualKey: key.keyCode, control: key.control) {
+                _ = self.onKey(key)
+                args.handled = true
+                return
+            }
+            switch key.keyCode {
             case 0x0D: self.endEditing(commit: true)  // Return
             case 0x1B: self.endEditing(commit: false)  // Escape
             default: return

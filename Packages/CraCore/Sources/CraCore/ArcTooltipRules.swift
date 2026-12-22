@@ -31,6 +31,14 @@ public enum ArcTooltipRules {
         return idleDelay
     }
 
+    /// Whether the pointer is still on the control a tip is for, `centre` and `size` as they were when it came onto it
+    /// (physical pixels). `slack` covers the rounding. A control that goes with its window (a closed split pane's bar)
+    /// never says the pointer left, so Windows asks before a tip shows and while it does, with `TooltipGate`.
+    public static func pointerRests(_ pointer: (x: Double, y: Double), onControlAt centre: (x: Double, y: Double),
+                                    size: (width: Double, height: Double), slack: Double = 2) -> Bool {
+        abs(pointer.x - centre.x) <= size.width / 2 + slack && abs(pointer.y - centre.y) <= size.height / 2 + slack
+    }
+
     /// "Copy URL (⇧⌘C)" → ("Copy URL", ["⇧", "⌘", "C"]), and Windows' "Copy URL (Ctrl+Shift+C)"
     /// → ("Copy URL", ["Ctrl", "Shift", "C"]). Help without a shortcut stays whole.
     public static func split(_ help: String) -> (text: String, keys: [String]) {
