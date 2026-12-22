@@ -136,8 +136,10 @@ final class HostWindow {
     /// `owner`: a card over that window (the Peek): a border without a title bar, which Windows 11
     /// rounds and shadows, never on the taskbar or in Alt+Tab, always over its owner. It opens
     /// hidden; `placeClient` puts it on screen.
+    /// `browser`: a browser window, which gets no smaller than the Mac's (WindowFrame.minimumBrowserSize).
     init(content: UIElement, topBar: UIElement? = nil, sidebarWidth: Double, frame: WindowFrame? = nil,
-         width: Double = 1280, height: Double = 820, owner: HostWindow? = nil) throws {
+         width: Double = 1280, height: Double = 820, owner: HostWindow? = nil,
+         browser: Bool = false) throws {
         if let owner {
             guard let presenter = try OverlappedPresenter.create() else { throw FloatingWindowError.noPresenter }
             presenter.isResizable = false
@@ -151,6 +153,7 @@ final class HostWindow {
             appWindow = try AppWindow.create()
         }
         isCard = owner != nil
+        isBrowser = browser
         hwnd = UInt(appWindow.id.value)
         self.sidebarWidth = sidebarWidth
         try xaml.initialize(appWindow.id)
@@ -179,6 +182,13 @@ final class HostWindow {
         } else {
             try appWindow.resize(SizeInt32(width: Int32(width * scale), height: Int32(height * scale)))
         }
+        if isBrowser {
+            // A frame saved before there was a minimum. The hook below holds every later size to it.
+            let least = leastSize, size = appWindow.size
+            if size.width < least.width || size.height < least.height {
+                try appWindow.resize(SizeInt32(width: max(size.width, least.width), height: max(size.height, least.height)))
+            }
+        }
         layout()
         hookWindowProcedure()
         if !isCard {
@@ -189,6 +199,14 @@ final class HostWindow {
 
     /// An owned card (init's `owner`).
     let isCard: Bool
+    /// A browser window (init's `browser`).
+    private let isBrowser: Bool
+
+    /// The smallest a browser window gets on the monitor it is on, in physical pixels.
+    private var leastSize: (width: Int32, height: Int32) {
+        let least = WindowFrame.minimumBrowserSize(scale: scale, workArea: workArea)
+        return (Int32(least.width), Int32(least.height))
+    }
 
     /// The presenter the window had before its full screen (F11, WindowFullscreenKey), and whether it was maximized:
     /// both come back on the way out. Non-nil while the window is full screen.
@@ -437,6 +455,13 @@ final class HostWindow {
             if let window = hook.window, let handled = window.handle(message, wParam, lParam) { return handled }
             let result = CallWindowProcW(previous, hwnd, message, wParam, lParam)
             if message == UINT(WM_SETFOCUS) { hook.window?.onFocus?() }
+            // After AppWindow's own answer, which would otherwise put its limits back.
+            if message == HostWindow.wmGetMinMaxInfo, let window = hook.window, window.isBrowser,
+               let limits = UnsafeMutablePointer<MINMAXINFO>(bitPattern: Int(lParam)) {
+                let least = window.leastSize
+                limits.pointee.ptMinTrackSize.x = max(limits.pointee.ptMinTrackSize.x, LONG(least.width))
+                limits.pointee.ptMinTrackSize.y = max(limits.pointee.ptMinTrackSize.y, LONG(least.height))
+            }
             return result
         }
         let previous = SetWindowLongPtrW(window, GWLP_WNDPROC, unsafeBitCast(proc, to: LONG_PTR.self))
@@ -446,7 +471,7 @@ final class HostWindow {
     // Message numbers and constants, spelled out: WinSDK imports some as macros Swift can't see.
     private static let wmSetCursor: UINT = 0x0020, wmPaint: UINT = 0x000F, wmEraseBackground: UINT = 0x0014
     private static let wmMouseMove: UINT = 0x0200, wmLeftDown: UINT = 0x0201, wmLeftUp: UINT = 0x0202
-    private static let wmCaptureChanged: UINT = 0x0215
+    private static let wmCaptureChanged: UINT = 0x0215, wmGetMinMaxInfo: UINT = 0x0024
     private static let wmActivate: UINT = 0x0006, wmExitSizeMove: UINT = 0x0232, wmActivateApp: UINT = 0x001C
     private static let wmSysCommand: UINT = 0x0112, sysCommandMaximize: WPARAM = 0xF030  // SC_MAXIMIZE
     private static let clipChildren: UInt32 = 0x0200_0000  // WS_CLIPCHILDREN

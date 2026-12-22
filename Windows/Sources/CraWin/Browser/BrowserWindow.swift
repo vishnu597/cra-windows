@@ -382,7 +382,7 @@ final class BrowserWindow {
         let strip = Grid()
         strip.children.append(developerBar.root)
         strip.children.append(pageToolbar.root)
-        window = try HostWindow(content: makeLayout(), topBar: strip, sidebarWidth: tabSidebarWidth, frame: frame)
+        window = try HostWindow(content: makeLayout(), topBar: strip, sidebarWidth: tabSidebarWidth, frame: frame, browser: true)
         window.title = Self.title(nil, incognito: isIncognito)
         hwnd = window.hwnd
         loadingBar = LoadingBar(owner: hwnd, dispatcher: dispatcher)

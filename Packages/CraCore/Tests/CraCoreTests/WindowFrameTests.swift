@@ -46,4 +46,18 @@ struct WindowFrameTests {
         #expect(!WindowFrame(x: 100, y: 1030, width: 1280, height: 820).isReachable(in: [primary]))
         #expect(WindowFrame(x: -1800, y: 100, width: 1280, height: 820).isReachable(in: [primary, WindowFrame(x: -1920, y: 0, width: 1920, height: 1080)]))
     }
+
+    /// The Windows PC test of 2026-12-22: at 500 px the home page's Set Cra as Default was a sliver, at 400 its × was gone.
+    @Test func aBrowserWindowGetsNoSmallerThanTheMacs() {
+        let screen = WindowFrame(x: 0, y: 0, width: 1920, height: 1040)
+        let plain = WindowFrame.minimumBrowserSize(scale: 1, workArea: screen)
+        #expect(plain.width == 640 && plain.height == 420)
+        let scaled = WindowFrame.minimumBrowserSize(scale: 1.5, workArea: screen)
+        #expect(scaled.width == 960 && scaled.height == 630)
+        // A small screen at a high scale: the window still fits on it.
+        let small = WindowFrame.minimumBrowserSize(scale: 2.5, workArea: WindowFrame(x: 0, y: 0, width: 1366, height: 728))
+        #expect(small.width == 1366 && small.height == 728)
+        let unknown = WindowFrame.minimumBrowserSize(scale: 2, workArea: nil)
+        #expect(unknown.width == 1280 && unknown.height == 840)
+    }
 }
