@@ -5773,7 +5773,11 @@ extension BrowserWindow: WebPageDelegate {
         guard page.closedByPage else { return }
         let url = store.item(id)?.tab?.url ?? ""
         if WebStoreTabClose.closesTab(pageURL: url) {
-            closeTab(id)
+            // A turn later, as Little Windows do: this comes from inside CEF's OnBeforeClose.
+            _ = try? dispatcher.tryEnqueue { [weak self] in
+                guard let self, !self.closing else { return }
+                self.closeTab(id)
+            }
         } else {
             print("Cra: Chromium closed a Web Store page; its tab stays: \(url)")
             queueRefresh()

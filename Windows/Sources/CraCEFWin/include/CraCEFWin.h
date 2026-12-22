@@ -673,7 +673,8 @@ int cra_browser_has_document(CraBrowser *browser);
 /// UTF-8, valid until the next call into this browser.
 const char *cra_browser_current_url(CraBrowser *browser);
 const char *cra_browser_current_title(CraBrowser *browser);
-/// The page closed itself (window.close()) rather than through cra_browser_close.
+/// The page closed itself (window.close()) rather than through cra_browser_close. Known once it has closed: ask in
+/// the `closed` callback, after which `browser` is gone.
 int cra_browser_closed_by_page(CraBrowser *browser);
 
 double cra_browser_zoom_level(CraBrowser *browser);
