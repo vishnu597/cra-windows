@@ -198,6 +198,9 @@ int cra_window_paint_dark_frame(uintptr_t window, uint32_t ground, uint32_t rim)
 /// Keeps `window` (an HWND of Cra's) out of sight while it is shown, drawing and taking keys as usual
 /// (DWM's cloak), or with 0 lets it be seen, once the frame it has handed over is composed.
 void cra_window_set_cloaked(uintptr_t window, int cloaked);
+/// `window` (an HWND of Cra's, on the calling thread) never becomes the active window or takes the keyboard, whoever
+/// asks: a click, or XAML, which gives its content the focus once a press on it is over. It still gets the mouse.
+void cra_window_never_activate(uintptr_t window);
 /// Windows' folder picker titled `title`, over `owner` (an HWND). The chosen folder's path goes
 /// to `out` (UTF-8, `capacity` bytes). 1 when a folder was chosen. Modal.
 int cra_pick_folder_dialog(uintptr_t owner, const char *title, char *out, size_t capacity);

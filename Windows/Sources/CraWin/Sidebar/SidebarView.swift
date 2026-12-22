@@ -108,7 +108,8 @@ final class SidebarView {
     private let updateBanner = UpdateBannerView()
     private let bottom = StackPanel()
     /// Arc's + at the dock's right end: a new space.
-    let plusButton = UI.button("+") {}
+    private let plusGlyph = UI.text("+", trimmed: false)
+    private(set) lazy var plusButton = UI.button(plusGlyph) {}
     /// Its hover fade and press (#1750).
     private var plusMotion: SidebarPressMotion?
     /// The dock's cells as drawn, the space under the pointer, and Shift + wheel's running total.
@@ -321,6 +322,7 @@ final class SidebarView {
         // set from this setting): reading it here redraws the sidebar when it changes.
         _ = store.settings.websiteAppearance
         palette = SidebarPalette(space.theme, active: windowActive)
+        plusGlyph.foreground = palette.text
         let shownTheme = space.theme.resolved(systemDark: WinAppearance.isDark)
         updateBanner.apply(palette: palette, themeHex: shownTheme.accent ?? shownTheme.colors.first)
         for case let hover as PinnedIconHoverRow in kept { hover.stop() }

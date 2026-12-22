@@ -330,6 +330,34 @@ extern "C" int cra_window_paint_dark_frame(uintptr_t window, uint32_t ground, ui
     return SUCCEEDED(DwmSetWindowAttribute(hwnd, 34, &line, sizeof(line))) ? 1 : 0;
 }
 
+namespace {
+
+// The windows of cra_window_never_activate, all on the main thread.
+std::set<HWND> gInactive;
+
+LRESULT CALLBACK KeepInactive(int code, WPARAM wparam, LPARAM lparam) {
+    if (code == HCBT_ACTIVATE || code == HCBT_SETFOCUS) {
+        // The window about to get it; a child of XAML's (its input site) counts as the one it is in.
+        HWND window = reinterpret_cast<HWND>(wparam);
+        if (window && gInactive.count(GetAncestor(window, GA_ROOT))) return 1;
+    } else if (code == HCBT_DESTROYWND) {
+        gInactive.erase(reinterpret_cast<HWND>(wparam));
+    }
+    return CallNextHookEx(nullptr, code, wparam, lparam);
+}
+
+}  // namespace
+
+extern "C" void cra_window_never_activate(uintptr_t window) {
+    HWND hwnd = reinterpret_cast<HWND>(window);
+    if (!hwnd) return;
+    // A click asks this first (WM_MOUSEACTIVATE), so it goes through as a click and nothing else.
+    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, GetWindowLongPtrW(hwnd, GWL_EXSTYLE) | WS_EX_NOACTIVATE);
+    gInactive.insert(hwnd);
+    static HHOOK hook = SetWindowsHookExW(WH_CBT, KeepInactive, nullptr, GetCurrentThreadId());
+    (void)hook;
+}
+
 extern "C" void cra_window_set_cloaked(uintptr_t window, int cloaked) {
     const BOOL on = cloaked ? TRUE : FALSE;
     if (!on) DwmFlush();  // the frame just handed over is composed first
