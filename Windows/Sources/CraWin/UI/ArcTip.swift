@@ -76,6 +76,9 @@ enum ArcTip {
     private static var timer: WinAppSDK.DispatcherQueueTimer?
     private static var pendingHelp: String?
     private static var lastHiddenAt: Double?
+    /// When the pointer came onto the control, and how many moves started its wait over since.
+    private static var cameOnAt = 0.0
+    private static var restarts = 0
     private static var now: Double { ProcessInfo.processInfo.systemUptime }
 
     private static func pointer(in element: UIElement, _ args: PointerRoutedEventArgs, placement: ArcTooltipRules.Placement) {
@@ -100,6 +103,10 @@ enum ArcTip {
                               scale: scale, shown: true)
             return
         }
+        guard ArcTooltipRules.restartsWait(waiting: pendingHelp != nil, sameControl: same,
+                                           from: hovered.map { (Double($0.pointer.x), Double($0.pointer.y)) } ?? (0, 0),
+                                           to: (Double(cursor.x), Double(cursor.y))) else { return }
+        if !same { (cameOnAt, restarts) = (now, 0) } else { restarts += 1 }
         // Onto another control with a tip still up (a child inside its parent): that tip goes now,
         // and this one follows at once.
         if anyShown { hide() }
@@ -118,6 +125,8 @@ enum ArcTip {
                 pendingHelp = nil
                 guard pointerRests else { return exited() }
                 show()
+                // For a tip that seems late: the wait itself, and what started it over.
+                print("Cra: tip shown \(Int((now - cameOnAt) * 1000)) ms after the pointer came on, \(restarts) moves")
             }
         }
         timer?.interval = TimeSpan(duration: Int64(wait * 10_000_000))
