@@ -627,7 +627,7 @@ final class BrowserWindow {
             syncNowPlaying()
             syncTopBar()
             syncLoadingBarMotion()
-            showAddress(store.selectedTab(window: windowID)?.tab?.url ?? "")
+            showAddress(shownAddress)
             askAboutContainerTabsSoon()
         } onChange: { [weak self] in
             // Called inside the change, on the main thread: draw once it is done.
@@ -944,16 +944,19 @@ final class BrowserWindow {
         toolbar.orientation = .horizontal
         toolbar.spacing = 2
         // Arc's sidebar button: hides the sidebar, or docks a hidden one that is out (Ctrl+S).
+        // The press motion keeps a button's padding round its glyph: the usual 8 DIPs a side left a 28 DIP ••• room for two
+        // dots (PC test, 22 Dec 2026). The glyphs are centred anyway.
+        let noPadding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         sidebarGlyph.glyph = WinGlyph.code("sidebar.left")
         sidebarGlyph.fontSize = 13
-        let sidebarButton = UI.button(sidebarGlyph) { [weak self] in self?.toggleSidebar() }
+        let sidebarButton = UI.button(sidebarGlyph, padding: noPadding) { [weak self] in self?.toggleSidebar() }
         sidebarToggle = sidebarButton
         ArcTip.set(sidebarButton, "Toggle Sidebar")
         try? AutomationProperties.setName(sidebarButton, "Toggle Sidebar")
         toolbar.children.append(sidebarButton)
         // A held press lists the tab's pages too, as a right-click does (#416, PressHold).
-        let back = UI.button(backGlyph) {}
-        let forward = UI.button(forwardGlyph) {}
+        let back = UI.button(backGlyph, padding: noPadding) {}
+        let forward = UI.button(forwardGlyph, padding: noPadding) {}
         back.click.addHandler { [weak self, weak back] _, _ in
             guard let self else { return }
             let hold: (@MainActor () -> Void)?
@@ -1000,7 +1003,7 @@ final class BrowserWindow {
         try? AutomationProperties.setName(selector, "Refresh Options")
         toolbar.children.append(selector)
         // Arc's narrow header (under 212): ← → and •••, whose menu has Reload and Toggle Sidebar.
-        let more = UI.button(moreGlyph) { [weak self] in
+        let more = UI.button(moreGlyph, padding: noPadding) { [weak self] in
             guard let self, let more = self.headerButtons?.more else { return }
             try? self.headerMoreMenu.showAt(more)
         }
@@ -1143,6 +1146,13 @@ final class BrowserWindow {
     }
 
     // MARK: Address and command bar
+
+    /// The open tab's address for the sidebar's URL field.
+    private var shownAddress: String {
+        guard let item = store.selectedTab(window: windowID) else { return "" }
+        let page = pages[item.id]
+        return SidebarAddressField.address(tab: item.tab?.url ?? "", page: page?.currentURL ?? "", canGoBack: page?.canGoBack ?? false)
+    }
 
     /// The sidebar's URL field (SidebarAddressField, #1400): a page's address, or with no tab open
     /// Arc's magnifier and a short "Search..." in medium that fits the narrowest sidebar. The
@@ -1799,7 +1809,12 @@ final class BrowserWindow {
         // Chromium's page edits the profile of the space it opens in, so not a private window's.
         case "languageSettings": if !isIncognito { store.createTab(url: BrowserLanguages.settingsPage, window: windowID) }
         case "appearanceAutomatic", "appearanceLight", "appearanceDark":
-            if let appearance = WebsiteAppearance(commandID: id) { store.settings.websiteAppearance = appearance }
+            if let appearance = WebsiteAppearance(commandID: id) {
+                // Before the setting: every window redraws on its change, ahead of the app's own follower (CraApp), and
+                // drew the sidebar in the old colours (PC test, 22 Dec 2026).
+                WinAppearance.forcedDark = appearance.forcesDark
+                store.settings.websiteAppearance = appearance
+            }
         case "resetSpaceTabs": resetAllPinnedTabs()
         case "favoriteTab": if let t = store.selectedTabID(window: windowID), !store.isFavorite(t) { store.addToFavorites(t) }
         case "recentTab": cycleRecentTabs(1)
@@ -2947,7 +2962,7 @@ final class BrowserWindow {
         _ = try? dispatcher.tryEnqueue { [weak self] in
             guard let self, !self.closing else { return }
             self.sidebar.keyRing = open.map(SidebarKeyRing.Stop.item) ?? SidebarKeyRing.start(in: self.sidebar.keyRingStops, open: [])
-            self.showAddress(self.store.selectedTab(window: self.windowID)?.tab?.url ?? "")
+            self.showAddress(self.shownAddress)
             // The page lets go of the keys, as Arc's field takes them.
             self.window.focusXAML()
             _ = try? self.addressButton.focus(.programmatic)
@@ -3002,7 +3017,7 @@ final class BrowserWindow {
     private func endKeyRing(focusPage: Bool) {
         guard sidebar.keyRing != nil else { return }
         sidebar.keyRing = nil
-        showAddress(store.selectedTab(window: windowID)?.tab?.url ?? "")
+        showAddress(shownAddress)
         print("Cra: sidebar key ring off")
         if focusPage { focusContent() }
     }
@@ -5088,6 +5103,8 @@ extension BrowserWindow: WebPageDelegate {
         _ = loadClocks[ObjectIdentifier(page), default: LoadingIndicator.Clock()].update(isLoading: loading, now: clock.now)
         if page === shownPage { syncToolbar() } else { syncPaneBars() }
         if page === shownPage { syncLoadingBar(animated: true) }
+        // Whether the page can go back is only known now (SidebarAddressField.address).
+        if page === shownPage, !loading { showAddress(shownAddress) }
     }
 
     /// The link under the pointer, or "" as it leaves (CEF's OnStatusMessage): the preview over

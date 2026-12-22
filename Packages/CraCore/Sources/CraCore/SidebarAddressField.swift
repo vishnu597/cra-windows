@@ -69,6 +69,13 @@ public struct SidebarAddressField: Equatable, Sendable {
     public static let lockSymbol = "lock.slash.fill"
     public static let lockPointSize = 10.0
 
+    /// The address to show for a tab: its own, unless its page went on to about:blank from another page. A tab keeps its
+    /// last real address then (`SidebarStore.updateTab`), so the field went back to that at the next redraw. A page that
+    /// can't go back is on the blank it was made with, and its tab's address is on the way.
+    public static func address(tab: String, page: String, canGoBack: Bool) -> String {
+        page == "about:blank" && canGoBack ? page : tab
+    }
+
     /// `searching`: ⌃Space gave the field the keys (SidebarKeyRing, #1387); Arc's reads its placeholder then, with a page open.
     /// `insecure`: the page is http off this Mac, for the lock (#1737; `reads(address:hasPage:searching:url:)` decides it).
     public static func reads(address: String, hasPage: Bool, searching: Bool = false) -> SidebarAddressField {
