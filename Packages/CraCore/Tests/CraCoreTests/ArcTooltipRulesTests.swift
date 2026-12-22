@@ -29,6 +29,13 @@ struct ArcTooltipRulesTests {
         #expect(ArcTooltipRules.restartsWait(waiting: false, sameControl: true, from: (500, 40), to: (500, 40)), "after a click")
     }
 
+    /// Third PC test, 22 Dec 2026: Go Back's tip went with the click and came straight back over the redrawn button.
+    @Test func aClickedTipStaysAwayUntilThePointerMoves() {
+        #expect(!ArcTooltipRules.restartsWait(waiting: false, sameControl: false, from: (0, 0), to: (500, 40), dismissedAt: (500, 40)))
+        #expect(!ArcTooltipRules.restartsWait(waiting: false, sameControl: true, from: (500, 40), to: (500, 40), dismissedAt: (500, 40)))
+        #expect(ArcTooltipRules.restartsWait(waiting: false, sameControl: true, from: (500, 40), to: (502, 40), dismissedAt: (500, 40)))
+    }
+
     @Test func labelSplitsIntoTextAndCaps() {
         #expect(ArcTooltipRules.split("Copy URL (⇧⌘C)") == ("Copy URL", ["⇧", "⌘", "C"]))
         #expect(ArcTooltipRules.split("Copy URL (Ctrl+Shift+C)") == ("Copy URL", ["Ctrl", "Shift", "C"]))

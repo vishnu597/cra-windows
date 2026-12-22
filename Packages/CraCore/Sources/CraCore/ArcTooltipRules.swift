@@ -33,8 +33,12 @@ public enum ArcTooltipRules {
 
     /// Whether a pointer event starts the wait over: a move does, and so does another control. Windows also reports a
     /// pointer that hasn't moved (a control redrawn under it), which leaves a wait for the same control running.
-    public static func restartsWait(waiting: Bool, sameControl: Bool, from old: (x: Double, y: Double), to new: (x: Double, y: Double)) -> Bool {
-        !waiting || !sameControl || old != new
+    /// `dismissedAt`: where the pointer was when a click put the tip away. It stays away until the pointer moves from
+    /// there, also when the click redrew the control under it.
+    public static func restartsWait(waiting: Bool, sameControl: Bool, from old: (x: Double, y: Double), to new: (x: Double, y: Double),
+                                    dismissedAt: (x: Double, y: Double)? = nil) -> Bool {
+        if let dismissedAt, dismissedAt == new { return false }
+        return !waiting || !sameControl || old != new
     }
 
     /// Whether the pointer is still on the control a tip is for, `centre` and `size` as they were when it came onto it
