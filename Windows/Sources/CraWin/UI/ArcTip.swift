@@ -46,6 +46,8 @@ enum ArcTip {
         element.pointerCanceled.addHandler { _, _ in exited() }
         element.pointerCaptureLost.addHandler { _, _ in exited() }
         element.pointerPressed.addHandler { _, _ in dismiss() }
+        // A button keeps its press to itself (handled before handlers hear of it): its click says so instead.
+        if let button = element as? ButtonBase { button.click.addHandler { _, _ in dismiss() } }
     }
 
     /// A click or a key: the tip goes, and the next one waits the whole delay again.
@@ -53,6 +55,8 @@ enum ArcTip {
         cancelPending()
         hide()
         lastHiddenAt = nil
+        var cursor = POINT(x: 0, y: 0)
+        dismissedAt = GetCursorPos(&cursor) ? (Double(cursor.x), Double(cursor.y)) : nil
     }
 
     // MARK: State
@@ -76,6 +80,8 @@ enum ArcTip {
     private static var timer: WinAppSDK.DispatcherQueueTimer?
     private static var pendingHelp: String?
     private static var lastHiddenAt: Double?
+    /// Where the pointer was at the last click or key: no tip again until it moves.
+    private static var dismissedAt: (x: Double, y: Double)?
     /// When the pointer came onto the control, and how many moves started its wait over since.
     private static var cameOnAt = 0.0
     private static var restarts = 0
@@ -105,7 +111,8 @@ enum ArcTip {
         }
         guard ArcTooltipRules.restartsWait(waiting: pendingHelp != nil, sameControl: same,
                                            from: hovered.map { (Double($0.pointer.x), Double($0.pointer.y)) } ?? (0, 0),
-                                           to: (Double(cursor.x), Double(cursor.y))) else { return }
+                                           to: (Double(cursor.x), Double(cursor.y)), dismissedAt: dismissedAt) else { return }
+        dismissedAt = nil
         if !same { (cameOnAt, restarts) = (now, 0) } else { restarts += 1 }
         // Onto another control with a tip still up (a child inside its parent): that tip goes now,
         // and this one follows at once.
