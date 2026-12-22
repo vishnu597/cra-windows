@@ -1,3 +1,5 @@
+import CraCEFWin
+import CraCore
 import Foundation
 import UWP
 import WinAppSDK
@@ -17,6 +19,11 @@ final class FloatingWindow {
     private let xaml = DesktopWindowXamlSource()
     private var poll: WinAppSDK.DispatcherQueueTimer?
     private var wasInFront = false
+    /// Shown but out of sight until its content is drawn (`show(focus:drawn:)`).
+    private var firstDraw: FirstDraw?
+    private var frames: EventCleanup?
+    private var drawLimit: WinAppSDK.DispatcherQueueTimer?
+    private var onDrawn: (() -> Void)?
     /// Another window came to the front (a click on the page or another app), or Alt+F4. Set,
     /// the window watches for that while it is shown (the command bar closes); nil, it stays
     /// up behind other windows (the find bar).
@@ -80,6 +87,43 @@ final class FloatingWindow {
         startWatching()
     }
 
+    /// `show(focus:)` for a window's first time: a new window is white until its XAML's first frame, so it stays out
+    /// of sight until then (FirstDraw decides). `drawn` runs as it comes into sight.
+    func show(focus: @escaping () -> Void, drawn: @escaping () -> Void) {
+        reveal()
+        firstDraw = FirstDraw()
+        onDrawn = drawn
+        cra_window_set_cloaked(hwnd, 1)
+        show(focus: focus)
+        frames = CompositionTarget.rendering.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            let loaded = (self.xaml.content as? FrameworkElement)?.isLoaded ?? true
+            if self.firstDraw?.frame(loaded: loaded) == true { self.reveal() }
+        }
+        guard let timer = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.createTimer() else { return reveal() }
+        timer.interval = TimeSpan(duration: Int64(FirstDraw.limit * 10_000_000))
+        timer.isRepeating = false
+        timer.tick.addHandler { [weak self] _, _ in
+            if self?.firstDraw?.timeUp() == true { self?.reveal() }
+        }
+        drawLimit = timer
+        try? timer.start()
+    }
+
+    /// Lets a window kept out of sight be seen.
+    private func reveal() {
+        guard firstDraw != nil else { return }
+        firstDraw = nil
+        frames?.dispose()
+        frames = nil
+        try? drawLimit?.stop()
+        drawLimit = nil
+        cra_window_set_cloaked(hwnd, 0)
+        let drawn = onDrawn
+        onDrawn = nil
+        drawn?()
+    }
+
     /// Shows the window without taking the front or the keyboard (a toast).
     func showInactive() {
         try? appWindow.show(false)
@@ -95,6 +139,8 @@ final class FloatingWindow {
     func hide() {
         stopWatching()
         try? appWindow.hide()
+        onDrawn = nil
+        reveal()
     }
 
     /// Hides it and lets the window and its XAML go (a dialog's card, made for one question).
