@@ -13,9 +13,16 @@ import WinUI
 /// (CraCore ExtensionPopover), drawn with a window region.
 @MainActor
 final class ExtensionPopup {
-    /// Chrome sizes a popup to its page, from 25 × 25 up to 800 × 600 DIPs; Cra gives it a
-    /// size most popups fit for now.
-    static let size = (width: 360.0, height: 480.0)
+    /// The size each popup had last, by its page and profile: it opens so and is measured again (CraCore
+    /// ExtensionPopupSize, in DIPs).
+    private static var lastSizes: [String: CGSize] = [:]
+    private var size: ExtensionPopupSize
+    private let limit: CGSize
+    private let sizeKey: String
+    private let place: @MainActor (CGSize) -> Void
+    private let clock: any Scheduler
+    private var measureTimer: ScheduledWork?
+    private var measuring = false
 
     private let window: HostWindow
     private var page: WebPage?
@@ -40,40 +47,60 @@ final class ExtensionPopup {
     var isOpen: Bool { !closing }
 
     /// The arrow's height in pixels above the page: 0 for Arc's window.
-    private var arrow: Int32 = 0
+    private let arrow: Int32
 
     /// Opens `extensionID`'s popup page `url` in `profilePath`'s profile, hanging from `corner`
     /// (screen pixels) by `edge`: its top right under a button, its top left at the window's
     /// corner for a popup run without one (ExtensionPopupCorner, #1703).
+    /// `keptRightOf`: a window hanging by its top right starts no further left than this (screen pixels).
     /// `attached`: a popover whose arrow points at the button `corner` hangs under.
     /// `pageURL`: the address of the tab it opens over, which its chrome.tabs takes for the current
     /// window's active tab (CraCore ExtensionPopupTabs), as Chrome's own popup would.
     init(extensionID: String, url: String, profilePath: String?, owner: HostWindow, corner: POINT,
-         edge: ExtensionPopupCorner.Edge = .topRight, attached: Bool = false, pageURL: String = "") throws {
+         edge: ExtensionPopupCorner.Edge = .topRight, keptRightOf windowLeft: Int32? = nil, attached: Bool = false,
+         pageURL: String = "", clock: any Scheduler) throws {
         self.extensionID = extensionID
         self.profilePath = profilePath
-        window = try HostWindow(content: Grid(), sidebarWidth: 0, owner: owner)
+        self.clock = clock
+        let window = try HostWindow(content: Grid(), sidebarWidth: 0, owner: owner)
+        self.window = window
         window.background = HostColor(r: 255, g: 255, b: 255)
         let scale = owner.scale
-        let width = Int32((Self.size.width * scale).rounded()), height = Int32((Self.size.height * scale).rounded())
-        if attached {
-            arrow = Int32((Double(ExtensionPopover.arrowHeight) * scale).rounded())
-            // CraCore lays it out in AppKit's terms, y up and in points: Windows' y flipped, in DIPs.
-            let work = Self.workArea(at: corner)
-            let layout = ExtensionPopover.layout(
-                page: CGSize(width: CGFloat(Self.size.width), height: CGFloat(Self.size.height)),
-                anchor: CGPoint(x: CGFloat(Double(corner.x) / scale), y: CGFloat(-Double(corner.y) / scale)),
-                visible: CGRect(x: CGFloat(Double(work.left) / scale), y: CGFloat(-Double(work.bottom) / scale),
-                                width: CGFloat(Double(work.right - work.left) / scale), height: CGFloat(Double(work.bottom - work.top) / scale)))
-            let x = Int32((Double(layout.frame.minX) * scale).rounded()), y = Int32((-Double(layout.frame.maxY) * scale).rounded())
-            window.placeClient(x: x, y: y, width: width, height: height + arrow)
-            shape(width: width, height: height, arrowX: Int32((Double(layout.arrowX) * scale).rounded()), scale: scale)
-        } else {
-            // CraCore places it in AppKit's terms (y up): Windows' y flipped.
-            let topLeft = ExtensionPopupCorner.topLeft(anchor: CGPoint(x: CGFloat(corner.x), y: CGFloat(-corner.y)), edge: edge,
-                                                       width: CGFloat(width), offset: .zero)
-            window.placeClient(x: max(0, Int32(topLeft.x.rounded())), y: Int32((-topLeft.y).rounded()), width: width, height: height)
+        let work = Self.workArea(at: corner)
+        let arrowHeight = attached ? ExtensionPopover.arrowHeight : 0
+        let arrow = Int32((Double(arrowHeight) * scale).rounded())
+        self.arrow = arrow
+        limit = ExtensionPopupSize.limit(visible: CGSize(width: CGFloat(Double(work.right - work.left) / scale),
+                                                         height: CGFloat(Double(work.bottom - work.top) / scale)), chrome: arrowHeight)
+        sizeKey = (profilePath ?? "") + "\n" + url
+        let start = ExtensionPopupSize.fitted(Self.lastSizes[sizeKey] ?? ExtensionPopupSize.unknown, limit: limit)
+        size = ExtensionPopupSize(shown: start)
+        place = { size in
+            let width = Int32((Double(size.width) * scale).rounded(.up)), height = Int32((Double(size.height) * scale).rounded(.up))
+            if attached {
+                // CraCore lays it out in AppKit's terms, y up and in points: Windows' y flipped, in DIPs.
+                let layout = ExtensionPopover.layout(
+                    page: size,
+                    anchor: CGPoint(x: CGFloat(Double(corner.x) / scale), y: CGFloat(-Double(corner.y) / scale)),
+                    visible: CGRect(x: CGFloat(Double(work.left) / scale), y: CGFloat(-Double(work.bottom) / scale),
+                                    width: CGFloat(Double(work.right - work.left) / scale), height: CGFloat(Double(work.bottom - work.top) / scale)))
+                let x = Int32((Double(layout.frame.minX) * scale).rounded()), y = Int32((-Double(layout.frame.maxY) * scale).rounded())
+                window.placeClient(x: x, y: y, width: width, height: height + arrow)
+                Self.shape(window, arrow: arrow, width: width, height: height, arrowX: Int32((Double(layout.arrowX) * scale).rounded()), scale: scale)
+            } else {
+                var hangsFrom = Double(corner.x)
+                if edge == .topRight, let windowLeft {
+                    hangsFrom = ExtensionPopupCorner.keptInWindow(anchorX: hangsFrom, width: Double(width), windowLeft: Double(windowLeft))
+                }
+                // CraCore places it in AppKit's terms (y up): Windows' y flipped.
+                let topLeft = ExtensionPopupCorner.topLeft(anchor: CGPoint(x: CGFloat(hangsFrom), y: CGFloat(-corner.y)), edge: edge,
+                                                           width: CGFloat(width), offset: .zero)
+                // A tall one moves up to stay on the screen.
+                let y = max(work.top, min(Int32((-topLeft.y).rounded()), work.bottom - height))
+                window.placeClient(x: max(work.left, Int32(topLeft.x.rounded())), y: y, width: width, height: height)
+            }
         }
+        place(start)
         // The click that opened it ends in its owner, which takes the activation back at once
         // (PC test, 24 Nov 2026: the popup closed as it opened). Then the popup takes it back,
         // once; a later deactivation (a click elsewhere) closes it.
@@ -98,6 +125,33 @@ final class ExtensionPopup {
                        startScript: ExtensionPopupTabs.script(pageURL: pageURL), delegate: self)
         window.activate()
         page?.setFocused(true)
+        measure(every: ExtensionPopupSize.firstInterval)
+    }
+
+    /// Asks the page its size while the popup is open, and gives the window what it settles on.
+    private func measure(every interval: TimeInterval) {
+        measureTimer?.cancel()
+        measureTimer = clock.every(interval) { [weak self] in self?.measure() }
+    }
+
+    private func measure() {
+        guard let page, page.isCreated, !page.isClosed, !closing, !measuring else { return }
+        measuring = true
+        page.sendDevToolsMethod("Runtime.evaluate", params: ExtensionPopupSize.evaluateParams(maxWidth: limit.width)) { [weak self] reply, _ in
+            guard let self else { return }
+            self.measuring = false
+            guard !self.closing, let natural = ExtensionPopupSize.size(reply: reply) else { return }
+            let wasMeasured = self.size.isMeasured
+            let change = self.size.measured(ExtensionPopupSize.fitted(natural, limit: self.limit))
+            if self.size.isMeasured, !wasMeasured { self.measure(every: ExtensionPopupSize.interval) }
+            guard let change else { return }
+            Self.lastSizes[self.sizeKey] = change
+            // A turn later: this is inside Chromium's callback, and the window's new size reaches the page's.
+            _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue { [weak self] in
+                guard let self, !self.closing else { return }
+                self.place(change)
+            }
+        }
     }
 
     /// The page's place: under the arrow, if there is one.
@@ -107,7 +161,7 @@ final class ExtensionPopup {
 
     /// The popover's outline (ExtensionPopover.outline on the Mac): the body's rounded rect, and the
     /// arrow on its top edge at `arrowX`, up to the window's top.
-    private func shape(width: Int32, height: Int32, arrowX: Int32, scale: Double) {
+    private static func shape(_ window: HostWindow, arrow: Int32, width: Int32, height: Int32, arrowX: Int32, scale: Double) {
         guard let hwnd = HWND(bitPattern: window.hwnd) else { return }
         // A window region counts from the window's corner, not its client area's.
         var client = POINT(x: 0, y: 0), outer = RECT()
@@ -140,6 +194,7 @@ final class ExtensionPopup {
     func close() {
         guard !closing else { return }
         closing = true
+        measureTimer?.cancel()
         onCloseStarted?()
         _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue { self.finish() }
     }
@@ -191,7 +246,7 @@ extension ExtensionPopup: WebPageDelegate {
         // destroying the window Chromium's browser lives in from there left its close task with
         // a freed Browser, which crashed in Browser::TabStripEmpty (PC test, 24 Nov 2026).
         _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue {
-            if self.closing { self.destroyWindow() } else { self.closing = true; self.onCloseStarted?(); self.finish() }
+            if self.closing { self.destroyWindow() } else { self.closing = true; self.measureTimer?.cancel(); self.onCloseStarted?(); self.finish() }
         }
     }
 }

@@ -59,8 +59,10 @@ final class LittleWindow {
     let peekSourceTab: UUID?
     private var peekBar: PeekBarView?
     private var overlays: PeekOverlays?
-    /// The colour the page reported (the Peek's bar takes it).
-    private var themeColor: String?
+    /// The page's colour, which the Peek's bar takes: its background, then its top right corner as drawn.
+    private var stripColor = LittleStripColor()
+    /// Whether Cra darkened the page when its colour was read last.
+    private var pageDarkened: Bool?
     private var closing = false
     private var readyToClose = false
     private var closeTimer: WinAppSDK.DispatcherQueueTimer?
@@ -302,6 +304,14 @@ final class LittleWindow {
             }
             drawStrip()
             page?.applyStyles(store.settings)
+            if isPeek, darkensPage != pageDarkened {
+                // Darkened or lightened in place: its corner is read again once Chromium has drawn it so.
+                if pageDarkened != nil {
+                    stripColor.committed()
+                    _ = clock.after(0.5) { [weak self] in self?.readPeekColor() }
+                }
+                pageDarkened = darkensPage
+            }
         } onChange: { [weak self] in
             onMain { self?.queueRefresh() }
         }
@@ -315,7 +325,7 @@ final class LittleWindow {
 
     private func drawStrip() {
         if let peekBar {
-            peekBar.show(url: hasPage ? currentURL : "", themeColor: themeColor, canGoBack: page?.canGoBack ?? false,
+            peekBar.show(url: hasPage ? currentURL : "", themeColor: stripColor.hex, canGoBack: page?.canGoBack ?? false,
                          canGoForward: page?.canGoForward ?? false, isLoading: page?.isLoading ?? false,
                          ignoresCache: store.settings.refreshesIgnoringCache(url: currentURL))
             return
@@ -962,17 +972,40 @@ extension LittleWindow: WebPageDelegate {
         guard page === self.page else { return }
         syncSlowResponse()
         if isPeek { drawStrip() }
+        if !loading { readPeekColor() }
     }
 
     func page(_ page: WebPage, didChangeCommittedLoad committed: Bool) {
-        if page === self.page { syncSlowResponse() }
+        guard page === self.page else { return }
+        syncSlowResponse()
+        if committed { stripColor.committed() }
     }
 
-    /// The Peek's bar takes the page's colour.
-    func page(_ page: WebPage, didReportThemeColor hex: String) {
+    /// The Peek's bar takes the page's background until its corner is read.
+    func page(_ page: WebPage, didReportBackgroundColor hex: String) {
         guard page === self.page, isPeek else { return }
-        themeColor = hex
+        // Of a page Cra darkens the background is the one its styles name, not the one it shows.
+        guard !darkensPage else { return }
+        stripColor.background(hex)
         drawStrip()
+    }
+
+    /// Whether Chromium darkens this window's page, should it have no dark look of its own.
+    private var darkensPage: Bool {
+        DarkWebsites.darkens(enabled: store.settings.darkenWebsites, appearance: store.settings.websiteAppearance, macDark: WinAppearance.systemDark)
+            && store.settings.keptLightCSS(url: currentURL).isEmpty
+    }
+
+    /// The Peek's bar takes the colour of the page's top right corner as it is drawn, once per page (the Mac's, #629):
+    /// a page Cra darkens is only dark there, not in its styles.
+    private func readPeekColor() {
+        guard isPeek, !closing, let page, !page.isLoading, page.hasCommittedLoad, !stripColor.isRead else { return }
+        let reading = stripColor.page
+        WinToolbarSampler.sample(page, scale: window.scale, darkened: { [weak self] in self?.darkensPage ?? false }) { [weak self, weak page] hex in
+            guard let self, !self.closing, let hex, let page, page === self.page, !page.isLoading else { return }
+            self.stripColor.sampled(hex, page: reading)
+            self.drawStrip()
+        }
     }
 
     func page(_ page: WebPage, didFinishLoadingURL url: String, statusCode: Int) {
