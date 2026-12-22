@@ -269,6 +269,8 @@ what one look costs (one claim on the file coordinator, about a millisecond) is 
   on a scripted DOM in Node: framework-controlled edits, same-document routes, Web Audio
   contexts and conservative refusal when recording fails. Renderer timing and real mouse/audio
   checks remain in [release-checklist.md](release-checklist.md).
+- `Windows/scripts/test-native.ps1`, which `build.ps1` runs last: the Win32 helpers that need no CEF and no XAML
+  (`Windows/Tests/native`): a plugin call in its sandbox, the plugin host ending with Cra, a window's fill.
 - `Windows/scripts/test-cef-cache-version.ps1`: filesystem regressions for the Windows build's
   dependency cache, including stale CEF commit/Chromium versions and explicit version overrides.
 - `scripts/test-skipped-list.sh`: the import window's skipped list (`SkippedList`) off screen: 8,500

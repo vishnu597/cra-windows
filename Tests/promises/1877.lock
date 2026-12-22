@@ -11,5 +11,6 @@
 #1877  Packages/CraCore/Tests/CraCoreTests/FirstLaunchIntroWindowsTests.swift::theShowStaysOnTheCard  bbf263e62f32
 #1877  Packages/CraCore/Tests/CraCoreTests/OnboardingTonesTests.swift::aPickedSiteLooksPickedUnderThePointer  e5d40b888c11
 #1877  Packages/CraCore/Tests/CraCoreTests/OnboardingTonesTests.swift::theMainButtonGetsLighterUnderThePointer  f7dddf2d546a
+#1877  Packages/CraCore/Tests/CraCoreTests/OnboardingTonesTests.swift::theWindowUnderTheCardHasItsColour  c05343f46e98
 #1877  Tests/Scenarios/first-launch-intro-skip.scenario  4a8e3ae81b52
 #1877  Tests/Scenarios/first-launch-intro.scenario  0d3b1280fe27

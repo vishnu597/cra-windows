@@ -3,6 +3,9 @@
 /// the light Continue dark and took a picked site's fill and ring away.
 public enum OnboardingTones {
     public static let card = "#161C2F"
+    /// `card` for the window under it, which shows until the card's first frame is on screen, and the line round it.
+    public static let ground = RGB(0x16 / 255, 0x1C / 255, 0x2F / 255)
+    public static let rim = RGB(0x33 / 255, 0x40 / 255, 0x6A / 255)
     /// Get Started, Continue and Start browsing, with the card's colour as their ink in every state.
     public static let primary = "#E0E0E0"
     public static let primaryHover = "#EBEBEB"

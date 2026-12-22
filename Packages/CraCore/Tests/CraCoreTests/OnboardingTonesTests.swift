@@ -18,6 +18,15 @@ struct OnboardingTonesTests {
     }
 
     @Test(.bug("https://github.com/VictorKildahl/cra/issues/1877"))
+    func theWindowUnderTheCardHasItsColour() throws {
+        let card = try #require(HexColor.components(OnboardingTones.card))
+        let ground = OnboardingTones.ground
+        #expect(abs(ground.r - card.r) < 0.001)
+        #expect(abs(ground.g - card.g) < 0.001)
+        #expect(abs(ground.b - card.b) < 0.001)
+    }
+
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1877"))
     func aPickedSiteLooksPickedUnderThePointer() throws {
         let on = OnboardingTones.tile(picked: true), off = OnboardingTones.tile(picked: false)
         #expect(on.ringed)
