@@ -134,4 +134,13 @@ import Testing
         #expect(SidebarAddressField.fade(textWidth: 75, room: 75) == nil)
         #expect(SidebarAddressField.fade(textWidth: 80, room: 10) == 0...8)
     }
+
+    /// After a page went to about:blank, the field went back to the page before it (Windows PC test, 22 Dec 2026).
+    @Test func aPageThatWentToAboutBlankSaysSo() {
+        #expect(SidebarAddressField.address(tab: "https://a.com/", page: "about:blank", canGoBack: true) == "about:blank")
+        #expect(SidebarAddressField.address(tab: "https://b.com/", page: "https://a.com/", canGoBack: true) == "https://b.com/")
+        // A page made ahead starts on about:blank, before its tab's address loads.
+        #expect(SidebarAddressField.address(tab: "https://a.com/", page: "about:blank", canGoBack: false) == "https://a.com/")
+        #expect(SidebarAddressField.address(tab: "https://a.com/", page: "", canGoBack: false) == "https://a.com/")
+    }
 }
