@@ -26,6 +26,12 @@ final class LittleDownloadCardView {
     private let page: () -> PageArea?
     private var ticker: ScheduledWork?
     private var hovered = false
+    /// The card has been on screen.
+    private var drawn = false
+
+    /// Arc's #1C1C1C, and white at 8 % over it.
+    private static let ground = RGB(28 / 255, 28 / 255, 28 / 255)
+    private static let rim = RGB(46 / 255, 46 / 255, 46 / 255)
 
     private let root = Grid()
     private let name = TextBlock()
@@ -80,7 +86,10 @@ final class LittleDownloadCardView {
         func pixels(_ v: CGFloat) -> Int32 { Int32((Double(v) * page.scale).rounded()) }
         window.place(origin: PointInt32(x: page.left + pixels(frame.minX), y: page.bottom - pixels(frame.maxY)),
                      size: SizeInt32(width: pixels(frame.width), height: pixels(frame.height)))
-        if !window.isVisible { window.showInactive() }
+        guard !window.isVisible else { return }
+        // Its first time, once its XAML has drawn: a new window is white until then.
+        if drawn { window.showInactive() } else { window.showInactiveOnceDrawn() }
+        drawn = true
     }
 
     private func show(_ live: DownloadHistory.Live) {
@@ -127,7 +136,10 @@ final class LittleDownloadCardView {
     private func makeWindow() -> FloatingWindow? {
         build()
         do {
-            window = try FloatingWindow(owner: owner, content: root)
+            let card = try FloatingWindow(owner: owner, content: root)
+            // Windows 11 draws the rim along its rounded corners; the square one inside would show beside it.
+            if card.paintFrame(Self.ground, rim: Self.rim) { root.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 0) }
+            window = card
         } catch {
             print("The Little Window's download card could not be made: \(error)")
         }
@@ -136,8 +148,8 @@ final class LittleDownloadCardView {
 
     private func build() {
         // Arc's card is dark on every page, #1C1C1C with a faint rim; Windows rounds the window's corners.
-        root.background = UI.brush(28, 28, 28)
-        root.borderBrush = UI.brush(255, 255, 255, alpha: 20)
+        root.background = UI.brush(Self.ground)
+        root.borderBrush = UI.brush(Self.rim)
         root.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         // The downloads list's row: its picture's column, the name over the line under it, and the ✕.
         for width in [UI.pixels(61), UI.star, UI.auto] { root.columnDefinitions.append(UI.column(width)) }

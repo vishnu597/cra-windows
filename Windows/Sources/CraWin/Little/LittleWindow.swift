@@ -531,7 +531,7 @@ final class LittleWindow {
         let now = clock.now
         if let page, !closing, !promoted {
             slowResponse.update(LoadingIndicator.Phase(isLoading: page.isLoading, committed: page.hasCommittedLoad),
-                                navigation: page.navigationStarts, now: now)
+                                navigation: page.navigationStarts, startedAt: page.navigationStartedAt, now: now)
         } else {
             slowResponse.update(.hidden, navigation: 0, now: now)
         }

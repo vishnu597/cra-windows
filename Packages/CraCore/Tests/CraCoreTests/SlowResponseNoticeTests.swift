@@ -63,6 +63,30 @@ struct SlowResponseNoticeTests {
         #expect(n.isShown(at: at(18)))
     }
 
+    /// Windows' Little Window: Chromium says that the load began, then counts the navigation, and the
+    /// count was next read when the notice fell due, which started the ten seconds again.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/256")) func aCountReadLateKeepsTheNavigationsOwnStart() {
+        var n = SlowResponseNotice()
+        n.update(.waiting, navigation: 0, now: t0)
+        n.update(.waiting, navigation: 1, startedAt: at(0.01), now: at(10))
+        #expect(n.showsAt == at(10.01))
+        #expect(n.isShown(at: at(10.01)))
+    }
+
+    /// A load that starts before its navigation is counted doesn't take the last navigation's start.
+    @Test(.bug("https://github.com/VictorKildahl/cra/issues/256")) func anEarlierNavigationsStartIsNotThisWaits() {
+        var n = SlowResponseNotice()
+        n.update(.loading, navigation: 1, startedAt: t0, now: at(1))
+        n.update(.hidden, navigation: 1, startedAt: t0, now: at(2))
+        n.update(.waiting, navigation: 1, startedAt: t0, now: at(300))
+        #expect(!n.isShown(at: at(300)))
+        #expect(n.showsAt == at(310))
+        // Nor does a page whose navigation was counted as its last document still showed.
+        n.update(.loading, navigation: 2, startedAt: at(400), now: at(400))
+        n.update(.waiting, navigation: 2, startedAt: at(400), now: at(400))
+        #expect(n.showsAt == at(410))
+    }
+
     @Test func closeWithNothingWaitingDoesNothing() {
         var n = SlowResponseNotice()
         n.close()

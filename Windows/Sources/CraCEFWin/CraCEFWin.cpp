@@ -588,6 +588,7 @@ struct CraBrowser {
     bool loading = false;
     bool committed = false;  // the main frame's current navigation has its answer
     int navigation_starts = 0;  // main-frame navigations started, redirects not counted
+    ULONGLONG navigation_tick = 0;  // the last one's start (GetTickCount64), 0 for none yet
     std::string navigating_url;
     bool can_go_back = false;
     bool can_go_forward = false;
@@ -1417,8 +1418,8 @@ public:
         CraBrowser *o = Live();
         if (!o) return;
         if (canGoBack && OnlyBlankBehind(browser)) canGoBack = false;
-        // A load starting from rest waits for its answer (the Mac's CraCEF does the same).
-        if (isLoading && !o->loading) o->committed = false;
+        // A load that starts keeps the page committed: a new main-frame document clears it in OnBeforeBrowse, and
+        // anything else (a frame of the page) is still the page that committed (the Mac's -pageLoadingChanged, #817).
         o->loading = isLoading;
         o->can_go_back = canGoBack;
         o->can_go_forward = canGoForward;
@@ -1436,14 +1437,11 @@ public:
         std::string script = PageStartScript();
         if (!script.empty()) frame->ExecuteJavaScript(script, frame->GetURL(), 0);
         if (o->audio_muted) CefPostTask(TID_UI, new KeepAudioMuted(o, o->serial));
-        SetCommittedLoad(o, true);
-    }
-
-    /// The loading bar's and the slow-response notice's "waiting" ends at the commit.
-    static void SetCommittedLoad(CraBrowser *o, bool committed) {
-        if (o->committed == committed) return;
-        o->committed = committed;
-        if (o->callbacks.committed_load_changed) o->callbacks.committed_load_changed(o->callbacks.context, committed ? 1 : 0);
+        // The loading bar's and the slow-response notice's "waiting" ends at the commit.
+        if (!o->committed) {
+            o->committed = true;
+            if (o->callbacks.committed_load_changed) o->callbacks.committed_load_changed(o->callbacks.context, 1);
+        }
     }
 
     void OnLoadEnd(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, int httpStatusCode) override {
@@ -1498,7 +1496,10 @@ public:
         o->navigating_url = request->GetURL().ToString();
         if (!is_redirect) {
             o->navigation_starts += 1;
-            SetCommittedLoad(o, false);
+            o->navigation_tick = GetTickCount64();
+            // Said at every start: an answer still awaited is awaited anew, and the notice's ten seconds with it.
+            o->committed = false;
+            if (o->callbacks.committed_load_changed) o->callbacks.committed_load_changed(o->callbacks.context, 0);
         }
         return false;
     }
@@ -2711,6 +2712,11 @@ extern "C" void cra_browser_take_click(CraBrowser *b) {
     if (b) b->last_press_tick = 0;
 }
 extern "C" int cra_browser_navigation_starts(CraBrowser *b) { return b ? b->navigation_starts : 0; }
+
+extern "C" double cra_browser_navigation_age(CraBrowser *b) {
+    if (!b || !b->navigation_tick) return -1;
+    return (GetTickCount64() - b->navigation_tick) / 1000.0;
+}
 
 extern "C" const char *cra_browser_navigating_url(CraBrowser *b) {
     if (!b) return "";
