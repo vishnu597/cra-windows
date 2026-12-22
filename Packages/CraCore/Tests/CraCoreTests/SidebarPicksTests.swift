@@ -64,6 +64,20 @@ struct SidebarPicksTests {
         #expect(picks.ids.isEmpty)
     }
 
+    /// The PC test: resting picked tabs on another space's icon showed that space and its open tab, which ended the picks,
+    /// so only the pressed tab moved.
+    @Test func aDragKeepsThePicksThroughAnotherSpacesOpenTab() {
+        picks.pick(tabs[1], range: false)
+        let other = f.store.createSpace(title: "Other", emoji: "💼", focus: false)
+        f.store.focusSpace(other.id, window: window)
+        let there = f.store.createTab(url: "https://there.test/", window: window).id
+        #expect(f.store.selectedTabID(window: window) == there)
+        picks.sync(dragging: true)
+        #expect(picks.group(for: tabs[1]) == [tabs[0], tabs[1]])
+        picks.sync(dragging: false)
+        #expect(picks.ids.isEmpty)
+    }
+
     @Test func aPickThatIsGoneIsLetGo() {
         picks.pick(tabs[1], range: false)
         picks.pick(tabs[2], range: false)

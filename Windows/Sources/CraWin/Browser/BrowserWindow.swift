@@ -2774,6 +2774,7 @@ final class BrowserWindow {
     /// F11 and Esc in the window's full screen come first (WindowFullscreenKey): a key Cra's own XAML had reached the
     /// window (`.window`), unless `editingText`.
     private func handleShortcut(_ key: KeyPress, editingText: Bool = false) -> Bool {
+        if sidebar.takeDragEscape(key) { return true }
         if case .move = commandBar.routeSelectionKey(key, visible: commandBarHasFront) { return true }
         if !editingText, dropPicks(key) { return true }
         if fullscreenKey(key) || fullscreenEscape(key, origin: .window, editingText: editingText) { return true }
@@ -5522,7 +5523,7 @@ extension BrowserWindow: WebPageDelegate {
     /// handleUnhandledKey if it leaves them alone (the Mac's handleReservedKey).
     func page(_ page: WebPage, handleKey key: KeyPress) -> Bool {
         if tabSwitcher?.isOpen == true { return switcherKey(key) }
-        if fullscreenKey(key, page: page) || dropPicks(key) { return true }
+        if sidebar.takeDragEscape(key) || fullscreenKey(key, page: page) || dropPicks(key) { return true }
         // Only noted: the page has it first, and hands it back (handleUnhandledKey) if it doesn't use it.
         _ = fullscreenEscape(key, origin: .reachingPage)
         switch commandBar.routeSelectionKey(key, visible: commandBarHasFront) {

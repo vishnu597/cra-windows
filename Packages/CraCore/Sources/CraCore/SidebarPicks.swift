@@ -63,12 +63,14 @@ public final class SidebarPicks {
     public func showsPickedMenu(on id: UUID) -> Bool { ids.count > 1 && ids.contains(id) }
 
     /// Before the sidebar draws: another tab opened since the last pick ends the picks, and so does another space, unless a
-    /// drag carries them there (`dragging`). A pick that is gone is let go.
+    /// drag carries them (`dragging`; resting on a space's icon shows that space and its open tab). A pick that is gone is let go.
     public func sync(dragging: Bool) {
         guard !ids.isEmpty else { return }
-        let open = store.selectedTabID(window: windowID)
-        if !PicksAfterOpen.stay(picks: ids, open: open, openWhenPicked: openWhenPicked) { return clear(anchor: open) }
-        if !dragging, space != store.focusedSpaceID(window: windowID) { return clear() }
+        if !dragging {
+            let open = store.selectedTabID(window: windowID)
+            if !PicksAfterOpen.stay(picks: ids, open: open, openWhenPicked: openWhenPicked) { return clear(anchor: open) }
+            if space != store.focusedSpaceID(window: windowID) { return clear() }
+        }
         let left = ids.filter { store.item($0) != nil }
         if left.count != ids.count { ids = left }
     }

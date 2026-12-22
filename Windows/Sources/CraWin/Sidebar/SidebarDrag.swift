@@ -46,6 +46,8 @@ final class SidebarDragState {
     var target: SidebarDragTarget?
     /// What the press does once let go, or takes back once it is a drag; nil before a press and once it is a drag.
     var press: SidebarPress?
+    /// Whose the next Escape is: the drag's it cancels, or the picks'.
+    var escape = DragEscape()
     var timer: WinAppSDK.DispatcherQueueTimer?
     var lastTick = Date()
     /// The space icon the drag rests on, and since when (it comes forward after a while).
@@ -226,7 +228,11 @@ extension SidebarView {
             else { return }
             beginDrag()
         }
-        if GetAsyncKeyState(Self.escapeKey) < 0 { return endDrag() }
+        // Down now, or tapped since the last look (the low bit).
+        if GetAsyncKeyState(Self.escapeKey) != 0 {
+            drag.escape.dragSawKey(at: ProcessInfo.processInfo.systemUptime)
+            return endDrag()
+        }
         guard Self.buttonDown() else {
             // The release can be past the last timer sample; resolve the actual final point.
             updateTarget(dt: 0)
@@ -246,6 +252,8 @@ extension SidebarView {
 
     private func beginDrag() {
         clickTracker.cancel()
+        // Forgets an Escape tapped before the drag.
+        _ = GetAsyncKeyState(Self.escapeKey)
         drag.dragging = true
         drag.press?.becameDrag()
         drag.press = nil
@@ -287,6 +295,22 @@ extension SidebarView {
         for tile in favoriteTiles { tile.element.opacity = 1 }
         for cell in spaceCells { cell.element.opacity = 1 }
         showFavoritesCard()
+        // Cancelled over another space: the picks end there as they would without a drag.
+        if !landing { picks.sync(dragging: false) }
+    }
+
+    /// An Escape key press: `true` when it cancels the drag under way, or is the one that just did (DragEscape).
+    func takeDragEscape(_ key: KeyPress) -> Bool {
+        guard key.keyCode == Self.escapeKey,
+              drag.escape.takes(isRepeat: key.isRepeat, dragging: drag.dragging, at: ProcessInfo.processInfo.systemUptime) else { return false }
+        if drag.dragging { endDrag() }
+        return true
+    }
+
+    /// The pointer is on `element` as it is drawn in the list now.
+    func isPointer(onListRow element: FrameworkElement) -> Bool {
+        guard let p = pointerInOverlay(), let row = frame(of: element), let list = frame(of: scroll) else { return false }
+        return row.contains(p) && list.contains(p)
     }
 
     // MARK: Where it would land

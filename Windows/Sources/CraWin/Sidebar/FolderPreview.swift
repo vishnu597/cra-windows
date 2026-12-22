@@ -20,14 +20,10 @@ final class FolderPreview {
     private var card: FolderPreviewCard?
     private var window: FloatingWindow?
     private var timer: WinAppSDK.DispatcherQueueTimer?
-    /// The closed folder row under the pointer.
-    private var hovered: UUID?
-    /// A folder waiting out the open delay, since when.
-    private var pending: (id: UUID, since: Double)?
+    /// When it opens and closes.
+    private var hover = FolderPreviewHover()
     /// The folder whose card is open.
     private(set) var folderID: UUID?
-    /// Since when the pointer has been off both the folder and the card.
-    private var outsideSince: Double?
     /// Typing or arrowing keeps the card open after the pointer leaves.
     var extended = false
     private var now: Double { ProcessInfo.processInfo.systemUptime }
@@ -38,28 +34,19 @@ final class FolderPreview {
 
     var isOpen: Bool { folderID != nil && window?.isVisible == true }
 
-    /// The pointer came onto a folder row.
+    /// The pointer came onto a folder row, or the row was drawn again under it.
     func entered(_ id: UUID) {
-        hovered = id
-        if id == folderID, isOpen {
-            outsideSince = nil
-            return
-        }
+        guard id != folderID || !isOpen else { return }
         guard previewable(id), sidebar.drag.source == nil, GetKeyState(0x01) >= 0, GetKeyState(0x02) >= 0 else { return }
-        pending = (id, now)
+        hover.entered(id, at: now)
         startTicking()
     }
 
-    /// The pointer left a folder row.
-    func exited(_ id: UUID) {
-        if hovered == id { hovered = nil }
-        if pending?.id == id { pending = nil }
-    }
-
-    /// A press anywhere on the folder: it opens or closes, and the card goes.
-    func pressed() {
-        pending = nil
+    /// A press on the folder: it opens, closes or is picked, and the card goes.
+    func pressed(_ id: UUID) {
         close()
+        hover.pressed(id)
+        startTicking()
     }
 
     /// Only a closed folder with tabs previews, while the setting is on.
@@ -80,22 +67,18 @@ final class FolderPreview {
     }
 
     private func tick() {
-        if let p = pending, now - p.since >= FolderPreviewList.openDelay {
-            pending = nil
-            if hovered == p.id, previewable(p.id), GetKeyState(0x01) >= 0 { open(p.id) }
+        // Opened, renamed or emptied meanwhile: nothing left to preview.
+        if isOpen, let folderID, !previewable(folderID) { return close() }
+        let step = hover.tick(at: now, open: isOpen ? folderID : nil, held: window?.hasPointer == true || extended) { id in
+            guard let row = sidebar.folderRow(id) else { return false }
+            return sidebar.isPointer(onListRow: row)
         }
-        if isOpen, let folderID {
-            // Opened, renamed or emptied meanwhile: nothing left to preview.
-            guard previewable(folderID) else { return close() }
-            if hovered == folderID || window?.hasPointer == true || extended {
-                outsideSince = nil
-            } else if let since = outsideSince {
-                if now - since >= FolderPreviewList.closeGrace { close() }
-            } else {
-                outsideSince = now
-            }
+        switch step {
+        case .open(let id): if previewable(id), GetKeyState(0x01) >= 0 { open(id) }
+        case .close: close(keepingNext: true)
+        case .none: break
         }
-        if pending == nil, !isOpen { try? timer?.stop() }
+        if !hover.isWaiting, !isOpen { try? timer?.stop() }
     }
 
     // MARK: Opening
@@ -118,11 +101,12 @@ final class FolderPreview {
         }
         folderID = id
         extended = false
-        outsideSince = nil
+        hover.reset()
         card.show(title: folder.displayTitle, entries: entries)
         guard let frame = frame(for: row, rows: entries.count, host: host) else { return close() }
         window?.place(origin: frame.origin, size: frame.size)
-        window?.show { [weak card] in card?.focusSearch() }
+        // Seen once it is drawn: the window is white before that, a flash on this dark card.
+        window?.show(focus: { [weak card] in card?.focusSearch() }, drawn: {})
         startTicking()
     }
 
@@ -154,12 +138,11 @@ final class FolderPreview {
     }
 
     /// Closes the card; `restoreFocus` gives the keyboard back to the browser window (Escape, a pick).
-    func close(restoreFocus: Bool = true) {
-        pending = nil
+    func close(restoreFocus: Bool = true, keepingNext: Bool = false) {
+        hover.reset(keepingNext: keepingNext)
         guard folderID != nil else { return }
         folderID = nil
         extended = false
-        outsideSince = nil
         let wasOpen = window?.isVisible == true
         window?.hide()
         if restoreFocus, wasOpen, let host = host(), let hwnd = HWND(bitPattern: host.hwnd) {
