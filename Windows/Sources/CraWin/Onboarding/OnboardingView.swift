@@ -86,9 +86,9 @@ final class OnboardingView {
     private var pinTiles: [String: Button] = [:]
     private let favicons: Favicons
 
-    private static let card = UI.brush("#161C2F")
-    private static let row = UI.brush("#222A43")
-    private static let rowOn = UI.brush("#33406A")
+    private static let card = UI.brush(OnboardingTones.card)
+    private static let row = UI.brush(OnboardingTones.row)
+    private static let rowOn = UI.brush(OnboardingTones.picked)
     private static let ring = UI.brush(255, 255, 255)
     private static let bodyText = UI.brush("#B8B9C4")
     private static let white = UI.brush(255, 255, 255)
@@ -431,8 +431,13 @@ final class OnboardingView {
         button.verticalAlignment = .stretch
         button.horizontalContentAlignment = .left
         button.padding = Thickness(left: 12, top: 0, right: 8, bottom: 0)
-        button.background = on ? Self.rowOn : Self.row
-        button.borderBrush = on ? Self.ring : UI.clear
+        let tones = OnboardingTones.tile(picked: on)
+        let ring = tones.ringed ? Self.ring : UI.clear
+        button.background = UI.brush(tones.fill)
+        button.borderBrush = ring
+        let hover = UI.brush(tones.hoverFill)
+        for key in ["ButtonBackgroundPointerOver", "ButtonBackgroundPressed"] { _ = button.resources.insert(key, hover) }
+        for key in ["ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed"] { _ = button.resources.insert(key, ring) }
         button.borderThickness = Thickness(left: 1.5, top: 1.5, right: 1.5, bottom: 1.5)
         button.clickMode = .release
         try? AutomationProperties.setName(button, "\(on ? "Unpin" : "Pin") \(candidate.name)")
@@ -591,8 +596,11 @@ final class OnboardingView {
         let button = Button()
         button.content = UI.text(title, trimmed: false)
         button.minWidth = centred ? 220 : 120
-        button.background = Self.white
+        button.background = UI.brush(OnboardingTones.primary)
         button.foreground = Self.card
+        let hover = UI.brush(OnboardingTones.primaryHover)
+        for key in ["ButtonBackgroundPointerOver", "ButtonBackgroundPressed"] { _ = button.resources.insert(key, hover) }
+        for key in ["ButtonForegroundPointerOver", "ButtonForegroundPressed"] { _ = button.resources.insert(key, Self.card) }
         button.clickMode = .release
         button.click.addHandler { [weak self] _, _ in self?.pressPrimary() }
         if centred {
