@@ -680,6 +680,7 @@ extension HomePageView {
             label.fontSize = 13
             label.fontWeight = UWP.FontWeight(weight: 500)
             label.verticalAlignment = .center
+            label.textTrimming = .characterEllipsis
             style(button: b, content: label)
             b.height = 28
             b.verticalAlignment = .center
@@ -901,6 +902,18 @@ extension HomePageView {
 
     /// What's New under the sites (or the bar) while it clears the foot; at the foot the Default Browser bar, or the tip
     /// while the bar doesn't ask (the Mac's layoutExtras).
+    /// A button's padding and border either side of its words (`style(button:)`).
+    private static let buttonSides = 26.0
+
+    /// How wide a line of text wants to be, whatever it was last given.
+    private static func textWidth(_ label: TextBlock) -> Double {
+        label.visibility = .visible
+        label.maxWidth = .infinity
+        try? label.measure(WindowsFoundation.Size(width: .infinity, height: .infinity))
+        // A hair over, so rounding never ends whole words in "…".
+        return Double(label.desiredSize.width).rounded(.up) + 1 - label.margin.left - label.margin.right
+    }
+
     fileprivate func layoutExtras(bar f: CGRect, sitesBottom: CGFloat?) {
         let w = CGFloat(size.width), h = CGFloat(size.height)
         let room = max(0, w - Self.footInset * 2)
@@ -909,10 +922,15 @@ extension HomePageView {
         let barTop = h - 18 - 32
         defaultBar.margin = Thickness(left: 0, top: Double(barTop), right: 0, bottom: 0)
         defaultBar.maxWidth = Double(room)
-        // A bar too narrow for both buttons keeps the main one.
-        let secondaryFits = room >= 560
-        defaultSecondary.visibility = secondaryFits ? .visible : .collapsed
-        defaultLabel.maxWidth = max(60, Double(room) - (secondaryFits ? 170 : 0) - 150 - 16 - 30 - 40)
+        // What fits, × always (CraCore HomeDefaultBrowser.row), from the words' own widths.
+        let row = HomeDefaultBrowser.row(room: Double(room), text: Self.textWidth(defaultLabel),
+                                         secondary: Self.textWidth(defaultSecondaryLabel) + Self.buttonSides,
+                                         primary: Self.textWidth(defaultPrimaryLabel) + Self.buttonSides)
+        defaultMark.visibility = row.mark ? .visible : .collapsed
+        defaultLabel.visibility = row.text > 0 ? .visible : .collapsed
+        defaultLabel.maxWidth = row.text
+        defaultSecondary.visibility = row.secondary ? .visible : .collapsed
+        defaultPrimary.width = row.primary
 
         let tipShows = model.tip != nil && !barShows
         tipRow.visibility = tipShows ? .visible : .collapsed
@@ -928,6 +946,10 @@ extension HomePageView {
         whatsNewLine.visibility = lineShows ? .visible : .collapsed
         whatsNewLine.margin = Thickness(left: 0, top: Double(top), right: 0, bottom: 0)
         whatsNewLine.maxWidth = Double(max(0, w - 48))
+        // Its words give way first, so See What's New and × stay: they, the sparkle and the gaps take the rest.
+        let words = Self.textWidth(whatsNewLabel), left = Double(w - 48) - Self.textWidth(whatsNewLinkLabel) - 80
+        whatsNewLabel.maxWidth = max(0, min(words, left))
+        whatsNewLabel.visibility = left >= 30 ? .visible : .collapsed
     }
 }
 
