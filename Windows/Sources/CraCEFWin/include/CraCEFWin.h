@@ -198,6 +198,9 @@ int cra_window_paint_dark_frame(uintptr_t window, uint32_t ground, uint32_t rim)
 /// Keeps `window` (an HWND of Cra's) out of sight while it is shown, drawing and taking keys as usual
 /// (DWM's cloak), or with 0 lets it be seen, once the frame it has handed over is composed.
 void cra_window_set_cloaked(uintptr_t window, int cloaked);
+/// `window` (an HWND of Cra's, on the calling thread) never becomes the active window or takes the keyboard, whoever
+/// asks: a click, or XAML, which gives its content the focus once a press on it is over. It still gets the mouse.
+void cra_window_never_activate(uintptr_t window);
 /// What `window` (an HWND of this thread's) and the windows inside it show where nothing has been drawn yet: `rgb`
 /// (0xRRGGBB) in place of Windows' white. Redraws them.
 void cra_window_set_fill(uintptr_t window, uint32_t rgb);

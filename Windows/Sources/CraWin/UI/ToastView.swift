@@ -1,3 +1,4 @@
+import CraCEFWin
 import CraCore
 import Foundation
 import UWP
@@ -57,6 +58,9 @@ final class ToastView {
         build()
         do {
             window = try FloatingWindow(owner: owner, content: root)
+            // XAML focuses a window's content after a press on it, which made the toast the active window, also once hidden:
+            // the keys went nowhere until a click.
+            if let window { cra_window_never_activate(window.hwnd) }
             window?.onClose = { [weak self] in
                 // Alt+F4 on it: as its ✕.
                 let closed = self?.onClose
@@ -152,15 +156,7 @@ final class ToastView {
         onClose = nil
         shown = nil
         endDrag()
-        giveBackFront()
         window?.hide()
-    }
-
-    /// A press on the toast made it the active window: its own window takes the front, and its page the keyboard, back. Left
-    /// to Windows, the keys stay with the toast after it is hidden.
-    private func giveBackFront() {
-        guard let window, UInt(bitPattern: GetForegroundWindow()) == window.hwnd, let front = HWND(bitPattern: self.owner) else { return }
-        _ = SetForegroundWindow(front)
     }
 
     // MARK: Sent away by a drag or a swipe up (#1967)
@@ -234,9 +230,8 @@ final class ToastView {
         button = UI.button(buttonLabel, padding: Thickness(left: Double(ToastStyle.buttonPadding), top: 0,
                                                            right: Double(ToastStyle.buttonPadding), bottom: 0)) { [weak self] in
             guard let self, let action = self.action else { return }
-            // The click made the toast the active window; hidden, Windows would hand the front to
-            // whatever app is next, and Share opens nothing over a window that isn't in front
-            // (PR #36's PC test). Its own window takes the front first.
+            // The toast never takes the front, so with another app in front its own window does here: Share opens
+            // nothing over a window that isn't in front (PR #36's PC test).
             if let owner = HWND(bitPattern: self.owner) { _ = SetForegroundWindow(owner) }
             // One that stays keeps standing through its button: only the ✕ closes it (the Mac's ShinyToast).
             if self.onClose == nil { self.hide() }
@@ -276,10 +271,7 @@ final class ToastView {
             if self.dragPoint != nil { _ = try? self.root.capturePointer(args.pointer) }
         }
         root.pointerMoved.addHandler { [weak self] _, args in self?.moveDrag(args) }
-        root.pointerReleased.addHandler { [weak self] _, _ in
-            self?.endDrag()
-            self?.giveBackFront()
-        }
+        root.pointerReleased.addHandler { [weak self] _, _ in self?.endDrag() }
         root.pointerCaptureLost.addHandler { [weak self] _, _ in self?.endDrag() }
         root.pointerWheelChanged.addHandler { [weak self] _, args in self?.scrolled(args) }
     }

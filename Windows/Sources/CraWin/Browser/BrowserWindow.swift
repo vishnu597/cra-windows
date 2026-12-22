@@ -39,6 +39,10 @@ final class BrowserWindow {
     /// A three-colour theme's third colour over the column, from the window's top down (#1581).
     private let themeOverlay = Border()
     private var overlayKey: [Double] = []
+    /// The header's glyphs but ↻ (`reloadIcon`), kept for their colour (`syncHeaderLayout`).
+    private let sidebarGlyph = FontIcon()
+    private let backGlyph = UI.text("\u{2190}", trimmed: false), forwardGlyph = UI.text("\u{2192}", trimmed: false)
+    private let selectorGlyph = UI.text("\u{2304}", trimmed: false), moreGlyph = UI.text("\u{2022}\u{2022}\u{2022}", trimmed: false)
     /// The sidebar header's buttons' hover and press (SidebarPressMotion).
     private var pressMotions: [SidebarPressMotion] = []
     /// The theme's grain over the sidebar's gradient (ThemeGrain, the Mac's ThemeNoiseView): a black or white layer,
@@ -938,7 +942,6 @@ final class BrowserWindow {
         toolbar.orientation = .horizontal
         toolbar.spacing = 2
         // Arc's sidebar button: hides the sidebar, or docks a hidden one that is out (Ctrl+S).
-        let sidebarGlyph = FontIcon()
         sidebarGlyph.glyph = WinGlyph.code("sidebar.left")
         sidebarGlyph.fontSize = 13
         let sidebarButton = UI.button(sidebarGlyph) { [weak self] in self?.toggleSidebar() }
@@ -947,8 +950,8 @@ final class BrowserWindow {
         try? AutomationProperties.setName(sidebarButton, "Toggle Sidebar")
         toolbar.children.append(sidebarButton)
         // A held press lists the tab's pages too, as a right-click does (#416, PressHold).
-        let back = UI.button("\u{2190}") {}
-        let forward = UI.button("\u{2192}") {}
+        let back = UI.button(backGlyph) {}
+        let forward = UI.button(forwardGlyph) {}
         back.click.addHandler { [weak self, weak back] _, _ in
             guard let self else { return }
             let hold: (@MainActor () -> Void)?
@@ -985,7 +988,7 @@ final class BrowserWindow {
         }
         reload.contextFlyout = reloadMenu.menu
         toolbar.children.append(reload)
-        let selector = UI.button("\u{2304}") { [weak self] in
+        let selector = UI.button(selectorGlyph) { [weak self] in
             guard let self, let button = self.headerButtons?.selector else { return }
             // Its menu's top left where the pointer pressed, as Arc's (RefreshMenuChevron, #1733).
             let at = RefreshMenuChevron.menuOrigin(click: self.pointer(in: button), height: button.actualHeight)
@@ -995,7 +998,7 @@ final class BrowserWindow {
         try? AutomationProperties.setName(selector, "Refresh Options")
         toolbar.children.append(selector)
         // Arc's narrow header (under 212): ← → and •••, whose menu has Reload and Toggle Sidebar.
-        let more = UI.button("\u{2022}\u{2022}\u{2022}") { [weak self] in
+        let more = UI.button(moreGlyph) { [weak self] in
             guard let self, let more = self.headerButtons?.more else { return }
             try? self.headerMoreMenu.showAt(more)
         }
@@ -2698,10 +2701,15 @@ final class BrowserWindow {
         b.selector.height = SidebarHeaderLayout.developerButtonHeight
         b.selector.margin = Thickness(left: splitReload ? -row.spacing : 0, top: 0, right: 0, bottom: 0)
         b.selector.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        // The sidebar's own colour in every state. Left to the buttons it was Windows' app mode's: white on Dark, also over a
+        // light sidebar (View ▸ Appearance ▸ Light, a light theme).
+        let ink = sidebar.palette.text
+        sidebarGlyph.foreground = ink
+        for glyph in [backGlyph, forwardGlyph, selectorGlyph, moreGlyph] { glyph.foreground = ink }
         let state = ReloadControl(isLoading: shownPage?.isLoading ?? false, ignoresCache: store.settings.refreshesIgnoringCache(url: url))
         // Arc's timing (#1733): ✕ only half a second into a load, never in Developer Mode or with Refresh (Ignore Cache).
         reloadIcon.show(key: shownTabID?.uuidString ?? "", isLoading: state.isLoading, ignoresCache: state.ignoresCache,
-                        developerMode: developer, ink: sidebar.palette.text)
+                        developerMode: developer, ink: ink)
         reloadIcon.root.opacity = shownPage == nil ? 0.4 : 1
         let keys = WinKeyBindings.shared.action(state.isLoading ? "stop" : "reload")?.primary.map { " (\($0.windowsDisplay))" } ?? ""
         ArcTip.set(b.reload, state.name + keys)
