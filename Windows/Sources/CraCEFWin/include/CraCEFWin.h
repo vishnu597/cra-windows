@@ -201,6 +201,9 @@ void cra_window_set_cloaked(uintptr_t window, int cloaked);
 /// `window` (an HWND of Cra's, on the calling thread) never becomes the active window or takes the keyboard, whoever
 /// asks: a click, or XAML, which gives its content the focus once a press on it is over. It still gets the mouse.
 void cra_window_never_activate(uintptr_t window);
+/// What `window` (an HWND of this thread's) and the windows inside it show where nothing has been drawn yet: `rgb`
+/// (0xRRGGBB) in place of Windows' white. Redraws them.
+void cra_window_set_fill(uintptr_t window, uint32_t rgb);
 /// Windows' folder picker titled `title`, over `owner` (an HWND). The chosen folder's path goes
 /// to `out` (UTF-8, `capacity` bytes). 1 when a folder was chosen. Modal.
 int cra_pick_folder_dialog(uintptr_t owner, const char *title, char *out, size_t capacity);

@@ -143,4 +143,13 @@ struct SidebarHeaderLayoutTests {
         #expect(L.titleRowButtons(toolbarShown: true, splitShown: false, developerMode: true) == .developer)
         #expect(L.titleRowButtons(toolbarShown: false, splitShown: false, developerMode: true) == .developer)
     }
+
+    /// Found in the Windows PC test of 21 Dec 2026: the address stood under the open Library's search box.
+    @Test func theLibraryTakesTheAddressFieldsPlace() {
+        typealias L = SidebarHeaderLayout
+        #expect(L.showsAddress(toolbarHasIt: false, libraryShown: false))
+        #expect(!L.showsAddress(toolbarHasIt: false, libraryShown: true))
+        #expect(!L.showsAddress(toolbarHasIt: true, libraryShown: false))
+        #expect(!L.showsAddress(toolbarHasIt: true, libraryShown: true))
+    }
 }

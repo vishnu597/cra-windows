@@ -41,6 +41,18 @@ public struct WindowFrame: Equatable, Sendable {
         return f
     }
 
+    /// The smallest a browser window gets, in points (DIPs on Windows): the Mac window's minSize
+    /// (MainWindowController). Below it the home page's foot and the toolbar have no room.
+    public static let minimumBrowserWidth = 640.0, minimumBrowserHeight = 420.0
+
+    /// That minimum in physical pixels at `scale`, never more than the work area, so a small screen
+    /// at a high scale can still show the whole window.
+    public static func minimumBrowserSize(scale: Double, workArea: WindowFrame?) -> (width: Double, height: Double) {
+        let width = (minimumBrowserWidth * scale).rounded(), height = (minimumBrowserHeight * scale).rounded()
+        guard let workArea else { return (width, height) }
+        return (min(width, workArea.width), min(height, workArea.height))
+    }
+
     /// Whether at least `margin` of the window's top strip shows inside one of `areas` (the
     /// monitors' work areas), so its title bar can be grabbed. A frame saved on a monitor that's
     /// gone fails, and the window opens where Windows puts it.

@@ -21,6 +21,14 @@ struct ArcTooltipRulesTests {
         #expect(!ArcTooltipRules.pointerRests((500, 300), onControlAt: centre, size: size), "a jump elsewhere")
     }
 
+    /// Second PC test, 22 Dec 2026: toolbar tips came after about 2.7 s, not 1.6.
+    @Test func aPointerThatHasNotMovedKeepsItsWait() {
+        #expect(!ArcTooltipRules.restartsWait(waiting: true, sameControl: true, from: (500, 40), to: (500, 40)))
+        #expect(ArcTooltipRules.restartsWait(waiting: true, sameControl: true, from: (500, 40), to: (501, 40)), "every move does")
+        #expect(ArcTooltipRules.restartsWait(waiting: true, sameControl: false, from: (500, 40), to: (500, 40)), "another control")
+        #expect(ArcTooltipRules.restartsWait(waiting: false, sameControl: true, from: (500, 40), to: (500, 40)), "after a click")
+    }
+
     @Test func labelSplitsIntoTextAndCaps() {
         #expect(ArcTooltipRules.split("Copy URL (⇧⌘C)") == ("Copy URL", ["⇧", "⌘", "C"]))
         #expect(ArcTooltipRules.split("Copy URL (Ctrl+Shift+C)") == ("Copy URL", ["Ctrl", "Shift", "C"]))

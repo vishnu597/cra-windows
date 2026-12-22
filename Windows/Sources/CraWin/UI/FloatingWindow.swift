@@ -26,6 +26,8 @@ final class FloatingWindow {
     private var frames: EventCleanup?
     private var drawLimit: WinAppSDK.DispatcherQueueTimer?
     private var onDrawn: (() -> Void)?
+    /// The content's own background, for the window to show until the content does (`setGround`).
+    private var ground: UInt32?
     /// Another window came to the front (a click on the page or another app), or Alt+F4. Set,
     /// the window watches for that while it is shown (the command bar closes); nil, it stays
     /// up behind other windows (the find bar).
@@ -89,6 +91,14 @@ final class FloatingWindow {
         return cra_window_paint_dark_frame(hwnd, pack(ground), pack(rim)) != 0
     }
 
+    /// Shows the content's background, not white, wherever the content isn't on screen yet: XAML can have begun its
+    /// first frames (FirstDraw) well before they reach the screen, as while Cra is still starting (PR #284's PC test).
+    @MainActor
+    func setGround(_ ground: RGB, rim: RGB) {
+        self.ground = UInt32(UI.byte(ground.r)) << 16 | UInt32(UI.byte(ground.g)) << 8 | UInt32(UI.byte(ground.b))
+        _ = paintFrame(ground, rim: rim)
+    }
+
     /// Shows the window in front and gives its XAML the keyboard; `focus` then focuses a field.
     func show(focus: @escaping () -> Void) {
         try? appWindow.show(true)
@@ -117,6 +127,7 @@ final class FloatingWindow {
         onDrawn = drawn
         cra_window_set_cloaked(hwnd, 1)
         show()
+        if let ground { cra_window_set_fill(hwnd, ground) }
         frames = CompositionTarget.rendering.addHandler { [weak self] _, _ in
             guard let self else { return }
             let loaded = (self.xaml.content as? FrameworkElement)?.isLoaded ?? true

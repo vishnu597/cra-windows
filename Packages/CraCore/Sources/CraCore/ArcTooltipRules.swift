@@ -31,6 +31,12 @@ public enum ArcTooltipRules {
         return idleDelay
     }
 
+    /// Whether a pointer event starts the wait over: a move does, and so does another control. Windows also reports a
+    /// pointer that hasn't moved (a control redrawn under it), which leaves a wait for the same control running.
+    public static func restartsWait(waiting: Bool, sameControl: Bool, from old: (x: Double, y: Double), to new: (x: Double, y: Double)) -> Bool {
+        !waiting || !sameControl || old != new
+    }
+
     /// Whether the pointer is still on the control a tip is for, `centre` and `size` as they were when it came onto it
     /// (physical pixels). `slack` covers the rounding. A control that goes with its window (a closed split pane's bar)
     /// never says the pointer left, so Windows asks before a tip shows and while it does, with `TooltipGate`.
