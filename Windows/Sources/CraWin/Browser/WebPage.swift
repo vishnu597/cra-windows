@@ -168,8 +168,9 @@ final class WebPage: @unchecked Sendable {
     /// else in `profilePath`'s profile.
     /// `startScript`: JavaScript of its own that each new document runs before its scripts (an
     /// extension popup's chrome.tabs shim, CraCore ExtensionPopupTabs).
+    /// `canvas`: a tab's, Peek's or Little Window's page, whose place shows Arc's canvas until it draws (PageCanvas).
     init(parent: UInt, frame: PixelRect, url: String, incognito: Bool = false, profilePath: String? = nil,
-         startScript: String? = nil, delegate: WebPageDelegate?) {
+         startScript: String? = nil, canvas: Bool = false, delegate: WebPageDelegate?) {
         self.delegate = delegate
         self.frame = frame
         self.isIncognito = incognito
@@ -187,6 +188,7 @@ final class WebPage: @unchecked Sendable {
                 }
             }
         }
+        if canvas { layCanvas(loading: url) }
     }
 
     /// A spare (SparePagesWin): a page in `profilePath`'s profile with nothing loaded, hidden in
@@ -212,6 +214,7 @@ final class WebPage: @unchecked Sendable {
     func adopt(delegate: WebPageDelegate, parent: UInt, frame: PixelRect, url: String) {
         self.delegate = delegate
         move(toParent: parent, frame: frame)
+        layCanvas(loading: url)
         loadURL(url)
     }
 
@@ -275,6 +278,7 @@ final class WebPage: @unchecked Sendable {
         guard let handle, draws != drawsNow else { return }
         drawsNow = draws
         cra_browser_set_visible(handle, draws ? 1 : 0)
+        if draws, canvas != nil { onMain { canvasStep(.shown) } }
     }
 
     /// Moves the live page into another window (a Little Window's page going into a browser
@@ -514,6 +518,7 @@ final class WebPage: @unchecked Sendable {
     /// has drawn, not Chromium's white (PageHandover, #2070). Chromium has no frame of the new one yet at that point.
     @MainActor
     fileprivate func reportedBackground(_ hex: String) {
+        if hex.isEmpty { canvasStep(.committed) }
         handoverColor = PageHandover.colour(after: hex, leaving: handoverColor)
         guard hex.isEmpty, showsPage, let handle, !isClosed,
               cra_browser_cover(handle, PageHandover.rgb(handoverColor).map { Int32($0) } ?? -1) != 0 else { return }
@@ -552,12 +557,74 @@ final class WebPage: @unchecked Sendable {
 
     @MainActor
     private func uncover(_ generation: Int, after seconds: Double) {
+        guard let timer = pageTimer() else { return uncover(generation) }
+        coverLimit?.cancel()
+        coverLimit = timer.after(seconds) { [weak self] in self?.uncover(generation) }
+    }
+
+    @MainActor
+    private func pageTimer() -> WinScheduler? {
         if coverTimer == nil, let queue = (try? WinAppSDK.DispatcherQueue.getForCurrentThread()) ?? nil {
             coverTimer = WinScheduler(queue: queue)
         }
-        guard let coverTimer else { return uncover(generation) }
-        coverLimit?.cancel()
-        coverLimit = coverTimer.after(seconds) { [weak self] in self?.uncover(generation) }
+        return coverTimer
+    }
+
+    // MARK: Arc's canvas until the first page draws
+
+    /// Non-nil while the canvas is in the page's place.
+    private var canvas: PageCanvas?
+    /// Which document was asked last: an earlier one's answer takes nothing away.
+    private var canvasDocument = 0
+    private var canvasLimit: ScheduledWork?
+    private var canvasAsk: ScheduledWork?
+
+    private func layCanvas(loading url: String) {
+        guard let handle, let rgb = PageCanvas.rgb(loading: url, websitesDark: WinAppearance.isDark) else { return }
+        canvas = PageCanvas()
+        cra_browser_set_canvas(handle, Int32(rgb))
+    }
+
+    @MainActor
+    fileprivate func canvasStep(_ event: PageCanvas.Event) {
+        guard let step = canvas?.step(after: event) else { return }
+        switch step {
+        case .keep: break
+        case .watch:
+            canvasDocument += 1
+            limitCanvas()
+            endCanvasWhenPainted(canvasDocument)
+        case .limit: limitCanvas()
+        case .end:
+            canvas = nil
+            canvasLimit?.cancel()
+            canvasAsk?.cancel()
+            (canvasLimit, canvasAsk) = (nil, nil)
+            if let handle { cra_browser_set_canvas(handle, -1) }
+        }
+    }
+
+    @MainActor
+    private func limitCanvas() {
+        guard let timer = pageTimer() else { return canvasStep(.painted) }
+        canvasLimit?.cancel()
+        canvasLimit = timer.after(PageHandover.holdLimit) { [weak self] in
+            guard let self else { return }
+            self.canvasStep(.limitReached(onScreen: self.drawsNow))
+        }
+    }
+
+    @MainActor
+    private func endCanvasWhenPainted(_ document: Int) {
+        sendDevToolsMethod("Runtime.evaluate", params: PageHandover.paintParams) { [weak self] reply, _ in
+            guard let self, document == self.canvasDocument, self.canvas != nil, !self.isClosed else { return }
+            if PageHandover.painted(reply: reply) { return self.canvasStep(.painted) }
+            self.canvasAsk?.cancel()
+            self.canvasAsk = self.pageTimer()?.after(PageHandover.paintCheckInterval) { [weak self] in
+                guard let self, document == self.canvasDocument, self.canvas != nil else { return }
+                self.endCanvasWhenPainted(document)
+            }
+        }
     }
 
     /// Page.captureScreenshot. One past the viewport (Capture Full Page) has Chromium lay the live page out at the
@@ -676,7 +743,10 @@ final class WebPage: @unchecked Sendable {
             WebPage.with(ctx) { $0.delegate?.page($0, didChangeURL: string(url)) }
         }
         cb.loading_changed = { ctx, loading, back, forward in
-            WebPage.with(ctx) { $0.delegate?.page($0, didChangeLoading: loading != 0, canGoBack: back != 0, canGoForward: forward != 0) }
+            WebPage.with(ctx) {
+                if loading == 0 { $0.canvasStep(.loadingEnded) }
+                $0.delegate?.page($0, didChangeLoading: loading != 0, canGoBack: back != 0, canGoForward: forward != 0)
+            }
         }
         cb.committed_load_changed = { ctx, committed in
             WebPage.with(ctx) { $0.delegate?.page($0, didChangeCommittedLoad: committed != 0) }

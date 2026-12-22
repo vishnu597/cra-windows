@@ -648,11 +648,29 @@ struct CraBrowser {
         cover = nullptr;
     }
 
+    int canvas = -1;                // the colour in the page's place until it has drawn (cra_browser_set_canvas), 0xRRGGBB
+    HWND canvas_window = nullptr;  // CraPageCanvasPlace's
+
+    void HideCanvas() {
+        if (canvas_window && IsWindow(canvas_window)) DestroyWindow(canvas_window);
+        canvas_window = nullptr;
+    }
+    void EndCanvas() {
+        canvas = -1;
+        HideCanvas();
+    }
+    /// The canvas over `page`, whose window is `hwnd` (null: not made yet), while there is one and the page shows.
+    void PlaceCanvas(const CefRect &page, HWND hwnd) {
+        if (canvas < 0 || !visible || close_requested || page.width <= 0 || page.height <= 0) return HideCanvas();
+        if (canvas_window && !IsWindow(canvas_window)) canvas_window = nullptr;
+        canvas_window = CraPageCanvasPlace(canvas_window, parent, hwnd, page.x, page.y, page.width, page.height,
+                                           RGB((canvas >> 16) & 0xFF, (canvas >> 8) & 0xFF, canvas & 0xFF));
+    }
+
     void ApplyFrame() {
         Uncover();  // it was the page at its old size and place
-        if (!browser) return;
-        HWND hwnd = browser->GetHost()->GetWindowHandle();
-        if (!hwnd) return;
+        HWND hwnd = browser ? browser->GetHost()->GetWindowHandle() : nullptr;
+        if (!hwnd) return PlaceCanvas(frame, nullptr);
         UINT flags = SWP_NOACTIVATE | (visible ? SWP_SHOWWINDOW : SWP_HIDEWINDOW);
         HWND devtools = DockedDevToolsWindow();
         CefRect page = frame;
@@ -684,6 +702,7 @@ struct CraBrowser {
         HWND below = PlaceDevToolsHandle(side, strip, hwnd, flags);
         // Docked DevTools fill the page's place, under the page (and the handle).
         if (devtools) SetWindowPos(devtools, below, frame.x, frame.y, frame.width, frame.height, flags);
+        PlaceCanvas(page, hwnd);
     }
 
     /// A rectangle in DIPs from the frame's top left, in the parent's pixels.
@@ -1533,7 +1552,10 @@ public:
                                    const CefString &error_string) override {
         LOG(ERROR) << "Cra: a renderer ended (status " << static_cast<int>(status) << ", code " << error_code << ", "
                    << error_string.ToString() << ")";
-        if (CraBrowser *o = Live()) o->Uncover();  // the crash page never draws a page's paint
+        if (CraBrowser *o = Live()) {  // the crash page never draws a page's paint
+            o->Uncover();
+            o->EndCanvas();
+        }
     }
 
     // Keyboard ------------------------------------------------------------
@@ -1999,6 +2021,7 @@ void CraBrowser::Finish() {
     client->Detach();
     DestroyDevToolsHandle();
     Uncover();
+    EndCanvas();
     if (devtools_client) devtools_client->Detach();
     devtools_client = nullptr;
     devtools_browser = nullptr;
@@ -2632,7 +2655,8 @@ extern "C" void cra_browser_set_frame(CraBrowser *b, int x, int y, int width, in
 extern "C" void cra_browser_set_parent(CraBrowser *b, uintptr_t parent) {
     if (!b || !parent) return;
     b->parent = reinterpret_cast<HWND>(parent);
-    if (!b->browser) return;  // Create() uses the new parent
+    b->HideCanvas();  // made again in the new one
+    if (!b->browser) return b->ApplyFrame();  // Create() uses the new parent
     if (HWND hwnd = b->browser->GetHost()->GetWindowHandle()) SetParent(hwnd, b->parent);
     if (HWND devtools = b->DockedDevToolsWindow()) SetParent(devtools, b->parent);
     if (b->devtools_handle && IsWindow(b->devtools_handle)) SetParent(b->devtools_handle, b->parent);
@@ -2656,6 +2680,13 @@ extern "C" int cra_browser_cover(CraBrowser *b, int fallback) {
 
 extern "C" void cra_browser_uncover(CraBrowser *b) {
     if (b) b->Uncover();
+}
+
+extern "C" void cra_browser_set_canvas(CraBrowser *b, int rgb) {
+    if (!b || b->canvas == rgb) return;
+    b->EndCanvas();
+    b->canvas = rgb;
+    if (rgb >= 0) b->ApplyFrame();
 }
 
 extern "C" void cra_browser_set_focused(CraBrowser *b, int focused) {
@@ -2960,6 +2991,7 @@ extern "C" int cra_browser_show_certificate(CraBrowser *b, uintptr_t owner) {
 extern "C" void cra_browser_close(CraBrowser *b) {
     if (!b || !g_browsers.count(b) || b->close_requested) return;
     b->close_requested = true;
+    b->EndCanvas();
     if (b->browser) {
         // DevTools first, as Chrome closes a tab's; they never outlive their page.
         if (b->devtools_browser) b->browser->GetHost()->CloseDevTools();

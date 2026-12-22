@@ -389,7 +389,8 @@ final class BrowserWindow {
         let strip = Grid()
         strip.children.append(developerBar.root)
         strip.children.append(pageToolbar.root)
-        window = try HostWindow(content: makeLayout(), topBar: strip, sidebarWidth: tabSidebarWidth, frame: frame, browser: true)
+        window = try HostWindow(content: makeLayout(), topBar: strip, sidebarWidth: tabSidebarWidth, frame: frame, browser: true,
+                                background: Self.paneColor(SidebarPalette(store.focusedSpace(window: session.id).theme)))
         window.title = Self.title(nil, incognito: isIncognito)
         hwnd = window.hwnd
         loadingBar = LoadingBar(owner: hwnd, dispatcher: dispatcher)
@@ -749,7 +750,8 @@ final class BrowserWindow {
             spare.adopt(delegate: self, parent: hwnd, frame: frame, url: url)
             page = spare
         } else {
-            page = WebPage(parent: hwnd, frame: frame, url: url, incognito: isIncognito, profilePath: profile, delegate: self)
+            page = WebPage(parent: hwnd, frame: frame, url: url, incognito: isIncognito, profilePath: profile, canvas: true,
+                           delegate: self)
         }
         if !isIncognito { SparePagesWin.shared.refill(profilePath: profile, parent: hwnd, frame: contentFrame(), clock: clock) }
         livePages.insert(ObjectIdentifier(page))
@@ -3482,11 +3484,14 @@ final class BrowserWindow {
         paintSidebarGradient()
     }
 
-    private func applyPaneColors(_ theme: SpaceTheme) {
-        // The sidebar's top colour, as its palette draws it (SidebarSurface over SidebarMaterialFill's grey).
-        let c = sidebar.palette.top
+    /// The sidebar's top colour, as its palette draws it (SidebarSurface over SidebarMaterialFill's grey).
+    private static func paneColor(_ palette: SidebarPalette) -> HostColor {
         func byte(_ v: Double) -> UInt8 { UInt8((min(max(v, 0), 1) * 255).rounded()) }
-        let fill = HostColor(r: byte(c.r), g: byte(c.g), b: byte(c.b))
+        return HostColor(r: byte(palette.top.r), g: byte(palette.top.g), b: byte(palette.top.b))
+    }
+
+    private func applyPaneColors(_ theme: SpaceTheme) {
+        let fill = Self.paneColor(sidebar.palette)
         window.background = fill
         window.pillColor = fill.blended(with: sidebar.palette.isDark ? HostColor(r: 255, g: 255, b: 255) : HostColor(r: 0, g: 0, b: 0), alpha: 0.45)
     }

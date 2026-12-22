@@ -1,3 +1,4 @@
+import CraCEFWin
 import CraCore
 import Foundation
 import UWP
@@ -108,8 +109,14 @@ final class HostWindow {
     /// A move or resize by the user ended (its frame is then worth saving).
     var onMoveEnded: (() -> Void)?
     /// The window's own client area shows wherever no page and no XAML covers it: between split
-    /// panes and in an empty pane. It is painted in this colour.
-    var background: HostColor = HostColor(r: 28, g: 36, b: 43) { didSet { if background != oldValue { invalidate() } } }
+    /// panes and in an empty pane. It is painted in this colour, and so is the XAML's place until XAML has drawn there.
+    var background: HostColor = HostColor(r: 28, g: 36, b: 43) {
+        didSet {
+            guard background != oldValue else { return }
+            invalidate()
+            fillIslands()
+        }
+    }
     /// A rounded bar drawn on that area (a split divider being dragged), in `pillColor`.
     var pill: PixelRect? { didSet { if pill != oldValue { invalidate() } } }
     var pillColor = HostColor(r: 0, g: 0, b: 0)
@@ -137,9 +144,10 @@ final class HostWindow {
     /// rounds and shadows, never on the taskbar or in Alt+Tab, always over its owner. It opens
     /// hidden; `placeClient` puts it on screen.
     /// `browser`: a browser window, which gets no smaller than the Mac's (WindowFrame.minimumBrowserSize).
+    /// `background`: its colour from the first frame, before any XAML or page has drawn (at launch that takes a second).
     init(content: UIElement, topBar: UIElement? = nil, sidebarWidth: Double, frame: WindowFrame? = nil,
          width: Double = 1280, height: Double = 820, owner: HostWindow? = nil,
-         browser: Bool = false) throws {
+         browser: Bool = false, background: HostColor? = nil) throws {
         if let owner {
             guard let presenter = try OverlappedPresenter.create() else { throw FloatingWindowError.noPresenter }
             presenter.isResizable = false
@@ -154,6 +162,7 @@ final class HostWindow {
         }
         isCard = owner != nil
         isBrowser = browser
+        if let background { self.background = background }
         hwnd = UInt(appWindow.id.value)
         self.sidebarWidth = sidebarWidth
         try xaml.initialize(appWindow.id)
@@ -191,6 +200,7 @@ final class HostWindow {
         }
         layout()
         hookWindowProcedure()
+        fillIslands()
         if !isCard {
             WindowIcon.apply(to: hwnd)
             try appWindow.show()
@@ -369,6 +379,7 @@ final class HostWindow {
         while paneXaml.count < bars.count {
             let source = DesktopWindowXamlSource()
             guard (try? source.initialize(appWindow.id)) != nil else { return }
+            fillIsland(source)
             paneXaml.append(source)
             paneXamlContent.append(nil)
         }
@@ -400,6 +411,7 @@ final class HostWindow {
         if cardXaml == nil {
             let source = DesktopWindowXamlSource()
             guard (try? source.initialize(appWindow.id)) != nil else { return }
+            fillIsland(source)
             cardXaml = source
         }
         guard let source = cardXaml, let bridge = source.siteBridge, let island = HWND(bitPattern: UInt(bridge.windowId.value)) else { return }
@@ -501,7 +513,10 @@ final class HostWindow {
         }
         switch message {
         case Self.wmEraseBackground:
-            return 1  // WM_PAINT fills it, without a flash of the class background first
+            // Now, not at WM_PAINT: that one waits for the message loop, and the window stayed white for the second a
+            // launch keeps the loop waiting (PC test, 22 Dec 2026).
+            fill(HDC(bitPattern: UInt(wParam)))
+            return 1
         case Self.wmPaint:
             paint()
             return 0
@@ -589,6 +604,26 @@ final class HostWindow {
         _ = EndPaint(window, &ps)
     }
 
+    private func fill(_ dc: HDC?) {
+        guard let dc, let window = HWND(bitPattern: hwnd), let brush = CreateSolidBrush(background.colorRef) else { return }
+        var client = RECT()
+        _ = GetClientRect(window, &client)
+        _ = FillRect(dc, &client, brush)
+        _ = DeleteObject(UnsafeMutableRawPointer(brush))
+    }
+
+    /// The islands' own windows in `background`: XAML draws over it with its first frame. Each island by itself: the
+    /// pages are windows inside this one too.
+    private func fillIslands() {
+        guard !closed else { return }
+        for source in [xaml, topXaml] + paneXaml + (cardXaml.map { [$0] } ?? []) { fillIsland(source) }
+    }
+
+    private func fillIsland(_ source: DesktopWindowXamlSource) {
+        guard let bridge = source.siteBridge else { return }
+        cra_window_set_fill(UInt(bridge.windowId.value), background.rgb)
+    }
+
     private func invalidate() {
         guard !closed, let window = HWND(bitPattern: hwnd) else { return }
         _ = InvalidateRect(window, nil, false)
@@ -668,6 +703,9 @@ struct HostColor: Equatable {
 
     /// GDI's COLORREF, 0x00BBGGRR.
     var colorRef: COLORREF { COLORREF(r) | COLORREF(g) << 8 | COLORREF(b) << 16 }
+
+    /// 0x00RRGGBB, as the bridge takes it.
+    var rgb: UInt32 { UInt32(r) << 16 | UInt32(g) << 8 | UInt32(b) }
 
     /// This colour with `other` laid over it at `alpha`.
     func blended(with other: HostColor, alpha: Double) -> HostColor {

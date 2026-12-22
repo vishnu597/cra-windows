@@ -141,3 +141,50 @@ HWND CraPageCoverCreate(HWND page, int fallback) {
     UpdateWindow(cover);
     return cover;
 }
+
+namespace {
+
+const wchar_t *kCanvasClass = L"CraPageCanvas";
+
+LRESULT CALLBACK CanvasProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
+    switch (message) {
+    case WM_NCHITTEST:
+        return HTTRANSPARENT;
+    case WM_ERASEBKGND: {
+        RECT client;
+        GetClientRect(hwnd, &client);
+        HBRUSH brush = CreateSolidBrush(static_cast<COLORREF>(GetWindowLongPtrW(hwnd, GWLP_USERDATA)));
+        FillRect(reinterpret_cast<HDC>(wParam), &client, brush);
+        DeleteObject(brush);
+        return 1;
+    }
+    }
+    return DefWindowProcW(hwnd, message, wParam, lParam);
+}
+
+}  // namespace
+
+HWND CraPageCanvasPlace(HWND canvas, HWND parent, HWND page, int x, int y, int width, int height, COLORREF color) {
+    if (!canvas) {
+        static bool registered = false;
+        if (!registered) {
+            WNDCLASSEXW c{};
+            c.cbSize = sizeof(c);
+            c.lpfnWndProc = CanvasProc;
+            c.hInstance = GetModuleHandleW(nullptr);
+            c.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+            c.lpszClassName = kCanvasClass;
+            registered = RegisterClassExW(&c) != 0;
+        }
+        canvas = CreateWindowExW(WS_EX_NOPARENTNOTIFY | WS_EX_NOACTIVATE, kCanvasClass, L"", WS_CHILD | WS_CLIPSIBLINGS, x, y, width,
+                                 height, parent, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (!canvas) return nullptr;
+        SetWindowLongPtrW(canvas, GWLP_USERDATA, static_cast<LONG_PTR>(color));
+    }
+    // Just above the page, as the picture is: what floats over the page stays over it.
+    HWND above = page ? GetWindow(page, GW_HWNDPREV) : nullptr;
+    while (above && above == canvas) above = GetWindow(above, GW_HWNDPREV);
+    SetWindowPos(canvas, above ? above : HWND_TOP, x, y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    UpdateWindow(canvas);
+    return canvas;
+}

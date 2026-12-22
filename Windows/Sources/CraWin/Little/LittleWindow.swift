@@ -228,7 +228,7 @@ final class LittleWindow {
             let address = url ?? ""
             self.url = address
             made = WebPage(parent: window.hwnd, frame: frame, url: address.isEmpty ? "about:blank" : address,
-                           profilePath: store.profilePath(profile: profileID), delegate: self)
+                           profilePath: store.profilePath(profile: profileID), canvas: true, delegate: self)
         }
         livePages.insert(ObjectIdentifier(made))
         page = made
@@ -829,7 +829,7 @@ final class LittleWindow {
     private func replacePage(at address: String) {
         let old = page
         let made = WebPage(parent: window.hwnd, frame: window.contentFrame, url: address,
-                           profilePath: store.profilePath(profile: profileID), delegate: self)
+                           profilePath: store.profilePath(profile: profileID), canvas: true, delegate: self)
         livePages.insert(ObjectIdentifier(made))
         page = made
         old?.close()
