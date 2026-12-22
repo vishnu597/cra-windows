@@ -3833,8 +3833,9 @@ final class BrowserWindow {
         _ = try? dispatcher.tryEnqueue { [weak self] in
             guard let self, let window = self.onboardingWindow, !self.closing else { return }
             self.placeOnboarding()
-            window.show { [weak self] in self?.onboarding?.focus() }
-            self.onboarding?.beginIntro()
+            // Seen once it is drawn: it opened white for a moment (PR #278's PC test).
+            window.show(focus: { [weak self] in self?.onboarding?.focus() },
+                        drawn: { [weak self] in self?.onboarding?.beginIntro() })
         }
     }
 

@@ -1,3 +1,5 @@
+#1877  Packages/CraCore/Tests/CraCoreTests/FirstDrawTests.swift::theWindowShowsWithoutFramesToo  c3feb3294389
+#1877  Packages/CraCore/Tests/CraCoreTests/FirstDrawTests.swift::theWindowWaitsForItsContentsFirstFrame  0db4f65663f6
 #1877  Packages/CraCore/Tests/CraCoreTests/FirstLaunchIntroTests.swift::escapeFadesTheShowAndBringsTheCoverInAtOnce  67a6c2d298b9
 #1877  Packages/CraCore/Tests/CraCoreTests/FirstLaunchIntroTests.swift::introPlayedIsSavedAndStaysOnThisMac  43674a402c5c
 #1877  Packages/CraCore/Tests/CraCoreTests/FirstLaunchIntroTests.swift::playsOnlyOnTheFirstLaunchOnceWithoutReduceMotion  865268283606
