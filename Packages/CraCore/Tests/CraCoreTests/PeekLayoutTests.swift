@@ -221,6 +221,18 @@ struct PeekLayoutTests {
         #expect(!PeekLayout.BarColors(reported: "#3f6df5").light, "Cra's blue takes the light one")
     }
 
+    /// PC test, 21 Dec 2026: an empty split pane had a white toolbar strip in dark mode.
+    @Test func aBarWithNoPageTakesTheWindowsColour() {
+        let navy = RGB(0.1, 0.12, 0.2), pale = RGB(0.9, 0.85, 0.95)
+        let empty = PeekLayout.BarColors(ground: navy, dark: true, emptyPane: true)
+        #expect(empty.fill == navy)
+        #expect(!empty.light && empty.ink == PeekLayout.BarColors(reported: "#000000").ink, "light ink")
+        let light = PeekLayout.BarColors(ground: pale, dark: false, emptyPane: true)
+        #expect(light.fill == pale && light.light && light.ink == .black)
+        #expect(PeekLayout.BarColors(ground: navy, dark: true, emptyPane: false).fill.r > navy.r)
+        #expect(PeekLayout.BarColors(ground: pale, dark: false, emptyPane: false).fill.r < pale.r)
+    }
+
     /// #682: on X the timeline re-renders while a Peek is open and swaps the link's element for a new one in the same
     /// place; the close asked for the old element, got null and grew out to the whole area. A script that fails is
     /// not a link that's gone either.

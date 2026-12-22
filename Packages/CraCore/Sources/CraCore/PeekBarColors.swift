@@ -29,5 +29,12 @@ extension PeekLayout {
                 (dimInk, dimInkAlpha) = (RGB(0xF0 / 255.0, 0xE6 / 255.0, 0xCC / 255.0), 0.9)
             }
         }
+
+        /// A bar with no page under it: the window's own colour, `ground`, not a page's white. An empty split pane's is
+        /// just that (the Mac's clear bar); with no tab open it is a touch lighter in dark and darker in light.
+        public init(ground: RGB, dark: Bool, emptyPane: Bool) {
+            self.init(reported: dark ? "#000000" : "#FFFFFF")
+            fill = emptyPane ? ground : dark ? ground.mixed(with: .white, 0.025) : ground.mixed(with: .black, 0.03)
+        }
     }
 }

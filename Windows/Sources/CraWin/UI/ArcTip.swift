@@ -65,6 +65,9 @@ enum ArcTip {
         var placement: ArcTooltipRules.Placement
         var centre: POINT
         var pointer: POINT
+        /// The control's size in pixels and the window it is in (the island under the pointer), for `pointerRests`.
+        var size: (width: Double, height: Double)
+        var window: HWND?
         var scale: Double
         var shown = false
     }
@@ -88,16 +91,19 @@ enum ArcTip {
         let cx = Double(cursor.x) + (frame.actualWidth / 2 - Double(position.x)) * scale
         let cy = Double(cursor.y) + (frame.actualHeight / 2 - Double(position.y)) * scale
         let centre = POINT(x: Int32(cx.rounded()), y: Int32(cy.rounded()))
+        let size = (width: frame.actualWidth * scale, height: frame.actualHeight * scale)
+        let window = WindowFromPoint(cursor)
         let same = hovered.map { $0.help == help && $0.centre.x == centre.x && $0.centre.y == centre.y } ?? false
         let anyShown = tipShowing
         if same, anyShown {
-            hovered = Hovered(help: help, badge: badge, placement: placement, centre: centre, pointer: cursor, scale: scale, shown: true)
+            hovered = Hovered(help: help, badge: badge, placement: placement, centre: centre, pointer: cursor, size: size, window: window,
+                              scale: scale, shown: true)
             return
         }
         // Onto another control with a tip still up (a child inside its parent): that tip goes now,
         // and this one follows at once.
         if anyShown { hide() }
-        hovered = Hovered(help: help, badge: badge, placement: placement, centre: centre, pointer: cursor, scale: scale)
+        hovered = Hovered(help: help, badge: badge, placement: placement, centre: centre, pointer: cursor, size: size, window: window, scale: scale)
         // On mouse idle: every move restarts the wait.
         let wait = ArcTooltipRules.delay(tipShowing: anyShown, lastHiddenAt: lastHiddenAt, now: now,
                                          idleDelay: ArcTooltipRules.idleDelay(for: placement))
@@ -110,11 +116,40 @@ enum ArcTip {
             timer?.tick.addHandler { _, _ in
                 guard pendingHelp != nil, pendingHelp == hovered?.help else { return }
                 pendingHelp = nil
+                guard pointerRests else { return exited() }
                 show()
             }
         }
         timer?.interval = TimeSpan(duration: Int64(wait * 10_000_000))
         try? timer?.start()
+    }
+
+    // MARK: A control that went
+
+    /// XAML says nothing when a control goes with its window under the pointer (a closed split pane's bar), so a tip
+    /// that shows looks for itself, `watchInterval` apart.
+    private static var watch: WinAppSDK.DispatcherQueueTimer?
+    private static let watchInterval = 0.2
+
+    /// The pointer is still on the control, in the same window, with nothing over it.
+    private static var pointerRests: Bool {
+        guard let target = hovered else { return false }
+        var cursor = POINT(x: 0, y: 0)
+        guard GetCursorPos(&cursor) else { return true }  // a locked screen: nothing to tell
+        let on = ArcTooltipRules.pointerRests((Double(cursor.x), Double(cursor.y)), onControlAt: (Double(target.centre.x), Double(target.centre.y)),
+                                              size: target.size)
+        return TooltipGate.mayShow(pointerOnControl: on, ownWindowFrontmost: WindowFromPoint(cursor) == target.window,
+                                   activeWhenWaitBegan: false, activeNow: false)
+    }
+
+    private static func startWatch() {
+        if watch == nil, let queue = (try? WinAppSDK.DispatcherQueue.getForCurrentThread()) ?? nil {
+            watch = try? queue.createTimer()
+            watch?.isRepeating = true
+            watch?.interval = TimeSpan(duration: Int64(watchInterval * 10_000_000))
+            watch?.tick.addHandler { _, _ in if !pointerRests { exited() } }
+        }
+        try? watch?.start()
     }
 
     private static var tipShowing: Bool { hovered?.shown == true }
@@ -132,6 +167,7 @@ enum ArcTip {
 
     private static func hide() {
         guard hovered?.shown == true else { return }
+        try? watch?.stop()
         hovered?.shown = false
         lastHiddenAt = now
         cra_arc_tip_hide()
@@ -198,6 +234,7 @@ enum ArcTip {
             }
         }
         hovered?.shown = true
+        startWatch()
     }
 
     private static func hex(_ c: RGB) -> UInt32 {

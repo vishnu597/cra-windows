@@ -25,6 +25,8 @@ final class DeveloperBarView {
     var onEditEnded: () -> Void = {}
     /// A key the bar doesn't use itself: Cra's shortcuts.
     var onKey: (KeyPress) -> Bool = { _ in false }
+    /// The tab switcher is up: every key is its, through `onKey`.
+    var switcherIsOpen: () -> Bool = { false }
     /// Arc's first edit of the address (#1736): the text and its caret (UTF-16 offset) go to the
     /// suggestions over the bar, which edit it from there. `developerPanelClosed` says how that ended.
     var onSuggest: (String, Int) -> Void = { _, _ in }
@@ -161,7 +163,15 @@ final class DeveloperBarView {
         field.textChanged.addHandler { [weak self] _, _ in self?.textEdited() }
         field.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args else { return }
-            switch Int32(truncatingIfNeeded: args.key.rawValue) {
+            let key = KeyPress(keyCode: Int32(truncatingIfNeeded: args.key.rawValue), control: GetKeyState(0x11) < 0,
+                               shift: GetKeyState(0x10) < 0, alt: GetKeyState(0x12) < 0)
+            // The tab switcher's keys, while it is up too: Escape puts it away, not the edit.
+            if self.switcherIsOpen() || WindowsFieldKeys.goesToShortcutsFirst(virtualKey: key.keyCode, control: key.control) {
+                _ = self.onKey(key)
+                args.handled = true
+                return
+            }
+            switch key.keyCode {
             case 0x0D:  // Return
                 let typed = self.field.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 self.endEditing(.commit)
