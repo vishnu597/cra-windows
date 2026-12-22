@@ -20,7 +20,13 @@ final class ToastView {
         let run: @MainActor () -> Void
     }
 
+    /// The toast's fill, to the window's edges: Windows rounds the window, and anything rounder in it leaves the bare
+    /// window showing at the corners.
     private let root = Border()
+    /// The one-pixel outline, along the window's own corners.
+    private let outline = Border()
+    /// Windows 11's window corners, in DIPs (Arc's toast has 12, ToastTones.cornerRadius).
+    private static let windowCorner = 8.0
     /// Chromium's classic scrollbar on Windows, in DIPs.
     private static let scrollbar = 15.0
 
@@ -92,7 +98,7 @@ final class ToastView {
             fill.gradientStops.append(stop)
         }
         root.background = fill
-        root.borderBrush = brush(paint.outline)
+        outline.borderBrush = brush(paint.outline)
         label.text = text
         label.foreground = brush(tones.text)
         buttonLabel.foreground = brush(tones.text)
@@ -146,7 +152,15 @@ final class ToastView {
         onClose = nil
         shown = nil
         endDrag()
+        giveBackFront()
         window?.hide()
+    }
+
+    /// A press on the toast made it the active window: its own window takes the front, and its page the keyboard, back. Left
+    /// to Windows, the keys stay with the toast after it is hidden.
+    private func giveBackFront() {
+        guard let window, UInt(bitPattern: GetForegroundWindow()) == window.hwnd, let front = HWND(bitPattern: self.owner) else { return }
+        _ = SetForegroundWindow(front)
     }
 
     // MARK: Sent away by a drag or a swipe up (#1967)
@@ -203,9 +217,9 @@ final class ToastView {
     }
 
     private func build() {
-        root.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        let corner = ToastTones.cornerRadius
-        root.cornerRadius = CornerRadius(topLeft: corner, topRight: corner, bottomRight: corner, bottomLeft: corner)
+        outline.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        let corner = Self.windowCorner
+        outline.cornerRadius = CornerRadius(topLeft: corner, topRight: corner, bottomRight: corner, bottomLeft: corner)
         let row = StackPanel()
         row.orientation = .horizontal
         row.spacing = 0
@@ -253,7 +267,8 @@ final class ToastView {
         ArcTip.set(closeButton, "Close")
         try? AutomationProperties.setName(closeButton, "Close")
         row.children.append(closeButton)
-        root.child = row
+        outline.child = row
+        root.child = outline
         root.pointerPressed.addHandler { [weak self] _, args in
             guard let self, let args else { return }
             self.beginDrag(args)
@@ -261,7 +276,10 @@ final class ToastView {
             if self.dragPoint != nil { _ = try? self.root.capturePointer(args.pointer) }
         }
         root.pointerMoved.addHandler { [weak self] _, args in self?.moveDrag(args) }
-        root.pointerReleased.addHandler { [weak self] _, _ in self?.endDrag() }
+        root.pointerReleased.addHandler { [weak self] _, _ in
+            self?.endDrag()
+            self?.giveBackFront()
+        }
         root.pointerCaptureLost.addHandler { [weak self] _, _ in self?.endDrag() }
         root.pointerWheelChanged.addHandler { [weak self] _, args in self?.scrolled(args) }
     }

@@ -12,6 +12,16 @@ public enum NowPlayingTint: String, Codable, Sendable, CaseIterable {
     /// (SpacePalette.selectedFill).
     public static func selectedWhite(dark: Bool) -> Double { dark ? 0.13 : 0.74 }
 
+    /// The `.arc` card's fill for the space's first colour (`hex`, grey without one): Arc's `backgroundExtra`, 15 % of the
+    /// colour's deep shade on black in a dark space, near-white in a light one. Opaque, as the open card covers tabs.
+    public static func arcFill(themeColor hex: String?, dark: Bool) -> RGB {
+        if dark { return RGB.black.mixed(with: SpaceTheme.shadedDark(hex), 0.15) }
+        let c = HexColor.components(hex ?? "") ?? (0.5, 0.5, 0.5)
+        let (h, s, _) = SpaceTheme.hsb(c.r, c.g, c.b)
+        let o = SpaceTheme.rgb(h: h, s: s < 0.05 ? 0 : 0.012, v: 0.996)
+        return RGB(o.0, o.1, o.2)
+    }
+
     /// The `.theme` card's fill over the sidebar's colour where the cards sit (`ground`, opaque
     /// sRGB 0…1): that colour with a selected tab's white laid over it.
     public static func themeFill(ground: (r: Double, g: Double, b: Double), dark: Bool) -> (r: Double, g: Double, b: Double) {
