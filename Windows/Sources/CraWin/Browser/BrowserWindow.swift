@@ -52,7 +52,7 @@ final class BrowserWindow {
     /// when it began and how far the colours have come.
     private var slide: (from: [RGB], direction: Double, started: Double, blend: Double)?
     private var slideTimer: WinAppSDK.DispatcherQueueTimer?
-    /// The toolbar, the address pill and the sidebar: what the Library takes the place of.
+    /// The header's row and the sidebar: what the Library takes the place of, with the address pill (`syncAddressPill`).
     private var sidebarParts: [FrameworkElement] = []
     /// Arc's Library in the sidebar (LibraryView): the page shown, nil while it shows the tabs.
     /// Arc keeps it per window and opens it again on the page last shown.
@@ -209,8 +209,11 @@ final class BrowserWindow {
     private var toolbarFloats = false
     private var toolbarTracker = ToolbarAutoHideTracker()
     private var toolbarPoll: WinAppSDK.DispatcherQueueTimer?
-    /// The sidebar's ← → ↻ and its address pill, which the toolbar takes over while it shows.
+    /// The sidebar's ← → ↻, which the toolbar takes over while it shows (`toolbarHasNavigation`), with the address.
     private var sidebarNavigation: [FrameworkElement] = []
+    private var toolbarHasNavigation = false
+    /// The sidebar's address pill (`syncAddressPill`).
+    private let addressPill = Grid()
     private var findWindow: FloatingWindow?
     private var findVisible = false
     private var refreshQueued = false
@@ -1036,7 +1039,7 @@ final class BrowserWindow {
         // Arc's tooltip names the popover (#1769).
         ArcTip.set(sliders, "Site Control Center")
         try? AutomationProperties.setName(sliders, "Site Control Center")
-        let pill = Grid()
+        let pill = addressPill
         pill.columnDefinitions.append(UI.column(UI.star))
         pill.columnDefinitions.append(UI.column(UI.auto))
         pill.columnDefinitions.append(UI.column(UI.auto))
@@ -1071,7 +1074,7 @@ final class BrowserWindow {
         try? Grid.setRow(translateLine, 1)
         try? Grid.setColumnSpan(translateLine, 3)
 
-        sidebarNavigation = [back, forward, reload, selector, more, pill]
+        sidebarNavigation = [back, forward, reload, selector, more]
         // The grain under everything in the column, from its top left past the padding.
         grainImage.isHitTestVisible = false
         grainImage.stretch = .fill
@@ -1092,7 +1095,7 @@ final class BrowserWindow {
             sidebarPanel.children.append(part)
             try? Grid.setRow(part, Int32(i))
         }
-        sidebarParts = parts
+        sidebarParts = [toolbar, sidebar.root]
         // The Library over all three, from the window's top left (its rail runs to the edge).
         library.root.visibility = .collapsed
         library.root.margin = Thickness(left: -10, top: -10, right: -10, bottom: -10)
@@ -1327,8 +1330,7 @@ final class BrowserWindow {
 
     /// The address pill, or the sidebar button while the toolbar has the address.
     private func focusSidebarControl() -> Bool {
-        // The pill is the last of the parts the toolbar takes over.
-        if sidebarNavigation.last?.visibility != .collapsed, (try? addressButton.focus(.programmatic)) == true {
+        if addressPill.visibility != .collapsed, (try? addressButton.focus(.programmatic)) == true {
             return true
         }
         return (try? sidebarToggle.focus(.programmatic)) == true
@@ -2170,6 +2172,7 @@ final class BrowserWindow {
 
     private func setLibraryShown(_ open: Bool) {
         for part in sidebarParts { part.visibility = open ? .collapsed : .visible }
+        syncAddressPill()
         library.root.visibility = open ? .visible : .collapsed
         syncLibraryWidth()
     }
@@ -2594,8 +2597,9 @@ final class BrowserWindow {
         pageToolbar.root.visibility = bar == .toolbar ? .visible : .collapsed
         if bar == .toolbar { syncToolbar() }
         // The toolbar carries ← → ↻ and the address, so the sidebar's header doesn't (Arc).
-        let sidebarNav: Visibility = store.settings.showToolbar && bar != .developer && paneIDs.count <= 1 ? .collapsed : .visible
-        for part in sidebarNavigation { part.visibility = sidebarNav }
+        toolbarHasNavigation = store.settings.showToolbar && bar != .developer && paneIDs.count <= 1
+        for part in sidebarNavigation { part.visibility = toolbarHasNavigation ? .collapsed : .visible }
+        syncAddressPill()
         syncHeaderLayout()
         let floats = ToolbarAutoHide.floats(enabled: store.settings.autoHideToolbar, toolbarShown: bar == .toolbar, panes: max(1, paneIDs.count),
                                             developerBar: false, devToolsOpen: false, pageFullscreen: false)
@@ -2611,6 +2615,12 @@ final class BrowserWindow {
         case .none: 0
         }        // The focused pane's bar shows all its controls (a selection inside a split lands here).
         syncPaneBars()
+    }
+
+    /// Every redraw runs this, also with the Library open, whose search row has the pill's place.
+    private func syncAddressPill() {
+        let shows = SidebarHeaderLayout.showsAddress(toolbarHasIt: toolbarHasNavigation, libraryShown: libraryPage != nil)
+        addressPill.visibility = shows ? .visible : .collapsed
     }
 
     private func startToolbarPoll() {
@@ -2661,7 +2671,7 @@ final class BrowserWindow {
     private func syncHeaderLayout() {
         guard let row = headerRow, let b = headerButtons, let toggle = sidebarToggle else { return }
         let narrow = SidebarHeaderLayout.isNarrow(width: tabSidebarWidth)
-        let toolbarHasNav = sidebarNavigation.last?.visibility == .collapsed
+        let toolbarHasNav = toolbarHasNavigation
         let size = narrow ? 28.0 : 32.0
         row.spacing = narrow ? 0 : 2
         row.horizontalAlignment = toolbarHasNav ? .left : .right
@@ -2917,7 +2927,7 @@ final class BrowserWindow {
     /// ring is up, it ends.
     private func revealCurrentTab() {
         if sidebar.keyRing != nil { return endKeyRing(focusPage: true) }
-        let fieldShown = sidebarNavigation.last?.visibility != .collapsed
+        let fieldShown = !toolbarHasNavigation
         guard SidebarKeyRing.starts(addressInSidebar: fieldShown, sidebarDocked: store.window(windowID).sidebarVisible),
               !commandBar.isOpen else { return revealSelectedTab() }
         closeLibrary()
