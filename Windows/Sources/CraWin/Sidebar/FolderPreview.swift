@@ -92,6 +92,8 @@ final class FolderPreview {
         if window == nil {
             do {
                 window = try FloatingWindow(owner: host, content: card.root)
+                // The window stays out of sight for the card's first frames, but those can come late to the screen.
+                window?.setGround(FolderPreviewCard.ground, rim: FolderPreviewCard.rim)
                 // A click on the page, the sidebar or another app: the card goes.
                 window?.onDeactivate = { [weak self] in self?.close(restoreFocus: false) }
             } catch {
@@ -200,6 +202,8 @@ final class FolderPreviewCard {
     private var hoveredRow: Int?
 
     static let fill = UI.brush(30, 30, 30)
+    /// `fill` for the window under the card, and `hairline` over it for the window's edge.
+    static let ground = RGB(30 / 255, 30 / 255, 30 / 255), rim = RGB(59 / 255, 59 / 255, 59 / 255)
     static let title = UI.brush(255, 255, 255, alpha: 212)
     static let secondary = UI.brush(255, 255, 255, alpha: 140)
     static let rowFill = UI.brush(255, 255, 255, alpha: 20)
