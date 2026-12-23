@@ -12,3 +12,11 @@ HWND CraPageCoverCreate(HWND page, int fallback);
 /// yet, and it goes in front). `canvas` is the one from the last call, moved there; null makes it. The mouse goes
 /// through it. Null when it could not be made.
 HWND CraPageCanvasPlace(HWND canvas, HWND parent, HWND page, int x, int y, int width, int height, COLORREF color);
+
+/// Whether `canvas` still lies over `page`: Chromium shows a new page's window by itself, some time after making it, and
+/// that puts it on top.
+bool CraPageCanvasCovers(HWND canvas, HWND page);
+
+/// Where a hidden page `width` wide that has never been shown waits, in its parent's client area: left of all of it.
+/// Chromium shows such a window for a moment whatever it was asked for.
+int CraPageAside(int width);

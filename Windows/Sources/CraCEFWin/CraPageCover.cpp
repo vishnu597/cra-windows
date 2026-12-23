@@ -188,3 +188,12 @@ HWND CraPageCanvasPlace(HWND canvas, HWND parent, HWND page, int x, int y, int w
     UpdateWindow(canvas);
     return canvas;
 }
+
+bool CraPageCanvasCovers(HWND canvas, HWND page) {
+    for (HWND under = GetWindow(canvas, GW_HWNDNEXT); under; under = GetWindow(under, GW_HWNDNEXT)) {
+        if (under == page) return true;
+    }
+    return false;
+}
+
+int CraPageAside(int width) { return -(width > 0 ? width : 0) - 1; }

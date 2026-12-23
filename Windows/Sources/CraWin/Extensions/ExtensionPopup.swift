@@ -1,3 +1,4 @@
+import CraCEFWin
 import CraCore
 import Foundation
 import WinAppSDK
@@ -179,7 +180,12 @@ final class ExtensionPopup {
         }
         // The window owns the region from here.
         _ = SetWindowRgn(hwnd, region, true)
+        // A thin line, or its white can't be told from a white page (PC test, 22 Dec 2026).
+        cra_window_set_edge(window.hwnd, edgeAlpha)
     }
+
+    /// The line round the popover: a quarter black, as faint as the shadow's edge round the Mac's.
+    private static let edgeAlpha: Int32 = 64
 
     private static func workArea(at point: POINT) -> RECT {
         var info = MONITORINFO()
@@ -207,6 +213,7 @@ final class ExtensionPopup {
     private func finish() {
         window.onClose = nil
         window.onDeactivate = nil
+        cra_window_set_edge(window.hwnd, 0)
         if let hwnd = HWND(bitPattern: window.hwnd) { _ = ShowWindow(hwnd, SW_HIDE) }
         guard let page, !page.isClosed else { return destroyWindow() }
         page.close()

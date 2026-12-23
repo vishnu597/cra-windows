@@ -220,13 +220,15 @@ final class WebPage: @unchecked Sendable {
 
     /// A popup host: return it from `page(_:popupHostForURL:inBackground:)` and the popup
     /// opens in it, in its opener's profile (which `incognito` and `profilePath` record).
-    init(popupHostIn parent: UInt, frame: PixelRect, incognito: Bool = false, profilePath: String? = nil,
+    /// `url`: where the popup goes, for its canvas (PageCanvas).
+    init(popupHostIn parent: UInt, frame: PixelRect, url: String, incognito: Bool = false, profilePath: String? = nil,
          delegate: WebPageDelegate?) {
         self.delegate = delegate
         self.frame = frame
         self.isIncognito = incognito
         self.profilePath = incognito ? nil : profilePath
         handle = cra_browser_create(UInt(parent), frame.x, frame.y, frame.width, frame.height, nil, callbacks())
+        layCanvas(loading: url)
     }
 
     var currentURL: String { handle.map { String(cString: cra_browser_current_url($0)) } ?? "" }
@@ -529,7 +531,7 @@ final class WebPage: @unchecked Sendable {
 
     @MainActor
     private func uncoverWhenPainted(_ generation: Int, since start: Double) {
-        sendDevToolsMethod("Runtime.evaluate", params: PageHandover.paintParams) { [weak self] reply, _ in
+        sendDevToolsMethod("Runtime.evaluate", params: PageHandover.handoverParams) { [weak self] reply, _ in
             guard let self, generation == self.coverGeneration, !self.isClosed else { return }
             let waited = ProcessInfo.processInfo.systemUptime - start
             if PageHandover.capturesNow(painted: PageHandover.painted(reply: reply), waited: waited) {
@@ -592,9 +594,12 @@ final class WebPage: @unchecked Sendable {
         case .keep: break
         case .watch:
             canvasDocument += 1
-            limitCanvas()
+            limitCanvas(PageHandover.holdLimit)
             endCanvasWhenPainted(canvasDocument)
-        case .limit: limitCanvas()
+        case .limit(let seconds): limitCanvas(seconds)
+        case .wait:
+            canvasLimit?.cancel()
+            canvasLimit = nil
         case .end:
             canvas = nil
             canvasLimit?.cancel()
@@ -605,10 +610,10 @@ final class WebPage: @unchecked Sendable {
     }
 
     @MainActor
-    private func limitCanvas() {
+    private func limitCanvas(_ seconds: TimeInterval) {
         guard let timer = pageTimer() else { return canvasStep(.painted) }
         canvasLimit?.cancel()
-        canvasLimit = timer.after(PageHandover.holdLimit) { [weak self] in
+        canvasLimit = timer.after(seconds) { [weak self] in
             guard let self else { return }
             self.canvasStep(.limitReached(onScreen: self.drawsNow))
         }
@@ -744,7 +749,7 @@ final class WebPage: @unchecked Sendable {
         }
         cb.loading_changed = { ctx, loading, back, forward in
             WebPage.with(ctx) {
-                if loading == 0 { $0.canvasStep(.loadingEnded) }
+                $0.canvasStep(loading != 0 ? .loadingStarted : .loadingEnded)
                 $0.delegate?.page($0, didChangeLoading: loading != 0, canGoBack: back != 0, canGoForward: forward != 0)
             }
         }

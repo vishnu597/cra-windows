@@ -15,6 +15,8 @@ $said = & $tests fill
 if ($LASTEXITCODE) { throw "window fill: $said" }
 $said = & $tests canvas
 if ($LASTEXITCODE) { throw "page canvas: $said" }
+$said = & $tests edge
+if ($LASTEXITCODE) { throw "window edge: $said" }
 $said = & $tests call $hostPath
 if ($LASTEXITCODE) { throw "plugin host call: $said" }
 
@@ -31,4 +33,4 @@ if ($left) {
     Stop-Process -InputObject $left -Force
     throw 'CraPluginHost.exe outlived the process that started it'
 }
-Write-Host 'Native checks passed: window fill, page canvas, plugin host call, plugin host ends with Cra'
+Write-Host 'Native checks passed: window fill, page canvas, window edge, plugin host call, plugin host ends with Cra'
