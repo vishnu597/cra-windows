@@ -221,12 +221,12 @@ final class WindowList: BrowserWindowHost {
     /// cascaded off the ones already open (AppDelegate.openLittleWindow on the Mac). `space`: the
     /// space a cra://open named, which its "Open in" names.
     @discardableResult
-    func openLittleWindow(url: String?, opener: WebPage?, activate: Bool, space: UUID? = nil) -> LittleWindow? {
+    func openLittleWindow(url: String?, opener: WebPage?, activate: Bool, space: UUID? = nil, popupURL: String = "") -> LittleWindow? {
         do {
             // Peeks and windows out of sight don't push it off the middle (#1871).
             let cascade = LittleWindowPlacement.cascade(littleWindows.map(\.placement))
             let w = try LittleWindow(store: store, url: url, opener: opener, index: cascade, scale: scaleUnderPointer(),
-                                     dispatcher: dispatcher, list: self, space: space)
+                                     dispatcher: dispatcher, list: self, space: space, popupURL: popupURL)
             littleWindows.append(w)
             if activate { w.activate() }
             return w

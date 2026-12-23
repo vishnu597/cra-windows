@@ -10,6 +10,14 @@ struct PageHandoverWindowsTests {
         #expect((params["expression"] as? String)?.contains("first-contentful-paint") == true)
     }
 
+    /// about:blank typed over a page left it on screen for four seconds (PC test, 22 Dec 2026).
+    @Test func aBlankPageTakesThePictureAwayAtOnce() {
+        #expect(PageHandover.handoverParams.contains("about:blank"))
+        #expect(PageHandover.handoverParams.contains("first-contentful-paint"))
+        // Not a new page's canvas: its empty start is blank too, and its address is still to come.
+        #expect(!PageHandover.paintParams.contains("about:blank"))
+    }
+
     @Test func onlyAYesTakesThePictureAway() {
         #expect(PageHandover.painted(reply: #"{"result":{"type":"boolean","value":true}}"#))
         #expect(!PageHandover.painted(reply: #"{"result":{"type":"boolean","value":false}}"#))

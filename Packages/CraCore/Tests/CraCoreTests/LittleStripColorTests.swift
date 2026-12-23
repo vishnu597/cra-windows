@@ -16,6 +16,16 @@ struct LittleStripColorTests {
         #expect(color.hex == "#1A73E8")
     }
 
+    /// A Peek of a page Cra darkens opens with a dark bar, not a white one (PC test, 22 Dec 2026).
+    @Test
+    func theBarStartsDarkOverADarkenedPage() {
+        var color = LittleStripColor()
+        #expect(color.shown(darkened: true) == "#121212")
+        #expect(color.shown(darkened: false) == "")
+        color.sampled("#1A73E8")
+        #expect(color.shown(darkened: true) == "#1A73E8")
+    }
+
     /// A background reported after the reading (a page that changes its background) leaves the reading.
     @Test
     func theReadingIsKeptUntilTheNextPage() {

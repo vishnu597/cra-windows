@@ -6,9 +6,16 @@ public extension PageHandover {
     /// `Runtime.evaluate` params that answer true once the page has drawn its content (its first contentful paint): the
     /// page says so itself, so the picture goes at once and not at the next `paintCheckInterval`. A document that isn't
     /// HTML (a PDF, a picture) may never report a paint, and answers true straight away.
-    static let paintParams: String = {
+    static let paintParams = paintParams(blankCounts: false)
+
+    /// The same, for the page a navigation leaves to: a blank one draws nothing and answers true straight away, or the
+    /// page left stayed on screen until `holdLimit` (about:blank typed over a page, PC test 22 Dec 2026).
+    static let handoverParams = paintParams(blankCounts: true)
+
+    private static func paintParams(blankCounts: Bool) -> String {
+        let blank = blankCounts ? "if(/^about:blank/i.test(location.href))return true;" : ""
         let script = """
-        (function(){var n='first-contentful-paint';\
+        (function(){var n='first-contentful-paint';\(blank)\
         if(!/html/.test(document.contentType)||performance.getEntriesByName(n).length)return true;\
         return new Promise(function(done){try{new PerformanceObserver(function(list,o){\
         if(list.getEntriesByName(n).length){o.disconnect();done(true);}}).observe({type:'paint',buffered:true});}\
@@ -16,7 +23,7 @@ public extension PageHandover {
         """
         let params: [String: Any] = ["expression": script, "awaitPromise": true, "returnByValue": true]
         return (try? JSONSerialization.data(withJSONObject: params)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
-    }()
+    }
 
     /// Whether the page's answer to `paintParams` says it has drawn. False for no answer, which on Windows means the
     /// document that was asked is gone (the page went on): ask again after `paintCheckInterval`.

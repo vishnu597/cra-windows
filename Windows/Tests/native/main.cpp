@@ -2,6 +2,7 @@
 //   call <CraPluginHost.exe>   one plugin call in the sandbox comes back
 //   die  <CraPluginHost.exe>   ends itself the moment the host has started, as Cra can, after printing the host's id
 //   fill                       cra_window_set_fill colours a white window and the window in it
+//   edge                       cra_window_set_edge draws a pixel round a window's own shape, under it
 //   canvas                     a new page's canvas lies over the page's white window, and moves with it
 #include <windows.h>
 #include <aclapi.h>
@@ -102,7 +103,71 @@ static int CanvasTest() {
     MapWindowPoints(nullptr, window, reinterpret_cast<POINT *>(&at), 2);
     if (at.left != 50 || at.right != 150) return Fails("the canvas isn't in the page's place");
     if (SendMessageW(canvas, WM_NCHITTEST, 0, 0) != HTTRANSPARENT) return Fails("the canvas takes the mouse");
+    // Chromium shows the page's window by itself, on top.
+    if (!CraPageCanvasCovers(canvas, page)) return Fails("the canvas over the page isn't seen");
+    SetWindowPos(page, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    if (CraPageCanvasCovers(canvas, page)) return Fails("a page raised over its canvas isn't seen");
+    CraPageCanvasPlace(canvas, window, page, 50, 0, 100, 100, RGB(1, 2, 3));
+    if (!CraPageCanvasCovers(canvas, page)) return Fails("the canvas isn't put back over the page");
+    // A page never shown waits where nothing of it is on screen, though Chromium shows its window.
+    SetWindowPos(page, HWND_TOP, CraPageAside(100), 0, 100, 100, SWP_SHOWWINDOW);
+    HDC dc = GetDC(page);
+    RECT seen;
+    const int kind = GetClipBox(dc, &seen);
+    ReleaseDC(page, dc);
+    if (kind != NULLREGION) return Fails("a page put aside shows");
     DestroyWindow(window);
+    return 0;
+}
+
+static BOOL CALLBACK FindEdge(HWND window, LPARAM found) {
+    wchar_t name[32] = {};
+    GetClassNameW(window, name, 32);
+    if (!wcscmp(name, L"CraWindowEdge")) *reinterpret_cast<HWND *>(found) = window;
+    return TRUE;
+}
+
+static HWND Edge() {
+    HWND edge = nullptr;
+    EnumThreadWindows(GetCurrentThreadId(), FindEdge, reinterpret_cast<LPARAM>(&edge));
+    return edge;
+}
+
+static int EdgeTest() {
+    WNDCLASSW white = {};
+    white.lpfnWndProc = DefWindowProcW;
+    white.hInstance = GetModuleHandleW(nullptr);
+    white.lpszClassName = L"CraEdgeTest";
+    RegisterClassW(&white);
+    HWND owner = CreateWindowExW(WS_EX_TOOLWINDOW, white.lpszClassName, L"", WS_POPUP, 0, 0, 300, 300, nullptr, nullptr, white.hInstance, nullptr);
+    HWND window = CreateWindowExW(WS_EX_TOOLWINDOW, white.lpszClassName, L"", WS_POPUP, 50, 60, 100, 80, owner, nullptr, white.hInstance, nullptr);
+    if (!owner || !window) return Fails("no test window");
+    const uintptr_t handle = reinterpret_cast<uintptr_t>(window);
+    SetWindowRgn(window, CreateRectRgn(10, 10, 90, 70), FALSE);
+    cra_window_set_edge(handle, 64);
+    if (Edge()) return Fails("a hidden window has an edge");
+    ShowWindow(owner, SW_SHOWNOACTIVATE);
+    ShowWindow(window, SW_SHOWNOACTIVATE);
+    cra_window_set_edge(handle, 64);
+    HWND edge = Edge();
+    if (!edge) return Fails("no edge");
+    RECT at;
+    GetWindowRect(edge, &at);
+    HRGN shape = CreateRectRgn(0, 0, 0, 0);
+    GetWindowRgn(edge, shape);
+    // From 9 to 91 in the window's own pixels: one more than its shape on each side.
+    const auto has = [&](int x, int y) { return PtInRegion(shape, 50 + x - at.left, 60 + y - at.top) != 0; };
+    if (!has(9, 30) || !has(90, 30) || !has(30, 9) || !has(30, 70)) return Fails("the edge doesn't go round the shape");
+    if (has(8, 30) || has(91, 30) || has(30, 8) || has(30, 71)) return Fails("the edge is wider than a pixel");
+    DeleteObject(shape);
+    bool under = false;
+    for (HWND w = GetWindow(window, GW_HWNDNEXT); w; w = GetWindow(w, GW_HWNDNEXT)) under = under || w == edge;
+    if (!under) return Fails("the edge isn't under the window");
+    cra_window_set_edge(handle, 64);
+    if (Edge() != edge) return Fails("a second edge was made");
+    cra_window_set_edge(handle, 0);
+    if (IsWindow(edge)) return Fails("the edge stays");
+    DestroyWindow(owner);
     return 0;
 }
 
@@ -135,5 +200,6 @@ int main(int argc, char **argv) {
     }
     if (argc == 2 && !strcmp(argv[1], "fill")) return FillTest();
     if (argc == 2 && !strcmp(argv[1], "canvas")) return CanvasTest();
-    return Fails("call <host>, die <host>, fill or canvas");
+    if (argc == 2 && !strcmp(argv[1], "edge")) return EdgeTest();
+    return Fails("call <host>, die <host>, fill, canvas or edge");
 }

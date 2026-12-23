@@ -14,22 +14,26 @@ public struct PageCanvas: Equatable, Sendable {
     public enum Event: Sendable {
         /// A document took the page's place: the first one, or one it went on to before it drew.
         case committed
+        /// Something loads.
+        case loadingStarted
         /// Nothing loads any more.
         case loadingEnded
         /// The document last committed drew its content.
         case painted
-        /// `PageHandover.holdLimit` went by since the last `watch` or `limit`.
+        /// The time of the last `watch` or `limit` went by.
         case limitReached(onScreen: Bool)
         /// The page came on screen, from behind another tab or a minimized window.
         case shown
     }
 
-    public enum Step: Sendable {
+    public enum Step: Equatable, Sendable {
         case keep
-        /// Ask the new document to say when it has drawn (`PageHandover.paintParams`), and start the limit.
+        /// Ask the new document to say when it has drawn (`PageHandover.paintParams`), and give it `PageHandover.holdLimit`.
         case watch
-        /// Start the limit again.
-        case limit
+        /// Give it this long from now, in place of any limit before.
+        case limit(TimeInterval)
+        /// No limit: a page is on its way, however slow its server.
+        case wait
         case end
     }
 
@@ -42,16 +46,19 @@ public struct PageCanvas: Equatable, Sendable {
         case .committed:
             hasDocument = true
             return .watch
+        case .loadingStarted:
+            return hasDocument ? .keep : .wait
         case .loadingEnded:
-            // A download, a 204 or Stop Loading: no page is coming. A page that has loaded can still draw late.
-            return hasDocument ? .keep : .end
+            // A download, a 204 or Stop Loading: no page is coming. Not at once: a new page's empty start can end before
+            // its address begins to load. A page that has loaded can still draw late.
+            return hasDocument ? .keep : .limit(PageHandover.paintCheckInterval)
         case .painted:
             return .end
         case .limitReached(let onScreen):
             // A page out of sight draws nothing, however long it has.
             return onScreen ? .end : .keep
         case .shown:
-            return hasDocument ? .limit : .keep
+            return hasDocument ? .limit(PageHandover.holdLimit) : .keep
         }
     }
 }

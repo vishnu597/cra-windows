@@ -5557,8 +5557,8 @@ extension BrowserWindow: WebPageDelegate {
         let source = tabID(of: page)
         let space = source.flatMap { store.spaceID(ofItem: $0) }
         let tab = store.createTab(url: url, in: space, select: false, window: windowID, referrer: source)
-        let host = WebPage(popupHostIn: hwnd, frame: contentFrame(), incognito: page.isIncognito, profilePath: page.profilePath,
-                           delegate: self)
+        let host = WebPage(popupHostIn: hwnd, frame: contentFrame(), url: url, incognito: page.isIncognito,
+                           profilePath: page.profilePath, delegate: self)
         livePages.insert(ObjectIdentifier(host))
         host.userInfo = tab.id
         host.isVisible = false

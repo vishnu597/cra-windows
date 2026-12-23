@@ -107,10 +107,10 @@ final class LittleWindow {
     /// address. `index`: Little Windows already open, for the cascade. `scale`: the DIP scale to
     /// place it with (the window corrects it once it knows its monitor's). `peekOver`: a Peek over
     /// that browser window, from its tab `fromTab`; `showPeek()` puts it on screen. `space`: the
-    /// space a link named, which "Open in" then names.
+    /// space a link named, which "Open in" then names. `popupURL`: where a popup host's popup goes.
     init(store: SidebarStore, url: String?, opener: WebPage?, index: Int, scale: Double,
          dispatcher: WinAppSDK.DispatcherQueue, list: WindowList, peekOver parent: BrowserWindow? = nil, fromTab: UUID? = nil,
-         space: UUID? = nil) throws {
+         space: UUID? = nil, popupURL: String = "") throws {
         self.store = store
         self.list = list
         self.dispatcher = dispatcher
@@ -223,7 +223,7 @@ final class LittleWindow {
         let frame = window.contentFrame
         let made: WebPage
         if let opener, url == nil {
-            made = WebPage(popupHostIn: window.hwnd, frame: frame, profilePath: opener.profilePath, delegate: self)
+            made = WebPage(popupHostIn: window.hwnd, frame: frame, url: popupURL, profilePath: opener.profilePath, delegate: self)
         } else {
             let address = url ?? ""
             self.url = address
@@ -232,6 +232,11 @@ final class LittleWindow {
         }
         livePages.insert(ObjectIdentifier(made))
         page = made
+        if isPeek, darkensPage, let c = HexColor.components(stripColor.shown(darkened: true)) {
+            // Under the bar until XAML has drawn it.
+            func byte(_ v: Double) -> UInt8 { UInt8((v * 255).rounded()) }
+            window.background = HostColor(r: byte(Double(c.r)), g: byte(Double(c.g)), b: byte(Double(c.b)))
+        }
         refresh()
     }
 
@@ -325,7 +330,7 @@ final class LittleWindow {
 
     private func drawStrip() {
         if let peekBar {
-            peekBar.show(url: hasPage ? currentURL : "", themeColor: stripColor.hex, canGoBack: page?.canGoBack ?? false,
+            peekBar.show(url: hasPage ? currentURL : "", themeColor: stripColor.shown(darkened: darkensPage), canGoBack: page?.canGoBack ?? false,
                          canGoForward: page?.canGoForward ?? false, isLoading: page?.isLoading ?? false,
                          ignoresCache: store.settings.refreshesIgnoringCache(url: currentURL))
             return
@@ -1072,7 +1077,7 @@ extension LittleWindow: WebPageDelegate {
             openTabFromPeek(url, inBackground: true)
             return nil
         }
-        guard !url.lowercased().hasPrefix("cra:"), let host = list?.openLittleWindow(url: nil, opener: page, activate: !background) else { return nil }
+        guard !url.lowercased().hasPrefix("cra:"), let host = list?.openLittleWindow(url: nil, opener: page, activate: !background, popupURL: url) else { return nil }
         if background { window.activate() }
         return host.page
     }

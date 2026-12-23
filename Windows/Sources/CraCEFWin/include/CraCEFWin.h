@@ -204,6 +204,10 @@ void cra_window_never_activate(uintptr_t window);
 /// What `window` (an HWND of this thread's) and the windows inside it show where nothing has been drawn yet: `rgb`
 /// (0xRRGGBB) in place of Windows' white. Redraws them.
 void cra_window_set_fill(uintptr_t window, uint32_t rgb);
+/// A line a pixel wide round `window` (an HWND of this thread's that has a window region, and is on screen), black at
+/// `alpha` of 255, in a window of its own just under it. Call it again after a new size, place or region; 0 takes it
+/// away, which hiding or closing the window needs too.
+void cra_window_set_edge(uintptr_t window, int alpha);
 /// Windows' folder picker titled `title`, over `owner` (an HWND). The chosen folder's path goes
 /// to `out` (UTF-8, `capacity` bytes). 1 when a folder was chosen. Modal.
 int cra_pick_folder_dialog(uintptr_t owner, const char *title, char *out, size_t capacity);

@@ -577,6 +577,7 @@ struct CraBrowser {
     HWND parent = nullptr;
     CefRect frame;
     bool visible = true;
+    bool was_shown = false;  // its window has been put where the page goes, visible
     std::string pending_url;  // to create once Chromium's context is up
     std::string start_script;  // this browser's own document-start script, after the shared one
     bool is_popup_host = false;
@@ -673,7 +674,8 @@ struct CraBrowser {
         if (!hwnd) return PlaceCanvas(frame, nullptr);
         UINT flags = SWP_NOACTIVATE | (visible ? SWP_SHOWWINDOW : SWP_HIDEWINDOW);
         HWND devtools = DockedDevToolsWindow();
-        CefRect page = frame;
+        if (visible) was_shown = true;
+        CefRect page = FirstPlace();
         if (devtools && devtools_has_bounds) {
             double s = Scale();
             int x = static_cast<int>(devtools_bounds.x * s + 0.5), y = static_cast<int>(devtools_bounds.y * s + 0.5);
@@ -703,6 +705,12 @@ struct CraBrowser {
         // Docked DevTools fill the page's place, under the page (and the handle).
         if (devtools) SetWindowPos(devtools, below, frame.x, frame.y, frame.width, frame.height, flags);
         PlaceCanvas(page, hwnd);
+    }
+
+    /// The page's place, or out of the window's sight for one that is hidden and has never been shown: a spare's blank
+    /// page blinked over the page on screen until HideWhenMade caught it (PC test, 22 Dec 2026).
+    CefRect FirstPlace() const {
+        return visible || was_shown ? frame : CefRect(CraPageAside(frame.width), frame.y, frame.width, frame.height);
     }
 
     /// A rectangle in DIPs from the frame's top left, in the parent's pixels.
@@ -891,7 +899,7 @@ private:
 /// A hidden page's window, hidden once Chromium has one: a Chrome-style child browser shows its
 /// window itself, after OnAfterCreated, whatever style it was asked for, so a spare page made
 /// ahead sat visible on top of the window's page and toolbar (PC test, 24 Nov 2026). Applies the
-/// frame (and so the hiding) again every 50 ms for up to 2 s.
+/// frame (and so the hiding) again every 10 ms for up to 2 s.
 class HideWhenMade : public CefTask {
 public:
     HideWhenMade(CraBrowser *owner, uint64_t serial, int ticksLeft) : owner_(owner), serial_(serial), ticks_(ticksLeft) {}
@@ -900,7 +908,7 @@ public:
         if (!g_browsers.count(o) || o->serial != serial_ || o->close_requested || !o->browser || o->visible) return;
         HWND hwnd = o->browser->GetHost()->GetWindowHandle();
         if (hwnd && IsWindowVisible(hwnd)) o->ApplyFrame();
-        if (ticks_ > 0) CefPostDelayedTask(TID_UI, new HideWhenMade(o, serial_, ticks_ - 1), 50);
+        if (ticks_ > 0) CefPostDelayedTask(TID_UI, new HideWhenMade(o, serial_, ticks_ - 1), 10);
     }
 
 private:
@@ -908,6 +916,27 @@ private:
     uint64_t serial_;
     int ticks_;
     IMPLEMENT_REFCOUNTING(HideWhenMade);
+};
+
+/// A new page's canvas, kept over the page: Chromium makes and shows the page's window by itself, after OnAfterCreated,
+/// on top of what is there, and its white covered the canvas in a Peek, a Little Window and a link's own tab (PC test,
+/// 22 Dec 2026). Runs while there is a canvas.
+class KeepCanvas : public CefTask {
+public:
+    KeepCanvas(CraBrowser *owner, uint64_t serial, int ticks) : owner_(owner), serial_(serial), ticks_(ticks) {}
+    void Execute() override {
+        CraBrowser *o = owner_;
+        if (!g_browsers.count(o) || o->serial != serial_ || o->canvas < 0) return;
+        HWND page = o->browser ? o->browser->GetHost()->GetWindowHandle() : nullptr;
+        if (page && o->canvas_window && !CraPageCanvasCovers(o->canvas_window, page)) o->ApplyFrame();
+        CefPostDelayedTask(TID_UI, new KeepCanvas(o, serial_, ticks_ + 1), ticks_ < 300 ? 10 : 100);
+    }
+
+private:
+    CraBrowser *owner_;
+    uint64_t serial_;
+    int ticks_;
+    IMPLEMENT_REFCOUNTING(KeepCanvas);
 };
 
 /// Closes a page asked to close before Chromium had made it, a moment after OnAfterCreated:
@@ -1254,7 +1283,7 @@ public:
         DefaultWhiteBackground(browser);
         if (!o->visible) {
             browser->GetHost()->WasHidden(true);
-            CefPostTask(TID_UI, new HideWhenMade(o, o->serial, 40));
+            CefPostTask(TID_UI, new HideWhenMade(o, o->serial, 200));
         }
         if (o->focus_pending && o->visible) cra_browser_set_focused(o, 1);
         o->focus_pending = false;
@@ -1300,7 +1329,8 @@ public:
         host->is_popup_host = false;
         client = host->client;
         CraPageSettings(settings);
-        windowInfo.SetAsChild(host->parent, host->frame);
+        windowInfo.SetAsChild(host->parent, host->FirstPlace());
+        if (!host->visible) windowInfo.style &= ~static_cast<DWORD>(WS_VISIBLE);
         extra_info = DocumentStartInfo(extra_info);
         return false;  // CEF creates it in the host's place, with the opener kept
     }
@@ -2002,7 +2032,7 @@ private:
 
 void CraBrowser::Create() {
     CefWindowInfo info;
-    info.SetAsChild(parent, frame);
+    info.SetAsChild(parent, FirstPlace());
     // Hidden before Chromium made it (a tab left at once, as when a window opens for a Little
     // Window's page): created hidden, or it showed over the page picked (PC test).
     if (!visible) info.style &= ~static_cast<DWORD>(WS_VISIBLE);
@@ -2686,7 +2716,9 @@ extern "C" void cra_browser_set_canvas(CraBrowser *b, int rgb) {
     if (!b || b->canvas == rgb) return;
     b->EndCanvas();
     b->canvas = rgb;
-    if (rgb >= 0) b->ApplyFrame();
+    if (rgb < 0) return;
+    b->ApplyFrame();
+    CefPostTask(TID_UI, new KeepCanvas(b, b->serial, 0));
 }
 
 extern "C" void cra_browser_set_focused(CraBrowser *b, int focused) {

@@ -10,6 +10,13 @@ public struct LittleStripColor: Equatable, Sendable {
     private var read = false
     private var commits = 0
 
+    /// Chromium's white page as Dark websites draws it.
+    static let darkenedWhite = "#121212"
+
+    /// What the bar shows: `hex`, and before there is one, over a page Cra darkens (`darkened`), the dark its white
+    /// becomes: the bar was white for a moment over a page dark from its start (PC test, 22 Dec 2026).
+    public func shown(darkened: Bool) -> String { hex.isEmpty && darkened ? Self.darkenedWhite : hex }
+
     public init() {}
 
     /// Whether this page's corner has been read: a later load end is a frame's (an ad, a widget), which can come every
