@@ -156,9 +156,9 @@ enum WinShell {
         if failed, request.isValid() { request.onFailure() }
     }
 
-    /// A native menu at the pointer: `items` with nil for a separator, those in `disabled` greyed. The
-    /// chosen one's index.
-    static func popupMenu(owner: UInt, _ items: [String?], disabled: Set<Int> = []) -> Int? {
+    /// A native menu at the pointer: `items` with nil for a separator, those in `disabled` greyed. It opens once the event
+    /// it was asked in is over (cra_popup_menu); `done` then gets the chosen one's index, nil for none.
+    static func popupMenu(owner: UInt, _ items: [String?], disabled: Set<Int> = [], done: @escaping @MainActor (Int?) -> Void) {
         let copies: [UnsafeMutablePointer<CChar>?] = items.map { item in
             guard let item else { return nil }
             let utf8 = item.utf8CString
@@ -169,8 +169,19 @@ enum WinShell {
         defer { copies.forEach { $0?.deallocate() } }
         let pointers = copies.map { $0.map { UnsafePointer($0) } }
         let grey: [UInt8] = items.indices.map { disabled.contains($0) ? 1 : 0 }
-        let chosen = pointers.withUnsafeBufferPointer { cra_popup_menu(owner, $0.baseAddress, grey, $0.count) }
-        return chosen > 0 ? Int(chosen) - 1 : nil
+        let context = Unmanaged.passRetained(MenuCall(done)).toOpaque()
+        pointers.withUnsafeBufferPointer {
+            cra_popup_menu(owner, $0.baseAddress, grey, $0.count, context) { context, chosen in
+                guard let context else { return }
+                let call = Unmanaged<MenuCall>.fromOpaque(context).takeRetainedValue()
+                onMain { call.done(chosen > 0 ? Int(chosen) - 1 : nil) }
+            }
+        }
+    }
+
+    private final class MenuCall {
+        let done: @MainActor (Int?) -> Void
+        init(_ done: @escaping @MainActor (Int?) -> Void) { self.done = done }
     }
 
     /// Windows' Save dialog for a PNG, opening in Downloads; the chosen path, nil if cancelled.

@@ -782,11 +782,10 @@ final class LittleWindow {
     /// as a menu).
     private func showSpacesMenu() {
         guard hasPage else { return }
-        _ = try? dispatcher.tryEnqueue { [weak self] in
-            guard let self, !self.closing else { return }
-            let spaces = self.store.spaceOrder.compactMap { self.store.space($0) }
-            let items: [String?] = spaces.map { $0.emoji.isEmpty ? $0.title : "\($0.emoji)  \($0.title)" }
-            guard let chosen = WinShell.popupMenu(owner: self.window.hwnd, items) else { return }
+        let spaces = store.spaceOrder.compactMap { store.space($0) }
+        let items: [String?] = spaces.map { $0.emoji.isEmpty ? $0.title : "\($0.emoji)  \($0.title)" }
+        WinShell.popupMenu(owner: window.hwnd, items) { [weak self] chosen in
+            guard let self, !self.closing, let chosen else { return }
             self.promote(to: spaces[chosen].id)
         }
     }
@@ -795,11 +794,10 @@ final class LittleWindow {
 
     /// The chip's menu (Arc: showChangeProfileMenu): every profile, the page's ticked.
     private func showProfileMenu() {
-        _ = try? dispatcher.tryEnqueue { [weak self] in
-            guard let self, !self.closing else { return }
-            let options: [(id: UUID?, name: String)] = [(nil, self.store.profileName(nil))] + self.store.profiles.map { ($0.id, $0.name) }
-            let items: [String?] = options.map { ($0.id == self.profileID ? "\u{2713}  " : "      ") + $0.name }
-            guard let chosen = WinShell.popupMenu(owner: self.window.hwnd, items) else { return }
+        let options: [(id: UUID?, name: String)] = [(nil, store.profileName(nil))] + store.profiles.map { ($0.id, $0.name) }
+        let items: [String?] = options.map { ($0.id == profileID ? "\u{2713}  " : "      ") + $0.name }
+        WinShell.popupMenu(owner: window.hwnd, items) { [weak self] chosen in
+            guard let self, !self.closing, let chosen else { return }
             self.changeProfile(to: options[chosen].id)
         }
     }

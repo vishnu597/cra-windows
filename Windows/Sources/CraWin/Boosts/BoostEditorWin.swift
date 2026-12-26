@@ -213,17 +213,20 @@ final class BoostEditorWin {
     private func showMenu() {
         guard let window else { return }
         let rows = ["Rename this Boost…", "Shuffle", "Reset all Edits", "Delete this Boost"]
-        switch WinShell.popupMenu(owner: window.hwnd, rows) {
-        case 0: rename()
-        case 1:
-            change {
-                $0.hue = Double.random(in: 0..<1)
-                $0.strength = Double.random(in: 0.3...0.8)
-                $0.font = Int.random(in: 0..<Boost.fonts.count)
+        WinShell.popupMenu(owner: window.hwnd, rows) { [weak self] chosen in
+            guard let self else { return }
+            switch chosen {
+            case 0: self.rename()
+            case 1:
+                self.change {
+                    $0.hue = Double.random(in: 0..<1)
+                    $0.strength = Double.random(in: 0.3...0.8)
+                    $0.font = Int.random(in: 0..<Boost.fonts.count)
+                }
+            case 2: self.change { b in b = Boost(id: b.id, host: b.host, name: b.name) }
+            case 3: self.delete()
+            default: break
             }
-        case 2: change { b in b = Boost(id: b.id, host: b.host, name: b.name) }
-        case 3: delete()
-        default: break
         }
     }
 
@@ -361,15 +364,19 @@ final class BoostEditorWin {
     private func pickSize() {
         guard let window else { return }
         let sizes = [0.8, 0.9, 1, 1.1, 1.25, 1.5]
-        guard let i = WinShell.popupMenu(owner: window.hwnd, sizes.map { $0 == 1 ? "Original" : "\(Int($0 * 100)) %" }) else { return }
-        change { $0.textScale = sizes[i] }
+        WinShell.popupMenu(owner: window.hwnd, sizes.map { $0 == 1 ? "Original" : "\(Int($0 * 100)) %" }) { [weak self] i in
+            guard let self, let i else { return }
+            self.change { $0.textScale = sizes[i] }
+        }
     }
 
     private func pickCase() {
         guard let window else { return }
         let cases = Boost.TextCase.allCases
-        guard let i = WinShell.popupMenu(owner: window.hwnd, cases.map(\.title)) else { return }
-        change { $0.textCase = cases[i] }
+        WinShell.popupMenu(owner: window.hwnd, cases.map(\.title)) { [weak self] i in
+            guard let self, let i else { return }
+            self.change { $0.textCase = cases[i] }
+        }
     }
 
     // MARK: Code

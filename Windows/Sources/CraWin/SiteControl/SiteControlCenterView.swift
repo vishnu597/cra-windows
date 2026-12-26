@@ -418,8 +418,10 @@ final class SiteControlCenterView {
             if i > 0 { items.append(nil) }
             items += group.map { $0 }
         }
-        guard let chosen = WinShell.popupMenu(owner: ownerWindow(), items.map { $0?.title }), let item = items[chosen] else { return }
-        actions.more(item)
+        WinShell.popupMenu(owner: ownerWindow(), items.map { $0?.title }) { [weak self] chosen in
+            guard let self, let chosen, let item = items[chosen] else { return }
+            self.actions.more(item)
+        }
     }
 
     /// An extension tile's menu: Arc's (ExtensionActionMenu), Pin where a pinned one's says Unpin,
@@ -433,10 +435,12 @@ final class SiteControlCenterView {
         rows = rows.enumerated().filter { i, row in
             row != .separator || (i > 0 && i < rows.count - 1 && rows[i - 1] != .separator)
         }.map(\.element)
-        guard let chosen = WinShell.popupMenu(owner: ownerWindow(), rows.map { $0 == .separator ? nil : $0.title }) else { return }
-        let row = rows[chosen]
-        if case .name(_, let opens) = row, !opens { return }
-        actions.extensionMenu(tile.id, row)
+        WinShell.popupMenu(owner: ownerWindow(), rows.map { $0 == .separator ? nil : $0.title }) { [weak self] chosen in
+            guard let self, let chosen else { return }
+            let row = rows[chosen]
+            if case .name(_, let opens) = row, !opens { return }
+            self.actions.extensionMenu(tile.id, row)
+        }
     }
 
     /// A WinUI button paints its own hover and press fills over `background`; these keep the
