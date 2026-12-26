@@ -3,6 +3,7 @@
 //   die  <CraPluginHost.exe>   ends itself the moment the host has started, as Cra can, after printing the host's id
 //   fill                       cra_window_set_fill colours a white window and the window in it
 //   edge                       cra_window_set_edge draws a pixel round a window's own shape, under it
+//   menu                       cra_popup_menu opens its menu once the event that asked for it is over
 //   canvas                     a new page's canvas lies over the page's white window, and moves with it
 #include <windows.h>
 #include <aclapi.h>
@@ -11,6 +12,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 
 static bool dies = false;
 
@@ -192,6 +194,55 @@ static int FillTest() {
     return IsWindow(inner) ? Fails("the window inside is still there") : 0;
 }
 
+static int inEvent = 0, openedIn = -1, chosen = -1;
+
+/// Asks for a menu in WM_APP, as a XAML event does; once it is up, picks its second item with the keyboard.
+static LRESULT CALLBACK MenuTestProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+    if (message == WM_APP) {
+        const char *titles[] = {"One", nullptr, "Two"};
+        inEvent++;
+        cra_popup_menu(reinterpret_cast<uintptr_t>(window), titles, nullptr, 3, &chosen,
+                       [](void *context, int item) { *static_cast<int *>(context) = item; });
+        inEvent--;
+        return 0;
+    }
+    if (message == WM_INITMENUPOPUP) {
+        openedIn = inEvent;
+        for (WPARAM key : {VK_DOWN, VK_DOWN, VK_RETURN}) PostMessageW(window, WM_KEYDOWN, key, 0);
+        return 0;
+    }
+    if (message == WM_TIMER) {
+        EndMenu();
+        if (chosen < 0) chosen = 0;
+        return 0;
+    }
+    return DefWindowProcW(window, message, wparam, lparam);
+}
+
+static int MenuTest() {
+    WNDCLASSW c = {};
+    c.lpfnWndProc = MenuTestProc;
+    c.hInstance = GetModuleHandleW(nullptr);
+    c.lpszClassName = L"CraMenuTest";
+    RegisterClassW(&c);
+    HWND window = CreateWindowExW(WS_EX_TOOLWINDOW, c.lpszClassName, L"", WS_POPUP, 0, 0, 100, 100, nullptr, nullptr, c.hInstance, nullptr);
+    if (!window) return Fails("no test window");
+    ShowWindow(window, SW_SHOW);
+    SetTimer(window, 1, 10000, nullptr);
+    SendMessageW(window, WM_APP, 0, 0);
+    if (openedIn >= 0 || chosen >= 0) return Fails("the menu opened inside the event that asked for it");
+    MSG msg;
+    while (chosen < 0 && GetMessageW(&msg, nullptr, 0, 0) > 0) DispatchMessageW(&msg);
+    DestroyWindow(window);
+    if (openedIn < 0) return Fails("the menu never opened");
+    if (openedIn > 0) return Fails("the menu opened inside an event");
+    if (chosen != 3) {
+        printf("item %d chosen, not 3. ", chosen);
+        return Fails("the choice didn't come back");
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "call")) return Call(argv[2]);
     if (argc == 3 && !strcmp(argv[1], "die")) {
@@ -201,5 +252,6 @@ int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "fill")) return FillTest();
     if (argc == 2 && !strcmp(argv[1], "canvas")) return CanvasTest();
     if (argc == 2 && !strcmp(argv[1], "edge")) return EdgeTest();
-    return Fails("call <host>, die <host>, fill, canvas or edge");
+    if (argc == 2 && !strcmp(argv[1], "menu")) return MenuTest();
+    return Fails("call <host>, die <host>, fill, canvas, edge or menu");
 }

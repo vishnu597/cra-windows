@@ -92,16 +92,18 @@ final class BoostPageTools {
         asking = true
         let actions = BoostPicker.Action.allCases
         let grey = Set(actions.indices.filter { !actions[$0].isEnabled(for: pick) })
-        let chosen = WinShell.popupMenu(owner: owner.boostToolWindow, actions.map(\.title), disabled: grey)
-        asking = false
-        // The editor may have closed, or the page gone, while the menu was up.
-        guard tool == .pick, page === self.page, !page.isClosed else { return }
-        page.executeJavaScript(BoostPicker.resumeExpression)
-        guard let chosen, actions.indices.contains(chosen) else { return }
-        let selector = actions[chosen].selector(for: pick)
-        switch actions[chosen] {
-        case .copyThis, .copyRelated: WinShell.copy(selector)
-        case .zapRelated: if BoostZap.isPlainSelector(selector) { onZapped([selector]) }
+        WinShell.popupMenu(owner: owner.boostToolWindow, actions.map(\.title), disabled: grey) { [weak self, weak page] chosen in
+            guard let self else { return }
+            self.asking = false
+            // The editor may have closed, or the page gone, while the menu was up.
+            guard let page, self.tool == .pick, page === self.page, !page.isClosed else { return }
+            page.executeJavaScript(BoostPicker.resumeExpression)
+            guard let chosen, actions.indices.contains(chosen) else { return }
+            let selector = actions[chosen].selector(for: pick)
+            switch actions[chosen] {
+            case .copyThis, .copyRelated: WinShell.copy(selector)
+            case .zapRelated: if BoostZap.isPlainSelector(selector) { self.onZapped([selector]) }
+            }
         }
     }
 }
