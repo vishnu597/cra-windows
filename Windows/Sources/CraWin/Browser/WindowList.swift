@@ -76,6 +76,10 @@ final class WindowList: BrowserWindowHost {
         self.dispatcher = dispatcher
         // Whether a tab has a page in any window (the store asks before it unloads or sleeps one).
         store.hasPage = { [weak self] id in self?.windows.contains { $0.hasPage(id) } ?? false }
+        // The copy starts at its address: stock CEF can't copy the page's own history and session storage.
+        store.duplicatePage = { [weak self] source, copy in
+            self?.windows.first { $0.hasPage(source) }?.loadBehind(copy)
+        }
         WebPage.boostLinkClicked = { [weak self] url, page in self?.offerBoost(url, from: page) }
         // A tip over a browser window takes its space's tones; Little Windows keep Little Arc's navy.
         ArcTip.tones = { [weak self] hwnd in self?.windows.first { $0.nativeHandle == hwnd }?.tooltipTones }
@@ -93,6 +97,21 @@ final class WindowList: BrowserWindowHost {
             open(first, frame: nil, newWindow: false)
         }
         windows.first?.activate()
+        loadPinnedTabs()
+    }
+
+    /// Settings ▸ Tabs ▸ "Load pinned tabs when Cra opens" (AppDelegate.loadPinnedTabsAtLaunch on the Mac, #1283): every
+    /// Favorite and pinned tab loads behind the open tab, in the window in use (PinnedLaunchLoad).
+    private func loadPinnedTabs() {
+        guard store.settings.loadPinnedTabsOnLaunch else { return }
+        let containers = store.orderedSpaces.flatMap { [$0.favoritesContainerID, $0.pinnedContainerID] }
+        for (i, id) in PinnedLaunchLoad.tabs(in: containers, item: { [store] in store.item($0) }).enumerated() {
+            _ = clock.after(BackgroundTabLoad.pinnedDelay(index: i)) { [weak self] in
+                guard let self, self.store.settings.loadPinnedTabsOnLaunch else { return }
+                let normal = self.windows.filter { !$0.isStandalone }
+                (normal.first { $0.windowID == self.store.lastNormalWindowID } ?? normal.last)?.loadBehind(id)
+            }
+        }
     }
 
     /// The browser window in use last, which `restore` brings to the front.
@@ -511,7 +530,8 @@ final class WindowList: BrowserWindowHost {
             guard let target = space.flatMap({ normalWindow(forSpace: $0) }) ?? lastNormalWindow() else { return }
             store.activeWindowID = target.windowID
             // background=1: unread in the sidebar, the page in front staying.
-            store.createTab(url: url, in: space, select: !background, window: target.windowID, fresh: true)
+            let tab = store.createTab(url: url, in: space, select: !background, window: target.windowID, fresh: true)
+            if background { target.loadBehind(tab.id) }
             if InternalURLRaise.raises(host: "open", little: little, background: background, littleWindowIsKey: false) {
                 target.activate()
             }

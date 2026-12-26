@@ -647,12 +647,7 @@ final class BrowserWindow {
         // (BrowserManager.pruneMissingTabs on the Mac).
         // Hidden and no longer the tab's first: after Remove on a container whose tab was shown, the old page stayed
         // drawn over every tab until a restart and still wrote its tab's history (#243, PC test 18 Dec 2026).
-        for (id, page) in pages where store.item(id)?.isTab != true || !inRightProfile(page, tab: id) {
-            page.isVisible = false
-            page.userInfo = nil
-            page.close()
-            pages[id] = nil
-        }
+        for (id, page) in pages where store.item(id)?.isTab != true || !inRightProfile(page, tab: id) { retire(page, of: id) }
         // Split view: the selected tab's split decides which panes are on screen. An empty pane
         // (Arc's "Search or Enter URL…") has no page yet.
         let selected = store.selectedTab(window: windowID)
@@ -740,7 +735,29 @@ final class BrowserWindow {
         page.isIncognito || page.profilePath == store.profilePath(item: id)
     }
 
-    private func makePage(for id: UUID, url: String) -> WebPage {
+    private func retire(_ page: WebPage, of id: UUID) {
+        page.isVisible = false
+        page.userInfo = nil
+        page.close()
+        pages[id] = nil
+    }
+
+    /// Makes the page of tab `id`, opened behind the page in front, now rather than when the tab is shown, so its title
+    /// and favicon fill in (BrowserManager.loadBehind). It stays hidden until then (BackgroundTabLoad).
+    func loadBehind(_ id: UUID) {
+        // A turn later: a link asks from inside one of Chromium's callbacks.
+        _ = try? dispatcher.tryEnqueue { [weak self] in
+            guard let self, !self.closing else { return }
+            // Its tab moved to a space on another profile since: it loads again there.
+            if let page = self.pages[id], !self.inRightProfile(page, tab: id) { self.retire(page, of: id) }
+            let item = self.store.item(id)
+            guard BackgroundTabLoad.makesPage(for: item, loaded: self.store.hasPage(id)), let url = item?.tab?.url else { return }
+            _ = self.makePage(for: id, url: url, behind: true)
+            self.queueRefresh()
+        }
+    }
+
+    private func makePage(for id: UUID, url: String, behind: Bool = false) -> WebPage {
         let frame = paneFrames[id] ?? contentFrame()
         let profile = store.profilePath(item: id)
         let page: WebPage
@@ -751,7 +768,7 @@ final class BrowserWindow {
             page = spare
         } else {
             page = WebPage(parent: hwnd, frame: frame, url: url, incognito: isIncognito, profilePath: profile, canvas: true,
-                           delegate: self)
+                           behind: behind, delegate: self)
         }
         if !isIncognito { SparePagesWin.shared.refill(profilePath: profile, parent: hwnd, frame: contentFrame(), clock: clock) }
         livePages.insert(ObjectIdentifier(page))
@@ -1653,6 +1670,7 @@ final class BrowserWindow {
         store.recordQuerySelection(query: query, url: url)
         let tab = store.createTab(url: url, select: false, window: windowID, fresh: true)
         store.markUnread(tab.id, false)  // Arc saves these read, unlike a link opened in the background
+        loadBehind(tab.id)
         return true
     }
 
@@ -5401,15 +5419,25 @@ extension BrowserWindow: WebPageDelegate {
     /// there, behind and unread for a background tab. A link tab that stays may still move when its
     /// first page redirects to a routed address (routeNewTab).
     func page(_ page: WebPage, requestsNewTabWithURL url: String, inBackground background: Bool) {
-        let source = tabID(of: page)
+        openLinkTab(url, from: tabID(of: page), inBackground: background)
+    }
+
+    /// A link's new tab, from tab `source` of this window (BrowserManager.openLinkTab); one behind the page loads at once.
+    func openLinkTab(_ url: String, from source: UUID?, inBackground background: Bool) {
+        // cra:// is Cra's scripting scheme; a page must not drive it.
+        guard !url.lowercased().hasPrefix("cra:") else { return }
         let space = source.flatMap { store.spaceID(ofItem: $0) } ?? store.focusedSpaceID(window: windowID)
-        if let target = linkRouteSpace(url, incognito: page.isIncognito, space: space) {
+        if let target = linkRouteSpace(url, incognito: isIncognito, space: space) {
             let tab = store.createTab(url: url, in: target, select: !background, window: windowID, referrer: source)
-            if background { store.markUnread(tab.id, true) }
+            if background {
+                store.markUnread(tab.id, true)
+                loadBehind(tab.id)
+            }
             return
         }
         let tab = store.openLinkTab(url, from: source, inBackground: background, window: windowID)
-        if !page.isIncognito { beginRedirectRouting(for: tab.id, space: space) }
+        if !isIncognito { beginRedirectRouting(for: tab.id, space: space) }
+        if background { loadBehind(tab.id) }
     }
 
     // MARK: Air Traffic Control for new tabs (#868)
@@ -5453,6 +5481,8 @@ extension BrowserWindow: WebPageDelegate {
             } else {
                 self.store.moveTab(id, toSpace: target)
                 self.store.markUnread(id, true)
+                // On another profile its page closes, and it loads there.
+                if !self.inRightProfile(page, tab: id) { self.loadBehind(id) }
             }
         }
     }
