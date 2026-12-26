@@ -737,7 +737,7 @@ final class LittleWindow {
     /// background one (Ctrl-click) leaves the Peek open.
     private func openTabFromPeek(_ url: String, inBackground background: Bool) {
         guard let parent = peekParent else { return }
-        store.openLinkTab(url, from: peekSourceTab, inBackground: background, window: parent.windowID)
+        parent.openLinkTab(url, from: peekSourceTab, inBackground: background)
         // Not from inside Chromium's callback: the page closes a turn later.
         if !background { _ = try? dispatcher.tryEnqueue { [weak self] in self?.requestClose() } }
     }

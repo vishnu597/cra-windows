@@ -169,8 +169,10 @@ final class WebPage: @unchecked Sendable {
     /// `startScript`: JavaScript of its own that each new document runs before its scripts (an
     /// extension popup's chrome.tabs shim, CraCore ExtensionPopupTabs).
     /// `canvas`: a tab's, Peek's or Little Window's page, whose place shows Arc's canvas until it draws (PageCanvas).
+    /// `behind`: made hidden, for a tab opened behind the page in front, so it never shows over that page and its videos
+    /// wait until the tab is shown (#552).
     init(parent: UInt, frame: PixelRect, url: String, incognito: Bool = false, profilePath: String? = nil,
-         startScript: String? = nil, canvas: Bool = false, delegate: WebPageDelegate?) {
+         startScript: String? = nil, canvas: Bool = false, behind: Bool = false, delegate: WebPageDelegate?) {
         self.delegate = delegate
         self.frame = frame
         self.isIncognito = incognito
@@ -179,6 +181,10 @@ final class WebPage: @unchecked Sendable {
         handle = url.withCString { url in
             profile.withCString { profile in
                 guard let startScript else {
+                    if behind {
+                        return cra_browser_create_hidden_in(UInt(parent), frame.x, frame.y, frame.width, frame.height, url, incognito ? 1 : 0,
+                                                            profile, callbacks())
+                    }
                     return cra_browser_create_in(UInt(parent), frame.x, frame.y, frame.width, frame.height, url, incognito ? 1 : 0, profile,
                                                  callbacks())
                 }
@@ -187,6 +193,11 @@ final class WebPage: @unchecked Sendable {
                                                          profile, script, callbacks())
                 }
             }
+        }
+        if behind {
+            isVisible = false
+            // Observers don't run in an initializer: Chromium already has it hidden.
+            drawsNow = false
         }
         if canvas { layCanvas(loading: url) }
     }
