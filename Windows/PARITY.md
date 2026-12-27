@@ -4564,6 +4564,9 @@ The shared store keeps deferred startup and archive lookup. Windows uses portabl
 identity and JSON handling. The command list follows the Mac release, including actions
 with IDs defined in CraCore. Membership of the Windows command table is tracked separately.
 The Mac and Windows adapters supply platform history, search, image and import services.
+The Windows command bar respects text on both sides of the Space name and the Library
+looks for Cra Captures in its own data directory. Toolbar dragging keeps its existing swap
+behavior until the new pane placement and preview are wired up.
 
 | Commit | Upstream change | Windows |
 |---|---|---|
