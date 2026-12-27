@@ -19,7 +19,9 @@ public struct WindowsSettingsEntry: Hashable, Sendable {
     }
 
     /// "Advanced ▸ Command bar": the pane, and the section when there is one (the Mac's result row).
-    public var place: String { section.isEmpty ? pane.title : "\(pane.title) ▸ \(section)" }
+    public var place: String {
+        [pane.title, section].filter { !$0.isEmpty }.map { L10n.lookup($0) }.joined(separator: " ▸ ")
+    }
 }
 
 /// Settings search on Windows, ranked as the Mac's `SettingsSearch.results`: every word typed starts
@@ -32,19 +34,9 @@ public enum WindowsSettingsSearch {
         let phrase = terms.joined(separator: " ")
         var scored: [(entry: WindowsSettingsEntry, score: Int, order: Int)] = []
         for (order, e) in entries.enumerated() where !e.title.isEmpty {
-            let title = SettingsSearch.words(e.title), place = SettingsSearch.words(e.section + " " + e.pane.title)
-            let detail = SettingsSearch.words(e.detail)
-            var score = 0
-            var all = true
-            for t in terms {
-                if title.contains(where: { $0.hasPrefix(t) }) { score += 3 }
-                else if place.contains(where: { $0.hasPrefix(t) }) { score += 2 }
-                else if detail.contains(where: { $0.hasPrefix(t) }) { score += 1 }
-                else { all = false; break }
-            }
-            guard all else { continue }
-            let joinedTitle = title.joined(separator: " ")
-            if joinedTitle.hasPrefix(phrase) { score += 6 } else if joinedTitle.contains(phrase) { score += 3 }
+            let place = SettingsSearch.bothWords(e.section) + SettingsSearch.bothWords(e.pane.title)
+            guard let score = SettingsSearch.score(terms, phrase: phrase, name: e.title, place: place,
+                                                   detail: SettingsSearch.bothWords(e.detail)) else { continue }
             scored.append((e, score, order))
         }
         var seen = Set<String>()

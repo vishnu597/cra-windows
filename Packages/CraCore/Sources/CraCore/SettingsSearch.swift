@@ -76,20 +76,9 @@ public enum SettingsSearch {
         let phrase = terms.joined(separator: " ")
         var scored: [(entry: SettingsEntry, score: Int, order: Int)] = []
         for (order, e) in entries.enumerated() {
-            let title = bothWords(e.title), detail = bothWords(e.detail) + words(e.keywords)
             let place = bothWords(e.section) + words((e.page?.title ?? "") + " " + e.tab.title)
-            var score = 0
-            var all = true
-            for t in terms {
-                let found = { (word: String) in UnspacedScript.finds(t, in: word) }
-                if title.contains(where: found) { score += 3 }
-                else if place.contains(where: found) { score += 2 }
-                else if detail.contains(where: found) { score += 1 }
-                else { all = false; break }
-            }
-            guard all else { continue }
-            let titles = Set([words(e.title), words(L10n.lookup(e.title))].map { $0.joined(separator: " ") })
-            if titles.contains(where: { $0.hasPrefix(phrase) }) { score += 6 } else if titles.contains(where: { $0.contains(phrase) }) { score += 3 }
+            guard let score = score(terms, phrase: phrase, name: e.title, place: place,
+                                    detail: bothWords(e.detail) + words(e.keywords)) else { continue }
             scored.append((e, score, order))
         }
         var seen = Set<String>()
@@ -99,6 +88,24 @@ public enum SettingsSearch {
             .filter { seen.insert($0.place.name + "/" + $0.title).inserted }
             .prefix(limit)
             .map { $0 }
+    }
+
+    /// Each shell keeps its original entry for navigation while matching text in either language.
+    static func score(_ terms: [String], phrase: String, name: String, place: [String], detail: [String]) -> Int? {
+        let title = bothWords(name)
+        var score = 0
+        var all = true
+        for t in terms {
+            let found = { (word: String) in UnspacedScript.finds(t, in: word) }
+            if title.contains(where: found) { score += 3 }
+            else if place.contains(where: found) { score += 2 }
+            else if detail.contains(where: found) { score += 1 }
+            else { all = false; break }
+        }
+        guard all else { return nil }
+        let titles = Set([words(name), words(L10n.lookup(name))].map { $0.joined(separator: " ") })
+        if titles.contains(where: { $0.hasPrefix(phrase) }) { score += 6 } else if titles.contains(where: { $0.contains(phrase) }) { score += 3 }
+        return score
     }
 
     /// The words of `s` and of its translation into Cra's language, when it has one.

@@ -3,6 +3,26 @@ import Testing
 
 /// Windows' Settings search (Discussion #1089) over the rows its panes name, ranked as the Mac's.
 struct WindowsSettingsSearchTests {
+    @Test func windowsFindsTranslatedRowsAndPreservesTheirOriginalKeys() {
+        let row = WindowsSettingsEntry(pane: .general, section: "System", title: "Language",
+                                       detail: "Restart Cra to apply the change.")
+        let french = L10nCatalog(language: "fr", strings: [
+            "Language": "Langue", "System": "Système", "General": "Général",
+            "Restart Cra to apply the change.": "Redémarrez Cra pour appliquer la modification."
+        ])
+        L10n.using(french) {
+            for text in ["language", "langue", "système langue", "Général redem"] {
+                #expect(WindowsSettingsSearch.results(for: text, in: [row]) == [row])
+            }
+            #expect(row.place == "Général ▸ Système")
+            #expect(row.title == "Language")
+        }
+        let chinese = L10nCatalog(language: "zh-Hans", strings: ["Language": "显示语言"])
+        L10n.using(chinese) {
+            #expect(WindowsSettingsSearch.results(for: "语言", in: [row]) == [row])
+        }
+    }
+
     private let entries = [
         WindowsSettingsEntry(pane: .advanced, section: "Command bar", title: "", detail: ""),
         WindowsSettingsEntry(pane: .advanced, section: "", title: "Command bar", detail: ""),
