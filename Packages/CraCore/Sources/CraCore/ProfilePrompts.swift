@@ -13,7 +13,7 @@ public struct DialogPrompt: Equatable, Sendable {
     public var requiresInput: Bool
     public var suppressionTitle: String?
 
-    public init(title: String, message: String = "", actions: [DialogAction] = [DialogAction("OK")],
+    public init(title: String, message: String = "", actions: [DialogAction] = [DialogAction(L10n.tr("OK"))],
                 input: String? = nil, placeholder: String = "", requiresInput: Bool = false, suppressionTitle: String? = nil) {
         self.title = title
         self.message = message
@@ -37,24 +37,24 @@ public struct DialogPrompt: Equatable, Sendable {
 public enum ProfilePrompts {
     /// Settings ▸ Profiles ▸ Rename: the name in a field, Save waiting for one.
     public static func rename(current: String) -> DialogPrompt {
-        DialogPrompt(title: "Rename your Profile",
-                     message: "This won’t affect the names of any of the Spaces associated with this Profile.",
-                     actions: [DialogAction("Save"), .cancel], input: current, placeholder: "Profile name", requiresInput: true)
+        DialogPrompt(title: L10n.tr("Rename your Profile"),
+                     message: L10n.tr("This won’t affect the names of any of the Spaces associated with this Profile."),
+                     actions: [DialogAction(L10n.tr("Save")), .cancel], input: current, placeholder: L10n.tr("Profile name"), requiresInput: true)
     }
 
     /// Settings ▸ Profiles ▸ Delete: only a profile no space uses gets here.
     public static func delete(name: String) -> DialogPrompt {
-        DialogPrompt(title: "Delete “\(name)”?",
-                     message: "Deleting this Profile will permanently remove any cookies, history, preferences, and logins that belong to it.",
-                     actions: [DialogAction("Delete Profile", role: .destructive), .cancel])
+        DialogPrompt(title: L10n.tr("Delete “\(name)”?"),
+                     message: L10n.tr("Deleting this Profile will permanently remove any cookies, history, preferences, and logins that belong to it."),
+                     actions: [DialogAction(L10n.tr("Delete Profile"), role: .destructive), .cancel])
     }
 
     /// A Little Window's profile chip (Arc's ProfileDialogUtils, changeProfileInLittleWindow): a
     /// page can't move between profiles, so it loads again in the other one.
     public static func changeLittleWindowProfile(to name: String) -> DialogPrompt {
-        DialogPrompt(title: "Open this page in \(name)?",
-                     message: "Each Profile has different browser data, so this webpage might look a little different.",
-                     actions: [DialogAction("Change Profile"), .cancel], suppressionTitle: "Don’t ask again")
+        DialogPrompt(title: L10n.tr("Open this page in \(name)?"),
+                     message: L10n.tr("Each Profile has different browser data, so this webpage might look a little different."),
+                     actions: [DialogAction(L10n.tr("Change Profile")), .cancel], suppressionTitle: L10n.tr("Don’t ask again"))
     }
 
     /// Arc's preference that "Don’t ask again" sets (shouldBypassConfirmLittleBrowserProfileDialog).

@@ -12,6 +12,10 @@ extension SuggestionEngine {
                               SearchEngines.shared.keywords(profilePath: profile))
                   },
                   spaceTriggers: { SearchEngines.shared.spaceTriggers(profilePath: $0) })
+        seedSiteSearches = {
+            SearchEngines.shared.seedSiteSearches(profilePath: $0)
+            return SearchEngines.shared.rowsDecideSiteSearch(profilePath: $0)
+        }
         chromium = ChromiumHistory()
         // While the bar is open, the keywords come from SearchEngines' cache, read off the main thread.
         cachedKeywords = { SearchEngines.shared.cachedKeywords(profilePath: $0, onRefresh: $1) }

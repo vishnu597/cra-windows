@@ -7,11 +7,12 @@ import Foundation
 public enum AppIconChoice {
     public struct Option: Identifiable, Equatable, Sendable {
         public let id: String
-        public let name: String
+        private let englishName: String
+        public var name: String { L10n.lookup(englishName) }
 
         public init(id: String, name: String) {
             self.id = id
-            self.name = name
+            englishName = name
         }
     }
 

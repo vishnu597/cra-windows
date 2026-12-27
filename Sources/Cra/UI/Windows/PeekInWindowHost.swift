@@ -9,8 +9,9 @@ import AppKit
 /// its child windows (LittleWindow's overrides).
 final class PeekInWindowHost: NSView {
     /// Where each goes, bottom first; the floating sidebar's hosts are at 900. `find` is the page's find bar, under the
-    /// Peek, or a Peek's own, in its card.
-    enum Level: CGFloat { case find = 790, dim = 800, card, controls, transition }
+    /// Peek, or a Peek's own, in its card. `glow` is an agent's page glow (AgentGlow), over the Peek and under the sidebar
+    /// slid out over the page, as #1719 has it.
+    enum Level: CGFloat { case find = 790, dim = 800, card, controls, transition, glow = 850 }
 
     static var isOn: Bool { FloatingSidebarController.inWindow }
 
@@ -57,10 +58,10 @@ final class PeekInWindowHost: NSView {
     func attach(to window: NSWindow) {
         guard let root = window.contentView else { return }
         if superview !== root {
-            let above = root.subviews.first { v in
-                v is FloatingSidebarInWindowHost || (v as? PeekInWindowHost).map { $0.level.rawValue > level.rawValue } == true
-            }
-            if let above { root.addSubview(self, positioned: .below, relativeTo: above) } else { root.addSubview(self) }
+            // Under the sidebar and the overlays already there (the ⌘T bar's view stays once it has been open), as it is drawn.
+            let siblings = root.subviews
+            let over = InWindowOrder.under(level.rawValue, siblings: siblings.map { $0.layer?.zPosition ?? 0 })
+            root.addSubview(self, positioned: over == nil ? .above : .below, relativeTo: over.map { siblings[$0] })
         }
         follow()
     }

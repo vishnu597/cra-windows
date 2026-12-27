@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Colors derived from a space theme, the way Arc derives a
 /// semanticColorPalette from the window theme.
-struct SpacePalette {
+struct SpacePalette: Equatable {
     let isDark: Bool
     let gradientColors: [Color]
     let textPrimary: Color
@@ -51,9 +51,29 @@ struct SpacePalette {
     /// on a dark grey on macOS Dark (SidebarBackdrop.solidInactiveDark, #876).
     var oneColour = false
     var macOSDark = false
+    /// The docked sidebar's own answer to `darkGradient` and `oneColour`: a theme made in the editor has Arc's light
+    /// style, which keeps the lighter grey there but not in the floating sidebar (#2363).
+    var dockedDarkGradient = false
+    var dockedOneColour = false
     /// The sidebar's colour at the bottom of the tab list, opaque, as it shows over its material: what a
     /// now-playing card in the theme's colour is laid over (NowPlayingTint.theme, Ideas #366).
     var playerGround: Color = .clear
+    /// The grey a see-through theme's colours are judged over: about what its material shows over a typical desktop,
+    /// which Cra cannot know.
+    var groundGrey = 0.0
+    /// The sidebar's colour at both ends of `stretch` of the gradient, opaque, in Display P3 numbers: what a group's
+    /// card is laid over, which its name reads against (GroupColor.title, #1268).
+    func grounds(along stretch: ClosedRange<Double>) -> [RGB] {
+        func rgba(_ color: Color, _ alpha: Double) -> SpaceGradient.RGBA {
+            let c = NSColor(color).usingColorSpace(.extendedSRGB) ?? .gray
+            return SpaceGradient.RGBA(r: c.redComponent, g: c.greenComponent, b: c.blueComponent, a: alpha)
+        }
+        let last = Double(max(1, gradientColors.count - 1))
+        let stops = gradientColors.enumerated().map { i, color in
+            rgba(color, gradientAlpha + (gradientAlphaBottom - gradientAlpha) * Double(i) / last)
+        }
+        return SpaceGradient.grounds(stops, overlay: overlay.map { rgba($0, 1) }, over: groundGrey, along: stretch, fadingTo: glassFade)
+    }
     /// Added to every channel of the gradient as drawn: an opaque theme in a window that isn't in front, as Arc's
     /// (OpaqueThemeInactive, #1401). Set per window by `shown(windowActive:)`; 0 everywhere else.
     var inactiveShift = 0.0
@@ -120,8 +140,10 @@ extension SpaceTheme {
         p.lightMaterial = glassDark.map { !$0 } ?? lightMaterial
         p.darkGradient = !glass && theme.drawnOverDarkGradientMaterial
         p.glass = glass
-        p.oneColour = !glass && theme.solid
+        p.oneColour = !glass && theme.solid && theme.lightTranslucency != true
         p.macOSDark = SystemAppearance.shared.macOSDark
+        p.dockedDarkGradient = !glass && theme.dockedOnDarkGradientGrey
+        p.dockedOneColour = !glass && theme.dockedOnDarkGrey
         return p
     }
 
@@ -193,6 +215,9 @@ extension SpaceTheme {
             solid: overMaterial
         )
         palette.playerGround = playerGround
+        // A light imported theme lies on its own backdrop, never darker than its 0.35 white lift and 0.56 over a mid-grey
+        // desktop, not on the 0.2 of a dark material: judged over 0.2, a name that reads there was made darker (#1268).
+        palette.groundGrey = dark || overMaterial ? material : SidebarBackdrop.lightImportActive.grey(over: 0.5)
         palette.overlay = overlay
         palette.texture = texture
         palette.themeIntensity = intensity
@@ -274,7 +299,7 @@ struct NoiseOverlay: View {
         Image(nsImage: NoiseTexture.image(texture))
             .resizable(resizingMode: .tile)
             .opacity(amount * NoiseTexture.strength(texture, isDark: isDark))
-            .blendMode(isDark ? .screen : .multiply)
+            .blendMode(isDark ? (texture == .grain ? .hardLight : .screen) : .multiply)
             .allowsHitTesting(false)
     }
 }
@@ -983,7 +1008,7 @@ enum CraMetrics {
     static let rowInset: CGFloat = 8
     static let rowLeading: CGFloat = 10
     static let contentInset: CGFloat = 10
-    static let contentCornerRadius: CGFloat = 6
+    static let contentCornerRadius: CGFloat = Design.Radius.pageCard
     static let toolbarHeight = CGFloat(PaneBar.height)
     static let developerToolbarHeight = CGFloat(PaneBar.developerHeight)
     /// Traffic lights, sidebar toggle and nav buttons share this centre line.

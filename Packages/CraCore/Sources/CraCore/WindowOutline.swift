@@ -35,14 +35,15 @@ public struct WindowOutline: Equatable, Sendable {
 public enum DrawnShadowPlacement: String, Sendable {
     /// Right under the window, on the Space in front.
     case under
-    /// Off the screen: the window isn't shown, is in the Dock, or went to another Space and left its shadow here.
+    /// Off the screen: the window isn't shown, is in the Dock, or went to another Space and left its shadow here, or
+    /// Mission Control is up (ShadowInMissionControl, macOS 15 and 27.3).
     case out
     /// Where it is: the window and its shadow are both on a Space not in front, which slides back with them.
     case stays
 
     public static func of(windowShown: Bool, minimized: Bool, windowOnSpaceInFront: Bool,
-                          shadowOnSpaceInFront: Bool) -> DrawnShadowPlacement {
-        guard windowShown, !minimized else { return .out }
+                          shadowOnSpaceInFront: Bool, outForMissionControl: Bool = false) -> DrawnShadowPlacement {
+        guard windowShown, !minimized, !outForMissionControl else { return .out }
         if windowOnSpaceInFront { return .under }
         return shadowOnSpaceInFront ? .out : .stays
     }
@@ -58,5 +59,79 @@ public enum DrawnShadowPlacement: String, Sendable {
     /// `⇧⌘5` / `⇧⌘4 + Space` window screenshot picker.
     public static func targetSubLevel(owner: Int32, shadow: Int32) -> Int32? {
         owner == shadow ? nil : owner
+    }
+}
+
+/// Keeps the drawn shadow's window out while Mission Control is up on macOS 15 (#2495), and on macOS 27 from 27.3 (#2810,
+/// `applies`). macOS leaves a transient window out of Mission Control itself, but macOS 15 brings it back over the browser
+/// window while Mission Control closes: for about 0.2 s the shadow's frame ran across the page, then went under it
+/// (recorded on macOS 15.8.3, 24 Dec 2026; a window Cra had taken out itself, and put back later, never showed over it).
+/// The window server sends an event as Mission Control opens (`mayOpen`; MissionControlOpening in the app). From then on
+/// Cra asks every `interval` (sooner at first on macOS 27, `firstInterval`) whether Mission Control is up, takes the shadow
+/// out when it is, and puts it back once it has closed.
+public struct ShadowInMissionControl: Equatable, Sendable {
+    public static let interval: TimeInterval = 0.1
+    /// macOS 27 shrinks the window from about 20 ms after its event, while the shadow stayed at full size for 0.35 s (#2810),
+    /// so the first asks there come a frame apart.
+    public static let firstInterval: TimeInterval = 1.0 / 60
+    public static let quickAsks = 18
+    /// The asks without Mission Control before the Space counts as made for something else. Mission Control may be listed
+    /// about 0.7 s after it starts to open (WindowCoverage.OffScreenWait).
+    public static let patience = 12
+
+    public enum Step: Equatable, Sendable {
+        /// Keep asking.
+        case wait
+        /// Mission Control is up: the shadow goes out.
+        case takeOut
+        /// Mission Control has closed: the shadow goes back under its window, and the asking ends.
+        case putBack
+        /// It wasn't Mission Control: the shadow stays as it is, and the asking ends.
+        case stop
+    }
+
+    public private(set) var isOut = false
+    private var asks = 0
+
+    /// Whether the first asks come a frame apart (macOS 27), on top of the usual ones.
+    private let quick: Bool
+
+    public init(macOSMajor: Int = 15) { quick = macOSMajor >= 27 }
+
+    /// macOS 15 brings the shadow back over its window; macOS 26 puts it under. From 27.3, where Cra draws the shadow again
+    /// (WindowShadow.drawsShadow), it stayed at full size while the window shrank into Mission Control, and could come back
+    /// on the desktop picked there, without its window (EzraNz's window list on 27.4, #2810).
+    public static func applies(macOSMajor: Int, macOSMinor: Int = 0) -> Bool {
+        macOSMajor < 26 || macOSMajor >= 27 && WindowShadow.drawsShadow(macOSMajor: macOSMajor, macOSMinor: macOSMinor)
+    }
+
+    /// The window server's events that may be Mission Control opening: a Space made, and on macOS 27, which makes none, another
+    /// process coming to the front, as WindowManager does for Mission Control. Its windows were listed 60-90 ms after that
+    /// event on 27.0.1 (26 Dec 2026), but the first opening after the Mac started sent none: what came every time was the
+    /// shadow's window no longer seen, which still keeps macOS from bringing it back on the desktop picked.
+    public static let spaceMade: UInt32 = 1327
+    public static let frontChanged: UInt32 = 1508
+    public static let shadowUnseen: UInt32 = 913
+
+    public static func mayOpen(event: UInt32, macOSMajor: Int, macOSMinor: Int = 0) -> Bool {
+        guard applies(macOSMajor: macOSMajor, macOSMinor: macOSMinor) else { return false }
+        return event == spaceMade || macOSMajor >= 27 && (event == frontChanged || event == shadowUnseen)
+    }
+
+    /// How long until the next ask.
+    public var untilNextAsk: TimeInterval { quick && !isOut && asks < Self.quickAsks ? Self.firstInterval : Self.interval }
+
+    public mutating func tick(missionControl: Bool) -> Step {
+        if missionControl {
+            if isOut { return .wait }
+            isOut = true
+            return .takeOut
+        }
+        if isOut {
+            isOut = false
+            return .putBack
+        }
+        asks += 1
+        return asks >= (quick ? Self.quickAsks + Self.patience : Self.patience) ? .stop : .wait
     }
 }

@@ -248,6 +248,25 @@ class Fixture(http.server.BaseHTTPRequestHandler):
                 b'<script src="/pre-capture-sub.js?token=nav2_sub_secret"></script>'
             )
             return
+        if path == "/popup-launcher":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(
+                b'<!doctype html><meta charset="utf-8"><title>Popup launcher</title>'
+                b'<button id="btn-open" onclick="window._openedPopup=window.open(\'/popup-target?from=open\',\'_blank\')">Open</button>'
+                b'<button id="btn-popup" onclick="window.open(\'/popup-target?from=popup\',\'_blank\',\'width=600,height=400\')">Popup</button>'
+                b'<a id="link-blank" href="/popup-target?from=blank" target="_blank">Blank</a>'
+                b'<button id="btn-focus" onclick="window.focus()">Focus self</button>'
+                b'<button id="btn-focus-popup" onclick="window._openedPopup && window._openedPopup.focus()">Focus popup</button>'
+            )
+            return
+        if path == "/popup-target":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(b'<!doctype html><meta charset="utf-8"><title>Popup target</title><p>Target</p>')
+            return
         if path == "/pre-capture-nav-3":
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -730,9 +749,13 @@ try:
 
     value(client.tool("page_type", tabId=tab, selector="#q", text="cra mcp\n"))
     check("a newline in a search box submits it", "searched=cra mcp" in events(tab))
+    # Over a plain heading, not the viewport's middle: in a short window (CI's runners show 686×614) the middle is
+    # the 10,000-character textarea filled above, which takes the wheel itself, as a real wheel over it would.
+    # The heading is centred first, so page_scroll has nothing to scroll into view and only the wheel moves the page.
+    js(tab, "document.querySelector('section:has(#search) h2').scrollIntoView({block: 'center'}); 1")
     small = js(tab, "scrollY")
-    value(client.tool("page_scroll", tabId=tab, dy=12))
-    check("a small scroll is one real wheel step", js(tab, "scrollY") != small)
+    value(client.tool("page_scroll", tabId=tab, selector="section:has(#search) h2", dy=12))
+    check("a small scroll is one real wheel step", 0 < js(tab, "scrollY") - small <= 40)
     compact = value(client.tool("page_snapshot", tabId=tab, interactive=True))["elements"]
     check("interactive snapshot keeps controls only", compact and all(e["role"] not in ("StaticText", "paragraph") for e in compact) and any(e["name"] == "Bottom button" for e in compact))
     found = value(client.tool("page_snapshot", tabId=tab, query="frame input"))["elements"]
@@ -1257,11 +1280,13 @@ try:
     value(client.tool("page_wait", tabId=net_tab, selector="#net-small", state="visible"))
     value(client.tool("page_network", tabId=net_tab))
     check("page_network refuses invalid id/body combinations",
-          "id doesn't go with writesOnly, failedOnly, clear or resourceTypes" in failure(client.tool("page_network", tabId=net_tab, id=1, writesOnly=True))
-          and "id doesn't go with writesOnly, failedOnly, clear or resourceTypes" in failure(client.tool("page_network", tabId=net_tab, id=1, failedOnly=True))
-          and "id doesn't go with writesOnly, failedOnly, clear or resourceTypes" in failure(client.tool("page_network", tabId=net_tab, id=1, failedOnly=False))
-          and "id doesn't go with writesOnly, failedOnly, clear or resourceTypes" in failure(client.tool("page_network", tabId=net_tab, id=1, clear=True))
-          and "id doesn't go with writesOnly, failedOnly, clear or resourceTypes" in failure(client.tool("page_network", tabId=net_tab, id=1, resourceTypes=["Fetch"]))
+          "id doesn't go with writesOnly, failedOnly, clear, resourceTypes or urlFilter" in failure(client.tool("page_network", tabId=net_tab, id=1, writesOnly=True))
+          and "id doesn't go with writesOnly, failedOnly, clear, resourceTypes or urlFilter" in failure(client.tool("page_network", tabId=net_tab, id=1, failedOnly=True))
+          and "id doesn't go with writesOnly, failedOnly, clear, resourceTypes or urlFilter" in failure(client.tool("page_network", tabId=net_tab, id=1, failedOnly=False))
+          and "id doesn't go with writesOnly, failedOnly, clear, resourceTypes or urlFilter" in failure(client.tool("page_network", tabId=net_tab, id=1, clear=True))
+          and "id doesn't go with writesOnly, failedOnly, clear, resourceTypes or urlFilter" in failure(client.tool("page_network", tabId=net_tab, id=1, resourceTypes=["Fetch"]))
+          and "id doesn't go with writesOnly, failedOnly, clear, resourceTypes or urlFilter" in failure(client.tool("page_network", tabId=net_tab, id=1, urlFilter="/api/"))
+          and "urlFilter must not be empty" in failure(client.tool("page_network", tabId=net_tab, urlFilter="   "))
           and "body needs id" in failure(client.tool("page_network", tabId=net_tab, body=True)))
     value(client.tool("page_click", tabId=net_tab, selector="#net-small", changes=False))
     value(client.tool("page_click", tabId=net_tab, selector="#net-large", changes=False))
@@ -1300,7 +1325,12 @@ try:
 
     # With page_evaluate on: a Fetch POST body is redacted (also over 16 KB, via Network.getRequestPostData) and a binary
     # response body is skipped.
-    small_bodies = value(client.tool("page_network", tabId=net_tab, id=small_req["id"], body=True))
+    # A request's state leaves pending when its response starts, its body only once Chromium has the last byte: until then
+    # page_network skips the body as in_progress (slow CI runners showed an empty responseBody here).
+    def finished_bodies(req):
+        return eventually(lambda: (lambda b: b if b.get("responseBodySkipped") != "in_progress" else None)(
+            value(client.tool("page_network", tabId=net_tab, id=req["id"], body=True))))
+    small_bodies = finished_bodies(small_req)
     small_req_body = small_bodies.get("requestBody", "")
     small_resp_body = small_bodies.get("responseBody", "")
     check("page_network(id:, body=true) redacts Fetch bodies when page_evaluate is on",
@@ -1311,16 +1341,17 @@ try:
           and all(s not in small_resp_body for s in ("resp_pw_secret", "resp_access_tok")),
           small_bodies)
 
-    large_bodies = value(client.tool("page_network", tabId=net_tab, id=large_req["id"], body=True))
+    large_bodies = finished_bodies(large_req)
     large_req_body = large_bodies.get("requestBody", "")
     large_resp_body = large_bodies.get("responseBody", "")
     check("page_network fetches >16KB POST via Network.getRequestPostData, redacts, and truncates to 16KB",
           large_bodies.get("requestBodyTruncated") is True and len(large_req_body.encode("utf-8")) <= 16384
           and "statusCode" in large_req_body and "large_pw_secret" not in large_req_body
           and "received" in large_resp_body and "resp_large_tok_secret" not in large_resp_body,
-          {"req_len": len(large_req_body), "resp": large_resp_body, "trunc": large_bodies.get("requestBodyTruncated")})
+          {"req_len": len(large_req_body), "resp": large_resp_body, "trunc": large_bodies.get("requestBodyTruncated"),
+           "respSkipped": large_bodies.get("responseBodySkipped")})
 
-    bin_bodies = value(client.tool("page_network", tabId=net_tab, id=bin_req["id"], body=True))
+    bin_bodies = finished_bodies(bin_req)
     check("page_network skips binary response body without emitting base64",
           "responseBody" not in bin_bodies and bin_bodies.get("responseBodySkipped") == "binary",
           bin_bodies)
@@ -1352,6 +1383,14 @@ try:
           and len(failed_writes) == 1 and "/api/net-500" in failed_writes[0]["url"]
           and ok_detail.get("id") == ok_row["id"] and ok_detail.get("status") == "200" and "ok_sec" not in json.dumps(ok_detail),
           {"failed": failed_list, "writes": failed_writes, "ok_detail": ok_detail})
+
+    filtered_list = value(client.tool("page_network", tabId=net_tab, urlFilter="/API/NET-500"))
+    filtered_secret = value(client.tool("page_network", tabId=net_tab, urlFilter="err500_sec"))
+    check("page_network urlFilter matches redacted URLs case-insensitively",
+          filtered_list.get("count") == 1
+          and "/api/net-500?token=…" in filtered_list["requests"][0]["url"]
+          and filtered_secret.get("count") == 0,
+          {"filtered": filtered_list, "secret": filtered_secret})
 
     # With page_evaluate off a body is refused: redaction goes by field name and can't know every private field. id
     # alone still gives headers, redirects and timing.
@@ -1626,6 +1665,10 @@ try:
             return eventually(next_state)
 
         command("cra://action/newWindow")
+        # On screen first: until macOS lists the new window, a link from another app makes the first one the window in use,
+        # and closeWindow below closed that one with the tab under test.
+        eventually(lambda: len(read_banner_state().get("windows", [])) == 2)
+        time.sleep(1)
         command(f"cra://debug?externalURL={url}/index.html?hdr=little")
         scoped_state = eventually(lambda: (lambda s: s if len(s.get("windows", [])) >= 2 and len(s.get("littleWindows", [])) >= 1 else None)(read_banner_state()))
         split_win = next((w for w in scoped_state["windows"] if any(p["tabId"] == hdr_tab for p in w["panes"])), None)
@@ -1703,6 +1746,8 @@ try:
         resumed_list = value(client.tool("browser_headers", action="list"))
         check("resuming header overrides re-enables all stored rules immediately",
               resumed_echo is not None and resumed_list.get("paused") is None, (resumed_echo, resumed_list))
+        check("a request between Resume and Chromium having the rules back isn't reported as a conflict",
+              not resumed_list.get("conflicts"), resumed_list)
         value(client.tool("browser_headers", action="clear", id="e2e-while-paused"))
 
         value(other_client.tool("tab_close", tabId=other_tab))
@@ -2139,6 +2184,90 @@ try:
     check("a sleeping tab wakes for the request that needs it", "MCP" in value(woken)["text"] and next(t for t in value(client.tool("tabs_list")) if t["id"] == sleepy)["loaded"])
     value(client.tool("tab_close", tabId=sleepy))
 
+    # Clicking window.open / target=_blank in windowless or background agent tabs must never ask macOS
+    # to bring Cra to the foreground (nor spawn stray sidebar tabs from a windowless page).
+    def set_shows_work(mode):
+        marker = "mcp shows work: " + mode
+        before_count = (folder / "browser.log").read_text(errors="replace").count(marker)
+        command("cra://debug?mcpShowsWork=" + mode)
+        eventually(lambda: (folder / "browser.log").read_text(errors="replace").count(marker) > before_count)
+
+    popup_triggers = [
+        ("#btn-open", "window.open", "from=open"),
+        ("#btn-popup", "window.open with features", "from=popup"),
+        ("#link-blank", "target=_blank", "from=blank"),
+    ]
+    for clean_mode, mode_label in ((False, "windowless"), (True, "clean windowless")):
+        wl_popup = value(client.tool("tab_open", url=url + "/popup-launcher", windowless=True, clean=clean_mode))["tabId"]
+        value(client.tool("page_wait", tabId=wl_popup, selector="#btn-open"))
+        tabs_before = {t["id"] for t in value(client.tool("tabs_list"))}
+        for selector, trigger_label, _ in popup_triggers:
+            before = activations()
+            value(client.tool("page_click", tabId=wl_popup, selector=selector))
+            time.sleep(.3)
+            activation_check(f"{mode_label} {trigger_label} never asks to bring Cra forward", lambda b, a: a == b, before)
+        check(f"{mode_label} popup clicks create no sidebar tabs",
+              {t["id"] for t in value(client.tool("tabs_list"))} == tabs_before)
+        value(client.tool("tab_close", tabId=wl_popup))
+
+    value(client.tool("tab_show", tabId=user_tab))
+    set_shows_work("behind")
+    bg_popup = value(client.tool("tab_open", url=url + "/popup-launcher", select=False))["tabId"]
+    value(client.tool("page_wait", tabId=bg_popup, selector="#btn-open"))
+    seen_bg_tabs = {t["id"] for t in value(client.tool("tabs_list"))}
+    bg_spawned = []
+    for selector, trigger_label, expected_query in popup_triggers:
+        before = activations()
+        value(client.tool("page_click", tabId=bg_popup, selector=selector))
+        spawned_id = eventually(lambda q=expected_query: next(
+            (t["id"] for t in value(client.tool("tabs_list"))
+             if t["id"] not in seen_bg_tabs and q in t.get("url", "")),
+            None,
+        ))
+        seen_bg_tabs.add(spawned_id)
+        bg_spawned.append(spawned_id)
+        activation_check(f"background agent tab {trigger_label} never asks to bring Cra forward", lambda b, a: a == b, before)
+    check("background agent tab opened all 3 popups", len(bg_spawned) == 3, bg_spawned)
+    check("background agent tab popups keep the user's tab selected",
+          next(t for t in value(client.tool("tabs_list")) if t["id"] == user_tab).get("selected"))
+
+    # End-to-end window.focus() and popup.focus() checks under both showsWork=behind and default showsWork=off:
+    # neither the hidden agent tab nor a pop-up it spawned (outside workingState) may steal selection or activate Cra.
+    for focus_mode in ("behind", "off"):
+        set_shows_work(focus_mode)
+        for selector, focus_label in (("#btn-focus", "window.focus()"), ("#btn-focus-popup", "popup.focus()")):
+            before = activations()
+            kept_marker = "kept behind for agent"
+            before_kept = (folder / "browser.log").read_text(errors="replace").count(kept_marker)
+            value(client.tool("page_click", tabId=bg_popup, selector=selector))
+            if selector == "#btn-focus-popup":
+                check(f"{focus_mode} {focus_label} is suppressed by keepsActivationBehind",
+                      eventually(lambda n=before_kept: (folder / "browser.log").read_text(errors="replace").count(kept_marker) > n, 5))
+            else:
+                time.sleep(.3)
+            activation_check(f"{focus_mode} background agent tab {focus_label} never asks to bring Cra forward",
+                             lambda b, a: a == b, before)
+            check(f"{focus_mode} {focus_label} keeps the user's tab selected",
+                  next(t for t in value(client.tool("tabs_list")) if t["id"] == user_tab).get("selected"))
+
+    for spawned_id in bg_spawned:
+        value(client.tool("tab_close", tabId=spawned_id))
+    value(client.tool("tab_close", tabId=bg_popup))
+
+    # A windowless tab the setting shows in the sidebar may download, and still may after it slept and woke.
+    set_shows_work("behind")
+    shown_download = value(client.tool("tab_open", url=url + "/index.html?shown-download", windowless=True))["tabId"]
+    def shown_download_ends():
+        started = value(client.tool("page_download", tabId=shown_download, url=url + "/api/binary"))["downloadId"]
+        return eventually(lambda: next((s for s in [value(client.tool("download_status", tabId=shown_download, downloadId=started))["status"]]
+                                        if s != "in_progress"), None))
+    check("a windowless tab shown in the sidebar downloads", shown_download_ends() == "completed")
+    value(client.tool("tab_update", tabId=shown_download, sleep=True))
+    check("the shown tab is asleep", not next(t for t in value(client.tool("tabs_list")) if t["id"] == shown_download)["loaded"])
+    check("it downloads again after it slept", shown_download_ends() == "completed")
+    value(client.tool("tab_close", tabId=shown_download))
+    set_shows_work("off")
+
     before = activations()
     value(client.tool("tab_show", tabId=tab))
     check("tab_show selects the tab", next(t for t in value(client.tool("tabs_list")) if t["id"] == tab).get("selected"))
@@ -2168,9 +2297,13 @@ try:
         clock = line.split(" ")[1]
         h, m, s = clock.split(":")
         return int(h) * 3600 + int(m) * 60 + float(s)
-    shows = [stamp(l) for l in log.splitlines() if "mcp pill shows:" in l]
+    # From cra.log, stamped as the words change: browser.log's lines (stderr) get their time when they are written, up
+    # to 0.2 s later on a busy Mac.
+    shows = [stamp(l) for l in (profile / "cra.log").read_text(errors="replace").splitlines() if "mcp pill shows:" in l]
+    # The stamps have no date, so a run over midnight starts again at 0.
+    gaps = [round((b - a) % 86400, 3) for a, b in zip(shows, shows[1:])]
     steps = [l for l in log.splitlines() if "mcp pill: " in l]
-    check("the pill's words change at most once per 0.7 s", len(shows) >= 2 and all(b - a >= 0.68 for a, b in zip(shows, shows[1:])), shows[:20])
+    check("the pill's words change at most once per 0.7 s", len(shows) >= 2 and all(g >= 0.68 for g in gaps), gaps[:20])
     check("quick steps fold into fewer changes of the pill", len(shows) < len(steps), [len(shows), len(steps)])
     # Discussion #579: in a tab nobody is looking at, the pill is only the agent's face (earlier
     # steps in a shown tab had the whole pill, so a step out of sight shrinks it). The copy may be on screen by now

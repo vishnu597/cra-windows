@@ -12,268 +12,278 @@ public enum KeyBindingDefaults {
         let cmdOptShift: KeyChord.Modifiers = [.command, .option, .shift]
         var list: [KeyAction] = [
             // File
-            KeyAction(id: "newTab", name: "New Tab…", section: .file, shortcuts: [KeyChord("t", cmd)], triggers: ["new tab"]),
-            KeyAction(id: "newWindow", name: "New Window", section: .file, shortcuts: [KeyChord("n", cmd)], inCommandBar: false),
+            KeyAction(id: "newTab", name: L10n.key("New Tab…"), section: .file, shortcuts: [KeyChord("t", cmd)], triggers: ["new tab"]),
+            KeyAction(id: "newWindow", name: L10n.key("New Window"), section: .file, shortcuts: [KeyChord("n", cmd)], inCommandBar: false),
             // Arc: File ▸ Blank Window ⌃⌘N, a window with a sidebar of its own (#220).
-            KeyAction(id: "newBlankWindow", name: "Blank Window", section: .file, shortcuts: [KeyChord("n", [.command, .control] as KeyChord.Modifiers)],
+            KeyAction(id: "newBlankWindow", name: L10n.key("Blank Window"), section: .file, shortcuts: [KeyChord("n", [.command, .control] as KeyChord.Modifiers)],
                       triggers: ["blank window", "this window"]),
-            KeyAction(id: "newIncognitoWindow", name: "New Incognito Window", section: .file, shortcuts: [KeyChord("n", cmdShift)],
+            KeyAction(id: "newIncognitoWindow", name: L10n.key("New Incognito Window"), section: .file, shortcuts: [KeyChord("n", cmdShift)],
                       triggers: ["incognito", "private"]),
             // Arc: File ▸ New Little Arc Window ⌥⌘N.
-            KeyAction(id: "newLittleWindow", name: "New Little Window", section: .file, shortcuts: [KeyChord("n", cmdOpt)], triggers: ["little window", "little arc"]),
-            KeyAction(id: "reopenClosedTab", name: "Restore Last Closed Tab", section: .file, shortcuts: [KeyChord("t", cmdShift)], triggers: ["reopen", "undo close", "restore"]),
-            KeyAction(id: "editURL", name: "Open Command Bar", section: .file, shortcuts: [KeyChord("l", cmd)], triggers: ["url", "address", "command bar"]),
-            KeyAction(id: "newFolder", name: "New Folder", section: .file, shortcuts: [], triggers: ["folder"]),
-            KeyAction(id: "newSpace", name: "New Space…", section: .file, shortcuts: [], triggers: ["space"]),
+            KeyAction(id: "newLittleWindow", name: L10n.key("New Little Window"), section: .file, shortcuts: [KeyChord("n", cmdOpt)], triggers: ["little window", "little arc"]),
+            KeyAction(id: "reopenClosedTab", name: L10n.key("Restore Last Closed Tab"), section: .file, shortcuts: [KeyChord("t", cmdShift)], triggers: ["reopen", "undo close", "restore"]),
+            KeyAction(id: "editURL", name: L10n.key("Open Command Bar"), section: .file, shortcuts: [KeyChord("l", cmd)], triggers: ["url", "address", "command bar"]),
+            KeyAction(id: "newFolder", name: L10n.key("New Folder"), section: .file, shortcuts: [], triggers: ["folder"]),
+            KeyAction(id: "newSpace", name: L10n.key("New Space…"), section: .file, shortcuts: [], triggers: ["space"]),
             // Arc: File ▸ New Profile, the dialog Set Profile ▸ New Profile… opens (#279).
-            KeyAction(id: "newProfile", name: "New Profile", section: .file, shortcuts: [], triggers: ["profile"]),
+            KeyAction(id: "newProfile", name: L10n.key("New Profile"), section: .file, shortcuts: [], triggers: ["profile"]),
             // Arc's command bar: New Boost, the open site's boost.
-            KeyAction(id: "newBoost", name: "New Boost", section: .none, shortcuts: [], triggers: ["boost", "restyle", "zap"],
+            KeyAction(id: "newBoost", name: L10n.key("New Boost"), section: .none, shortcuts: [], triggers: ["boost", "restyle", "zap"],
                       symbol: "paintbrush.pointed"),
             // Arc: File ▸ New Easel ⌃⇧E.
-            KeyAction(id: "newEasel", name: "New Easel", section: .file, shortcuts: [KeyChord("e", [.control, .shift] as KeyChord.Modifiers)],
+            KeyAction(id: "newEasel", name: L10n.key("New Easel"), section: .file, shortcuts: [KeyChord("e", [.control, .shift] as KeyChord.Modifiers)],
                       triggers: ["easel", "whiteboard", "canvas", "draw"]),
-            KeyAction(id: "closeWindow", name: "Close Window", section: .file, shortcuts: [KeyChord("w", cmdShift)], inCommandBar: false),
-            KeyAction(id: "closeTab", name: "Close Tab", section: .file, shortcuts: [KeyChord("w", cmd)], triggers: ["close", "archive tab"]),
+            KeyAction(id: "closeWindow", name: L10n.key("Close Window"), section: .file, shortcuts: [KeyChord("w", cmdShift)], inCommandBar: false),
+            KeyAction(id: "closeTab", name: L10n.key("Close Tab"), section: .file, shortcuts: [KeyChord("w", cmd)], triggers: ["close", "archive tab"]),
+            // Not in Arc or Dia: the open tab's whole group (Open folders on cards, TabGroupEdits.groupToClose), listed only
+            // while cards are on. No key until one is set.
+            KeyAction(id: "closeGroup", name: L10n.key("Close Group"), section: .file, shortcuts: [], triggers: ["close tab group"]),
             // Arc: File ▸ Share…, the system's share list for the page (#279).
-            KeyAction(id: "share", name: "Share…", section: .file, shortcuts: [], triggers: ["share", "airdrop"]),
-            KeyAction(id: "capturePage", name: "Capture…", section: .file, shortcuts: [KeyChord("2", cmdShift)], triggers: ["capture", "screenshot"]),
+            KeyAction(id: "share", name: L10n.key("Share…"), section: .file, shortcuts: [], triggers: ["share", "airdrop"]),
+            KeyAction(id: "capturePage", name: L10n.key("Capture…"), section: .file, shortcuts: [KeyChord("2", cmdShift)], triggers: ["capture", "screenshot"]),
             // Arc's gptMessage (#828): no menu item, a shortcut and a command; Settings ▸ Max ▸ ChatGPT in the Command Bar.
             KeyAction(id: ChatGPTCommandBar.actionID, name: ChatGPTCommandBar.actionName, section: .none, shortcuts: [KeyChord("g", cmdOpt)],
                       triggers: ["chatgpt", "ask chatgpt", "gpt"]),
             // Arc: File ▸ Capture Full Page, Save Page As ⇧⌘S.
-            KeyAction(id: "captureFullPage", name: "Capture Full Page", section: .file, shortcuts: [], triggers: ["full page", "screenshot"]),
-            KeyAction(id: "capturePortrait", name: "Capture in Portrait Mode", section: .file, shortcuts: [], triggers: ["portrait", "mobile screenshot"]),
-            KeyAction(id: "savePageAs", name: "Save Page As", section: .file, shortcuts: [KeyChord("s", cmdShift)], triggers: ["save page", "download page"]),
+            KeyAction(id: "captureFullPage", name: L10n.key("Capture Full Page"), section: .file, shortcuts: [], triggers: ["full page", "screenshot"]),
+            KeyAction(id: "capturePortrait", name: L10n.key("Capture in Portrait Mode"), section: .file, shortcuts: [], triggers: ["portrait", "mobile screenshot"]),
+            KeyAction(id: "savePageAs", name: L10n.key("Save Page As"), section: .file, shortcuts: [KeyChord("s", cmdShift)], triggers: ["save page", "download page"]),
             // Discussion #470 (not in Arc): the page in front as an app of its own, with a window and a Dock icon.
-            KeyAction(id: "installApp", name: "Install Page as App…", section: .file, shortcuts: [],
+            KeyAction(id: "installApp", name: L10n.key("Install Page as App…"), section: .file, shortcuts: [],
                       triggers: ["install app", "add to dock", "web app", "create shortcut"]),
             // Cra's own (Max ▸ Notify Me, after Safari's): Cra checks the page on a schedule and says when what you described
             // shows up. No menu item (Arc's File menu is pinned, #279): the command bar and a tab's menu offer it, only
             // while that setting is on and the page can be watched (PageWatchCommand).
-            KeyAction(id: "notifyMe", name: "Notify Me When This Page Changes…", section: .none, shortcuts: [],
+            KeyAction(id: "notifyMe", name: L10n.key("Notify Me When This Page Changes…"), section: .none, shortcuts: [],
                       triggers: ["notify", "watch", "monitor", "alert", "track page"], symbol: "bell.badge"),
-            KeyAction(id: "print", name: "Print", section: .file, shortcuts: [KeyChord("p", cmd)]),
+            KeyAction(id: "print", name: L10n.key("Print"), section: .file, shortcuts: [KeyChord("p", cmd)]),
             // Edit
-            KeyAction(id: "copyURL", name: "Copy URL", section: .edit, shortcuts: [KeyChord("c", cmdShift)], triggers: ["copy link"]),
-            KeyAction(id: "copyURLMarkdown", name: "Copy URL as Markdown", section: .edit, shortcuts: [KeyChord("c", cmdOptShift)], triggers: ["markdown"]),
+            KeyAction(id: "copyURL", name: L10n.key("Copy URL"), section: .edit, shortcuts: [KeyChord("c", cmdShift)], triggers: ["copy link"]),
+            KeyAction(id: "copyURLMarkdown", name: L10n.key("Copy URL as Markdown"), section: .edit, shortcuts: [KeyChord("c", cmdOptShift)], triggers: ["markdown"]),
             // Arc: Edit ▸ Copy URL as Quote ⌃⇧⌘C, the selection with a link to it.
-            KeyAction(id: "copyURLQuote", name: "Copy URL as Quote", section: .edit, shortcuts: [KeyChord("c", [.command, .shift, .control] as KeyChord.Modifiers)], triggers: ["quote", "highlight"]),
+            KeyAction(id: "copyURLQuote", name: L10n.key("Copy URL as Quote"), section: .edit, shortcuts: [KeyChord("c", [.command, .shift, .control] as KeyChord.Modifiers)], triggers: ["quote", "highlight"]),
             // Arc 2023's "paste clipboard as new tab" ⌥⌘V, which Arc dropped in March 2024; kept here (#610).
-            KeyAction(id: "pasteAndGo", name: "Paste and Go", section: .edit, shortcuts: [KeyChord("v", cmdOpt)],
+            KeyAction(id: "pasteAndGo", name: L10n.key("Paste and Go"), section: .edit, shortcuts: [KeyChord("v", cmdOpt)],
                       triggers: ["paste and go", "paste clipboard", "open clipboard"]),
-            KeyAction(id: "find", name: "Find…", section: .edit, shortcuts: [KeyChord("f", cmd)], triggers: ["find", "search page"]),
-            KeyAction(id: "findNext", name: "Find Next", section: .edit, shortcuts: [KeyChord("g", cmd)], inCommandBar: false),
-            KeyAction(id: "findPrevious", name: "Find Previous", section: .edit, shortcuts: [KeyChord("g", cmdShift)], inCommandBar: false),
+            KeyAction(id: "find", name: L10n.key("Find…"), section: .edit, shortcuts: [KeyChord("f", cmd)], triggers: ["find", "search page"]),
+            KeyAction(id: "findNext", name: L10n.key("Find Next"), section: .edit, shortcuts: [KeyChord("g", cmd)], inCommandBar: false),
+            KeyAction(id: "findPrevious", name: L10n.key("Find Previous"), section: .edit, shortcuts: [KeyChord("g", cmdShift)], inCommandBar: false),
             // Arc: Edit ▸ Find ▸ Use Selection to Find (no key: ⌘E opens extensions) and Jump to Selection ⌘J.
-            KeyAction(id: "useSelectionForFind", name: "Use Selection to Find", section: .edit, shortcuts: [], inCommandBar: false),
-            KeyAction(id: "jumpToSelection", name: "Jump to Selection", section: .edit, shortcuts: [KeyChord("j", cmd)], inCommandBar: false),
+            KeyAction(id: "useSelectionForFind", name: L10n.key("Use Selection to Find"), section: .edit, shortcuts: [], inCommandBar: false),
+            KeyAction(id: "jumpToSelection", name: L10n.key("Jump to Selection"), section: .edit, shortcuts: [KeyChord("j", cmd)], inCommandBar: false),
             // View
-            KeyAction(id: "toggleSidebar", name: "Hide Sidebar", section: .view, shortcuts: [KeyChord("s", cmd)], triggers: ["sidebar", "hide sidebar", "show sidebar"]),
-            KeyAction(id: "toggleToolbar", name: "Hide Toolbar", section: .view, shortcuts: [KeyChord("d", cmdShift)], triggers: ["toolbar"]),
+            KeyAction(id: "toggleSidebar", name: L10n.key("Hide Sidebar"), section: .view, shortcuts: [KeyChord("s", cmd)], triggers: ["sidebar", "hide sidebar", "show sidebar"]),
+            KeyAction(id: "toggleToolbar", name: L10n.key("Hide Toolbar"), section: .view, shortcuts: [KeyChord("d", cmdShift)], triggers: ["toolbar"]),
             // Arc: View ▸ Appearance ("Websites, Easels, and Notes will use:"), which turns Arc itself too.
             // Names, aliases and symbols are Arc's command bar entries for those items (#362).
-            KeyAction(id: "appearanceAutomatic", name: "Switch to Automatic Appearance", section: .none, shortcuts: [],
+            KeyAction(id: "appearanceAutomatic", name: L10n.key("Switch to Automatic Appearance"), section: .none, shortcuts: [],
                       triggers: ["switch automatic mode", "automatic mode", "system appearance", "website appearance"], symbol: "sparkles"),
-            KeyAction(id: "appearanceLight", name: "Switch to Light Mode", section: .none, shortcuts: [],
+            KeyAction(id: "appearanceLight", name: L10n.key("Switch to Light Mode"), section: .none, shortcuts: [],
                       triggers: ["switch light mode", "light mode", "light websites"], symbol: "sun.max"),
-            KeyAction(id: "appearanceDark", name: "Switch to Dark Mode", section: .none, shortcuts: [],
+            KeyAction(id: "appearanceDark", name: L10n.key("Switch to Dark Mode"), section: .none, shortcuts: [],
                       triggers: ["switch dark mode", "dark mode", "night mode", "dark websites"], symbol: "moon.stars.fill"),
             // Settings ▸ General ▸ Pages ▸ Dark websites and the Site Control Center's Dark Website row (#1529), by their names.
-            KeyAction(id: "toggleDarkWebsites", name: "Dark Websites", section: .view, shortcuts: [],
+            KeyAction(id: "toggleDarkWebsites", name: L10n.key("Dark Websites"), section: .view, shortcuts: [],
                       triggers: ["dark websites", "adaptive dark mode", "darken websites", "force dark"], symbol: "moon.fill"),
-            KeyAction(id: "toggleDarkWebsiteForSite", name: "Dark Website for This Site", section: .view, shortcuts: [],
+            KeyAction(id: "toggleDarkWebsiteForSite", name: L10n.key("Dark Website for This Site"), section: .view, shortcuts: [],
                       triggers: ["dark website for this site", "adaptive dark mode for this site", "keep site light"], symbol: "moon.circle"),
             // Arc: View ▸ Collapse Pinned Tabs / Expand Pinned Tabs.
-            KeyAction(id: "collapsePinned", name: "Collapse Pinned Tabs", section: .view, shortcuts: [], triggers: ["collapse pinned", "expand pinned"]),
+            KeyAction(id: "collapsePinned", name: L10n.key("Collapse Pinned Tabs"), section: .view, shortcuts: [], triggers: ["collapse pinned", "expand pinned"]),
             // Not in Arc (#1202, Victor's call; Arc Search's Reader on the iPhone): the page's article alone, over the page.
             // ⌥⌘R, R for Reader: free in Cra and in Arc; ⇧⌘R is Force Refresh, as in Arc.
-            KeyAction(id: "readerMode", name: "Show Reader", section: .view, shortcuts: [KeyChord("r", cmdOpt)],
+            KeyAction(id: "readerMode", name: L10n.key("Show Reader"), section: .view, shortcuts: [KeyChord("r", cmdOpt)],
                       triggers: ["reader", "reader mode", "reading mode", "reader view", "article", "read"], symbol: "doc.plaintext"),
-            KeyAction(id: "stop", name: "Stop Loading", section: .view, shortcuts: [KeyChord(".", cmd)], inCommandBar: false),
+            KeyAction(id: "stop", name: L10n.key("Stop Loading"), section: .view, shortcuts: [KeyChord(".", cmd)], inCommandBar: false),
             // Arc's View ▸ Exit (#1512): no menu row here, whose ⎋ would come before the page's; a Peek and the window's
             // full screen read its keys (ExitShortcut).
             KeyAction(id: ExitShortcut.id, name: ExitShortcut.name, section: .none, shortcuts: [ExitShortcut.defaultChord],
                       triggers: ExitShortcut.triggers, inCommandBar: false),
-            KeyAction(id: "reload", name: "Refresh the Page", section: .view, shortcuts: [KeyChord("r", cmd)], triggers: ["refresh", "reload"]),
-            KeyAction(id: "hardReload", name: "Force Refresh the Page", section: .view, shortcuts: [KeyChord("r", cmdShift)]),
+            KeyAction(id: "reload", name: L10n.key("Refresh the Page"), section: .view, shortcuts: [KeyChord("r", cmd)], triggers: ["refresh", "reload"]),
+            KeyAction(id: "hardReload", name: L10n.key("Force Refresh the Page"), section: .view, shortcuts: [KeyChord("r", cmdShift)]),
             // Arc's command bar (1.171): "clear" lists both, cache first, with a trash glyph.
-            KeyAction(id: "clearCache", name: "Clear Cache and Refresh", section: .view, shortcuts: [], symbol: "trash"),
-            KeyAction(id: "clearCookies", name: "Clear Cookies and Refresh", section: .view, shortcuts: [], symbol: "trash"),
+            KeyAction(id: "clearCache", name: L10n.key("Clear Cache and Refresh"), section: .view, shortcuts: [], symbol: "trash"),
+            KeyAction(id: "clearCookies", name: L10n.key("Clear Cookies and Refresh"), section: .view, shortcuts: [], symbol: "trash"),
             // Cra's (#853): everything this site keeps (storage, IndexedDB, service workers, cookies), then a reload
             // past the cache. After Arc's two, so "clear" still lists Clear Cache first.
-            KeyAction(id: "clearSiteData", name: "Clear Site Data and Refresh", section: .view, shortcuts: [],
+            KeyAction(id: "clearSiteData", name: L10n.key("Clear Site Data and Refresh"), section: .view, shortcuts: [],
                       triggers: ["clear storage", "clear local storage", "reset site", "site data"], symbol: "trash"),
             // The profile's saved passwords, on the site the window shows (#905): ⌥⌘P, P for Passwords (free in Cra and
             // in Chrome; Victor chose a key of its own, 28 Nov).
             // Arc 1.177 calls it Manage Passwords and finds it by "manage passwords" (#1543).
-            KeyAction(id: "openPasswords", name: "Open Passwords", section: .none, shortcuts: [KeyChord("p", cmdOpt)],
+            KeyAction(id: "openPasswords", name: L10n.key("Open Passwords"), section: .none, shortcuts: [KeyChord("p", cmdOpt)],
                       triggers: ["passwords", "manage passwords", "password manager", "saved passwords", "logins", "keychain"],
                       symbol: "key.fill"),
             // Arc: View ▸ Developer ▸ "Turn on/off Developer Mode for this site" (⌃D).
-            KeyAction(id: "toggleDeveloperMode", name: "Toggle Developer Mode for this Site", section: .view, shortcuts: [KeyChord("d", KeyChord.Modifiers.control)], triggers: ["developer mode", "dev mode"]),
-            KeyAction(id: "resetZoom", name: "Zoom to Actual Size", section: .view, shortcuts: [KeyChord("0", cmd)], triggers: ["reset zoom"]),
-            KeyAction(id: "zoomIn", name: "Zoom In", section: .view, shortcuts: [KeyChord("=", cmd), KeyChord("=", cmdShift)]),
-            KeyAction(id: "zoomOut", name: "Zoom Out", section: .view, shortcuts: [KeyChord("-", cmd)]),
+            KeyAction(id: "toggleDeveloperMode", name: L10n.key("Toggle Developer Mode for this Site"), section: .view, shortcuts: [KeyChord("d", KeyChord.Modifiers.control)], triggers: ["developer mode", "dev mode"]),
+            KeyAction(id: "resetZoom", name: L10n.key("Zoom to Actual Size"), section: .view, shortcuts: [KeyChord("0", cmd)], triggers: ["reset zoom"]),
+            KeyAction(id: "zoomIn", name: L10n.key("Zoom In"), section: .view, shortcuts: [KeyChord("=", cmd), KeyChord("=", cmdShift)]),
+            KeyAction(id: "zoomOut", name: L10n.key("Zoom Out"), section: .view, shortcuts: [KeyChord("-", cmd)]),
             // Arc: View ▸ Developer ▸ Allow JavaScript from Apple Events (AppleScript's `execute`).
-            KeyAction(id: "allowAppleEventsJavaScript", name: "Allow JavaScript from Apple Events", section: .none, shortcuts: [],
+            KeyAction(id: "allowAppleEventsJavaScript", name: L10n.key("Allow JavaScript from Apple Events"), section: .none, shortcuts: [],
                       triggers: ["applescript", "apple events"], inCommandBar: false),
-            KeyAction(id: "viewSource", name: "View Source", section: .view, shortcuts: [KeyChord("u", cmdOpt)]),
-            KeyAction(id: "devTools", name: "Developer Tools", section: .view, shortcuts: [KeyChord("i", cmdOpt), KeyChord(KeyChord.f12, [] as KeyChord.Modifiers)], triggers: ["devtools", "inspect", "console"]),
-            KeyAction(id: "inspectElement", name: "Inspect Elements", section: .view, shortcuts: [KeyChord("c", cmdOpt)], inCommandBar: false),
-            KeyAction(id: "jsConsole", name: "JavaScript Console", section: .view, shortcuts: [KeyChord("j", cmdOpt)], inCommandBar: false),
+            KeyAction(id: "viewSource", name: L10n.key("View Source"), section: .view, shortcuts: [KeyChord("u", cmdOpt)]),
+            KeyAction(id: "devTools", name: L10n.key("Developer Tools"), section: .view, shortcuts: [KeyChord("i", cmdOpt), KeyChord(KeyChord.f12, [] as KeyChord.Modifiers)], triggers: ["devtools", "inspect", "console"]),
+            KeyAction(id: "inspectElement", name: L10n.key("Inspect Elements"), section: .view, shortcuts: [KeyChord("c", cmdOpt)], inCommandBar: false),
+            KeyAction(id: "jsConsole", name: L10n.key("JavaScript Console"), section: .view, shortcuts: [KeyChord("j", cmdOpt)], inCommandBar: false),
             // Arc: Extensions ▸ Picture in Picture (no shortcut); "Open Picture in Picture" in the command bar.
             // Arc: View ▸ Cast; Help ▸ Troubleshooting ▸ Open Task Manager. Chrome's own.
-            KeyAction(id: "cast", name: "Cast…", section: .view, shortcuts: [], triggers: ["cast", "chromecast", "airplay"]),
-            KeyAction(id: "taskManager", name: "Open Task Manager", section: .help, shortcuts: [], triggers: ["task manager", "memory", "processes"]),
-            KeyAction(id: "pictureInPicture", name: "Picture in Picture", section: .view, shortcuts: [], triggers: ["pip", "picture in picture", "pop out", "popout", "video"]),
+            KeyAction(id: "cast", name: L10n.key("Cast…"), section: .view, shortcuts: [], triggers: ["cast", "chromecast", "airplay"]),
+            KeyAction(id: "taskManager", name: L10n.key("Open Task Manager"), section: .help, shortcuts: [], triggers: ["task manager", "memory", "processes"]),
+            KeyAction(id: "pictureInPicture", name: L10n.key("Picture in Picture"), section: .view, shortcuts: [], triggers: ["pip", "picture in picture", "pop out", "popout", "video"]),
             // Arc: View ▸ Add Split View ⌃⇧=, Close this Split Pane ⌃⇧-, Separate Page from Split View, Expand Current Split.
-            KeyAction(id: "addSplitView", name: "Add Split View", section: .view, shortcuts: [KeyChord("=", [.control, .shift] as KeyChord.Modifiers)], triggers: ["split", "split view", "add split"]),
-            // Arc's command bar has both, with no keys; ⇧⌘↑ and ⇧⌘↓ are Cra's. A page gets them first (ShortcutPriority), so a
-            // text field keeps them for selecting to its start and end.
-            KeyAction(id: "addRightSplit", name: "Add Right Split", section: .view, shortcuts: [KeyChord(KeyChord.up, cmdShift)], triggers: ["right split", "split right", "split horizontally"]),
-            KeyAction(id: "addBottomSplit", name: "Add Bottom Split", section: .view, shortcuts: [KeyChord(KeyChord.down, cmdShift)], triggers: ["bottom split", "split down", "split vertically"]),
-            KeyAction(id: "closeSplitPane", name: "Close this Split Pane", section: .view, shortcuts: [KeyChord("-", [.control, .shift] as KeyChord.Modifiers)], triggers: ["close split", "close pane"]),
-            KeyAction(id: "separateFromSplit", name: "Separate Page from Split View", section: .view, shortcuts: [], triggers: ["separate", "unsplit"]),
+            KeyAction(id: "addSplitView", name: L10n.key("Add Split View"), section: .view, shortcuts: [KeyChord("=", [.control, .shift] as KeyChord.Modifiers)], triggers: ["split", "split view", "add split"]),
+            // Arc's command bar has both, with no keys; ⇧⌘↑ and ⇧⌘↓ are Cra's. A page's text field gets them first
+            // (ShortcutPriority.pageFieldFirst), so it keeps them for selecting to its start and end.
+            KeyAction(id: "addRightSplit", name: L10n.key("Add Right Split"), section: .view, shortcuts: [KeyChord(KeyChord.up, cmdShift)], triggers: ["right split", "split right", "split horizontally"]),
+            KeyAction(id: "addBottomSplit", name: L10n.key("Add Bottom Split"), section: .view, shortcuts: [KeyChord(KeyChord.down, cmdShift)], triggers: ["bottom split", "split down", "split vertically"]),
+            KeyAction(id: "closeSplitPane", name: L10n.key("Close this Split Pane"), section: .view, shortcuts: [KeyChord("-", [.control, .shift] as KeyChord.Modifiers)], triggers: ["close split", "close pane"]),
+            KeyAction(id: "separateFromSplit", name: L10n.key("Separate Page from Split View"), section: .view, shortcuts: [], triggers: ["separate", "unsplit"]),
             // Arc 1.172: View ▸ Expand Current Split (expandSplitViewPane), no shortcut; the command bar
             // finds it by "Expand; Expand Split View; Maximize" (MainMenu.nib).
-            KeyAction(id: "expandSplitPane", name: "Expand Current Split", section: .view, shortcuts: [], triggers: ["expand", "expand split view", "maximize"]),
-            KeyAction(id: "flipSplitOrientation", name: "Flip Split View Orientation", section: .view, shortcuts: [], triggers: ["vertical split", "horizontal split", "flip split"]),
-            KeyAction(id: "nextSplitPane", name: "Switch to Next Split View", section: .view, shortcuts: [], inCommandBar: false),
-            KeyAction(id: "previousSplitPane", name: "Switch to Previous Split View", section: .view, shortcuts: [], inCommandBar: false),
+            KeyAction(id: "expandSplitPane", name: L10n.key("Expand Current Split"), section: .view, shortcuts: [], triggers: ["expand", "expand split view", "maximize"]),
+            KeyAction(id: "flipSplitOrientation", name: L10n.key("Flip Split View Orientation"), section: .view, shortcuts: [], triggers: ["vertical split", "horizontal split", "flip split"]),
+            KeyAction(id: "nextSplitPane", name: L10n.key("Switch to Next Split View"), section: .view, shortcuts: [], inCommandBar: false),
+            KeyAction(id: "previousSplitPane", name: L10n.key("Switch to Previous Split View"), section: .view, shortcuts: [], inCommandBar: false),
             // Not in Arc: the focus by direction (SplitPaneFocus).
-            KeyAction(id: "focusPaneLeft", name: "Focus Pane Left", section: .view, shortcuts: [KeyChord(KeyChord.left, [.control, .command] as KeyChord.Modifiers)], inCommandBar: false),
-            KeyAction(id: "focusPaneRight", name: "Focus Pane Right", section: .view, shortcuts: [KeyChord(KeyChord.right, [.control, .command] as KeyChord.Modifiers)], inCommandBar: false),
-            KeyAction(id: "focusPaneUp", name: "Focus Pane Up", section: .view, shortcuts: [KeyChord(KeyChord.up, [.control, .command] as KeyChord.Modifiers)], inCommandBar: false),
-            KeyAction(id: "focusPaneDown", name: "Focus Pane Down", section: .view, shortcuts: [KeyChord(KeyChord.down, [.control, .command] as KeyChord.Modifiers)], inCommandBar: false),
+            KeyAction(id: "focusPaneLeft", name: L10n.key("Focus Pane Left"), section: .view, shortcuts: [KeyChord(KeyChord.left, [.control, .command] as KeyChord.Modifiers)], inCommandBar: false),
+            KeyAction(id: "focusPaneRight", name: L10n.key("Focus Pane Right"), section: .view, shortcuts: [KeyChord(KeyChord.right, [.control, .command] as KeyChord.Modifiers)], inCommandBar: false),
+            KeyAction(id: "focusPaneUp", name: L10n.key("Focus Pane Up"), section: .view, shortcuts: [KeyChord(KeyChord.up, [.control, .command] as KeyChord.Modifiers)], inCommandBar: false),
+            KeyAction(id: "focusPaneDown", name: L10n.key("Focus Pane Down"), section: .view, shortcuts: [KeyChord(KeyChord.down, [.control, .command] as KeyChord.Modifiers)], inCommandBar: false),
             // Spaces
-            KeyAction(id: "nextSpace", name: "Next Space", section: .spaces, shortcuts: [KeyChord(KeyChord.right, cmdOpt)], inCommandBar: false),
-            KeyAction(id: "previousSpace", name: "Previous Space", section: .spaces, shortcuts: [KeyChord(KeyChord.left, cmdOpt)], inCommandBar: false),
+            KeyAction(id: "nextSpace", name: L10n.key("Next Space"), section: .spaces, shortcuts: [KeyChord(KeyChord.right, cmdOpt)], inCommandBar: false),
+            KeyAction(id: "previousSpace", name: L10n.key("Previous Space"), section: .spaces, shortcuts: [KeyChord(KeyChord.left, cmdOpt)], inCommandBar: false),
             // Arc's Spaces menu (Arc 1.171 over AX): Edit Theme… and Rename Space, where Cra had one Edit Space… sheet. Edit
             // Theme… keeps that sheet's words, so "emoji" and "edit space" still find the way in.
-            KeyAction(id: "editTheme", name: "Edit Theme…", section: .spaces, shortcuts: [], triggers: ["theme", "color", "emoji", "edit space"]),
-            KeyAction(id: "renameSpace", name: "Rename Space", section: .spaces, shortcuts: [], triggers: ["rename space", "space name", "edit space"]),
-            KeyAction(id: "changeProfile", name: "Change Profile", section: .spaces, shortcuts: [], triggers: ["profile", "change profile", "set profile"]),
-            KeyAction(id: "deleteSpace", name: "Delete Space…", section: .spaces, shortcuts: [], triggers: ["delete space", "remove space"]),
-            KeyAction(id: "manageSpaces", name: "Manage Spaces…", section: .spaces, shortcuts: [], triggers: ["manage spaces", "reorder spaces"]),
+            KeyAction(id: "editTheme", name: L10n.key("Edit Theme…"), section: .spaces, shortcuts: [], triggers: ["theme", "color", "emoji", "edit space"]),
+            KeyAction(id: "renameSpace", name: L10n.key("Rename Space"), section: .spaces, shortcuts: [], triggers: ["rename space", "space name", "edit space"]),
+            KeyAction(id: "changeProfile", name: L10n.key("Change Profile"), section: .spaces, shortcuts: [], triggers: ["profile", "change profile", "set profile"]),
+            KeyAction(id: "deleteSpace", name: L10n.key("Delete Space…"), section: .spaces, shortcuts: [], triggers: ["delete space", "remove space"]),
+            KeyAction(id: "manageSpaces", name: L10n.key("Manage Spaces…"), section: .spaces, shortcuts: [], triggers: ["manage spaces", "reorder spaces"]),
             // Tabs
-            KeyAction(id: "pinTab", name: "Pin/Unpin Tab", section: .tabs, shortcuts: [KeyChord("d", cmd)], triggers: ["pin", "unpin"]),
+            KeyAction(id: "pinTab", name: L10n.key("Pin/Unpin Tab"), section: .tabs, shortcuts: [KeyChord("d", cmd)], triggers: ["pin", "unpin"]),
             // Arc: Next Tab ⌥⌘↓ and ⌘}, Previous Tab ⌥⌘↑ and ⌘{ (Settings ▸ Shortcuts).
-            KeyAction(id: "nextTab", name: "Next Tab", section: .tabs, shortcuts: [KeyChord(KeyChord.down, cmdOpt), KeyChord("]", cmdShift)], inCommandBar: false),
-            KeyAction(id: "previousTab", name: "Previous Tab", section: .tabs, shortcuts: [KeyChord(KeyChord.up, cmdOpt), KeyChord("[", cmdShift)], inCommandBar: false),
+            KeyAction(id: "nextTab", name: L10n.key("Next Tab"), section: .tabs, shortcuts: [KeyChord(KeyChord.down, cmdOpt), KeyChord("]", cmdShift)], inCommandBar: false),
+            KeyAction(id: "previousTab", name: L10n.key("Previous Tab"), section: .tabs, shortcuts: [KeyChord(KeyChord.up, cmdOpt), KeyChord("[", cmdShift)], inCommandBar: false),
             // Arc: Tabs ▸ Reveal Tab in Sidebar; Reveal Current Tab ⌃Space.
-            KeyAction(id: "revealTab", name: "Reveal Tab in Sidebar", section: .tabs, shortcuts: [KeyChord(KeyChord.space, KeyChord.Modifiers.control)], triggers: ["reveal", "find tab"]),
-            KeyAction(id: "recentTab", name: "Next Recent Tab", section: .tabs, shortcuts: [KeyChord(KeyChord.tab, KeyChord.Modifiers.control)], inCommandBar: false),
-            KeyAction(id: "recentTabBackward", name: "Previous Recent Tab", section: .tabs, shortcuts: [KeyChord(KeyChord.tab, [.control, .shift] as KeyChord.Modifiers)], inCommandBar: false),
+            KeyAction(id: "revealTab", name: L10n.key("Reveal Tab in Sidebar"), section: .tabs, shortcuts: [KeyChord(KeyChord.space, KeyChord.Modifiers.control)], triggers: ["reveal", "find tab"]),
+            KeyAction(id: "recentTab", name: L10n.key("Next Recent Tab"), section: .tabs, shortcuts: [KeyChord(KeyChord.tab, KeyChord.Modifiers.control)], inCommandBar: false),
+            KeyAction(id: "recentTabBackward", name: L10n.key("Previous Recent Tab"), section: .tabs, shortcuts: [KeyChord(KeyChord.tab, [.control, .shift] as KeyChord.Modifiers)], inCommandBar: false),
             // Not in Arc (#467): the same switcher over every space's tabs.
-            KeyAction(id: "recentTabAllSpaces", name: "Next Recent Tab in All Spaces", section: .tabs,
+            KeyAction(id: "recentTabAllSpaces", name: L10n.key("Next Recent Tab in All Spaces"), section: .tabs,
                       shortcuts: [KeyChord(KeyChord.tab, [.control, .option] as KeyChord.Modifiers)], inCommandBar: false),
-            KeyAction(id: "recentTabAllSpacesBackward", name: "Previous Recent Tab in All Spaces", section: .tabs,
+            KeyAction(id: "recentTabAllSpacesBackward", name: L10n.key("Previous Recent Tab in All Spaces"), section: .tabs,
                       shortcuts: [KeyChord(KeyChord.tab, [.control, .option, .shift] as KeyChord.Modifiers)], inCommandBar: false),
-            KeyAction(id: "clearToday", name: "Clear Today", section: .tabs, shortcuts: [KeyChord("k", cmdShift)], triggers: ["clear", "tidy"]),
-            KeyAction(id: "favoriteTab", name: "Add to Favorites", section: .tabs, shortcuts: [], triggers: ["favorite", "top app"]),
+            KeyAction(id: "clearToday", name: L10n.key("Clear Today"), section: .tabs, shortcuts: [KeyChord("k", cmdShift)], triggers: ["clear", "tidy"]),
+            KeyAction(id: "favoriteTab", name: L10n.key("Add to Favorites"), section: .tabs, shortcuts: [], triggers: ["favorite", "top app"]),
             // Arc's Join Meeting ⌃⌘J (Settings ▸ Shortcuts; the command bar's "Join next video conference"):
             // the call from a Calendar favorite's Live Calendar.
-            KeyAction(id: "joinNextMeeting", name: "Join Meeting", section: .none, shortcuts: [KeyChord("j", [.control, .command] as KeyChord.Modifiers)],
+            KeyAction(id: "joinNextMeeting", name: L10n.key("Join Meeting"), section: .none, shortcuts: [KeyChord("j", [.control, .command] as KeyChord.Modifiers)],
                       triggers: ["join", "meeting", "video call", "join next video conference"]),
-            KeyAction(id: "renameTab", name: "Rename Tab…", section: .tabs, shortcuts: [], triggers: ["rename"]),
-            KeyAction(id: "duplicateTab", name: "Duplicate Tab", section: .tabs, shortcuts: [], triggers: ["duplicate"]),
+            KeyAction(id: "renameTab", name: L10n.key("Rename Tab…"), section: .tabs, shortcuts: [], triggers: ["rename"]),
+            KeyAction(id: "duplicateTab", name: L10n.key("Duplicate Tab"), section: .tabs, shortcuts: [], triggers: ["duplicate"]),
+            // Arc's ⌥⌘-click on a sidebar tab, which Cra keeps for picking (#922): no key until one is set (#2161).
+            KeyAction(id: OpenTabInLittleWindow.action, name: OpenTabInLittleWindow.name, section: .tabs, shortcuts: [],
+                      triggers: ["open in little window", "little window tab"]),
             // Dia's New Group with Tab (Open folders on cards, TabGroupEdits), listed only while cards are on. No key: Dia's
             // ⌃⌘N is Arc's Blank Window here, so a person gives it one in Settings ▸ Shortcuts.
-            KeyAction(id: "newGroupWithTab", name: "New Group with Tab", section: .none, shortcuts: [], triggers: ["new group", "group tab"]),
+            KeyAction(id: "newGroupWithTab", name: L10n.key("New Group with Tab"), section: .none, shortcuts: [], triggers: ["new group", "group tab"]),
             // Dia's New Tab in Group ⌥⌘T: ⌘T's bar for the open tab's group, or with cards off its folder, a pinned one too.
-            KeyAction(id: "newTabInGroup", name: "New Tab in Group", section: .none, shortcuts: [KeyChord("t", cmdOpt)],
+            KeyAction(id: "newTabInGroup", name: L10n.key("New Tab in Group"), section: .none, shortcuts: [KeyChord("t", cmdOpt)],
                       triggers: ["tab in group", "tab in folder"]),
-            KeyAction(id: "resetTab", name: "Reset Pinned Tab", section: .tabs, shortcuts: [], triggers: ["reset", "home"]),
-            KeyAction(id: "muteTab", name: "Mute / Unmute Tab", section: .tabs, shortcuts: [], triggers: ["mute"]),
+            KeyAction(id: "resetTab", name: L10n.key("Reset Pinned Tab"), section: .tabs, shortcuts: [], triggers: ["reset", "home"]),
+            KeyAction(id: "muteTab", name: L10n.key("Mute / Unmute Tab"), section: .tabs, shortcuts: [], triggers: ["mute"]),
             // Not in Arc (Zen's Unload Tab; asked on X, Victor 5 Dec 2026): the open tab's page closes now (TabUnload).
-            KeyAction(id: "unloadTab", name: "Unload Tab", section: .none, shortcuts: [],
+            KeyAction(id: "unloadTab", name: L10n.key("Unload Tab"), section: .none, shortcuts: [],
                       triggers: ["unload", "sleep", "free memory", "discard"], symbol: "moon.zzz"),
             // Not in Arc (#438): pauses what plays in every loaded page; also AppleScript's `pause media`.
-            KeyAction(id: "pauseAllMedia", name: "Pause All Media", section: .none, shortcuts: [],
+            KeyAction(id: "pauseAllMedia", name: L10n.key("Pause All Media"), section: .none, shortcuts: [],
                       triggers: ["pause", "pause all", "stop music", "stop video", "media", "silence"], symbol: "pause.fill"),
-            KeyAction(id: "resetSpaceTabs", name: "Reset all tabs in this Space", section: .tabs, shortcuts: [], triggers: ["reset all", "reset pinned"]),
+            KeyAction(id: "resetSpaceTabs", name: L10n.key("Reset all tabs in this Space"), section: .tabs, shortcuts: [], triggers: ["reset all", "reset pinned"]),
             // Arc lists these in Settings ▸ Shortcuts and the command bar only.
-            KeyAction(id: "collapseAllFolders", name: "Collapse All Folders", section: .none, shortcuts: [], triggers: ["collapse folders", "close folders"]),
-            KeyAction(id: "expandAllFolders", name: "Expand All Folders", section: .none, shortcuts: [], triggers: ["expand folders", "open folders"]),
-            KeyAction(id: "manageExtensions", name: "Manage Extensions…", section: .none, shortcuts: [], triggers: ["manage extensions", "chrome extensions"], symbol: "puzzlepiece.extension"),
-            KeyAction(id: "openExtensions", name: "Open Extensions", section: .none, shortcuts: [KeyChord("e", cmd)], triggers: ["extensions", "site controls"]),
+            KeyAction(id: "collapseAllFolders", name: L10n.key("Collapse All Folders"), section: .none, shortcuts: [], triggers: ["collapse folders", "close folders"]),
+            KeyAction(id: "expandAllFolders", name: L10n.key("Expand All Folders"), section: .none, shortcuts: [], triggers: ["expand folders", "open folders"]),
+            KeyAction(id: "manageExtensions", name: L10n.key("Manage Extensions…"), section: .none, shortcuts: [], triggers: ["manage extensions", "chrome extensions"], symbol: "puzzlepiece.extension"),
+            KeyAction(id: "openExtensions", name: L10n.key("Open Extensions"), section: .none, shortcuts: [KeyChord("e", cmd)], triggers: ["extensions", "site controls"]),
             // Archive
-            KeyAction(id: "goBack", name: "Go Back", section: .archive, shortcuts: [KeyChord("[", cmd), KeyChord(KeyChord.left, cmd)]),
-            KeyAction(id: "goForward", name: "Go Forward", section: .archive, shortcuts: [KeyChord("]", cmd), KeyChord(KeyChord.right, cmd)]),
+            KeyAction(id: "goBack", name: L10n.key("Go Back"), section: .archive, shortcuts: [KeyChord("[", cmd), KeyChord(KeyChord.left, cmd)]),
+            KeyAction(id: "goForward", name: L10n.key("Go Forward"), section: .archive, shortcuts: [KeyChord("]", cmd), KeyChord(KeyChord.right, cmd)]),
             // Arc: Archive ▸ View History ⌘Y, Chromium's History page for the space's profile (#590, HistoryPage).
-            KeyAction(id: HistoryPage.action, name: "View History", section: .archive, shortcuts: [KeyChord("y", cmd)], triggers: HistoryPage.triggers),
+            KeyAction(id: HistoryPage.action, name: L10n.key("View History"), section: .archive, shortcuts: [KeyChord("y", cmd)], triggers: HistoryPage.triggers),
             // Arc: Archive ▸ View Archive…, Clear Archive.
-            KeyAction(id: "showArchive", name: "View Archive…", section: .archive, shortcuts: [], triggers: ["archive", "archived tabs", "closed tabs"]),
-            KeyAction(id: "clearArchive", name: "Clear Archive", section: .archive, shortcuts: [], triggers: ["clear archive"], symbol: "trash"),
+            KeyAction(id: "showArchive", name: L10n.key("View Archive…"), section: .archive, shortcuts: [], triggers: ["archive", "archived tabs", "closed tabs"]),
+            KeyAction(id: "clearArchive", name: L10n.key("Clear Archive"), section: .archive, shortcuts: [], triggers: ["clear archive"], symbol: "trash"),
             // Window
-            KeyAction(id: "openLibrary", name: "Open Library…", section: .window, shortcuts: [KeyChord("l", cmdShift)], triggers: ["library"]),
-            KeyAction(id: "viewDownloads", name: "View Downloads…", section: .window, shortcuts: [KeyChord("j", cmdShift)], triggers: ["downloads"]),
+            KeyAction(id: "openLibrary", name: L10n.key("Open Library…"), section: .window, shortcuts: [KeyChord("l", cmdShift)], triggers: ["library"]),
+            KeyAction(id: "viewDownloads", name: L10n.key("View Downloads…"), section: .window, shortcuts: [KeyChord("j", cmdShift)], triggers: ["downloads"]),
             // Arc: Window ▸ View Boosts….
-            KeyAction(id: "viewBoosts", name: "View Boosts…", section: .window, shortcuts: [], triggers: ["boosts"]),
+            KeyAction(id: "viewBoosts", name: L10n.key("View Boosts…"), section: .window, shortcuts: [], triggers: ["boosts"]),
             // Arc: Window ▸ View Easels….
-            KeyAction(id: "viewEasels", name: "View Easels…", section: .window, shortcuts: [], triggers: ["easels"]),
+            KeyAction(id: "viewEasels", name: L10n.key("View Easels…"), section: .window, shortcuts: [], triggers: ["easels"]),
             // Arc: Window ▸ View Media….
-            KeyAction(id: "viewMedia", name: "View Media…", section: .window, shortcuts: [], triggers: ["media", "screenshots", "photos"]),
+            KeyAction(id: "viewMedia", name: L10n.key("View Media…"), section: .window, shortcuts: [], triggers: ["media", "screenshots", "photos"]),
             // Arc: Window ▸ Stay On Top.
-            KeyAction(id: "stayOnTop", name: "Stay On Top", section: .window, shortcuts: [], triggers: ["stay on top", "float", "always on top", "pin window"]),
+            KeyAction(id: "stayOnTop", name: L10n.key("Stay On Top"), section: .window, shortcuts: [], triggers: ["stay on top", "float", "always on top", "pin window"]),
             // Arc's Tabs ▸ "Open Little Arc or Peek in" (openTabIn), the Little Arc's "Open in <space>" button;
             // the menu row reads "Open in <space>" (TabsMenu).
             KeyAction(id: "promoteLittleWindow", name: TabsMenu.openInName, section: .tabs, shortcuts: [KeyChord("o", cmd)], inCommandBar: false),
             // Arc: Show Little Arc "Open In" Menu ⇧⌘O.
-            KeyAction(id: "littleWindowOpenInMenu", name: "Show Little Window “Open In” Menu", section: .window,
+            KeyAction(id: "littleWindowOpenInMenu", name: L10n.key("Show Little Window “Open In” Menu"), section: .window,
                       shortcuts: [KeyChord("o", cmdShift)], inCommandBar: false),
-            KeyAction(id: "closeLittleWindows", name: "Close Little Windows", section: .window, shortcuts: [], triggers: ["close little"]),
+            KeyAction(id: "closeLittleWindows", name: L10n.key("Close Little Windows"), section: .window, shortcuts: [], triggers: ["close little"]),
             // App
-            KeyAction(id: "settings", name: "Settings…", section: .app, shortcuts: [KeyChord(",", cmd)], triggers: ["preferences", "settings"]),
-            KeyAction(id: "quickActions", name: "Quick Actions…", section: .none, shortcuts: [],
+            KeyAction(id: "settings", name: L10n.key("Settings…"), section: .app, shortcuts: [KeyChord(",", cmd)], triggers: ["preferences", "settings"]),
+            KeyAction(id: "quickActions", name: L10n.key("Quick Actions…"), section: .none, shortcuts: [],
                       triggers: ["manage quick actions", "aliases", "url aliases"], symbol: "bolt.fill"),
+            // Not in Arc (Duro on Discord, 23 Dec 2026): one's own ad block filters, ready to type in (AdBlockFilters).
+            KeyAction(id: "editAdBlockFilters", name: L10n.key("Edit Ad Block Filters…"), section: .none, shortcuts: [],
+                      triggers: ["adblock", "ad block", "adblocker", "block ads", "block list", "blocklist", "filter list", "my filters",
+                                 "custom filters"], symbol: "hand.raised"),
             // Arc's app menu: Share Arc, its "Share Arc with a friend" sheet (AppMenu, ShareCra).
             KeyAction(id: "shareCra", name: ShareCra.menuTitle, section: .app, shortcuts: [],
                       triggers: ["share cra", "invite", "invite a friend", "gift", "tell a friend", "refer a friend", "share with a friend"],
                       symbol: "gift"),
             // Arc's app menu shows ⌘♡ beside it, a glyph no key types (see buildMenus).
-            KeyAction(id: "setDefaultBrowser", name: "Set as Default Browser", section: .app, shortcuts: [], triggers: ["default browser"]),
-            KeyAction(id: "importData", name: "Import from Arc or Dia…", section: .app, shortcuts: [], triggers: ["import", "arc", "dia"]),
-            // Not in Arc: Settings ▸ Agents, where Claude, Codex, Cursor and the others get Cra with one click (1 Dec 2026).
-            KeyAction(id: "connectAgent", name: "Connect an Agent…", section: .app, shortcuts: [],
+            KeyAction(id: "setDefaultBrowser", name: L10n.key("Set as Default Browser"), section: .app, shortcuts: [], triggers: ["default browser"]),
+            KeyAction(id: "importData", name: L10n.key("Import from Arc or Dia…"), section: .app, shortcuts: [], triggers: ["import", "arc", "dia"]),
+            // Not in Arc: Settings ▸ AI ▸ Agents, where Claude, Codex, Cursor and the others get Cra with one click (1 Dec 2026).
+            KeyAction(id: "connectAgent", name: L10n.key("Connect an Agent…"), section: .app, shortcuts: [],
                       triggers: ["agent", "agents", "mcp", "claude", "claude code", "codex", "cursor", "ai agent"],
                       symbol: "cursorarrow.motionlines"),
-            KeyAction(id: "rebuildArcProfiles", name: "Rebuild Profiles from Arc…", section: .app, shortcuts: [], triggers: ["profiles", "arc profiles"]),
+            KeyAction(id: "rebuildArcProfiles", name: L10n.key("Rebuild Profiles from Arc…"), section: .app, shortcuts: [], triggers: ["profiles", "arc profiles"]),
             // Chrome's app menu item and key; Arc has neither, only Settings ▸ Profiles ▸ Clear Browsing Data.
-            KeyAction(id: "clearBrowsingData", name: "Clear Browsing Data…", section: .app, shortcuts: [KeyChord(KeyChord.delete, cmdShift)],
+            KeyAction(id: "clearBrowsingData", name: L10n.key("Clear Browsing Data…"), section: .app, shortcuts: [KeyChord(KeyChord.delete, cmdShift)],
                       triggers: ["clear history", "delete history", "clear browsing data", "delete browsing data"], symbol: "trash"),
             // Arc's Translate bubble item "Language Settings": Chromium's page, in the space's profile (#209).
-            KeyAction(id: "languageSettings", name: "Language Settings", section: .app, shortcuts: [],
+            KeyAction(id: "languageSettings", name: L10n.key("Language Settings"), section: .app, shortcuts: [],
                       triggers: ["language", "languages", "preferred language", "accept language"], symbol: "globe"),
-            KeyAction(id: "checkForUpdates", name: "Check for Updates…", section: .app, shortcuts: [],
+            KeyAction(id: "checkForUpdates", name: L10n.key("Check for Updates…"), section: .app, shortcuts: [],
                       triggers: ["update", "upgrade", "new version"], symbol: "arrow.down.circle"),
             // Arc: Help ▸ Essential Keyboard Shortcuts.
-            KeyAction(id: "essentialShortcuts", name: "Essential Keyboard Shortcuts", section: .help, shortcuts: [],
+            KeyAction(id: "essentialShortcuts", name: L10n.key("Essential Keyboard Shortcuts"), section: .help, shortcuts: [],
                       triggers: ["shortcuts", "keyboard shortcuts", "hotkeys"], symbol: "keyboard"),
             // Arc's Release Notes row and its command-bar keywords (MainMenu.nib, resourcesReleaseNotes, #1025).
-            KeyAction(id: "releaseNotes", name: "Release Notes", section: .help, shortcuts: [],
+            KeyAction(id: "releaseNotes", name: L10n.key("Release Notes"), section: .help, shortcuts: [],
                       triggers: ["release notes", "changelog", "whats new", "what's new", "cra updates"], symbol: "clock"),
             // Arc: Help ▸ Troubleshooting ▸ Reveal Arc Data, Copy Arc Info.
-            KeyAction(id: "revealData", name: "Reveal Cra Data", section: .help, shortcuts: [], triggers: ["data folder", "reveal data"]),
-            KeyAction(id: "copyAppInfo", name: "Copy Cra Info", section: .help, shortcuts: [], triggers: ["version", "copy info"]),
+            KeyAction(id: "revealData", name: L10n.key("Reveal Cra Data"), section: .help, shortcuts: [], triggers: ["data folder", "reveal data"]),
+            KeyAction(id: "copyAppInfo", name: L10n.key("Copy Cra Info"), section: .help, shortcuts: [], triggers: ["version", "copy info"]),
         ]
         // Arc: Switch to Split View 1–4 (⌃⇧1…4), the panes of the open split.
         for n in 1...4 {
-            list.append(KeyAction(id: "splitPane\(n)", name: "Switch to Split View \(n)", section: .none,
+            list.append(KeyAction(id: "splitPane\(n)", name: L10n.key("Switch to Split View \(n)"), section: .none,
                                   shortcuts: [KeyChord("\(n)", [.control, .shift] as KeyChord.Modifiers)], inCommandBar: false))
         }
         for n in 1...9 {
             // Arc: ⌘9 is "Go to last Sidebar Item", as in Chrome.
-            list.append(KeyAction(id: "item\(n)", name: n == 9 ? "Go to Last Tab" : "Go to Tab \(n)", section: .tabs,
+            list.append(KeyAction(id: "item\(n)", name: n == 9 ? L10n.key("Go to Last Tab") : L10n.key("Go to Tab \(n)"), section: .tabs,
                                   shortcuts: [KeyChord("\(n)", cmd)], triggers: ["\(n). tab", "\(n). item"], inCommandBar: false))
-            list.append(KeyAction(id: "space\(n)", name: "Go to Space \(n)", section: .spaces,
+            list.append(KeyAction(id: "space\(n)", name: L10n.key("Go to Space \(n)"), section: .spaces,
                                   shortcuts: [KeyChord("\(n)", KeyChord.Modifiers.control)], inCommandBar: false))
         }
         // Arc has no default for this (its command bar's "Move to Today in <space>" has no key);
         // ⌃⌘N adds ⌘ to Go to Space N (#86). Neither Arc nor macOS binds ⌃⌘1–9.
         for n in 1...9 {
-            list.append(KeyAction(id: "moveTabToSpace\(n)", name: "Move Tab to Space \(n)", section: .spaces,
+            list.append(KeyAction(id: "moveTabToSpace\(n)", name: L10n.key("Move Tab to Space \(n)"), section: .spaces,
                                   shortcuts: [KeyChord("\(n)", [.command, .control] as KeyChord.Modifiers)], inCommandBar: false))
         }
         return list
@@ -534,20 +544,20 @@ public enum KeyBindingDefaults {
 /// One-line descriptions for the Shortcuts pane's detail column (Dia: "Create a new tab.").
 public enum ShortcutDescriptions {
     public static func text(for a: KeyAction, custom: String? = nil) -> String {
-        if let custom { return custom }
+        if let custom { return L10n.lookup(custom) }
         if let windows = KeyBindingDefaults.windowsText[a.id], windows.name == a.name { return windows.description }
-        if let t = table[a.id] { return t }
-        if a.id.hasPrefix("item"), let n = a.id.dropFirst(4).first { return "Switch to the \(n). item in the sidebar. A split counts as one." }
-        if a.id.hasPrefix("space"), let n = a.id.dropFirst(5).first { return "Switch to the \(n). space." }
-        if a.id.hasPrefix("splitPane"), let n = a.id.dropFirst(9).first { return "Switch to the \(n). pane of the open split." }
-        if a.id.hasPrefix("moveTabToSpace"), let n = a.id.dropFirst(14).first { return "Move the current tab, or a Little Window's page, to the \(n). space and switch to it." }
-        return a.name + "."
+        if let t = table[a.id] { return L10n.lookup(t) }
+        if a.id.hasPrefix("item"), let n = a.id.dropFirst(4).first { return L10n.tr("Switch to the \(n). item in the sidebar. A split counts as one.") }
+        if a.id.hasPrefix("space"), let n = a.id.dropFirst(5).first { return L10n.tr("Switch to the \(n). space.") }
+        if a.id.hasPrefix("splitPane"), let n = a.id.dropFirst(9).first { return L10n.tr("Switch to the \(n). pane of the open split.") }
+        if a.id.hasPrefix("moveTabToSpace"), let n = a.id.dropFirst(14).first { return L10n.tr("Move the current tab, or a Little Window's page, to the \(n). space and switch to it.") }
+        return L10n.lookup(a.name) + "."
     }
 
     private static let table: [String: String] = [
-        ChatGPTCommandBar.actionID: "Compose a ChatGPT message in the Command Bar.",
-        "clearSiteData": "Clear everything this site keeps and refresh the page past its cache.",
-        "openPasswords": "Open this space’s saved passwords, searched for the site you’re on.",
+        ChatGPTCommandBar.actionID: L10n.key("Compose a ChatGPT message in the Command Bar."),
+        "clearSiteData": L10n.key("Clear everything this site stores and reload the page, ignoring cached content."),
+        "openPasswords": L10n.key("Open this space’s saved passwords, searched for the site you’re on."),
         // Upstream's Arc parity sweep (#28).
         "newEasel": "Create an Easel, a canvas for text, shapes, drawings and captures.",
         "captureFullPage": "Capture the whole page, top to bottom.",
@@ -581,104 +591,107 @@ public enum ShortcutDescriptions {
         "essentialShortcuts": "Show a card with five shortcuts worth knowing.",
         "revealData": "Show Cra's data folder.",
         "copyAppInfo": "Copy Cra's version and system details, for a bug report.",
-        "newTab": "Create a new tab.",
-        "newWindow": "Open a new window.",
+        "newTab": L10n.key("Create a new tab."),
+        "newWindow": L10n.key("Open a new window."),
         "newBlankWindow": "Open a window with a sidebar of its own, apart from your spaces.",
-        "newIncognitoWindow": "Open a window that keeps no history, cookies or tabs once closed.",
-        "newLittleWindow": "Open a small, disposable window for a quick look.",
-        "reopenClosedTab": "Bring back the tab you closed last.",
-        "editURL": "Open the command bar to search or enter a URL.",
-        "newFolder": "Create a folder in the sidebar.",
+        "newIncognitoWindow": L10n.key("Open a window that keeps no history, cookies or tabs once closed."),
+        "newLittleWindow": L10n.key("Open a small, disposable window for a quick look."),
+        "reopenClosedTab": L10n.key("Bring back the tab you closed last."),
+        "editURL": L10n.key("Open the command bar to search or enter a URL."),
+        "newFolder": L10n.key("Create a folder in the sidebar."),
         "newProfile": "Create a browser profile with separate logins and site data.",
         "share": "Open the system share list for the current page.",
-        "newSpace": "Create a new space.",
-        "closeWindow": "Close the current window.",
-        "closeTab": "Close the current tab.",
-        "capturePage": "Take a screenshot of the page.",
-        "print": "Print the page.",
-        "installApp": "Make the page an app of its own, with its own window and Dock icon.",
-        "notifyMe": "Have Cra check the page now and then, and tell you when what you described shows up.",
-        "readerMode": "Show the page’s article alone as clean text, or go back to the page.",
-        "toggleDarkWebsites": "Turn Dark websites on or off: light sites drawn dark while websites are in dark mode.",
-        "toggleDarkWebsiteForSite": "Draw the current site dark, or keep it light as it draws itself.",
-        "unloadTab": "Close the open tab’s page to free memory. The tab stays, and loads again when you open it.",
-        "newGroupWithTab": "Put the current tab in a new group in its place, with the group’s name ready to type.",
-        "newTabInGroup": "Open a new tab at the end of the current tab’s group or folder.",
-        "copyURL": "Copy the page’s URL.",
-        "copyURLMarkdown": "Copy the page’s title and URL as a Markdown link.",
-        "pasteAndGo": "Open the copied link as a new tab, or search the copied text. In a text field it just pastes.",
-        "find": "Search for text on the page.",
-        "findNext": "Jump to the next match.",
-        "findPrevious": "Jump to the previous match.",
-        "toggleSidebar": "Show or hide the sidebar.",
-        "toggleToolbar": "Show or hide the toolbar above the page.",
-        "stop": "Stop loading the page.",
+        "newSpace": L10n.key("Create a new space."),
+        "closeWindow": L10n.key("Close the current window."),
+        "closeTab": L10n.key("Close the current tab."),
+        "capturePage": L10n.key("Take a screenshot of the page."),
+        "print": L10n.key("Print the page."),
+        "installApp": L10n.key("Make the page an app of its own, with its own window and Dock icon."),
+        "notifyMe": L10n.key("Have Cra check the page now and then, and tell you when what you described shows up."),
+        "readerMode": L10n.key("Show the page’s article alone as clean text, or go back to the page."),
+        "toggleDarkWebsites": L10n.key("Turn Dark websites on or off: light sites drawn dark while websites are in dark mode."),
+        "toggleDarkWebsiteForSite": L10n.key("Draw the current site dark, or keep it light as it draws itself."),
+        "unloadTab": L10n.key("Close the open tab’s page to free memory. The tab stays, and loads again when you open it."),
+        "newGroupWithTab": L10n.key("Put the current tab in a new group in its place, with the group’s name ready to type."),
+        "newTabInGroup": L10n.key("Open a new tab at the end of the current tab’s group or folder."),
+        "copyURL": L10n.key("Copy the page’s URL."),
+        "copyURLMarkdown": L10n.key("Copy the page’s title and URL as a Markdown link."),
+        "pasteAndGo": L10n.key("Open the copied link as a new tab, or search the copied text. In a text field it just pastes."),
+        "find": L10n.key("Search for text on the page."),
+        "findNext": L10n.key("Jump to the next match."),
+        "findPrevious": L10n.key("Jump to the previous match."),
+        "toggleSidebar": L10n.key("Show or hide the sidebar."),
+        "toggleToolbar": L10n.key("Show or hide the toolbar above the page."),
+        "stop": L10n.key("Stop loading the page."),
         ExitShortcut.id: ExitShortcut.summary,
-        "reload": "Reload the page.",
-        "hardReload": "Reload the page, ignoring cached content.",
-        "clearCache": "Clear the browser cache and reload the page.",
-        "clearCookies": "Clear this site’s cookies and reload the page.",
-        "toggleDeveloperMode": "Show the full URL and developer tools for this site.",
-        "resetZoom": "Return the page to its actual size.",
-        "zoomIn": "Make the page larger.",
-        "zoomOut": "Make the page smaller.",
-        "viewSource": "Show the page’s source.",
-        "devTools": "Open the developer tools.",
-        "inspectElement": "Open the developer tools on the Elements panel.",
-        "jsConsole": "Open the developer tools on the Console panel.",
-        "pictureInPicture": "Pop the playing video out into a floating window.",
-        "addSplitView": "Open another page beside this one.",
-        "addRightSplit": "Open another page to the right of the focused pane.",
-        "addBottomSplit": "Open another page below the focused pane.",
+        "reload": L10n.key("Reload the page."),
+        "hardReload": L10n.key("Reload the page, ignoring cached content."),
+        "clearCache": L10n.key("Clear the browser cache and reload the page."),
+        "clearCookies": L10n.key("Clear this site’s cookies and reload the page."),
+        "toggleDeveloperMode": L10n.key("Show the full URL and developer tools for this site."),
+        "resetZoom": L10n.key("Return the page to its actual size."),
+        "zoomIn": L10n.key("Make the page larger."),
+        "zoomOut": L10n.key("Make the page smaller."),
+        "viewSource": L10n.key("Show the page’s source."),
+        "devTools": L10n.key("Open the developer tools."),
+        "inspectElement": L10n.key("Open the developer tools on the Elements panel."),
+        "jsConsole": L10n.key("Open the developer tools on the Console panel."),
+        "pictureInPicture": L10n.key("Pop the playing video out into a floating window."),
+        "addSplitView": L10n.key("Open another page beside this one."),
+        "addRightSplit": L10n.key("Open another page to the right of the focused pane."),
+        "addBottomSplit": L10n.key("Open another page below the focused pane."),
         "quickActions": "Open Quick Actions: short aliases you type in the command bar to go to a page.",
-        "closeSplitPane": "Close the focused split pane.",
-        "separateFromSplit": "Move the page out of the split view into its own tab.",
-        "expandSplitPane": "Give the focused split pane the window, leaving the other panes narrow.",
-        "flipSplitOrientation": "Switch the split view between side by side and stacked.",
-        "nextSplitPane": "Focus the next split pane.",
-        "previousSplitPane": "Focus the previous split pane.",
-        "focusPaneLeft": "Focus the pane to the left in the split view.",
-        "focusPaneRight": "Focus the pane to the right in the split view.",
-        "focusPaneUp": "Focus the pane above in the split view.",
-        "focusPaneDown": "Focus the pane below in the split view.",
-        "nextSpace": "Switch to the next space, or out of the Library to the first one.",
-        "previousSpace": "Switch to the previous space. On the first space, go to the last one.",
+        "closeSplitPane": L10n.key("Close the focused split pane."),
+        "separateFromSplit": L10n.key("Move the page out of the split view into its own tab."),
+        "expandSplitPane": L10n.key("Give the focused split pane the window, leaving the other panes narrow."),
+        "flipSplitOrientation": L10n.key("Switch the split view between side by side and stacked."),
+        "nextSplitPane": L10n.key("Focus the next split pane."),
+        "previousSplitPane": L10n.key("Focus the previous split pane."),
+        "focusPaneLeft": L10n.key("Focus the pane to the left in the split view."),
+        "focusPaneRight": L10n.key("Focus the pane to the right in the split view."),
+        "focusPaneUp": L10n.key("Focus the pane above in the split view."),
+        "focusPaneDown": L10n.key("Focus the pane below in the split view."),
+        "nextSpace": L10n.key("Switch to the next space, or out of the Library to the first one."),
+        "previousSpace": L10n.key("Switch to the previous space. On the first space, go to the last one."),
         "editSpace": "Change the space’s name, emoji and theme.",
-        "editTheme": "Open the space’s theme editor: its colours, grain and light or dark.",
-        "renameSpace": "Give the current space a new name.",
+        "editTheme": L10n.key("Open the space’s theme editor: its colours, grain and light or dark."),
+        "renameSpace": L10n.key("Give the current space a new name."),
         "releaseNotes": "Open Cra’s release notes.",
-        "changeProfile": "Pick the profile the space’s sign-ins, cookies and extensions come from.",
-        "deleteSpace": "Delete the current space.",
-        "manageSpaces": "Open the Library’s Spaces page: every space side by side, to reorder or edit them.",
-        "pinTab": "Pin the tab or unpin it.",
-        "nextTab": "Switch to the next tab.",
-        "previousTab": "Switch to the previous tab.",
-        "recentTab": "Open the tab switcher and cycle through recent tabs, like ⌘Tab for apps.",
-        "recentTabBackward": "Cycle backwards through recent tabs in the tab switcher.",
-        "recentTabAllSpaces": "Open the tab switcher on recent tabs from every space. Picking one goes to its space; a quick tap goes back.",
-        "recentTabAllSpacesBackward": "Cycle backwards through recent tabs from every space.",
-        "pauseAllMedia": "Pause the audio and video playing in every window, space and profile. Sleeping tabs stay asleep, and nothing starts playing again by itself.",
-        "clearToday": "Archive background Today tabs. Clear again to archive the last tab if it isn’t playing.",
-        "favoriteTab": "Add the tab to the favorites grid.",
-        "renameTab": "Give the tab a name of your own.",
-        "duplicateTab": "Open a copy of the tab.",
-        "resetTab": "Return a pinned tab to its original URL.",
-        "muteTab": "Mute or unmute the tab.",
-        "goBack": "Go back a page.",
-        "goForward": "Go forward a page.",
-        "viewArchive": "Open the browsing history of this space’s profile.",
-        "openLibrary": "Open the Library.",
-        "viewDownloads": "Show your downloads.",
-        "promoteLittleWindow": "Move the Little Window’s or Peek’s page into the space its Open in button names.",
-        "closeLittleWindows": "Close all Little Windows.",
-        "settings": "Open Settings.",
-        "shareCra": "Copy or share a link that helps a friend move from Arc to Cra.",
-        "setDefaultBrowser": "Make Cra the default browser.",
-        "importData": "Bring tabs, spaces and extensions over from Arc or Dia.",
-        "connectAgent": "Let Claude, Codex, Cursor or another AI agent on this Mac use Cra.",
-        "rebuildArcProfiles": "Put spaces imported from Arc back on their Arc profiles, with their sign-ins and extensions.",
-        "clearBrowsingData": "Delete history, cookies and cached files with Chrome’s dialog.",
-        "languageSettings": "Choose the languages websites show their pages in, for this space’s profile.",
-        "checkForUpdates": "Look for a newer version of Cra.",
+        "changeProfile": L10n.key("Pick the profile the space’s sign-ins, cookies and extensions come from."),
+        "deleteSpace": L10n.key("Delete the current space."),
+        "manageSpaces": L10n.key("Open the Library’s Spaces page: every space side by side, to reorder or edit them."),
+        "pinTab": L10n.key("Pin the tab or unpin it."),
+        "nextTab": L10n.key("Switch to the next tab."),
+        "previousTab": L10n.key("Switch to the previous tab."),
+        "recentTab": L10n.key("Open the tab switcher and cycle through recent tabs, like ⌘Tab for apps."),
+        "recentTabBackward": L10n.key("Cycle backwards through recent tabs in the tab switcher."),
+        "recentTabAllSpaces": L10n.key("Open the tab switcher on recent tabs from every space. Picking one goes to its space; a quick tap goes back."),
+        "recentTabAllSpacesBackward": L10n.key("Cycle backwards through recent tabs from every space."),
+        "pauseAllMedia": L10n.key("Pause the audio and video playing in every window, space and profile. Sleeping tabs stay asleep, and nothing starts playing again by itself."),
+        "clearToday": L10n.key("Archive background Today tabs. Clear again to archive the last tab if it isn’t playing."),
+        "favoriteTab": L10n.key("Add the tab to the favorites grid."),
+        "renameTab": L10n.key("Give the tab a name of your own."),
+        "duplicateTab": L10n.key("Open a copy of the tab."),
+        "resetTab": L10n.key("Return a pinned tab to its original URL."),
+        "muteTab": L10n.key("Mute or unmute the tab."),
+        "goBack": L10n.key("Go back a page."),
+        "goForward": L10n.key("Go forward a page."),
+        "viewArchive": L10n.key("Open the browsing history of this space’s profile."),
+        "openLibrary": L10n.key("Open the Library."),
+        "viewDownloads": L10n.key("Show your downloads."),
+        "promoteLittleWindow": L10n.key("Move the Little Window’s or Peek’s page into the space its Open in button names."),
+        "closeLittleWindows": L10n.key("Close all Little Windows."),
+        "settings": L10n.key("Open Settings."),
+        "shareCra": L10n.key("Copy or share a link that helps a friend move from Arc to Cra."),
+        "setDefaultBrowser": L10n.key("Make Cra the default browser."),
+        "importData": L10n.key("Bring tabs, spaces and extensions over from Arc or Dia."),
+        "connectAgent": L10n.key("Let Claude, Codex, Cursor or another AI agent on this Mac use Cra."),
+        "rebuildArcProfiles": L10n.key("Put spaces imported from Arc back on their Arc profiles, with their sign-ins and extensions."),
+        "clearBrowsingData": L10n.key("Delete history, cookies and cached files with Chrome’s dialog."),
+        "languageSettings": L10n.key("Choose the languages websites show their pages in, for this space’s profile."),
+        "checkForUpdates": L10n.key("Look for a newer version of Cra."),
+        "closeGroup": L10n.key("Close the current tab’s group and every tab in it. Pinned groups stay."),
+        "openTabInLittleWindow": L10n.key("Open the tab’s page in a Little Window. The tab stays where it is."),
+        "editAdBlockFilters": L10n.key("Open your own ad block filters, ready to type in."),
     ]
 }

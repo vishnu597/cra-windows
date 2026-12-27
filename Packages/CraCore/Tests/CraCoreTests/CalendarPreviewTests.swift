@@ -1,5 +1,8 @@
 import CraCore
 import Foundation
+#if canImport(JavaScriptCore)
+import JavaScriptCore
+#endif
 import Testing
 
 /// Arc's Live Calendar on a Google Calendar favorite, read through the Calendar embed's client.
@@ -9,6 +12,27 @@ struct CalendarPreviewTests {
         c.timeZone = TimeZone(identifier: "UTC")!
         return c
     }()
+
+    #if canImport(JavaScriptCore)
+    /// A signed-out profile's embed goes to Google's sign-in page: "Not signed in" at once, not "Failed to update" after
+    /// 15 s. The embed itself keeps waiting for its client.
+    @Test func aSignedOutPageAnswersWithoutWaitingForTheClient() throws {
+        func answer(host: String) throws -> String? {
+            let js = try #require(JSContext())
+            js.evaluateScript("""
+            var window = this, answer = null;
+            var location = {hostname: '\(host)'};
+            function setTimeout() {}
+            """)
+            js.evaluateScript(CalendarPreview.fetchScript(from: Self.at(0), to: Self.at(23)) + ".then(a => { answer = a })")
+            #expect(js.exception == nil)
+            return js.objectForKeyedSubscript("answer").flatMap { $0.isNull ? nil : $0.toString() }
+        }
+        #expect(CalendarPreview.parse(try #require(try answer(host: "accounts.google.com"))) == .signedOut)
+        #expect(try answer(host: "calendar.google.com") == nil)
+    }
+
+    #endif
 
     static func at(_ h: Int, _ m: Int = 0) -> Date {
         utc.date(from: DateComponents(year: 2026, month: 11, day: 8, hour: h, minute: m))!
@@ -116,6 +140,32 @@ struct CalendarPreviewTests {
         #expect(CalendarPreview.timeToNext(in: [Self.meeting, lunch], now: Self.at(11, 0)) == "60m")
     }
 
+    /// A timed event of 24 hours or more is one of the all-day events in Google Calendar's own views: a reminder that
+    /// runs for days (its start days ago, "09.00 – 10.00") was "Now" with a Join link on every one of them.
+    @Test(.bug("https://github.com/crabrowser/cra/issues/2819"))
+    func anEventThatRunsForDaysIsNoMeeting() {
+        let link = "https://meet.google.com/abc-defg-hij"
+        let days = CalendarPreview.Event(title: "Read the meter", start: Self.at(9).addingTimeInterval(-3 * 86400),
+                                         end: Self.at(10).addingTimeInterval(86400), meetingURL: link)
+        #expect(CalendarPreview.meetingToJoin(in: [days], now: Self.at(9), timing: .twoMinutes) == nil)
+        #expect(CalendarPreview.timeToNext(in: [days], now: Self.at(9)) == nil)
+        // Nor does it hide the day's own meetings, or take the Join command from them.
+        #expect(CalendarPreview.meetingToJoin(in: [days, Self.meeting], now: Self.at(9), timing: .twoMinutes) == Self.meeting)
+        #expect(CalendarPreview.timeToNext(in: [days, Self.meeting], now: Self.at(8, 48)) == "12m")
+        #expect(CalendarPreview.nextCall(in: [days, Self.meeting], now: Self.at(9, 5), calendar: Self.utc) == Self.meeting)
+        #expect(CalendarPreview.nextCall(in: [days, Self.meeting], now: Self.at(8), calendar: Self.utc) == Self.meeting)
+        // Asked for by hand, its call still opens when there is no other.
+        #expect(CalendarPreview.nextCall(in: [days], now: Self.at(9), calendar: Self.utc) == days)
+        // It starts within the hour: still no countdown and no link, as for an all-day event.
+        let starting = CalendarPreview.Event(title: "Fair", start: Self.at(9), end: Self.at(9).addingTimeInterval(86400), meetingURL: link)
+        #expect(CalendarPreview.timeToNext(in: [starting], now: Self.at(8, 48)) == nil)
+        #expect(CalendarPreview.meetingToJoin(in: [starting], now: Self.at(9), timing: .twoMinutes) == nil)
+        // A call over midnight is a meeting until it ends.
+        let night = CalendarPreview.Event(title: "Launch", start: Self.at(0).addingTimeInterval(-2 * 3600), end: Self.at(2), meetingURL: link)
+        #expect(CalendarPreview.meetingToJoin(in: [night], now: Self.at(1), timing: .twoMinutes) == night)
+        #expect(CalendarPreview.timeToNext(in: [night], now: Self.at(1)) == "Now")
+    }
+
     @Test func theGearMenusLastFetch() {
         #expect(CalendarPreview.lastFetch(Self.at(9), now: Self.at(9, 0)) == "Last fetch: Just now")
         #expect(CalendarPreview.lastFetch(Self.at(9), now: Self.at(9, 5)) == "Last fetch: 5 min ago")
@@ -141,5 +191,13 @@ struct CalendarPreviewTests {
         #expect(!CalendarPreview.shouldPoll(secondsSinceInput: 3600, lastAttempt: nil, now: Self.at(12, 0)))
         // As soon as input resumes after an idle stretch, the overdue poll catches up right away.
         #expect(CalendarPreview.shouldPoll(secondsSinceInput: 1, lastAttempt: t0, now: Self.at(12, 0)))
+    }
+
+    @Test func activationCatchesUpBeforeVisibilityButRespectsThePollInterval() {
+        let now = Self.at(10), old = Self.at(9, 55), recent = Self.at(9, 58)
+        #expect(!CalendarPreview.shouldPoll(secondsSinceInput: 1, lastAttempt: old, now: now, windowSeen: false))
+        #expect(!CalendarPreview.shouldPoll(secondsSinceInput: 1, lastAttempt: nil, now: now, windowSeen: false))
+        #expect(CalendarPreview.shouldPoll(secondsSinceInput: 999, lastAttempt: old, now: now, windowSeen: false, force: true))
+        #expect(!CalendarPreview.shouldPoll(secondsSinceInput: 0, lastAttempt: recent, now: now, windowSeen: false, force: true))
     }
 }

@@ -12,8 +12,12 @@ public struct SidebarAddressField: Equatable, Sendable {
     public var textLeading: Double
     /// Arc's red crossed-out lock where the magnifier sits: an http page off this Mac (#1737).
     public var showsInsecureLock = false
+    /// Safari's engine plays the page (SafariEngineNotice): its compass where the magnifier sits, the address from the
+    /// same 34 pt. The compass says so under the pointer and opens the Safari part of the Site Control Center. An http
+    /// page's red lock keeps the place.
+    public var showsSafariEngine = false
 
-    public static let placeholder = "Search..."
+    public static var placeholder: String { L10n.tr("Search...") }
 
     /// Arc sets the placeholder in medium and a page's address in regular, both 13 pt (PR #1451, measured on its
     /// field: the placeholder's strokes as wide as Cra's in medium, a fifth wider than in regular).
@@ -34,10 +38,18 @@ public struct SidebarAddressField: Equatable, Sendable {
     public static let glassHandleEnd = 11.15
 
     /// Arc slides the text and magnifier when the magnifier comes or goes (a space with a page and an empty one,
-    /// GitHub #1492), measured frame by frame on the reporter's 60 fps recording: no fade, the new text starts where
+    /// GitHub #1492), measured frame by frame on the reporter's 60 fps recording: the text doesn't fade, it starts where
     /// the old one stood and moves the 21 pt between the two leadings (22 before #1763 put a page's address at 13), ease-out, the magnifier riding along and
     /// clipped at the field's edge. The link and slider buttons come and go at once.
     public static let slideDuration = 0.11
+
+    /// The magnifier's own fade during that slide, on the same recording (two switches each way): it arrives dimmed and
+    /// reaches full ink in about five frames; leaving, it is gone in about three, the text still on its way.
+    public struct GlassFade: Equatable, Sendable {
+        public let from, to, seconds: Double
+    }
+    public static let glassArrives = GlassFade(from: 0.4, to: 1, seconds: 0.08)
+    public static let glassLeaves = GlassFade(from: 1, to: 0, seconds: slideDuration / 2)
 
     /// Where the new text starts, from its own place, as it slides home; nil swaps in place (the magnifier stays,
     /// the field is first drawn, or Reduce Motion is on), and when the text starts where it stood (the magnifier and
@@ -82,8 +94,12 @@ public struct SidebarAddressField: Equatable, Sendable {
         reads(address: address, hasPage: hasPage, searching: searching, insecure: false)
     }
 
-    public static func reads(address: String, hasPage: Bool, searching: Bool = false, insecure: Bool) -> SidebarAddressField {
+    /// `safariEngine`: Safari's engine plays the page, for its compass.
+    public static func reads(address: String, hasPage: Bool, searching: Bool = false, insecure: Bool,
+                             safariEngine: Bool = false) -> SidebarAddressField {
         guard hasPage, !searching else { return SidebarAddressField(text: placeholder, showsGlass: true, textLeading: 34) }
-        return SidebarAddressField(text: address, showsGlass: false, textLeading: insecure ? 34 : addressLeading, showsInsecureLock: insecure)
+        let compass = safariEngine && !insecure
+        return SidebarAddressField(text: address, showsGlass: false, textLeading: insecure || compass ? 34 : addressLeading,
+                                   showsInsecureLock: insecure, showsSafariEngine: compass)
     }
 }

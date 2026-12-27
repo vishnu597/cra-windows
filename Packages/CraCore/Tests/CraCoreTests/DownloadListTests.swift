@@ -20,7 +20,7 @@ struct DownloadListTests {
     /// A download Chrome drops from its own list (an extension's chrome.downloads.erase, as Free Download Manager's
     /// does to each download it takes over) leaves both of Cra's lists, as it leaves chrome://downloads; it had stayed
     /// as "Cancelled" for the session. Another download's row and the finished files stay.
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1382"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/1382"))
     func downloadChromeRemovedLeavesBothLists() {
         var taken = live(3, "taken-over.zip", at: 40)
         taken.cancelled = true
@@ -35,7 +35,7 @@ struct DownloadListTests {
 
     /// A download still running shows on Library ▸ Downloads, not only in the tray, with the ones
     /// that failed this session; newest first, next to the finished files still on disk.
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/245"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/245"))
     func libraryListsRunningDownloads() {
         let old = entry("report.pdf", at: 0), gone = entry("deleted.zip", at: 10), done = entry("photo.jpg", at: 20)
         let rows = DownloadList.library(entries: [old, gone, done], live: [live(7, "big.dmg", at: 30), live(8, "broken.iso", at: 5, failed: true)],
@@ -57,10 +57,33 @@ struct DownloadListTests {
         #expect(rows.map(\.name) == ["a", "b", "d"])
     }
 
+    @Test func theTrayChecksAgainAfterAFileDisappears() {
+        let entries = ["a", "b", "gone"].map { entry($0, at: 1) }
+        let running = [live(1, "running", at: 1)]
+        var present = Set(entries.prefix(2).map(\.path))
+        func names() -> [String] {
+            DownloadList.tray(entries: entries, live: running, limit: 2) { present.contains($0) }.map(\.name)
+        }
+        #expect(names() == ["b", "running"])
+        present.remove(entries[1].path)
+        #expect(names() == ["a", "running"])
+    }
+
+    @Test func trayStopsCheckingFilesOnceFull() {
+        let entries = (0..<200).map { entry(String($0), at: Double($0)) }
+        var paths: [String] = []
+        let rows = DownloadList.tray(entries: entries, live: [live(1, "running", at: 199)], limit: 4) { path in
+            paths.append(path)
+            return path != entries[198].path
+        }
+        #expect(rows.map(\.name) == ["196", "197", "199", "running"])
+        #expect(paths == entries.suffix(4).reversed().map(\.path))
+    }
+
     /// A download that stopped receiving doesn't keep the bin over the sidebar's buttons: two sat
     /// at "0 bytes" with no file name, and the bin stayed for good. Chromium reporting it again,
     /// unchanged, doesn't count as moving.
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/491"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/491"))
     func stuckDownloadDoesNotHoldTheBin() {
         var stuck = live(1, "", at: 0)
         stuck.received = 0
@@ -86,7 +109,7 @@ struct DownloadListTests {
     /// downloads sharing one, Safe Browsing's check at the end). With Safe Browsing on, the engine writes
     /// it to "Unconfirmed <n>.crdownload", so neither the file nor <file>.crdownload is there yet: that
     /// read as Cancelled while Finder showed it downloading (#895). The engine reports a real cancel itself.
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/895"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/895"))
     func quietDownloadWithoutItsFileIsNotCancelledOnTheEngine() {
         #expect(DownloadList.quietEnding(total: 257_100_000, partialBesideIt: false, size: nil) == nil)
         #expect(DownloadList.quietEnding(total: -1, partialBesideIt: false, size: nil) == nil)
@@ -108,7 +131,7 @@ struct DownloadListTests {
     /// A file deleted and then downloaded again under the same name is one row, the new one, in Library ▸
     /// Downloads and the tray: its old entry came back beside it, which looked like hidden downloads
     /// reappearing (#898). The history keeps both entries (Tidy Downloads may still move the older file).
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/898"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/898"))
     func aFileDownloadedAgainToTheSamePathIsOneRow() {
         let t = Date(timeIntervalSince1970: 1_800_000_000)
         let old = DownloadList.Entry(id: UUID(), path: "/D/384550_medium.mp4", date: t)
@@ -125,7 +148,7 @@ struct DownloadListTests {
     /// What is downloaded in an incognito window stays there: a normal window's tray and Library ▸ Downloads
     /// don't list it, running or finished, and an incognito window lists only those (Chrome's incognito
     /// downloads page). Cra listed every download in every window (#899).
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/899"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/899"))
     func incognitoDownloadsStayInIncognitoWindows() {
         let t = Date(timeIntervalSince1970: 1_800_000_000)
         let normal = DownloadList.Entry(id: UUID(), path: "/D/report.pdf", date: t)
@@ -145,7 +168,7 @@ struct DownloadListTests {
     }
 
     /// An incognito download is never written to downloads.json, so it is gone after a relaunch (#899).
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/899"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/899"))
     func incognitoDownloadsAreNeverSaved() throws {
         let t = Date(timeIntervalSince1970: 1_800_000_000)
         let normal = DownloadList.Entry(id: UUID(), path: "/D/report.pdf", date: t)

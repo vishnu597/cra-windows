@@ -104,14 +104,22 @@ final class SettingsSyncService {
 
     /// The last few bundles written or applied here, so a bundle the other Mac wrote from one of
     /// them is merged with what changed here since, not applied whole (SidebarMerge).
-    /// Loaded on first use, not at launch: eight sidebars to decode.
-    private let historyFile = JSONStore<SyncHistory>("sync-history.json")
+    /// Loaded on first use, not at launch: eight sidebars to decode. Written with every bundle, so without indentation,
+    /// which was a third of the file.
+    private let historyFile = JSONStore<SyncHistory>("sync-history.json", prettyPrinted: false)
 
     @ObservationIgnored private lazy var history: SyncHistory = historyFile.load(or: { SyncHistory() })
 
     private var iCloudContainer: URL?
 
     private var poller: ScheduledWork?
+
+    /// The poller's interval, by whether Cra is in front (#2224).
+    @ObservationIgnored private var pollPace = SyncPollPace()
+    /// How long nobody has touched the Mac, and when the poller last looked (SyncPollPace.looks). The app delegate sets
+    /// the first; a test's service has someone at it.
+    @ObservationIgnored var secondsSinceInput: () -> TimeInterval = { 0 }
+    @ObservationIgnored private var lastPollerLook: Date?
 
     // CloudKit (#1670, docs/sync-cloudkit.md)
 
@@ -323,11 +331,11 @@ extension SettingsSyncService {
         case failed(String)
     }
 
-    static let newerCraError = "Your other Mac syncs with a newer version of Cra. Update Cra on this Mac to keep syncing."
+    static let newerCraError = L10n.tr("Your other Mac syncs with a newer version of Cra. Update Cra on this Mac to keep syncing.")
 
-    /// How often the folder is looked at besides when a watcher fires: a provider may change
-    /// a file without a directory event, and the timer is what a test host drives.
-    static let pollInterval: TimeInterval = 30
+    /// How often the folder is looked at besides when a watcher fires, with Cra in front (SyncPollPace): a provider may
+    /// change a file without a directory event, and the timer is what a test host drives.
+    static let pollInterval = SyncPollPace.active
 
     private struct Shape: Equatable {
         var document: SidebarDocument
@@ -335,6 +343,11 @@ extension SettingsSyncService {
         var keybindings: Data
         var easels: [String: String]
         var pictures: Set<String>
+
+        func differsOnlyInPages(from other: Shape) -> Bool {
+            settings == other.settings && keybindings == other.keybindings && easels == other.easels && pictures == other.pictures
+                && document.differsOnlyInPages(from: other.document)
+        }
     }
 
     /// The sidebar, the settings or an easel changed: a look (and a write) a few seconds after the last change,
@@ -347,13 +360,26 @@ extension SettingsSyncService {
             writeSoon = nil
             let shape = currentShape()
             guard shape != writtenShape else { return }
-            CraLog.note("sync: a change here, written now rather than at the next look")
-            let before = state.lastWritten?.id
-            poll { [weak self] in
-                guard let self else { return }
-                // The look wrote nothing and waits for nothing: the folder already has this (a write sets it itself).
-                if state.lastWritten?.id == before, !awaitingDownload, pendingChoice == nil, error == nil, picturesRunning == nil { writtenShape = shape }
+            if let writtenShape, shape.differsOnlyInPages(from: writtenShape) {
+                writeSoon = clock.after(SettingsSync.pagesSettleDelay - SettingsSync.writeSoonDelay) { [weak self] in
+                    guard let self else { return }
+                    writeSoon = nil
+                    let shape = currentShape()
+                    if shape != self.writtenShape { writeChange(shape) }
+                }
+                return
             }
+            writeChange(shape)
+        }
+    }
+
+    private func writeChange(_ shape: Shape) {
+        CraLog.note("sync: a change here, written now rather than at the next look")
+        let before = state.lastWritten?.id
+        poll { [weak self] in
+            guard let self else { return }
+            // The look wrote nothing and waits for nothing: the folder already has this (a write sets it itself).
+            if state.lastWritten?.id == before, !awaitingDownload, pendingChoice == nil, error == nil, picturesRunning == nil { writtenShape = shape }
         }
     }
 
@@ -420,7 +446,7 @@ extension SettingsSyncService {
         poll()
     }
 
-    private func iCloudGone(_ reason: String = "Sign in to iCloud in System Settings to keep syncing.") {
+    private func iCloudGone(_ reason: String = L10n.tr("Sign in to iCloud in System Settings to keep syncing.")) {
         iCloudAvailable = false
         if cloud == nil { iCloudContainer = nil }
         guard case .iCloud? = location else { return }
@@ -490,7 +516,7 @@ extension SettingsSyncService {
     /// before anything is written; when iCloud has not downloaded it yet, the question waits.
     private func enable(_ newLocation: Location, at target: URL) -> Outcome {
         do { try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true) } catch {
-            return .failed("The folder could not be made: \(error.localizedDescription)")
+            return .failed(L10n.tr("The folder could not be made: \(error.localizedDescription)"))
         }
         stopWatching()
         location = newLocation
@@ -638,14 +664,21 @@ extension SettingsSyncService {
     /// doesn't hold a claim on its folder, so each file is claimed too, all at once. Metadata only: a file iCloud
     /// hasn't downloaded is waited for by its writer, not downloaded here (the look asks for it).
     nonisolated static func waitForFolder(_ folder: URL) {
-        var urls = [folder]
-        if let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil) {
-            for case let url as URL in files where urls.count < 1000 { urls.append(url) }
-        }
+        let urls = coordinationURLs(folder, files: FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil))
         let intents = urls.map { NSFileAccessIntent.readingIntent(with: $0, options: .immediatelyAvailableMetadataOnly) }
         let granted = DispatchSemaphore(value: 0)
         NSFileCoordinator(filePresenter: nil).coordinate(with: intents, queue: OperationQueue()) { _ in granted.signal() }
         granted.wait()
+    }
+
+    nonisolated static func coordinationURLs(_ folder: URL, files: NSEnumerator?) -> [URL] {
+        var urls = [folder]
+        guard let files else { return urls }
+        for case let url as URL in files {
+            urls.append(url)
+            if urls.count == 1000 { break }
+        }
+        return urls
     }
 
     private func pollNow(_ folder: URL) {
@@ -762,17 +795,17 @@ extension SettingsSyncService {
     func importBundle(from picked: URL, done: @escaping @MainActor (String?) -> Void) {
         let done = answering(done)
         lookHashed(at: Self.bundleFolder(in: picked)) { [self] found in
-            guard case .bundle(let manifest, let bundle) = found else { return done("The folder holds no Cra settings.") }
+            guard case .bundle(let manifest, let bundle) = found else { return done(L10n.tr("The folder holds no Cra settings.")) }
             do {
                 transferPictures(try picturesLacking(manifest, bundle, base: nil)) { [self] result in
                     take(result)
-                    if let failed = result.failed { return done("Not imported: \(failed)") }
+                    if let failed = result.failed { return done(L10n.tr("Not imported: \(failed)")) }
                     do {
                         try apply(manifest, bundle, merge: false, remember: false, retry: nil)
                         done(nil)
-                    } catch { done("Not imported: \(error.localizedDescription)") }
+                    } catch { done(L10n.tr("Not imported: \(error.localizedDescription)")) }
                 }
-            } catch { done("Not imported: \(error.localizedDescription)") }
+            } catch { done(L10n.tr("Not imported: \(error.localizedDescription)")) }
         }
     }
 
@@ -840,9 +873,10 @@ extension SettingsSyncService {
         return d
     }()
 
-    /// This Mac's bundle, encoded, and what it was made from. A look every 30 seconds used to sort,
+    /// This Mac's bundle and what it was made from. A look every 30 seconds used to sort,
     /// encode and hash the whole sidebar each time, also when nothing had changed (#615): now that
-    /// happens again only when the sidebar, the settings or the shortcuts did.
+    /// happens again only when the sidebar, the settings or the shortcuts did. Encoded and hashed only
+    /// when `localFiles` asks: the check after a tab switch or a page change goes by the values alone.
     private struct Local {
         struct Key: Equatable {
             var document: SidebarStore.DocumentKey
@@ -851,11 +885,13 @@ extension SettingsSyncService {
         }
         var key: Key
         var bundle: Bundle
-        var files: [String: Data]
-        var hashes: [String: String]
+        /// Empty until encoded.
+        var files: [String: Data] = [:]
+        var hashes: [String: String] = [:]
     }
 
-    private func localFiles() throws -> Local {
+    /// This Mac's bundle as values, `files` and `hashes` perhaps still empty.
+    private func localValues() -> Local {
         let keys = (try? Data(contentsOf: AppPaths.file(SettingsSync.keybindingsName))) ?? Data("{}".utf8)
         let settings = store.settings.forSync()
         let key = Local.Key(document: store.documentKey, settings: settings, keybindings: keys)
@@ -863,21 +899,22 @@ extension SettingsSyncService {
         var doc = store.document.forSync()
         // The store keeps items in a dictionary: the same sidebar must encode to the same bytes.
         doc.sortItemsForSync()
-        let bundle = Bundle(document: doc, settings: settings, keybindings: keys)
-        let files = try files(of: bundle)
-        localEncodes += 1
-        let made = Local(key: key, bundle: bundle, files: files, hashes: files.mapValues(Self.hash))
+        let made = Local(key: key, bundle: Bundle(document: doc, settings: settings, keybindings: keys))
         local = made
         return made
     }
 
-    private func localBundle() -> Bundle {
-        if let made = try? localFiles() { return made.bundle }
-        var doc = store.document.forSync()
-        doc.sortItemsForSync()
-        let keys = (try? Data(contentsOf: AppPaths.file(SettingsSync.keybindingsName))) ?? Data("{}".utf8)
-        return Bundle(document: doc, settings: store.settings.forSync(), keybindings: keys)
+    private func localFiles() throws -> Local {
+        var made = localValues()
+        guard made.files.isEmpty else { return made }
+        made.files = try files(of: made.bundle)
+        localEncodes += 1
+        made.hashes = made.files.mapValues(Self.hash)
+        local = made
+        return made
     }
+
+    private func localBundle() -> Bundle { localValues().bundle }
 
     private func files(of bundle: Bundle) throws -> [String: Data] {
         [SettingsSync.sidebarName: try Self.encoder.encode(bundle.document),
@@ -996,9 +1033,9 @@ extension SettingsSyncService {
     /// What Settings says while an easel file, or the easel folder, that this Mac can't read holds its bundle back.
     private static func unreadableEasels(_ easels: LocalEasels) -> String {
         if easels.unlisted {
-            return "Cra can't read the \(SettingsSync.easelsName) folder in its data folder, so sync waits and your other Mac keeps its easels."
+            return L10n.tr("Cra can't read the \(SettingsSync.easelsName) folder in its data folder, so sync waits and your other Mac keeps its easels.")
         }
-        return "Cra can't read the easel file \(easels.unreadable.sorted().joined(separator: ", ")), so sync waits and your other Mac keeps its copy of that easel."
+        return L10n.tr("Cra can't read the easel file \(easels.unreadable.sorted().joined(separator: ", ")), so sync waits and your other Mac keeps its copy of that easel.")
     }
 
     /// Where a bundle path under `Easels/` is on this Mac.
@@ -1107,7 +1144,7 @@ extension SettingsSyncService {
     }
 
     private func notWritten(_ reason: String) {
-        error = "The sync folder could not be written: \(reason)"
+        error = L10n.tr("The sync folder could not be written: \(reason)")
         CraLog.fault("sync bundle not written: \(reason)")
     }
 
@@ -1515,13 +1552,13 @@ extension SettingsSyncService {
     /// manifest, so this is its next bundle on the way, not a failure. Import says so, as nothing writes an export.
     struct BundleChanged: LocalizedError {
         let path: String
-        var errorDescription: String? { "\(path) changed while Cra read it. Try again." }
+        var errorDescription: String? { L10n.tr("\(path) changed while Cra read it. Try again.") }
     }
 
     /// Settings shows why this Mac stopped syncing: an easel it could not save. The next look tries again; a bundle
     /// Use That Sidebar couldn't apply is not asked about again.
     private func easelsNotSaved(_ manifest: SyncManifest, _ reason: String) {
-        error = "Easels from \(manifest.device) could not be saved on this Mac: \(reason)"
+        error = L10n.tr("Easels from \(manifest.device) could not be saved on this Mac: \(reason)")
         if !hasSynced { failedChoice = manifest }
         CraLog.fault("sync: \(manifest.device)'s easels not applied, tried again at the next look: \(reason)")
     }
@@ -1773,8 +1810,8 @@ extension SettingsSyncService {
     }
 
     /// The folders the phones' requests are read in (CloudSyncRoute.phonePinsFolders): the one this Mac syncs, and on
-    /// CloudKit the Documents container too while this Mac keeps a copy there, as the phone writes its file only there
-    /// (#1670). A request read in both is carried out once (PhonePins.plan).
+    /// CloudKit the Documents container too while this Mac keeps a copy there, as an older iPhone app writes its file only
+    /// there (#1670). A request read in both is carried out once (PhonePins.plan).
     private func phonePinFolders(_ folder: URL) -> [URL] {
         guard cloud != nil, location == .iCloud, cloudRoute.folder == .mirror else { return [folder] }
         return cloudRoute.phonePinsFolders.compactMap {
@@ -1785,12 +1822,12 @@ extension SettingsSyncService {
         }
     }
 
-    /// Whether the Documents copy holds a phone's request this Mac hasn't handled: a CloudKit round then looks at the
-    /// mirror, which carries it out, though nothing came from the zone (#1670).
-    private func phonePinsWaiting(in documents: URL?) -> Bool {
-        guard let documents else { return false }
+    /// Whether a folder, the Documents copy (#1670) or the mirror (#2814), holds a phone's request this Mac hasn't handled:
+    /// a CloudKit round then looks at the mirror, which carries it out, though no bundle came from the zone.
+    private func phonePinsWaiting(in folder: URL?) -> Bool {
+        guard let folder else { return false }
         let known = state.phonePinsHandled
-        return phonePinRequests(in: documents).contains { known[$0.id] == nil }
+        return phonePinRequests(in: folder).contains { known[$0.id] == nil }
     }
 
     /// Every phone's requests in the folder. A file iCloud hasn't downloaded is asked for, and read at a later look.
@@ -1815,11 +1852,7 @@ extension SettingsSyncService {
     private func startWatching() {
         stopWatching()
         guard let folder else { return }
-        poller = clock.every(Self.pollInterval) { [weak self] in
-            guard let self else { return }
-            // CloudKit: a round fetches what other Macs saved, and looks at the mirror after.
-            if cloud != nil, location == .iCloud { scheduleCloudRound() } else { poll() }
-        }
+        startPoller()
         watcher = Self.watch(folder) { [weak self] in MainActor.assumeIsolated { self?.folderChanged() } }
         // Every easel save or removal renames in this folder: a change there goes up soon, as the sidebar's does (#598).
         try? FileManager.default.createDirectory(at: easelFolder, withIntermediateDirectories: true)
@@ -1838,6 +1871,32 @@ extension SettingsSyncService {
             query.start()
             metadataQuery = query
         }
+    }
+
+    private func startPoller() {
+        poller?.cancel()
+        poller = clock.every(pollPace.interval) { [weak self] in
+            guard let self, pollPace.looks(secondsSinceInput: secondsSinceInput(),
+                                           sinceLastLook: lastPollerLook.map { self.clock.now.timeIntervalSince($0) } ?? .infinity)
+            else { return }
+            pollerLook()
+        }
+    }
+
+    private func pollerLook() {
+        lastPollerLook = clock.now
+        // CloudKit: a round fetches what other Macs saved, and looks at the mirror after.
+        if cloud != nil, location == .iCloud { scheduleCloudRound() } else { poll() }
+    }
+
+    /// Cra came forward or went behind other apps (the app delegate): the poller keeps SyncPollPace's interval, and
+    /// coming forward it looks right away for what a missed event left behind (#2224).
+    func appBecame(active: Bool) {
+        let interval = pollPace.interval
+        let looksNow = pollPace.appBecame(active: active)
+        guard poller != nil else { return }
+        if pollPace.interval != interval { startPoller() }
+        if looksNow { pollerLook() }
     }
 
     /// Calls `changed` on `queue` when an entry in `folder` is added, renamed or removed, until cancelled.
@@ -1996,7 +2055,8 @@ extension SettingsSyncService {
         // "Sync through CloudKit" was turned off (or off and on) meanwhile: this answer is about a mirror that's gone.
         guard self.cloud === cloud else { return }
         cloudDetails.account = account
-        // iCloud couldn't say (or didn't answer in time): ask again on the next poll, as the switch's line promises.
+        // iCloud couldn't say (or didn't answer in time): ask again in 30 seconds, as the switch's line promises; in the
+        // background too, where the poller looks every 5 minutes (#2224): one question, only until iCloud answers.
         accountRetry?.cancel()
         accountRetry = account.asksAgain ? clock.after(Self.pollInterval) { [weak self] in
             Task { @MainActor [weak self] in await self?.refreshCloudAccount() }
@@ -2214,7 +2274,8 @@ extension SettingsSyncService {
         if enablingCloud {
             enablingCloud = false
             _ = enableMirror(cloud)
-        } else if downloaded || took || pollAfterCloud || phonePinsWaiting(in: documents) {
+        } else if downloaded || took || pollAfterCloud || phonePinsWaiting(in: documents)
+            || phonePinsWaiting(in: cloud.bundle) {
             pollAfterCloud = false
             poll()
         }
@@ -2230,6 +2291,7 @@ extension SettingsSyncService {
     /// zone's record is merged in (entries this Mac lacks, unless the tab is open here; entries the other Mac took out),
     /// and this Mac's record goes up when it differs from the zone's. Another Mac sent first: the next round merges theirs.
     private func syncArchive(_ cloud: CloudSyncMirror) async throws {
+        store.waitForSecondaryLoad()
         let now = clock.now
         var open: [ArchivedItem] = []
         var gone = ArchiveSync.gone(seen: cloud.archiveLocal.seen, after: store.archive, known: cloud.archiveLocal.goneByID, now: now)

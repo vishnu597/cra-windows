@@ -5,13 +5,14 @@ import Foundation
 @MainActor
 public enum CommandBarRowPage {
     /// `typed` is what Return goes to (the field, its completion accepted); `query` what was typed.
-    public static func url(row: Suggestion?, typed: String, query: String, searchURL: @MainActor (String) -> String) -> String? {
+    public static func url(row: Suggestion?, typed: String, query: String, typedHosts: @autoclosure () -> Set<String> = [],
+                           searchURL: @MainActor (String) -> String) -> String? {
         let url: String?
         switch row?.kind {
         case nil:
-            url = typed.isEmpty ? nil : TypedURL.looksLikeURL(typed) ? TypedURL.fromInput(typed) : searchURL(typed)
+            url = typed.isEmpty ? nil : TypedURL.looksLikeURL(typed, typedHosts: typedHosts()) ? TypedURL.fromInput(typed) : searchURL(typed)
         case .navigate?:
-            url = TypedURL.navigation(typed: typed, rowURL: row?.url, rowIsForTyped: typed == query) ?? searchURL(typed)
+            url = TypedURL.navigation(typed: typed, rowURL: row?.url, rowIsForTyped: typed == query, typedHosts: typedHosts()) ?? searchURL(typed)
         case .search?:
             url = row?.url ?? searchURL(typed)
         case .switchToTab?, .archived?, .history?, .topDomain?:
@@ -58,7 +59,9 @@ extension SidebarStore {
             selectTab(split.flatMap { paneID(for: id, in: $0) } ?? id, window: window)
             return .joined
         }
-        guard let url = CommandBarRowPage.url(row: row, typed: typed, query: query, searchURL: searchURL) else { return .asReturn }
+        guard let url = CommandBarRowPage.url(row: row, typed: typed, query: query,
+                                               typedHosts: typedHosts(profile: profileID(space: focusedSpaceID(window: window))),
+                                               searchURL: searchURL) else { return .asReturn }
         recordQuerySelection(query: query, url: url)
         guard addEmptyPane(nextTo: current, placement: .end, url: url, window: window) != nil else { return .asReturn }
         return .addedPane

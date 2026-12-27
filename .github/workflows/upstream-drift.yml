@@ -1,4 +1,4 @@
-# The fork's own check (not for upstream): how far main has drifted from VictorKildahl/cra's
+# The fork's own check (not for upstream): how far main has drifted from crabrowser/cra's
 # main, and whether upstream still merges in cleanly. Fails only on a conflicting merge, the
 # drift that has to be resolved by hand before the Windows port can be folded back.
 # The parity job (weekly and on pull requests) holds Windows/PARITY.md to the Mac app and
@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   drift:
-    if: github.repository != 'VictorKildahl/cra' && github.event_name != 'pull_request'
+    if: github.repository != 'crabrowser/cra' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -25,13 +25,13 @@ jobs:
           fetch-depth: 0
       - name: Compare with upstream main
         run: |
-          git remote add upstream https://github.com/VictorKildahl/cra.git
+          git remote add upstream https://github.com/crabrowser/cra.git
           git fetch --quiet upstream main
           read -r behind ahead < <(git rev-list --left-right --count upstream/main...HEAD)
           {
             echo "## Upstream drift"
             echo
-            echo "main is **$behind** commits behind and **$ahead** ahead of VictorKildahl/cra main."
+            echo "main is **$behind** commits behind and **$ahead** ahead of crabrowser/cra main."
           } >> "$GITHUB_STEP_SUMMARY"
           [ "$behind" -eq 0 ] && exit 0
           echo "::warning::main is $behind commits behind upstream main"
@@ -52,7 +52,7 @@ jobs:
 
   parity:
     name: Feature parity tracker
-    if: github.repository != 'VictorKildahl/cra'
+    if: github.repository != 'crabrowser/cra'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -61,7 +61,7 @@ jobs:
           fetch-depth: 0
       - name: Check Windows/PARITY.md
         run: |
-          git remote add upstream https://github.com/VictorKildahl/cra.git
+          git remote add upstream https://github.com/crabrowser/cra.git
           git fetch --quiet upstream main
           base=()
           if [ -n "${{ github.base_ref }}" ]; then base=(--base "origin/${{ github.base_ref }}"); fi

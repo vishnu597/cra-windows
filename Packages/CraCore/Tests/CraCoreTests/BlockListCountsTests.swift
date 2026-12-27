@@ -55,7 +55,7 @@ struct BlockListCountsTests {
     /// rules. Each list shows its rules and the ones Cra can't use; a hosts list of 100,000 domains is 100 grouped
     /// network rules, far under the limit, so nothing is cut silently (BlockLists names the count above it and keeps
     /// the last accepted set); My filters is the box.
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/849"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/849"))
     func countsShowAndBigDomainListsStayUnderChromiumsLimit() {
         let list = DesktopHidingRules.read(abp, address: "https://lists.example/abp.txt", fetched: .distantPast)
         #expect(BlockListCount(list, networkRules: true).summary == "6 rules · 2 Cra can’t use")
@@ -90,5 +90,50 @@ struct BlockListCountsTests {
             #expect(BlockListCount.total(builtIn: [], builtInHiding: builtIn, lists: [list], networkRules: networkRules) == 2)
             #expect(BlockListCount.total(builtIn: [], builtInHiding: [], lists: [list], networkRules: networkRules) == 1)
         }
+    }
+
+    @Test func pageRulesClassifyScriptletsAndStyleByTrust() {
+        let hiding = [
+            "##.ad-banner",
+            "youtube.com##+js(json-prune, adSlots)",
+            "youtube.com##+js(trusted-set-constant, ad, false)",
+            "youtube.com##+js(unknown-scriptlet, x)",
+            "youtube.com#@#+js(json-prune, adSlots)",
+            "example.com##article:style(display:none)",
+            "example.com#?#article:style(display:none)",
+            "example.com#@#article:style(display:none)",
+            "example.com#@?#article:style(display:none)",
+            "example.com#%#article:style(display:none)",
+            "bad:style(,example.com##div:has-text(Ad)",
+            "bad#x:style(,example.com##div:has-text(Ad)",
+            "example.com#x",
+        ]
+        let untrusted = CachedBlocklist(
+            url: "https://lists.example/untrusted.txt",
+            fetched: .distantPast,
+            hidingRules: hiding
+        )
+        let trusted = CachedBlocklist(
+            url: DesktopFilterList.ublockFiltersAddress,
+            fetched: .distantPast,
+            hidingRules: hiding
+        )
+
+        let untrustedPage = BlockListCount.pageRules(untrusted)
+        let trustedPage = BlockListCount.pageRules(trusted)
+        // Untrusted keeps plain CSS, non-trusted scriptlet, scriptlet exception, bad:style( in domains + valid procedural,
+        // and plain non-style line. bad#x:style( has a "#" before the marker: no list of domains, so no rule.
+        #expect(untrustedPage.used.count == 5)
+        #expect(untrustedPage.unused == hiding.count - 5)
+        #expect(BlockListCount(untrusted, networkRules: true) == BlockListCount(applied: untrustedPage.used.count, skipped: untrustedPage.unused))
+
+        // Trusted additionally runs trusted-set-constant and the 4 valid :style() cosmetic markers.
+        #expect(trustedPage.used.count == 10)
+        #expect(trustedPage.unused == hiding.count - 10)
+        #expect(BlockListCount(trusted, networkRules: true) == BlockListCount(applied: trustedPage.used.count, skipped: trustedPage.unused))
+
+        // Total deduplicates shared rules across lists.
+        let total = BlockListCount.total(builtIn: [["a.example"]], builtInHiding: ["##.ad-banner"], lists: [untrusted, trusted], networkRules: true)
+        #expect(total == 1 + trustedPage.used.count)
     }
 }

@@ -45,6 +45,21 @@ final class NowPlayingFillView: NSView {
     private var floating = false
     private var material: NSVisualEffectView?
     private let overlay = NSView()
+    private var cachedWash: CALayer?
+    private var artworkWash: CALayer? { cachedWash?.superlayer == nil ? nil : cachedWash }
+    private var palette: CGImage?
+    private var artworkUnderGlass = false
+
+    func setArtwork(_ palette: CGImage?, underGlass: Bool) {
+        guard self.palette !== palette || artworkUnderGlass != underGlass else { return }
+        self.palette = palette
+        artworkUnderGlass = underGlass
+        if expandedPlayer { updatePlayerBackground() }
+    }
+
+    var expandedPlayer = false {
+        didSet { if expandedPlayer != oldValue { updatePlayerBackground() } }
+    }
 
     init(colors: NowPlayingColors) {
         self.colors = colors
@@ -118,6 +133,11 @@ final class NowPlayingFillView: NSView {
         let frame = groundFrame
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        if let parentLayer = superview?.layer, let layer {
+            if layer.cornerRadius != parentLayer.cornerRadius { layer.cornerRadius = parentLayer.cornerRadius }
+            if layer.cornerCurve != parentLayer.cornerCurve { layer.cornerCurve = parentLayer.cornerCurve }
+            if !layer.masksToBounds { layer.masksToBounds = true }
+        }
         if showsControlGlass { fitControlGlass() }
         for l in [capture, tint].compactMap({ $0 }) where l.frame != frame { l.frame = frame }
         CATransaction.commit()
@@ -129,11 +149,12 @@ final class NowPlayingFillView: NSView {
     /// The auto-hiding sidebar's material, made the first time the card is glass in its panel; under everything. Kept
     /// far larger than the card, which clips it, as the capture is (placeGround): sized with the card, it was resized on
     /// every frame of the open animation, and on macOS 27 an open card could keep a strip across its top without it,
-    /// the tab rows behind showing through (GitHub #1276).
+    /// the tab rows behind showing through (GitHub #1276). With the sidebar drawn in the browser window (#1927) it blurs
+    /// what that window draws under it: behind the window is the desktop, and the card took the wallpaper's colour (#2276).
     private func makeMaterial() -> NSVisualEffectView {
         if let material { return material }
         let m = NSVisualEffectView(frame: groundFrame)
-        m.blendingMode = .behindWindow
+        m.blendingMode = OverlayGround.material(drawnInWindow: FloatingSidebarController.inWindow).blending
         m.state = .active
         addSubview(m, positioned: .below, relativeTo: overlay)
         material = m
@@ -228,7 +249,6 @@ final class NowPlayingFillView: NSView {
             overlay.layer?.backgroundColor = glass.cgColor
             overlay.isHidden = false
         } else {
-            layer?.backgroundColor = colors.fill.cgColor
             overlay.isHidden = true
         }
         capture?.isHidden = ground != .behindWindow
@@ -239,6 +259,66 @@ final class NowPlayingFillView: NSView {
         }
         updateControlGlass()
         CATransaction.commit()
+        updatePlayerBackground()
+    }
+
+    private func updatePlayerBackground() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer {
+            // A translucent sidebar already provides the real backdrop under the glass.
+            if ground == .fill {
+                // Without glass, keep the normal player's light or dark fill under the cover.
+                let base = artworkWash != nil && artworkUnderGlass ? colors.artworkFill : nil
+                layer?.backgroundColor = (base ?? colors.fill).cgColor
+            }
+            CATransaction.commit()
+        }
+        updateArtworkGradient()
+    }
+
+    private func updateArtworkGradient() {
+        guard expandedPlayer, let palette else {
+            // Keep the layer and its radial mask for the next hover, but release the cover.
+            artworkWash?.contents = nil
+            artworkWash?.removeFromSuperlayer()
+            return
+        }
+        let gradient = cachedWash ?? CALayer()
+        if cachedWash == nil {
+            gradient.zPosition = 0.25
+            // Interpolate from pixel centre to pixel centre, without flat bands at the edges.
+            gradient.contentsRect = CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5)
+            gradient.magnificationFilter = .linear
+            // Keep the colour strongest near the cover, tapering into the sidebar
+            // at the corners and across the transport controls.
+            let fade = CAGradientLayer()
+            fade.type = .radial
+            fade.startPoint = CGPoint(x: 0.32, y: 0.60)
+            fade.endPoint = CGPoint(x: 1.04, y: 1.36)
+            fade.colors = [1.0, 0.85, 0.24].map { NSColor.black.withAlphaComponent($0).cgColor }
+            gradient.mask = fade
+            cachedWash = gradient
+        }
+        if gradient.superlayer == nil { layer?.addSublayer(gradient) }
+        gradient.frame = bounds
+        gradient.mask?.frame = gradient.bounds
+        gradient.contents = palette
+        // Only the glass bezel over a solid sidebar needs the softer tint.
+        let soften = colors.glass == nil && artworkUnderGlass
+        let strength = colors.isDark ? 0.28 : 0.34
+        gradient.opacity = Float(strength * (soften ? 0.65 : 1))
+    }
+
+    var controlReadout: String {
+        var readout = ""
+        if let gradient = artworkWash {
+            guard gradient.frame == bounds, gradient.mask?.frame == gradient.bounds,
+                  let data = palette?.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return " controls=misaligned" }
+            readout += String(format: " artworkGradient=#%02X%02X%02X@%d", bytes[0], bytes[1], bytes[2],
+                          Int((gradient.opacity * 100).rounded()))
+        }
+        return readout
     }
 
     /// cra://debug: "full" while every ground view in use covers the whole card, else which one doesn't and its size
@@ -255,6 +335,12 @@ final class NowPlayingFillView: NSView {
         return cover + " material=\(size(material.frame))" + controlGlassReadout
     }
 
+    /// cra://debug: " blurs=within" or " blurs=behind" while the card stands on the floating sidebar's material (#2276).
+    var blursReadout: String {
+        guard let material, !material.isHidden else { return "" }
+        return " blurs=\(material.groundReadout)"
+    }
+
     /// The glass overlay's size while shown, e.g. "612x833", or nil while hidden.
     var overlaySizeReadout: String? {
         guard !overlay.isHidden else { return nil }
@@ -264,5 +350,10 @@ final class NowPlayingFillView: NSView {
     override func layout() {
         super.layout()
         placeGround()
+        if expandedPlayer {
+            if let artworkWash, artworkWash.frame != bounds {
+                updatePlayerBackground()
+            }
+        }
     }
 }

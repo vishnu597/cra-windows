@@ -5,9 +5,9 @@ public enum BookmarksFileImportError: LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .unsupported: return "Please select a bookmarks .html file."
-        case .invalid: return "The selected file is invalid. Please try again."
-        case .empty: return "The file has no bookmarks in it. Please try another one."
+        case .unsupported: return L10n.tr("Please select a bookmarks .html file.")
+        case .invalid: return L10n.tr("The selected file is invalid. Please try again.")
+        case .empty: return L10n.tr("The file has no bookmarks in it. Please try another one.")
         }
     }
 }
@@ -31,7 +31,7 @@ public enum BookmarksFileImport {
         let pinned = favorites + folders
         guard !pinned.isEmpty else { throw BookmarksFileImportError.empty }
         var plan = ImportPlan(source: "Bookmarks File")
-        plan.spaces.append(ImportedSpace(title: "Bookmarks", emoji: "🔖", theme: nil, pinned: pinned, skipped: skipped))
+        plan.spaces.append(ImportedSpace(title: L10n.tr("Bookmarks"), emoji: "🔖", theme: nil, pinned: pinned, skipped: skipped))
         return plan
     }
 }

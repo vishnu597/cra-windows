@@ -146,7 +146,7 @@ struct SplitPaneExpandTests {
         #expect(lengths([a, b], factors: [a: 0.5, b: 0.5]) == [849, 849])
     }
 
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1668"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/1668"))
     func stackedPanesShareAnOddHeightInWholePoints() {
         // A page given half a point of height at 2x drew a point higher after each window resize, while its
         // clicks stayed where they were (#1668, found and measured by JYDAG). Stacked rows end on whole points.
@@ -162,7 +162,7 @@ struct SplitPaneExpandTests {
         #expect(columns.frames[a]?.width == 409.5)
     }
 
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1668"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/1668"))
     func everyStackedRowIsWholePointsWhateverTheHeightOrDivider() {
         // Window heights a point apart and divider positions anywhere, with two and three rows.
         for ids in [[a, b], [a, b, c]] {
@@ -234,6 +234,26 @@ struct SplitPaneExpandTests {
         #expect(lengths([a, b], factors: left) == [220, 1478])
     }
 
+    /// A double-click on a divider shares the room of the two panes beside it equally; Arc leaves the third where it is.
+    @Test(.bug("https://github.com/crabrowser/cra/issues/2320"))
+    func aDividersDoubleClickEvensOnlyItsTwoPanes() {
+        let ids = [a, b, c]
+        func evened(_ factors: [CGFloat], _ divider: Int, _ orientation: SplitOrientation = .horizontal) -> [CGFloat] {
+            let size = orientation == .horizontal ? CGSize(width: 1020, height: 800) : CGSize(width: 800, height: 1020)
+            let layout = SplitPaneLayout(panes: zip(ids, factors).map { .init(id: $0, factor: $1) }, orientation: orientation, containerSize: size)
+            return lengths(ids, factors: layout.dragging(dividerAfter: divider, by: nil).factors, width: 1020, orientation: orientation)
+        }
+        #expect(evened([0.25, 0.45, 0.3], 0) == [350, 350, 300])
+        #expect(evened([0.25, 0.45, 0.3], 1) == [250, 375, 375])
+        #expect(evened([0.25, 0.45, 0.3], 0, .vertical) == [350, 350, 300])
+        #expect(evened([0.25, 0.45, 0.3], 2) == [250, 450, 300], "no such divider")
+        // From the sizes on screen: an expanded split stores 0 for the panes it shows at the minimum.
+        #expect(evened([0, 1, 0], 0) == [390, 390, 220])
+        // Stacked, 210 above a divider and 220 at the bottom are both the minimum: nothing to share, and the
+        // top pane doesn't pay for it.
+        #expect(evened([1, 0, 0], 1, .vertical) == [570, 210, 220])
+    }
+
     @Test func aPaneWithNoRoomForTheMinimumGetsAnEqualShare() {
         // Four panes in 700 pt: each gets 167.5 pt, below Arc's 220 minimum.
         let ids = [a, b, c, UUID()]
@@ -244,7 +264,7 @@ struct SplitPaneExpandTests {
     /// A page in a split that goes full screen (a video's full-screen button) takes the whole content area, as Chrome and
     /// Arc show only the page that asked; the other panes are kept out of sight with their frames and factors as they
     /// were, so the split comes back unchanged on exit (#1111: every pane stayed side by side in full screen).
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1111"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/1111"))
     func aPaneInFullScreenTakesTheWholeArea() {
         let ids = [UUID(), UUID(), UUID()]
         let size = CGSize(width: 1512, height: 982)
@@ -271,7 +291,7 @@ struct SplitPaneExpandTests {
 /// as Arc 1.177 does (#1828).
 struct SplitDropSlotMotionTests {
     /// giladgd's 44 fps recording: nine frames, 0.2 s, each time the room opened or closed, easing out.
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1828"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/1828"))
     func theRoomSlidesOverArcs200Milliseconds() {
         #expect(SplitPaneLayout.Constants.dropSlotDuration == 0.2)
         #expect(SplitPaneLayout.Constants.dropSlotCurve == [0, 0, 0.58, 1])

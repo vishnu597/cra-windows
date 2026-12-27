@@ -20,6 +20,8 @@ public final class SearchSuggestions {
     /// Fetches a suggest URL: the body of a 200 answer, nil for anything else.
     public typealias Loader = @Sendable (URL) async -> Data?
 
+    private static let maxCacheEntries = 128
+
     private var cache: [String: [Item]] = [:]
     /// The newest answer, kept on screen while the query's own answer loads (Chrome's omnibox
     /// does the same), so rows don't empty and refill on every keystroke.
@@ -27,6 +29,7 @@ public final class SearchSuggestions {
     /// The query whose answer is loading.
     private var pending: String?
     private var task: Task<Void, Never>?
+    private var activeRequestID: UInt64 = 0
     private let load: Loader
 
     public init(load: @escaping Loader) { self.load = load }
@@ -50,21 +53,27 @@ public final class SearchSuggestions {
 
     public func fetch(_ query: String, engine: ChromiumSearchEngine, done: @escaping @MainActor () -> Void) {
         task?.cancel()
+        task = nil
         pending = nil
+        activeRequestID &+= 1
         let q = query.lowercased()
         let key = "\(engine.suggestURL)|\(q)"
         guard cache[key] == nil, let url = engine.suggestURL(query) else { return }
+        let requestID = activeRequestID
         pending = q
         task = Task { [load, weak self] in
+            guard !Task.isCancelled, self?.activeRequestID == requestID else { return }
             let data = Self.debugHeld ? await self?.debugWait(q) : await load(url)
-            guard !Task.isCancelled, let self else { return }
+            guard !Task.isCancelled, let self, self.activeRequestID == requestID else { return }
             self.pending = nil
             guard let data else {
                 // No answer: stop holding the previous one on screen.
+                self.last = nil
                 done()
                 return
             }
             let items = Self.parse(data)
+            if self.cache.count >= Self.maxCacheEntries { self.cache.removeAll(keepingCapacity: true) }
             self.cache[key] = items
             self.last = (q, items)
             done()
@@ -82,7 +91,7 @@ public final class SearchSuggestions {
 
     /// The held request for `query` gets the answer `texts`; false when none waits. A request a newer keystroke
     /// cancelled still gets it, and drops it as it would drop the network's.
-    func debugAnswer(_ query: String, texts: [String]) -> Bool {
+    public func debugAnswer(_ query: String, texts: [String]) -> Bool {
         guard let waiting = debugWaiting.removeValue(forKey: query.lowercased()),
               let data = try? JSONSerialization.data(withJSONObject: [query, texts])
         else { return false }
@@ -96,6 +105,7 @@ public final class SearchSuggestions {
         debugWaiting = [:]
         task?.cancel()
         task = nil
+        activeRequestID &+= 1
         pending = nil
         cache = [:]
         last = nil

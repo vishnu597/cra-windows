@@ -121,7 +121,7 @@ public enum SplitArrangement: Equatable {
         switch self {
         case .row: return .row(SplitPaneLayout.normalizedFactors(ids: ids, stored: [:]))
         case .grid: return .grid(SplitGridFactors())
-        case .stacks(let s): return .stacks(SplitStackLayout.evened(s))
+        case .stacks(let s): return .stacks(SplitStacks(lines: s.lines))
         }
     }
 

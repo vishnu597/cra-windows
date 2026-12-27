@@ -14,12 +14,12 @@ struct ExtensionBadgeTests {
                        defaultBackground: grey) { _ in width }
     }
 
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/106"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/106"))
     func noTextNoBadge() {
         #expect(Self.badge("", color: "#FB8C00FF", width: 0) == nil)
     }
 
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/106"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/106"))
     func fortyTwoMatchesArc() throws {
         // Arc 1.171: "42" on a 16 pt icon is 8 × 7 pt, 1 pt in from the icon's bottom right.
         let b = try #require(Self.badge("42", color: "#FB8C00FF", width: 10.6))
@@ -29,7 +29,7 @@ struct ExtensionBadgeTests {
         #expect(b.cutoutCornerRadius == 1.5)
     }
 
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/106"), arguments: [
+    @Test(.bug("https://github.com/crabrowser/cra/issues/106"), arguments: [
         // Never narrower than tall.
         (3.0, CGRect(x: 8, y: 8, width: 7, height: 7)),
         // Odd widths are made even, like the 28 pt icon area.
@@ -43,7 +43,7 @@ struct ExtensionBadgeTests {
         #expect(try #require(Self.badge("x", width: textWidth)).frame == frame)
     }
 
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/106"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/106"))
     func textContrastsWithTheBackground() throws {
         // Orange is light: Google Grey 900 text, as in Arc's capture.
         #expect(try #require(Self.badge("1", color: "#FB8C00FF", width: 5)).textColor == ExtensionBadge.RGBA(hex: "#202124"))
@@ -53,7 +53,7 @@ struct ExtensionBadgeTests {
                 == ExtensionBadge.RGBA(r: 1, g: 1, b: 1))
     }
 
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/106"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/106"))
     func backgroundIsOpaqueOrTheDefault() throws {
         #expect(try #require(Self.badge("1", color: "#FF000080", width: 5)).background == ExtensionBadge.RGBA(r: 1, g: 0, b: 0))
         // Unset reaches Cra as transparent black.

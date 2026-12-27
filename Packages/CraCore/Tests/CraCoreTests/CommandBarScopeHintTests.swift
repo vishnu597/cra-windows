@@ -7,7 +7,7 @@ import Testing
 
 /// The trailing shortcut hint on the command bar ("Search <name> Tab" vs "Search <name> Tab or Space", #2048).
 struct CommandBarScopeHintTests {
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/2048"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/2048"))
     func keysAndSummaryReflectWhetherSpaceIsAccepted() {
         let tabOnly = CommandBarScopeHint(text: "Search YouTube", acceptsSpace: false)
         #expect(tabOnly.text == "Search YouTube")
@@ -23,7 +23,7 @@ struct CommandBarScopeHintTests {
         #expect(tabOrSpace.summary == "Search YouTube Tab or Space")
     }
 
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/2048"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/2048"))
     func layoutPlacesTabOnlyWithoutConnectorOrSpaceKeycap() {
         let layout = CommandBarScopeHint.layout(
             rightEdge: 658, midY: 32,
@@ -38,7 +38,7 @@ struct CommandBarScopeHintTests {
         #expect(layout.fieldMaxX == 502)
     }
 
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/2048"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/2048"))
     func layoutPlacesHintTabOrSpaceRightToLeftWithoutOverlap() {
         let layout = CommandBarScopeHint.layout(
             rightEdge: 658, midY: 32,
@@ -58,7 +58,7 @@ struct CommandBarScopeHintTests {
         #expect((conn?.maxX ?? 0) + CommandBarScopeHint.hintToKeycapGap == space?.minX)
     }
 
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/2048"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/2048"))
     func layoutHonorsCustomGapsForHomeSearchBar() {
         let layout = CommandBarScopeHint.layout(
             rightEdge: 500, midY: 30.5,

@@ -40,14 +40,14 @@ struct AppLocalizationsTests {
 
     // Bundle.preferredLocalizations is macOS's own matching; swift-corelibs-foundation doesn't match locales.
     #if canImport(Darwin)
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/2077"), arguments: languages)
+    @Test(.bug("https://github.com/crabrowser/cra/issues/2077"), arguments: languages)
     func macOSsOwnPartsFollowTheMacsLanguage(preferred: [String], language: String) {
         #expect(Self.bundleLanguage(preferred) == language)
     }
     #endif
 
     /// Every language Chromium ships a translation for, once each, as Arc's bundle declares them.
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/2077"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/2077"))
     func declaresEveryChromiumLanguage() {
         #expect(Self.declared.count == 55)
         #expect(Set(Self.declared).count == Self.declared.count)

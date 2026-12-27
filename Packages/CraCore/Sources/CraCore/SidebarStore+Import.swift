@@ -26,6 +26,7 @@ extension SidebarStore {
     /// counts. How many entries changed, typed and visited together.
     @discardableResult
     public func adoptTypedHistory(_ batches: [ImportedTypedHistory.Batch]) -> Int {
+        waitForSecondaryLoad()
         var changed = 0, visited = 0
         for batch in batches {
             let entries = ImportedTypedHistory.merging(batch.rows, into: history, profile: batch.source.profile)
@@ -48,6 +49,7 @@ extension SidebarStore {
     @discardableResult
     public func apply(_ plan: ImportPlan, includeArchive: Bool, includeSettings: Bool, replacing: [UUID] = [],
                       favicons: URL?) -> ImportResult {
+        waitForSecondaryLoad()
         var result = ImportResult()
         // A tab or favorite Cra already has (an earlier import, the same address twice here) counts as copied.
         result.report = plan.report(includeArchive: includeArchive)

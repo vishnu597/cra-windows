@@ -346,6 +346,10 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
     /// Where the bar swipe in hand touched down, in the bar.
     var barSwipeStartedAt: CGPoint = .zero
     var barSwipeOpensRow = false
+    /// What the pinch on the page does (`MobilePagePinch`), decided as it starts; none once the fingers go apart.
+    var pagePinchAction: MobilePagePinch.Action?
+    /// The fingers have come together enough for the page to follow them.
+    var pagePinchUnderWay = false
     var barSwipePullsSearch = false
     /// How far up the search sheet is being pulled out of the pill, while it is (#623).
     var searchPull: CGFloat?
@@ -491,7 +495,7 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         barReveal.addTarget(self, action: #selector(revealBar), for: .touchUpInside)
         barReveal.isHidden = true
         barReveal.accessibilityIdentifier = "bar-reveal"
-        barReveal.accessibilityLabel = "Show Bottom Bar"
+        barReveal.accessibilityLabel = L10n.tr("Show Bottom Bar")
         view.addSubview(bar)
         menuDim.frame = view.bounds
         menuDim.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -526,10 +530,15 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         center.addObserver(self, selector: #selector(faviconsChanged), name: FaviconStore.didChange, object: nil)
         center.addObserver(self, selector: #selector(syncedSidebarChanged), name: SyncedSidebar.changed, object: nil)
 
+        BrowseForMe.model.changed = { [weak self] in
+            guard let self, self.isSearching else { return }
+            self.sheet.offersBrowseForMe = BrowseForMe.isOffered
+            self.placeCoachMark()
+        }
         ContentBlocker.shared.prepare()
         BlockLists.shared.set(addresses: settings.value.customBlocklists)
         DownloadManager.shared.load(from: LaunchOptions.dataDirectory)
-        DownloadManager.shared.onFinish = { [weak self] item in self?.downloadFinished(item) }
+        DownloadManager.shared.onFinish = { [weak self] item, webView in self?.downloadFinished(item, from: webView) }
         store.archiveStale(after: settings.value.archiveAfter)
         if let tab = store.selected { show(tab) }
         refreshTabStack()
@@ -542,7 +551,8 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
            presentedViewController == nil {
             // First launch: onboarding first; the search sheet comes up when it is done.
             didShowOnboarding = true
-            return showOnboarding()
+            // Its steps depend on Apple Intelligence; a phone that doesn't say soon gets the ones without (#2479).
+            return BrowseForMe.model.whenKnown(within: 0.5) { [weak self] in self?.showOnboarding() }
         }
         if !didOfferSearchOnLaunch {
             didOfferSearchOnLaunch = true
@@ -601,7 +611,7 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
     override func buildMenu(with builder: UIMenuBuilder) {
         super.buildMenu(with: builder)
         guard builder.system != .main, BrowseForMe.isAvailable, shownPage != nil, !isSearching else { return }
-        let browse = UIAction(title: "Browse for Me", image: UIImage(systemName: "sparkles")) { [weak self] _ in
+        let browse = UIAction(title: L10n.tr("Browse for Me"), image: UIImage(systemName: "sparkles")) { [weak self] _ in
             self?.browseForSelection()
         }
         builder.insertSibling(UIMenu(options: .displayInline, children: [browse]), afterMenu: .standardEdit)
@@ -616,6 +626,16 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
             self.incognitoSearch = self.store.tabs.first { $0.id == page.tabID }?.isIncognito ?? false
             self.open(MobileBrowseForMe.tabAddress(query: query))
         }
+    }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        // Room under the bar on a screen with a Home button (#2706). The window's own, so what is added here isn't counted again.
+        guard let own = view.window?.safeAreaInsets.bottom else { return }
+        // `-CraHomeButton YES`: a screen with a Home button, for a test on a simulator without one.
+        let faked = LaunchOptions.homeButton
+        let added = MobileBottomBar.addedSafeBottom(own: faked ? 0 : own) - (faked ? own : 0)
+        if additionalSafeAreaInsets.bottom != added { additionalSafeAreaInsets.bottom = added }
     }
 
     override func viewDidLayoutSubviews() {
@@ -1271,6 +1291,7 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
 
     @objc func appDidBecomeActive() {
         liftPrivacyCover()
+        BrowseForMe.model.refresh()
         takeSharedLinks()
         BlockLists.shared.refreshDue()
     }
@@ -2216,6 +2237,16 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         LaunchAction.pending = nil
         didOfferSearchOnLaunch = true
         switch action {
+        case .search, .browseForMe:
+            // Where the question goes depends on Apple Intelligence, which a launch may not have heard about yet (#2479).
+            BrowseForMe.model.whenKnown(within: 1) { [weak self] in self?.perform(action) }
+        default:
+            perform(action)
+        }
+    }
+
+    private func perform(_ action: LaunchAction) {
+        switch action {
         case .search(let query):
             if let query, !query.trimmingCharacters(in: .whitespaces).isEmpty {
                 incognitoSearch = false
@@ -2254,13 +2285,12 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         model.selected = space
         model.favicon = { [weak self] in self?.favicons.icon(for: $0) }
         model.fetchFavicon = { [weak self] in self?.favicons.fetchFromHomePage(for: $0) }
-        model.close = { [weak self] in self?.dismiss(animated: true) }
         model.open = { [weak self] address, space in
             guard let self else { return }
             self.dismiss(animated: true)
             self.incognitoSearch = false
             self.open(address)
-            if let tab = self.store.selected { self.spaceTabs.opened(tab.id, from: space) }
+            if let tab = self.store.selected { self.spaceTabs.opened(tab.id, from: space, page: address) }
         }
         model.newTab = { [weak self] space in
             guard let self else { return }
@@ -2274,6 +2304,7 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         model.showShareGuide = { [weak self] closed in self?.showShareGuide(closed: closed) }
         model.showLastRead()
         let sheet = UIHostingController(rootView: SpacesView(model: model))
+        model.close = { [weak sheet] in sheet?.closeSheet() }
         sheet.view.backgroundColor = .clear
         CardSheet.present(sheet, from: topPresenter)
     }
@@ -2302,7 +2333,6 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         let model = ArchiveModel(tabs: store.archived)
         model.favicon = { [weak self] in self?.favicons.icon(for: $0.url) }
         model.removeTabs = { [weak self] in self?.store.removeArchived($0) }
-        model.done = { [weak self] in self?.dismiss(animated: true) }
         model.restore = { [weak self] id in
             guard let self else { return }
             self.dismiss(animated: true)
@@ -2314,6 +2344,7 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
             self.refreshTabStack()
         }
         let sheet = UIHostingController(rootView: ArchiveView(model: model))
+        model.done = { [weak sheet] in sheet?.closeSheet() }
         sheet.sheetPresentationController?.prefersGrabberVisible = true
         topPresenter.present(sheet, animated: true)
     }
@@ -2423,20 +2454,30 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
 
     @objc func showDownloads() {
         let model = DownloadsModel()
-        model.done = { [weak self] in self?.dismiss(animated: true) }
         model.open = { [weak self] item in
             guard let self else { return }
             DownloadManager.shared.open(item, from: self.topPresenter)
         }
         let sheet = UIHostingController(rootView: DownloadsView(model: model))
+        model.done = { [weak sheet] in sheet?.closeSheet() }
         sheet.sheetPresentationController?.prefersGrabberVisible = true
         topPresenter.present(sheet, animated: true)
     }
 
-    /// A finished download says so in a capsule above the bar; a tap opens the file.
-    func downloadFinished(_ item: MobileDownloads.Item) {
+    /// A Wallet pass from the tab on screen goes straight to the Add Pass sheet, as in Safari (#2245). Any other finished
+    /// download, or a pass that can't be added, says so in a capsule above the bar; a tap opens the file.
+    func downloadFinished(_ item: MobileDownloads.Item, from webView: WKWebView?) {
+        // The page itself is on screen: the app in front, and no tab switcher, search, page menu, reader, summary or
+        // sheet over it (an Add Pass sheet for another pass, or a sheet on its way in or out, included).
+        let onScreen = UIApplication.shared.applicationState == .active && webView != nil && webView === shownPage?.webView
+            && switcher == nil && !isSearching && presentedViewController == nil && menuHost == nil && summaryHost == nil
+            && readerView == nil && voiceOverlay == nil
+        if MobileDownloads.arrival(forName: item.name, bytes: item.bytes, onScreen: onScreen) == .offerToWallet,
+           let add = DownloadManager.shared.walletSheet(for: item) {
+            return present(add, animated: true)
+        }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        announce("Downloaded \(item.name)", symbol: "arrow.down.circle.fill", id: "download-toast") { [weak self] in
+        announce(L10n.tr("Downloaded \(item.name)"), symbol: "arrow.down.circle.fill", id: "download-toast") { [weak self] in
             guard let self else { return }
             DownloadManager.shared.open(item, from: self.topPresenter)
         }
@@ -2548,10 +2589,13 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
     /// edge shown, mid-animation too, kept at its most (`LoadingLineView.drift`). XCUITest looks only once things have
     /// settled.
     @objc private func watchMenuEdge() {
-        guard let host = menuHost, !loadingLine.isHidden else { return }
-        let hostTop = (host.layer.presentation() ?? host.layer).frame.minY
-        let edge = hostTop + (host.panel.layer.presentation() ?? host.panel.layer).frame.minY
-        let line = (loadingLine.layer.presentation() ?? loadingLine.layer).position.y
+        // The link can fire before the menu's first frame is drawn: nothing of it is shown then, and its layer already
+        // has the place it is on its way to.
+        guard let host = menuHost, !loadingLine.isHidden, let shownHost = host.layer.presentation(),
+              let shownPanel = host.panel.layer.presentation(), let shownLine = loadingLine.layer.presentation()
+        else { return }
+        let edge = shownHost.frame.minY + shownPanel.frame.minY
+        let line = shownLine.position.y
         loadingLine.drift = max(loadingLine.drift, abs(line - edge))
     }
 
@@ -2801,6 +2845,7 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
 
     func webPage(_ page: WebPage, didFinishLoading success: Bool) {
         pageDrew(page)
+        if success, let address = page.webView.url?.absoluteString { spaceTabs.loaded(page.tabID, page: address) }
         // A private page's icon too, for its card: kept in memory only.
         if success, let tab = store.tabs.first(where: { $0.id == page.tabID }), let address = page.webView.url?.absoluteString {
             page.iconCandidates { [weak self] candidates in
@@ -2868,7 +2913,7 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
     private func send(_ leaving: MobileMacToday.Leaving, origin: UUID?) {
         var request: PhonePins.Request?
         macToday.change {
-            request = $0.leaving(leaving, sendsAll: settings.value.sendsTabsToMac, origin: origin, isMacTab: spaceTabs.isMacTab(leaving.tab),
+            request = $0.leaving(leaving, sendsAll: settings.value.sendsTabsToMac, origin: origin, macPages: spaceTabs.macPages(of: leaving.tab),
                                  macSpaces: SyncedSidebar.macSpaceIDs, search: settings.value.search, now: Date())
         }
         if let request { SyncedSidebar.send(request) }
@@ -3035,4 +3080,10 @@ final class BrowserViewController: UIViewController, SearchSheetDelegate, WebPag
         }
         refreshTabStack()
     }
+}
+
+extension UIViewController {
+    /// The sheet's own close button: only it goes, as with a swipe down, so one opened from Settings leaves Settings up
+    /// (#2513). The browser's `dismiss` takes every sheet over it.
+    func closeSheet() { presentingViewController?.dismiss(animated: true) }
 }

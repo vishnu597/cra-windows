@@ -31,10 +31,14 @@ extension MainWindowController {
         let step = MCPAgentPresence.PillTabs<AgentPillWords>.Step(session: session, tab: tab, at: Date(),
                                                                   words: AgentPillWords(text: text, takeOver: takeOver, close: close))
         if let look = agentPillTabs.step(step, watched: agentTabsWatched, linger: lingers) {
-            windowAgentPill.show(text, tabWatched: look == .full, lingers: lingers, page: { [weak self] in
-                guard let self else { return nil }
-                return self.shell.webContainer.convert(self.shell.webContainer.bounds, to: nil)
-            }, in: window, takeOver: takeOver, close: close)
+            // No pill comes up over a window on another desktop: macOS would go there at the agent's step (#1930). The next
+            // step with the window in sight brings it.
+            if windowAgentPill.isShown || window.takesHoverPanels {
+                windowAgentPill.show(text, tabWatched: look == .full, lingers: lingers, page: { [weak self] in
+                    guard let self else { return nil }
+                    return self.shell.webContainer.convert(self.shell.webContainer.bounds, to: nil)
+                }, in: window, takeOver: takeOver, close: close)
+            }
         } else {
             windowAgentPill.stay(lingers: lingers)
         }
@@ -207,7 +211,8 @@ extension MainWindowController {
             // The glow asks which tab at every look, so it never stays with a tab it knew earlier: another agent's step in
             // a tab out of sight neither takes it off this page nor brings it back over a page no agent works in.
             glow.show(spot: { [weak self] in self?.agentGlowSpot() }, step: step && tab == agentGlowTab,
-                      stillShows: { [weak self] in self?.agentGlowTarget().map { self?.agentGlowShows(on: $0) ?? false } ?? false }, in: window)
+                      stillShows: { [weak self] in self?.agentGlowTarget().map { self?.agentGlowShows(on: $0) ?? false } ?? false },
+                      lookInterval: { [weak self] in self?.agentGlowLookInterval }, in: window)
             raiseOverlayPanels()
             return
         }
@@ -234,7 +239,7 @@ extension MainWindowController {
                   stillShows: { [weak self] in
                       guard let self else { return false }
                       return self.agentGlowShownTab == tab && self.agentGlowShows(on: tab)
-                  }, in: window)
+                  }, lookInterval: { [weak self] in self?.agentGlowLookInterval }, in: window)
         raiseOverlayPanels()
     }
 
@@ -272,8 +277,18 @@ extension MainWindowController {
     }
 
     private func agentGlowShows(on tab: UUID) -> Bool {
-        let pillUp = agentPillPerPage ? agentPills[tab]?.isUp ?? false : windowAgentPill.isUp
-        return MCPAgentPresence.PageGlow.shows(enabled: MCPServer.shared.pageGlow, pillUp: pillUp, tabWatched: agentTabIsWatched(tab))
+        MCPAgentPresence.PageGlow.shows(enabled: MCPServer.shared.pageGlow, pillUp: agentPillIsUp(on: tab), tabWatched: agentTabIsWatched(tab))
+    }
+
+    private func agentPillIsUp(on tab: UUID) -> Bool {
+        agentPillPerPage ? agentPills[tab]?.isUp ?? false : windowAgentPill.isUp
+    }
+
+    /// How often the glow looks again. Not asked of the page's frame: one that comes late tells nobody, so the looks wait for it.
+    private var agentGlowLookInterval: TimeInterval? {
+        let tab = agentPillPerPage ? agentGlowShownTab.flatMap { browsers.visibleTabIDs.contains($0) ? $0 : nil } : agentGlowTarget()
+        return MCPAgentPresence.PageGlow.lookInterval(enabled: MCPServer.shared.pageGlow, pillUp: tab.map(agentPillIsUp) ?? false,
+                                                      tabInFront: tab != nil, windowSeen: agentWindowIsSeen)
     }
 
     /// Tests (cra://debug?mcpGlow=<label>): the glow on screen, "shown fits=1" over the agent's pane, "fading" while a
@@ -308,6 +323,14 @@ extension MainWindowController {
 
     /// Read from the window server's order, front to back; from the window's child order when it doesn't list both yet.
     private var agentGlowSidebarReadout: String {
+        // Both drawn in the browser window: by their hosts' places there.
+        if FloatingSidebarController.inWindow {
+            guard floatingSidebar?.isShown == true, let root = window?.contentView, let glow = agentGlow?.inWindowHost,
+                  glow.superview === root, let sidebar = root.subviews.last(where: { $0 is FloatingSidebarInWindowHost }) else { return "" }
+            let under = (glow.layer?.zPosition ?? 0) < (sidebar.layer?.zPosition ?? 0)
+                && (root.subviews.firstIndex(of: glow) ?? 0) < (root.subviews.firstIndex(of: sidebar) ?? 0)
+            return " sidebar=\(under ? "below" : "above")"
+        }
         guard let window, let sidebar = floatingSidebar?.attachedPanels.last, sidebar.isVisible,
               let glow = AgentGlow.panels(over: window).first else { return "" }
         var frontToBack = NSWindow.windowNumbers(options: [])?.map(\.intValue) ?? []
@@ -373,9 +396,12 @@ extension MainWindowController {
     /// The user can see tab `id`'s page: it is shown in this window, and the window is on screen
     /// and not covered. Only then does the agent's cursor show and its pointer slow down to be followed.
     func agentTabIsWatched(_ id: UUID) -> Bool {
-        guard !Self.agentTabsNeverWatched, let window, window.isVisible, !window.isMiniaturized, window.occlusionState.contains(.visible) || Self.agentTabsWatchedUnseen,
-              browsers.visibleTabIDs.contains(id), browsers.runtime(for: id)?.pageScreenFrame != nil else { return false }
-        return true
+        agentWindowIsSeen && browsers.visibleTabIDs.contains(id) && browsers.runtime(for: id)?.pageScreenFrame != nil
+    }
+
+    private var agentWindowIsSeen: Bool {
+        guard !Self.agentTabsNeverWatched, let window, window.isVisible, !window.isMiniaturized else { return false }
+        return window.occlusionState.contains(.visible) || Self.agentTabsWatchedUnseen
     }
 
     /// Tests (cra://debug?mcpWatched=on): a shown tab counts as watched in a window behind other
@@ -412,6 +438,7 @@ extension MainWindowController {
     func commitAddress(_ typed: String, in id: UUID) {
         guard let item = store.item(id) else { return }
         switch SidebarAddressEdit.commit(typed: typed, currentURL: item.tab?.url ?? "", pinned: store.isPinned(id),
+                                         typedHosts: store.typedHosts(profile: store.profileID(item: id)),
                                          searchURL: commandBar.engine.searchURL) {
         case .none: break
         case .load(let url):

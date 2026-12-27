@@ -8,8 +8,8 @@ import Foundation
 /// two-line places over `duration` while the line fades, easing out.
 public enum PinnedIconHover {
     public static let duration = PinnedIconClick.hoverSubtitleSlide
-    public static let reset = "Back to Pinned URL"
-    public static let separate = "Separate From Pinned Tab"
+    public static var reset: String { L10n.tr("Back to Pinned URL") }
+    public static var separate: String { L10n.tr("Separate From Pinned Tab") }
 
     /// The line under the title: the hover's while on the icon, else the row's own (nil: none).
     public static func subtitle(overIcon: Bool, separating: Bool, resting: String?) -> String? {

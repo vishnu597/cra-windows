@@ -56,6 +56,8 @@ final class DownloadThumbnails {
 
     private(set) var images: [String: NSImage] = [:]
     @ObservationIgnored private var loading: Set<String> = []
+    @ObservationIgnored private var thumbnailOrder: [String] = []
+    private static let thumbnailLimit = 600
 
     func thumbnail(for path: String) -> NSImage? {
         if let image = images[path] { return image }
@@ -74,6 +76,8 @@ final class DownloadThumbnails {
                 guard let self else { return }
                 self.loading.remove(path)
                 self.images[path] = image ?? NSWorkspace.shared.icon(forFile: path)
+                self.thumbnailOrder.append(path)
+                while self.thumbnailOrder.count > Self.thumbnailLimit { self.images[self.thumbnailOrder.removeFirst()] = nil }
             }
         }
     }

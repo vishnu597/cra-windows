@@ -72,8 +72,17 @@ extension SpaceTheme {
     /// The bar from the half of an Auto theme the system shows (accentSource), as the Mac draws it.
     public func developerBar(systemDark: Bool) -> RGB { developerBar(source: accentSource(systemDark: systemDark)) }
 
+    public func developerUsesBlackAccent(systemDark: Bool) -> Bool {
+        Self.isBlackAccent(accentSource(systemDark: systemDark))
+    }
+
+    private static func isBlackAccent(_ source: String) -> Bool {
+        guard let c = HexColor.components(source) else { return false }
+        return c.r == 0 && c.g == 0 && c.b == 0
+    }
+
     private func developerBar(source: String) -> RGB {
-        let edge = OKLab.edge(of: source, L: 0.552)
+        let edge = OKLab.edge(of: source, L: Self.isBlackAccent(source) ? 0.316 : 0.552)
         let k = 0.8075
         return RGB(edge.r * k, edge.g * k, edge.b * k)
     }

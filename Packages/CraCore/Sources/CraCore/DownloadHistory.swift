@@ -83,6 +83,9 @@ public final class DownloadHistory {
 
     public var hasRunningDownloads: Bool { live.contains(where: \.running) }
 
+    /// An incognito window's downloads end with its session (#2334).
+    public var hasRunningIncognitoDownloads: Bool { live.contains { $0.incognito && $0.running } }
+
     /// The running downloads' combined progress, including paused downloads.
     public var progress: Double? { progress(incognito: false) }
 

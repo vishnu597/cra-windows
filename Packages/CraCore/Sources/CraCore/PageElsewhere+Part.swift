@@ -17,7 +17,7 @@ public extension PageElsewhere {
     }
 
     /// The stand-in's card, as the Mac's (ElsewhereStandIn, #1499).
-    static let cardTitle = "Open in another window"
-    static let cardMessage = "A page shows in one window at a time. Click here to see it in this window."
-    static let cardButton = "Show Here"
+    static var cardTitle: String { L10n.tr("Open in another window") }
+    static var cardMessage: String { L10n.tr("A page shows in one window at a time. Click here to see it in this window.") }
+    static var cardButton: String { L10n.tr("Show Here") }
 }

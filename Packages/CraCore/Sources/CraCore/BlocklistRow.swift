@@ -4,7 +4,7 @@ import Foundation
 /// name, then what it blocks and when it was fetched, why it couldn't be, or that it's on its way.
 public enum BlocklistRow {
     /// The row's explanation under "Block lists".
-    public static let detail = "Add a list to block more, like ads in your country. Cra uses its domain rules (hosts files, domain lists and Adblock Plus “||domain^” rules) and fetches it again when Cra opens, once a day at most."
+    public static var detail: String { L10n.tr("Add a list to block more, like ads in your country. Cra uses its domain rules (hosts files, domain lists and Adblock Plus “||domain^” rules) and fetches it again when Cra opens, once a day at most.") }
 
     /// What Add with a bad address says.
     public static let invalidAddress = "Enter the list’s web address, like https://example.com/list.txt."

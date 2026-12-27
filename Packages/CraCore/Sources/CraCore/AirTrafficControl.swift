@@ -3,12 +3,12 @@ import Foundation
 /// Arc's Air Traffic Control sheet (Settings ▸ Tabs ▸ Links ▸ "Air Traffic Control…"): its words
 /// and its destination menu, which the Mac's AirTrafficControlView and Windows' sheet both show.
 public enum AirTrafficControl {
-    public static let title = "Air Traffic Control"
-    public static let openInSpaceTitle = "Open in Space"
-    public static let littleWindowInTitle = "Little Window in"
-    public static let emptyNote = "Add a route to open matching links from other apps in a chosen space."
+    public static var title: String { L10n.tr("Air Traffic Control") }
+    public static var openInSpaceTitle: String { L10n.tr("Open in Space") }
+    public static var littleWindowInTitle: String { L10n.tr("Little Window in") }
+    public static var emptyNote: String { L10n.tr("Add a route to open matching links from other apps in a chosen space.") }
     public static let placeholder = "crabrowser.app"
-    public static let settingsNote = "Choose which space links from other apps open in."
+    public static var settingsNote: String { L10n.tr("Choose which space links from other apps open in.") }
 
     /// Next to the Settings button: nothing, "1 route", "3 routes".
     public static func summary(routes: Int) -> String {
@@ -75,4 +75,3 @@ public enum AirTrafficControl {
         return destination
     }
 }
-

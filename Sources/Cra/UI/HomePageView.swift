@@ -104,7 +104,10 @@ final class HomePageView: NSView, HomeDesignHost {
         let s = HomeSearch(controller: controller, favicons: favicons)
         search = s
         view.searchBegan(s)
+        // The field takes the keys as the search starts, in its place by then.
+        layoutSubtreeIfNeeded()
         s.start()
+        s.text.takeKeys()
         // A click elsewhere in the window takes the keys from the field: the search closes, as the bar does.
         endObserver = NotificationCenter.default.addObserver(forName: NSControl.textDidEndEditingNotification, object: s.field, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -162,6 +165,7 @@ final class HomePageView: NSView, HomeDesignHost {
 
     func debugPressMenu(_ path: [String]) -> String { view.debugPressMenu(path) }
     var debugScope: String { (view as? RiseHomeView)?.debugScope ?? "none" }
+    func debugRemove(_ text: String) -> NSView? { (view as? RiseHomeView)?.debugRemove(text) }
     func debugScroll(_ points: Int32) -> String { (view as? RiseHomeView)?.debugScroll(points) ?? "none" }
     func debugPressSiteMenu(host: String, item: String) -> String {
         (view as? RiseHomeView)?.debugPressSiteMenu(host: host, item: item) ?? "no cards"

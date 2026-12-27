@@ -27,7 +27,7 @@ final class EssentialShortcutsWindow {
                         styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
         p.titlebarAppearsTransparent = true
         p.titleVisibility = .hidden
-        p.title = "Essential Keyboard Shortcuts"
+        p.title = L10n.tr("Essential Keyboard Shortcuts")
         p.isMovableByWindowBackground = true
         p.level = .floating
         p.isReleasedWhenClosed = false
@@ -58,7 +58,7 @@ private struct EssentialShortcutsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center) {
-                Text("Essential Keyboard Shortcuts")
+                Text(L10n.tr("Essential Keyboard Shortcuts"))
                     .font(.system(size: 20.5, weight: .heavy))
                     .kerning(-0.3)
                     .foregroundStyle(.white)
@@ -100,7 +100,7 @@ private struct ViewAllButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Text("View All").font(.system(size: 14))
+                Text(L10n.tr("View All")).font(.system(size: 14))
                 Image(systemName: "arrow.up.right").font(.system(size: 12, weight: .medium))
             }
             .foregroundStyle(.white.opacity(0.92))

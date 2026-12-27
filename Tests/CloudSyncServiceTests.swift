@@ -14,21 +14,44 @@ enum CloudSyncServiceTests {
         try? FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: data) }
         setenv("CRA_DATA_DIR", data.path, 1)
+        theFolderWaitStopsEnumeratingAtItsLimit(data)
         await twoMacsSyncThroughCloudKitWithICloudDriveOff(data)
         await anOlderCraOnTheDocumentsContainerKeepsSyncing(data)
         await theIPhonesPinsReachAMacOnCloudKit(data)
+        await theIPhoneAndAMacWithICloudDriveOffMeetInTheZone(data)
         await aRateLimitHoldsEveryRoundUntilCloudKitsWaitIsOver(data)
         await whySyncStoppedIsSaidUnderTheSwitch(data)
         await anAccountCheckThatNeverAnswersGivesUpAndAsksAgain(data)
         await syncedMeansEveryChangeIsInICloud(data)
         await theDetailsSheetSaysWhatTheRoundsDid(data)
+        await aSettledRoundReadsNoneOfTheBundlesFiles(data)
         await aTestZoneStaysOutOfTheDocumentsContainerAndCanBeDeleted(data)
         await anInvalidTestZoneSyncsNothing(data)
         await theCloudKitSwitchMovesSyncAndBackWithICloudDriveOn(data)
         await theCloudKitSwitchOffWithICloudDriveOffTurnsSyncOff(data)
         await tabsRestoredAfterManyBundlesSurviveTheOtherMacsMerge(data)
+        await oldTabsBroughtBackByCommandZAfterManyBundlesSurviveTheOtherMacsMerge(data)
         await theArchiveReachesTheOtherMacThroughCloudKit(data)
+        await thePollerLooksLessOftenInTheBackground(data)
+        thePollerLooksLessOftenInTheBackgroundOnAFolder(data)
+        thePollerRestsWhileNobodyIsAtTheMac(data)
         print("CloudKit sync service: \(checks) checks passed")
+    }
+
+    private static func theFolderWaitStopsEnumeratingAtItsLimit(_ folder: URL) {
+        final class Files: NSEnumerator {
+            var visited = 0
+            override func nextObject() -> Any? {
+                guard visited < 20_000 else { return nil }
+                visited += 1
+                return URL(fileURLWithPath: "/file-\(visited)")
+            }
+        }
+        let files = Files()
+        let urls = SettingsSyncService.coordinationURLs(folder, files: files)
+        expect(urls.count == 1000 && urls.first == folder, "the folder and its first 999 entries")
+        expect(files.visited == 999, "stop asking for files once the coordination list is full")
+        expect(SettingsSyncService.coordinationURLs(folder, files: nil) == [folder], "still claim an unreadable folder")
     }
 
     private static func expect(_ ok: Bool, _ what: String, line: Int = #line) {
@@ -168,6 +191,84 @@ enum CloudSyncServiceTests {
         b.sync.disable()
     }
 
+    // promise: #2224
+    /// GitHub #2224: the poller ran a CloudKit round every 30 seconds for as long as Cra ran, in the background too, 120
+    /// an hour, most finding nothing. Behind other apps it runs one every 5 minutes (SyncPollPace), and coming forward one
+    /// right away; CloudKit's push and a change made here still start one meanwhile.
+    private static func thePollerLooksLessOftenInTheBackground(_ data: URL) async {
+        for name in ["sidebar.json", "sync.json", "sync-history.json"] { try? FileManager.default.removeItem(at: AppPaths.file(name)) }
+        let a = Mac("Behind", server: InMemoryCloudSyncTransport.Server(), data: data, drive: false, push: true,
+                    clock: ManualScheduler(now: Date(timeIntervalSince1970: 1_800_000_000)))
+        await a.sync.refreshCloudAccount()
+        _ = a.sync.enableICloud()
+        await a.settle()
+        a.clock.advance(by: SettingsSyncService.pollInterval)
+        expect(a.rounds.count == 1, "in front, a round every 30 seconds as before")
+        await a.settle()
+        a.sync.appBecame(active: false)
+        a.clock.advance(by: 30)
+        expect(a.rounds.isEmpty, "in the background, no round within 30 seconds (#2224)")
+        a.clock.advance(by: SyncPollPace.background - 30)
+        expect(a.rounds.count == 1, "one every 5 minutes there")
+        await a.settle()
+        a.sync.appBecame(active: true)
+        expect(a.rounds.count == 1, "coming forward, one round right away (#2224)")
+        await a.settle()
+        a.clock.advance(by: SettingsSyncService.pollInterval)
+        expect(a.rounds.count == 1, "and one every 30 seconds again")
+        await a.settle()
+        a.sync.disable()
+    }
+
+    // promise: #2224
+    /// The same on a folder (iCloud's Documents container, or one a file provider syncs): each look claimed the whole
+    /// folder through the file coordinator. Nothing awaits here, so the folder's watcher can't start a look of its own.
+    private static func thePollerLooksLessOftenInTheBackgroundOnAFolder(_ data: URL) {
+        let folder = data.appendingPathComponent("behind-folder", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let clock = ManualScheduler()
+        let sync = SettingsSyncService(store: SidebarStore(clock: clock), clock: clock, device: "Folder", deviceID: "folder",
+                                       easels: data.appendingPathComponent("behind-easels", isDirectory: true))
+        expect(sync.enable(folder: folder) == .synced, "sync is on, with this Mac's bundle written")
+        clock.advance(by: SettingsSync.writeSoonDelay + 1)
+        var reads = sync.coordinatedReads
+        clock.advance(by: SettingsSyncService.pollInterval)
+        expect(sync.coordinatedReads == reads + 1, "in front, a look every 30 seconds as before (\(sync.coordinatedReads - reads))")
+        reads = sync.coordinatedReads
+        sync.appBecame(active: false)
+        clock.advance(by: 30)
+        expect(sync.coordinatedReads == reads, "in the background, no look within 30 seconds (#2224)")
+        clock.advance(by: SyncPollPace.background - 30)
+        expect(sync.coordinatedReads == reads + 1, "one every 5 minutes there (\(sync.coordinatedReads - reads))")
+        reads = sync.coordinatedReads
+        sync.appBecame(active: true)
+        expect(sync.coordinatedReads == reads + 1, "coming forward, one look right away (#2224)")
+        sync.disable()
+    }
+
+    /// Cra left in front with nobody at the Mac looks as often as in the background (SyncPollPace.looks); back at it, the
+    /// next look runs.
+    private static func thePollerRestsWhileNobodyIsAtTheMac(_ data: URL) {
+        let folder = data.appendingPathComponent("away-folder", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let clock = ManualScheduler()
+        let sync = SettingsSyncService(store: SidebarStore(clock: clock), clock: clock, device: "Away", deviceID: "away",
+                                       easels: data.appendingPathComponent("away-easels", isDirectory: true))
+        expect(sync.enable(folder: folder) == .synced, "sync is on, with this Mac's bundle written")
+        clock.advance(by: SettingsSync.writeSoonDelay + 1)
+        clock.advance(by: SettingsSyncService.pollInterval)
+        let reads = sync.coordinatedReads
+        sync.secondsSinceInput = { 600 }
+        clock.advance(by: SyncPollPace.background - 30)
+        expect(sync.coordinatedReads == reads, "nobody there, no look for 5 minutes (\(sync.coordinatedReads - reads))")
+        clock.advance(by: 30)
+        expect(sync.coordinatedReads == reads + 1, "then one (\(sync.coordinatedReads - reads))")
+        sync.secondsSinceInput = { 1 }
+        clock.advance(by: SettingsSyncService.pollInterval)
+        expect(sync.coordinatedReads == reads + 2, "someone is back: the next look runs (\(sync.coordinatedReads - reads))")
+        sync.disable()
+    }
+
     // promise: #2165
     /// GitHub #2165: tabs restored from the Archive right after an archive pass were deleted by the next merge. Each
     /// restore is a bundle, so the one written after the pass left the first Mac's last few; the second Mac, idle, had
@@ -225,6 +326,86 @@ enum CloudSyncServiceTests {
         b.clock.advance(by: SettingsSyncService.pollInterval)
         await b.settle()
         expect(holds(b.store) == tabs.count, "the second Mac keeps the restored tabs, not reading them as closed there (#2165)")
+        b.clock.advance(by: SettingsSync.writeSoonDelay + 1)
+        await b.settle()
+        a.clock.advance(by: SettingsSyncService.pollInterval)
+        await a.settle()
+        expect(holds(a.store) == tabs.count, "and the first Mac still has them after the second's next bundle (#2165)")
+
+        a.sync.disable()
+        b.sync.disable()
+    }
+
+    // promise: #2165
+    /// The sidebar's card for old tabs (OldTabsCard) with Sync on, after #2165: Clean Up Once archives the card's tabs as
+    /// one Clear, and ⌘Z brings the whole batch back in one bundle, as a restore from the Archive does. A ⌘Z that comes
+    /// after more bundles than the history keeps no longer names the clean-up bundle; the second Mac, idle, had applied
+    /// that one, and an older bundle that still had the tabs made it read them as closed there and delete them on both Macs.
+    private static func oldTabsBroughtBackByCommandZAfterManyBundlesSurviveTheOtherMacsMerge(_ data: URL) async {
+        let server = InMemoryCloudSyncTransport.Server()
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        func fresh() {
+            for name in ["sidebar.json", "archive.json", "sync.json", "sync-history.json"] { try? FileManager.default.removeItem(at: AppPaths.file(name)) }
+        }
+        fresh()
+        let a = Mac("Card Air", server: server, data: data, drive: false, push: false, clock: ManualScheduler(now: start))
+        // The card shows only where the profile's archive waits longer than a day; a day later its tabs are old.
+        let space = a.store.focusedSpace(window: nil)
+        a.store.settings.setAutoArchive(.never, profileID: space.profileID, otherProfiles: a.store.profiles.map(\.id))
+        // A profile asks Never until someone turns the row on (CleanUpTabsAsk.standard), and this Mac wants the card.
+        a.store.settings.setAskToCleanUpTabs(.onceAWeek, profileID: space.profileID)
+        let tabs = (1...OldTabsCard.minimumTabs + 2).map {
+            a.store.createTab(url: "https://example.com/old-\($0)", title: "Old \($0)", in: space.id, select: false).id
+        }
+        a.clock.advance(by: 86400 + 1)
+        await a.sync.refreshCloudAccount()
+        _ = a.sync.enableICloud()
+        await a.settle()
+        a.store.flushSaves()
+        fresh()
+        let b = Mac("Card Mini", server: server, data: data, drive: false, push: false, clock: ManualScheduler(now: a.clock.now))
+        await b.sync.refreshCloudAccount()
+        _ = b.sync.enableICloud()
+        await b.settle()
+        b.sync.useRemote()
+        await b.settle()
+        func holds(_ store: SidebarStore) -> Int { tabs.filter { store.items[$0] != nil }.count }
+        expect(holds(b.store) == tabs.count, "the second Mac took the first's tabs")
+        // A change on the second Mac reaches the first: a bundle both have, older than what comes next.
+        _ = b.store.createSpace(title: "Mini Space", emoji: "🖥️")
+        b.clock.advance(by: SettingsSync.writeSoonDelay + 1)
+        await b.settle()
+        a.clock.advance(by: SettingsSyncService.pollInterval)
+        await a.settle()
+        expect(a.store.orderedSpaces.map(\.title).contains("Mini Space"), "the first Mac applied the second's bundle")
+
+        // The first Mac answers the card with Clean Up Once; the second, idle, applies that.
+        guard let card = a.store.oldTabsCard(window: nil) else { return expect(false, "the first Mac shows the card for its day-old tabs") }
+        expect(Set(card.tabs) == Set(tabs), "the card counts the day-old tabs")
+        expect(a.store.answerOldTabsCard(.cleanUpOnce, space: card.spaceID) == tabs.count, "Clean Up Once archives them")
+        a.clock.advance(by: SettingsSync.writeSoonDelay + 1)
+        await a.settle()
+        b.clock.advance(by: SettingsSyncService.pollInterval)
+        await b.settle()
+        expect(holds(b.store) == 0, "the clean-up reached the second Mac")
+
+        // Changes on the first Mac before the second looks again, a bundle each, one more than the history keeps: the
+        // clean-up bundle is no longer among the parents the ⌘Z bundle names.
+        for n in 1...(SyncHistory.limit + 1) {
+            _ = a.store.createTab(url: "https://example.com/later-\(n)", title: "Later \(n)", in: space.id, select: false)
+            a.clock.advance(by: SettingsSync.writeSoonDelay + 1)
+            await a.settle()
+        }
+        // ⌘Z (undoClosedTab) brings the whole Clear back in one change.
+        a.store.reopenLastClosed(undo: true)
+        expect(holds(a.store) == tabs.count, "⌘Z brings all of them back on the first Mac")
+        a.clock.advance(by: SettingsSync.writeSoonDelay + 1)
+        await a.settle()
+
+        // The second Mac merges the ⌘Z bundle and writes its result; the first applies it.
+        b.clock.advance(by: SettingsSyncService.pollInterval)
+        await b.settle()
+        expect(holds(b.store) == tabs.count, "the second Mac keeps the tabs ⌘Z brought back, not reading them as closed there (#2165)")
         b.clock.advance(by: SettingsSync.writeSoonDelay + 1)
         await b.settle()
         a.clock.advance(by: SettingsSyncService.pollInterval)
@@ -583,6 +764,82 @@ enum CloudSyncServiceTests {
         b.sync.disable()
     }
 
+    /// The iPhone's side of the zone (iOS/Cra/Spaces/SidebarBundle.swift), on the Macs' in-memory server.
+    private struct PhoneZone: SidebarZone {
+        let transport: InMemoryCloudSyncTransport
+
+        func files(_ names: [String]) async throws -> [MobileCloudSidebar.File] {
+            try await transport.fetchChanges(since: nil).changed.filter { names.contains($0.record.name) }
+                .map { MobileCloudSidebar.File(path: $0.record.path, hash: $0.record.hash, data: $0.data) }
+        }
+
+        func save(_ file: MobileCloudSidebar.File) async throws {
+            let record = CloudSyncRecord(kind: .file, path: file.path, hash: file.hash, hashing: SidebarBundle.hash)
+            let tags = try await transport.fetchChanges(since: nil).tags.filter { $0.key == record.name }
+            _ = try await transport.save([CloudSyncPayload(record: record, data: file.data)], tags: tags, delete: [], atomically: true)
+        }
+    }
+
+    // promise: #2814
+    /// A Mac with iCloud Drive off syncs only through the zone, which the iPhone never read: its Spaces sheet stayed on
+    /// Connecting. The phone now reads the Mac's sidebar there, sends its pins as a record of its own, and the Mac carries
+    /// them out once and says so in its next bundle. The Mac's uploads leave the phone's record alone.
+    private static func theIPhoneAndAMacWithICloudDriveOffMeetInTheZone(_ data: URL) async {
+        let server = InMemoryCloudSyncTransport.Server()
+        let folder = data.appendingPathComponent("phone-2814/Cra", isDirectory: true)
+        let phone = SidebarBundle(folder: folder, zone: PhoneZone(transport: InMemoryCloudSyncTransport(server: server)))
+        var look = await phone.refresh()
+        expect(look == .nothing && !phone.isThere, "before a Mac syncs the phone finds nothing: \(look)")
+
+        try? FileManager.default.removeItem(at: AppPaths.file("sidebar.json"))
+        let mac = Mac("Managed", server: server, data: data, drive: false, push: false,
+                      clock: ManualScheduler(now: Date(timeIntervalSince1970: 1_800_300_000)))
+        _ = mac.store.createSpace(title: "Work Space", emoji: "🗂️")
+        await mac.sync.refreshCloudAccount()
+        _ = mac.sync.enableICloud()
+        await mac.settle()
+        look = await phone.refresh()
+        expect(look == .changed && sidebarHolds("Work Space", in: folder), "the phone has the Mac's Spaces from the zone: \(look)")
+        look = await phone.refresh()
+        expect(look == .same, "and a second look changes nothing: \(look)")
+        guard let space = mac.store.orderedSpaces.first(where: { $0.title == "Work Space" }) else { return expect(false, "the Mac's Space") }
+
+        // The phone pins a page, beside the bundle it keeps.
+        let request = PhonePins.Request.pin(url: "https://phone.example/zone", title: "From the phone", spaceID: space.id, at: mac.clock.now)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let name = PhonePins.fileName(device: "phone-2814")
+        try? encoder.encode(PhonePins(requests: [request])).write(to: folder.appendingPathComponent(name))
+        await phone.sendPins(name)
+        let requests = server.requests
+        await phone.sendPins(name)
+        expect(server.requests == requests, "pins the zone has aren't sent again")
+        mac.clock.advance(by: SettingsSyncService.pollInterval)
+        await mac.settle()
+        let pinned = mac.store.document.items.filter { $0.id == request.id }
+        expect(pinned.count == 1 && pinned.first?.parentID == space.pinnedContainerID, "the Mac pins the phone's page, with nothing but the zone")
+
+        mac.clock.advance(by: SettingsSyncService.pollInterval)
+        await mac.settle()
+        look = await phone.refresh()
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let manifest = (try? Data(contentsOf: folder.appendingPathComponent(SettingsSync.manifestName)))
+            .flatMap { try? decoder.decode(SyncManifest.self, from: $0) }
+        expect(look == .changed && manifest?.phonePinsHandled[request.id] != nil, "the phone reads that its pin was carried out")
+        expect(server.paths.values.contains(name), "the Mac's uploads leave the phone's record in the zone")
+        expect(mac.store.document.items.filter { $0.id == request.id }.count == 1, "the pin is carried out once")
+
+        // iCloud can't be reached: what the phone kept stays. Cra's data deleted in iCloud: it goes.
+        server.nextError = .notAvailable
+        look = await phone.refresh()
+        expect(look == .failed && phone.isThere, "offline the phone keeps what it has: \(look)")
+        mac.sync.disable()
+        server.deleteZone()
+        look = await phone.refresh()
+        expect(look == .changed && !phone.isThere, "with the zone gone so are the Mac's Spaces: \(look)")
+    }
+
     private static func zoneHolds(_ text: String, _ server: InMemoryCloudSyncTransport.Server) -> Bool {
         server.data(path: SettingsSync.sidebarName).map { String(decoding: $0, as: UTF8.self).contains(text) } == true
     }
@@ -857,6 +1114,41 @@ enum CloudSyncServiceTests {
         expect(d.received == server.paths.count && d.lastRound == .idle && server.saves == saves,
                "every record is fetched again, and the bundle is in step without sending anything")
         expect(a.sync.lastSync == a.clock.now && a.sync.cloudProgress == .upToDate, "and it says so")
+        a.sync.disable()
+    }
+
+    /// Every round, idle ones too, read and hashed the whole mirror three times, two of them on the main thread for the
+    /// status line and the waiting count (CloudSyncMirror.fullReads).
+    private static func aSettledRoundReadsNoneOfTheBundlesFiles(_ data: URL) async {
+        let server = InMemoryCloudSyncTransport.Server()
+        try? FileManager.default.removeItem(at: AppPaths.file("sidebar.json"))
+        let a = Mac("Settled", server: server, data: data, drive: false, push: false, clock: ManualScheduler(now: Date(timeIntervalSince1970: 1_800_800_000)))
+        _ = a.store.createSpace(title: "Settled Space", emoji: "🪨")
+        await a.sync.refreshCloudAccount()
+        _ = a.sync.enableICloud()
+        await a.settle()
+        func reads() -> Int { a.sync.cloud?.fullReads ?? -1 }
+        expect(zoneHolds("Settled Space", server) && reads() == 1, "turning on sends the bundle, read once: \(reads())")
+
+        a.clock.advance(by: 60)
+        await a.settle()
+        expect(a.sync.cloudDetails.lastAttempt == a.clock.now && a.sync.cloudDetails.lastRound == .idle && a.sync.cloudProgress == .upToDate,
+               "a round ran and found nothing to do")
+        expect(reads() == 1, "without reading the bundle's files: \(reads())")
+
+        // A change whose save fails: read once for the upload, and not again to say what waits.
+        server.nextAtomicSaveError = .quotaExceeded
+        _ = a.store.createSpace(title: "Refused Space", emoji: "🧱")
+        a.clock.advance(by: SettingsSync.writeSoonDelay + 1)
+        await a.settle()
+        expect(a.sync.cloudDetails.lastRound == .failed && a.sync.cloudDetails.waiting == 2 && a.sync.cloudProgress == .sending,
+               "the changed sidebar and the manifest wait to go")
+        expect(reads() == 2, "one read for the failed round: \(reads())")
+
+        a.clock.advance(by: SettingsSyncService.pollInterval)
+        await a.settle()
+        expect(zoneHolds("Refused Space", server) && a.sync.cloudDetails.waiting == 0, "the next round sends them")
+        expect(reads() == 3, "read once more: \(reads())")
         a.sync.disable()
     }
 

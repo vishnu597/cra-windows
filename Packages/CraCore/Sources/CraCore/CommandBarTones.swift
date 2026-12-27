@@ -30,6 +30,30 @@ public struct CommandBarTones: Equatable, Sendable {
         dark ? ArcThemeData.Color(RGB(26 / 255, 26 / 255, 26 / 255), 0.45) : ArcThemeData.Color(.white, 0.5)
     }
 
+    /// Which of macOS' two Liquid Glasses the bar wears.
+    public enum Glass: Sendable { case clear, regular }
+    /// Regular: it blurs and evens out the page, as Apple means it for glass behind text. Clear, the bar's first glass
+    /// and the sidebar controls', let a white page through: the dark bar came to a mid grey its rows vanished in (#2433).
+    public static let glass = Glass.regular
+
+    /// A row's words after its title, and at its end ("Switch to Tab", URLs), unselected. Arc's 117 grey (dark) and
+    /// black at 40 % (light); on glass, which takes on more of the page than Arc's panel, a step stronger (#2433).
+    public static func secondaryText(dark: Bool, glass: Bool) -> ArcThemeData.Color {
+        let white = glass ? 0.62 : 0.46
+        return dark ? ArcThemeData.Color(RGB(white, white, white), 1) : ArcThemeData.Color(.black, glass ? 0.5 : 0.4)
+    }
+
+    /// The selected row's colour on the bar as it is drawn. Arc's panel stays near 28 grey, but dark glass takes on the
+    /// page, from about 30 to 78 grey, and a black space's row (49) was hard to see over a dark page and gone over a grey
+    /// one (c0nfsd, #2433). There its brightest channel is at least `glassFloor`, the hue kept; other spaces' rows are
+    /// that bright already.
+    public func selection(dark: Bool, glass: Bool) -> ArcThemeData.Color {
+        let c = selection.rgb, top = max(c.r, c.g, c.b)
+        guard dark, glass, top < Self.glassFloor else { return selection }
+        return ArcThemeData.Color(c.mixed(with: .white, (Self.glassFloor - top) / (1 - top)), selection.alpha)
+    }
+    static let glassFloor = 0.43
+
     public init(selection: ArcThemeData.Color, badge: RGB, fieldSelection: RGB? = nil) {
         (self.selection, self.badge) = (selection, badge)
         self.fieldSelection = fieldSelection ?? selection.rgb

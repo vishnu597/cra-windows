@@ -26,6 +26,8 @@ public enum MCPProtocol {
     public static let stringLimit = 100_000
     /// Maximum UTF-8 bytes accepted for `site_notes` text (matches `MCPSiteNotes.limit`).
     public static let siteNotesLimit = 8192
+    /// Maximum UTF-8 bytes accepted for `page_network` `urlFilter` (matches `MCPNetworkLog.maxURLFilterBytes`).
+    public static let networkURLFilterLimit = 512
     /// A tabId that names no tab agents may use: a closed tab and one in a profile closed to agents read the same
     /// (Discussion #1183), so the words don't tell them apart.
     public static let unknownTab = "No tab with that tabId is open to agents. tabs_list shows the ones they can use."
@@ -82,9 +84,9 @@ public enum MCPProtocol {
         return nil
     }
     public static let tools: [[String: Any]] = [
-        tool("tabs_list", "List tabs in sidebar order plus this connection's windowless pages. active: user's screen tab; selected: each window's shown tab; split tabs: splitId, splitPaneIndex, splitPaneCount; live children: openerTabId; dialog: JS alert/confirm/prompt (answer via page_dialog); blocker: non-JS prompt/external app (read-only).", [:], []),
+        tool("tabs_list", "List tabs in sidebar order + windowless pages. owned: this session's (ownedOnly=true filters); active: screen tab; selected: window tab; splitId/splitPaneIndex/splitPaneCount; openerTabId; dialog: JS alert/confirm/prompt (page_dialog); blocker: non-JS prompt/external app (read-only).", ["ownedOnly": "boolean"], []),
         tool("tabs_search", "Search open tabs (all query words in title/URL); exact case-insensitive filters. Sidebar order; limit default 50, max 200.", ["query": "string", "space": "string", "folder": "string", "section": "string", "limit": "integer"], ["query"]),
-        tool("tab_open", "Open an HTTP(S) tab, signed in, in the background (current or named space). splitWith adds a split pane (inherits space; needs select=true if target visible; incompatible with windowless). select focuses tab/pane; activate brings Cra forward. windowless=true opens a hidden page (max 8/conn, 24 total, closes on disconnect, no extensions, default 1280x800; page_viewport edits later). clean=true uses an empty profile (no cookies, storage, extensions, space or handoffCapable). handoffCapable=true (windowless, no clean) enables tab_handoff. captureNetwork=true logs requests from initial load. Show what agents do forces a selected sidebar tab (unless clean=true), ignoring width, height, deviceScaleFactor, mobile, colorScheme, handoffCapable, and returns shownToUser. Returns tabId (plus splitId, paneTabIds if split).", ["url": "string", "space": "string", "splitWith": "string", "windowless": "boolean", "handoffCapable": "boolean", "select": "boolean", "activate": "boolean", "width": "integer", "height": "integer", "deviceScaleFactor": "number", "mobile": "boolean", "colorScheme": "string", "clean": "boolean", "captureNetwork": "boolean"], ["url"]),
+        tool("tab_open", "Open an HTTP(S) tab, signed in, in the background (current or named space). splitWith adds a split pane (inherits space; needs select=true if target visible; incompatible with windowless). select focuses tab/pane; activate brings Cra forward. windowless=true opens a hidden page (max 8/conn, 24 total, closes on disconnect, no extensions, default 1280x800; page_viewport edits later). clean=true uses an empty profile (no cookies, storage, extensions, space or handoffCapable). handoffCapable=true (windowless, no clean) enables tab_handoff. captureNetwork=true logs requests from initial load. Show what agents do forces a sidebar tab, selected or behind as the user set (unless clean=true), ignoring width, height, deviceScaleFactor, mobile, colorScheme, handoffCapable, and returns shownToUser. Returns tabId (plus splitId, paneTabIds if split).", ["url": "string", "space": "string", "splitWith": "string", "windowless": "boolean", "handoffCapable": "boolean", "select": "boolean", "activate": "boolean", "width": "integer", "height": "integer", "deviceScaleFactor": "number", "mobile": "boolean", "colorScheme": "string", "clean": "boolean", "captureNetwork": "boolean"], ["url"]),
         tool("page_viewport", "Set layout emulation on a connection-owned windowless tab (persists across navigations; omitted args keep values). Sidebar tabs keep window size/appearance. Returns viewport and emulation state.", ["tabId": "string", "width": "integer", "height": "integer", "deviceScaleFactor": "number", "mobile": "boolean", "colorScheme": "string", "reset": "boolean"], ["tabId"]),
         tool("tab_show", "Select a tab (waking if sleeping). activate=true brings Cra forward. Unneeded for other tools.", ["tabId": "string", "activate": "boolean"], ["tabId"]),
         tool("tab_close", "Close a today tab, connection-opened split pane, or windowless tab. Pinned/favorite and non-owned splits stay.", ["tabId": "string"], ["tabId"]),
@@ -103,14 +105,14 @@ public enum MCPProtocol {
         tool("page_fill", "Replace field/editor content (select all, clear, type; empty clears; <=20k chars). Direct values for date, time, datetime-local, month, week, color, range. One ref or selector required.", target.merging(["text": "string"].merging(acting) { _, v in v }) { _, v in v }, ["tabId", "text"]),
         tool("page_press", "Press key with optional +-joined modifiers (Shift/Control/Alt/Meta): Enter, Tab, Escape, arrows, Backspace, Delete, Home, End, PageUp, PageDown, Space, F1-F12, or one char; Mac editing shortcuts supported. Omit target for focus.", target.merging(["key": "string", "modifiers": "string"].merging(acting) { _, v in v }) { _, v in v }, ["tabId", "key"]),
         tool("page_drag", "Drag visible ref/selector to targetRef/targetSelector, or trace path of 2-200 {x,y} points (replaces targets). No local file drag; use page_upload.", target.merging(["targetRef": "string", "targetSelector": "string", "path": "array"].merging(acting) { _, v in v }) { _, v in v }, ["tabId"]),
-        tool("page_upload", "Attach 1-8 absolute local regular files via Chromium (button/label/drop zone host finds hidden input in open shadow roots/same-site iframes; x/y works for unref'd labels). No symlinks; 16 MiB/file, 64 MiB/tab. Does not submit.", point.merging(["paths": "array", "changes": "boolean"]) { _, v in v }, ["tabId", "paths"]),
+        tool("page_upload", "Attach 1-8 absolute local regular files via Chromium (button/label/drop zone host finds hidden input in open shadow roots/same-site iframes; x/y works for unref'd labels). No symlinks; 2 GiB/file, 8 GiB/tab. Does not submit.", point.merging(["paths": "array", "changes": "boolean"]) { _, v in v }, ["tabId", "paths"]),
         tool("page_download", "Download HTTP(S) URL via a windowless tab. One active/tab, max 64 MiB/60s, 8/tab. Completed private files persist.", ["tabId": "string", "url": "string"], ["tabId", "url"]),
         tool("download_status", "Inspect a windowless tab's download. Path exposed only when completed; failed/cancelled partials removed.", ["tabId": "string", "downloadId": "string"], ["tabId", "downloadId"]),
         tool("download_cancel", "Cancel active download on a windowless tab and remove its partial file.", ["tabId": "string", "downloadId": "string"], ["tabId", "downloadId"]),
         tool("page_select", "Select option by value or label (native <select> or custom dropdown). Exactly one ref or selector.", target.merging(["value": "string", "label": "string"].merging(acting) { _, v in v }) { _, v in v }, ["tabId"]),
         tool("page_dialog", "Answer open JS dialog (alert/confirm/prompt/Leave site?); promptText fills prompts. Blocks all other page tools until answered.", ["tabId": "string", "action": "string", "promptText": "string"], ["tabId", "action"]),
         tool("page_batch", "Run 1-50 {tool, arguments} steps on this tab in order (tabId filled in; other tab refused); stops on first failure or partial outcome. compact=true returns final result only.", ["tabId": "string", "steps": "array", "compact": "boolean"], ["tabId", "steps"]),
-        tool("page_network", "Read tab network requests (untrusted; credentials/tokens redacted; default omits headers/bodies). First call starts capture (or captureNetwork=true on tab_open/page_navigate). writesOnly=true keeps POST/PUT/PATCH/DELETE; clear=true empties log after reading. id is mutually exclusive with writesOnly, failedOnly, clear, resourceTypes; body=true requires id and JS setting.", ["tabId": "string", "writesOnly": "boolean", "failedOnly": "boolean", "resourceTypes": "array", "clear": "boolean", "id": "integer", "body": "boolean"], ["tabId"]),
+        tool("page_network", "Read tab network requests (untrusted; credentials/tokens redacted; default omits headers/bodies). First call starts capture (or captureNetwork=true on tab_open/page_navigate). writesOnly=true keeps POST/PUT/PATCH/DELETE; clear=true empties log after reading. id is mutually exclusive with writesOnly, failedOnly, clear, resourceTypes, urlFilter; body=true requires id and JS setting.", ["tabId": "string", "writesOnly": "boolean", "failedOnly": "boolean", "resourceTypes": "array", "urlFilter": "string", "clear": "boolean", "id": "integer", "body": "boolean"], ["tabId"]),
         tool("site_notes", "Per-site plain-text notes (shown first in page_snapshot; max 8 KB/site; Cra never reads them). Provide site host or tabId.", ["action": "string", "site": "string", "tabId": "string", "text": "string"], ["action"]),
         tool("history_search", "Search browsing history, newest first (all query words in title/URL). days default 7 (1-90), limit default 50 (1-200). Requires Settings ▸ AI ▸ Agents ▸ Let agents read your history.", ["query": "string", "days": "integer", "limit": "integer"], []),
         tool("tab_move", "Move a tab in sidebar (space, section, folder in pinned, or after tabId). Pinned tabs move too.", ["tabId": "string", "space": "string", "section": "string", "folder": "string", "after": "string"], ["tabId"]),
@@ -122,7 +124,8 @@ public enum MCPProtocol {
         tool("page_styles", "Inspect computed styles and matched CSS rules without running JS (untrusted). Exactly one of ref (open shadow roots/same-site iframes ok) or selector. Omitted properties returns key layout/visual and matched-rule properties.", ["tabId": "string", "ref": "string", "selector": "string", "properties": "array", "box": "boolean", "includeInherited": "boolean", "includeUserAgent": "boolean", "offset": "integer", "limit": "integer"], ["tabId"]),
         tool("page_mock", "Mock HTTP(S) requests on loopback tabs (localhost, 127.0.0.1, ::1; requires JS setting). set installs/replaces, list inspects, clear removes one/all. error is mutually exclusive with status, body, contentType, headers. Rules clear on cross-origin navigation.", ["tabId": "string", "action": "string", "url": "string", "method": "string", "status": "integer", "body": "string", "contentType": "string", "headers": "object", "error": "string"], ["tabId", "action"]),
         tool("tab_handoff", "Hand off a handoffCapable background tab to the user in a non-focus-stealing Little Window (start), poll status (status), wait for user return (wait, optional handoffId; timedOut=true on timeout without disconnecting), consume return once (resume, optional handoffId), or cancel and destroy (cancel). Persistent MCP only; refuses CLI.", ["tabId": "string", "action": "string", "reason": "string", "handoffId": "string", "timeoutMs": "integer"], ["tabId", "action"]),
-        tool("browser_headers", "Inject/override/remove HTTP headers via DNR session rules (requires JS setting). Scoped via condition.tabIds strictly to this session's attached tabs; in-memory, clears on disconnect, Take Over, Abort, or quit. Blocked security/credential/transport headers: Host, Cookie, Authorization, Origin, Referer, Sec-*, Set-Cookie, Content-Security-Policy, Access-Control-Allow-*, Access-Control-Expose-Headers, X-Frame-Options, X-Content-Type-Options, Permissions-Policy, Strict-Transport-Security, Cross-Origin-*, Clear-Site-Data, Location, Refresh, etc. Reports wire mismatches and Abort proactively.", ["action": "string", "id": "string", "domains": "array", "urlFilter": "string", "requestHeaders": "object", "responseHeaders": "object"], ["action"])
+        tool("browser_headers", "Inject/override/remove HTTP headers via DNR session rules (requires JS setting). Scoped via condition.tabIds strictly to this session's attached tabs; in-memory, clears on disconnect, Take Over, Abort, or quit. Blocked security/credential/transport headers: Host, Cookie, Authorization, Origin, Referer, Sec-*, Set-Cookie, Content-Security-Policy, Access-Control-Allow-*, Access-Control-Expose-Headers, X-Frame-Options, X-Content-Type-Options, Permissions-Policy, Strict-Transport-Security, Cross-Origin-*, Clear-Site-Data, Location, Refresh, etc. Reports wire mismatches and Abort proactively.", ["action": "string", "id": "string", "domains": "array", "urlFilter": "string", "requestHeaders": "object", "responseHeaders": "object"], ["action"]),
+        tool("browser_repl", "Run async JS via cra.<tool>(), cra.sleep, cra.help(), args & state (sandboxed; REPL setting).", ["code": "string", "args": "object", "reset": "boolean", "timeoutMs": "integer"], ["code"])
     ]
     private static let target = ["tabId": "string", "selector": "string", "ref": "string"]
     private static let point = target.merging(["x": "number", "y": "number"]) { _, v in v }
@@ -202,6 +205,8 @@ public enum MCPProtocol {
             fields["resourceTypes"]?["minItems"] = 1
             fields["resourceTypes"]?["maxItems"] = 20
             fields["resourceTypes"]?["description"] = "CDP ResourceType filter (case-insensitive)."
+            fields["urlFilter"]?["maxLength"] = networkURLFilterLimit
+            fields["urlFilter"]?["description"] = "Case-insensitive URL substring."
             fields["id"]?["minimum"] = 1
             fields["id"]?["maximum"] = 1_000_000_000
             fields["id"]?["description"] = "Request id for redacted headers, redirects, timing and initiator."
@@ -272,12 +277,18 @@ public enum MCPProtocol {
         fields["colorScheme"]?["enum"] = MCPViewport.colorSchemes
         fields["colorScheme"]?["description"] = "Emulated color scheme (windowless)."
         fields["clean"]?["description"] = "Empty isolated profile (windowless)."
-        fields["reset"]?["description"] = "Reset to 1280x800 and browser color scheme."
+        if name != "browser_repl" {
+            fields["reset"]?["description"] = "Reset to 1280x800 and browser color scheme."
+        }
         fields["clickCount"]?["minimum"] = 1; fields["clickCount"]?["maximum"] = 3
         if name == "tab_handoff" {
             fields["timeoutMs"]?["minimum"] = MCPHandoffValidation.minWaitTimeoutMs
             fields["timeoutMs"]?["maximum"] = MCPHandoffValidation.maxWaitTimeoutMs
             fields["timeoutMs"]?["description"] = "Wait ms for action=wait (\(MCPHandoffValidation.minWaitTimeoutMs)-\(MCPHandoffValidation.maxWaitTimeoutMs), default \(MCPHandoffValidation.defaultWaitTimeoutMs))."
+        } else if name == "browser_repl" {
+            fields["code"]?["maxLength"] = MCPReplLimits.maxCodeBytes
+            fields["timeoutMs"]?["minimum"] = MCPReplLimits.minTimeoutMs
+            fields["timeoutMs"]?["maximum"] = MCPReplLimits.maxTimeoutMs
         } else {
             fields["timeoutMs"]?["minimum"] = 0; fields["timeoutMs"]?["maximum"] = waitTimeoutLimitMs
         }
@@ -329,8 +340,12 @@ public enum MCPProtocol {
             if type == "string" {
                 guard let text = value as? String else { return "\(key) must be a string." }
                 guard text.utf8.count <= stringLimit else { return "\(key) is over 100 KB, more than Cra takes in one argument." }
-                if let options = property["enum"] as? [String], !options.contains(text) {
-                    return "\(key) must be one of " + options.joined(separator: ", ") + "."
+                if let options = property["enum"] as? [String] {
+                    // `MCPMock` normalizes HTTP methods with `.uppercased()`, so match case-insensitively here too.
+                    let candidate = (name == "page_mock" && key == "method") ? text.uppercased() : text
+                    if !options.contains(candidate) {
+                        return "\(key) must be one of " + options.joined(separator: ", ") + "."
+                    }
                 }
             } else if type == "array" && key == "steps" {
                 guard let steps = value as? [[String: Any]], (1...50).contains(steps.count),
@@ -359,6 +374,16 @@ public enum MCPProtocol {
             } else if type == "object" && (key == "requestHeaders" || key == "responseHeaders") {
                 guard let dict = value as? [String: Any], dict.values.allSatisfy({ $0 is String || $0 is NSNull }) else {
                     return "\(key) must be an object mapping header names to strings or null."
+                }
+            } else if type == "object" && key == "args" {
+                guard value is [String: Any] else { return "args must be a JSON object." }
+                if let issue = MCPReplJSON.validateBusinessJSON(
+                    value,
+                    maxDepth: MCPReplLimits.maxPayloadDepth,
+                    maxBytes: MCPReplLimits.maxArgsBytes,
+                    requireObject: true
+                ) {
+                    return "args: \(issue)"
                 }
             } else if type == "boolean" {
                 guard let number = value as? NSNumber, JSONNumber.isBoolean(number) else { return "\(key) must be true or false." }
@@ -424,8 +449,16 @@ public enum MCPProtocol {
         }
         if name == "page_network" {
             if arguments["id"] != nil,
-               arguments["writesOnly"] != nil || arguments["failedOnly"] != nil || arguments["clear"] != nil || arguments["resourceTypes"] != nil {
-                return "id doesn't go with writesOnly, failedOnly, clear or resourceTypes."
+               arguments["writesOnly"] != nil || arguments["failedOnly"] != nil || arguments["clear"] != nil || arguments["resourceTypes"] != nil || arguments["urlFilter"] != nil {
+                return "id doesn't go with writesOnly, failedOnly, clear, resourceTypes or urlFilter."
+            }
+            if let urlFilter = arguments["urlFilter"] as? String {
+                if urlFilter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    return "urlFilter must not be empty."
+                }
+                if urlFilter.utf8.count > networkURLFilterLimit {
+                    return "urlFilter must be at most \(networkURLFilterLimit) bytes."
+                }
             }
             if arguments["id"] == nil, arguments["body"] != nil {
                 return "body needs id."
@@ -435,6 +468,15 @@ public enum MCPProtocol {
         if name == "page_styles", let issue = MCPStyles.problem(arguments: arguments) { return issue }
         if name == "page_mock", let issue = MCPMock.problem(arguments: arguments) { return issue }
         if name == "browser_headers", let issue = BrowserHeaders.problem(arguments: arguments) { return issue }
+        if name == "browser_repl" {
+            guard let code = arguments["code"] as? String else { return "code must be a string." }
+            if code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return "code must not be empty."
+            }
+            if code.utf8.count > MCPReplLimits.maxCodeBytes {
+                return "code must be at most \(MCPReplLimits.maxCodeBytes) UTF-8 bytes."
+            }
+        }
         if inputTools.contains(name), !(name == "page_drag" && arguments["path"] != nil) {
             let count = (arguments["selector"] == nil ? 0 : 1) + (arguments["ref"] == nil ? 0 : 1) + (arguments["x"] == nil ? 0 : 1)
             if count > 1 { return "Give one target: ref, selector or x/y." }
@@ -536,6 +578,9 @@ public enum MCPProtocol {
         if name == "tab_handoff", arguments["action"] as? String == "wait" {
             return MCPHandoffValidation.waitResponseTimeout(arguments: arguments)
         }
+        if name == "browser_repl" {
+            return MCPReplLimits.responseTimeout(arguments: arguments)
+        }
         return name == "page_batch" ? 600 : inputTools.contains(name) || name == "page_pdf" ? 120 : 20
     }
 
@@ -557,8 +602,8 @@ public enum MCPProtocol {
     public static let inFlightLimit = 32
     /// JSON-RPC error code of the answer that turns a connection away past clientLimit.
     public static let fullCode = -32001
-    /// JSON-RPC error code for a single request that timed out (must not reuse fullCode, which makes the bridge exit).
-    public static let requestTimeoutCode = -32002
+    /// A timed-out request that isn't a tool call. Outside -32768...-32000, where MCP wants new codes (-32002 is its "Resource not found").
+    public static let requestTimeoutCode = -31002
     /// JSON-RPC error code for a request rejected because this connection already has inFlightLimit active requests.
     public static let overloadCode = -32003
     public static let fullMessage = "Cra already has \(clientLimit) agent connections open. Close an agent session you aren't using, then reconnect."
@@ -596,10 +641,14 @@ public enum MCPProtocol {
         return text
     }
 
-    public static func timeoutReply(id: Any, seconds: Double) -> Data {
+    /// A timed-out tool call fails as every other tool timeout does (`timed_out`); other methods get a JSON-RPC error.
+    public static func timeoutReply(parsed: Any?, id: Any, seconds: Double) -> Data {
         let safeID = isValidRequestID(id) ? id : NSNull()
         let message = "Request timed out after \(formattedSeconds(seconds)) s. The operation may still be finishing in Cra, so inspect state before retrying."
-        return (try? JSONSerialization.data(withJSONObject: error(id: safeID, code: requestTimeoutCode, message: message), options: [.sortedKeys])) ?? Data()
+        let isToolCall = (parsed as? [String: Any])?["method"] as? String == "tools/call"
+        let reply = isToolCall ? result(id: safeID, value: MCPError.content(message, code: .timedOut))
+            : error(id: safeID, code: requestTimeoutCode, message: message)
+        return (try? JSONSerialization.data(withJSONObject: reply, options: [.sortedKeys])) ?? Data()
     }
 
     public static func overloadReply(id: Any) -> Data {
@@ -611,7 +660,9 @@ public enum MCPProtocol {
     public enum InFlightAdmission {
         case dispatch(parsed: Any?)
         case cancel(String)
+        /// A notification at the limit, or a response at any time: neither may be answered.
         case dropNotification
+        /// At the limit: the overload error, or what MCPSession says to a line that isn't a request.
         case rejectOverload(Data)
     }
 
@@ -620,18 +671,23 @@ public enum MCPProtocol {
         if let key = cancelledRequestKey(in: parsed) {
             return .cancel(key)
         }
+        let request = parsed as? [String: Any]
+        if let request, request["method"] == nil, request["result"] != nil || request["error"] != nil {
+            return .dropNotification
+        }
         if inFlight < limit {
             return .dispatch(parsed: parsed)
         }
-        if let request = parsed as? [String: Any], request["jsonrpc"] as? String == "2.0" {
-            if request["id"] == nil, request["method"] is String {
-                return .dropNotification
-            }
-            if let id = request["id"], isValidRequestID(id) {
-                return .rejectOverload(overloadReply(id: id))
-            }
+        func reject(_ code: Int, _ message: String) -> InFlightAdmission {
+            .rejectOverload((try? JSONSerialization.data(withJSONObject: error(id: NSNull(), code: code, message: message), options: [.sortedKeys])) ?? Data())
         }
-        return .rejectOverload(overloadReply(id: NSNull()))
+        guard parsed != nil else { return reject(-32700, "Parse error") }
+        guard let request, request["jsonrpc"] as? String == "2.0", request["method"] is String else {
+            return reject(-32600, "Invalid request")
+        }
+        guard let id = request["id"] else { return .dropNotification }
+        guard isValidRequestID(id) else { return reject(-32600, "Invalid request ID") }
+        return .rejectOverload(overloadReply(id: id))
     }
 
     /// What a connection past clientLimit gets for its first message: an error that says why,

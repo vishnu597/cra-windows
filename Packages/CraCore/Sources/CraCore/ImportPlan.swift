@@ -201,6 +201,8 @@ public struct ImportPlan {
     /// Arc's ⌘T memory, what was picked for each text typed in its bar (#1726). No tile: like the typed addresses
     /// (#809), it comes with the import, and the log says how many.
     public var commandBarPicks: [ImportedCommandBarPicks.Pick] = []
+    /// Arc’s Boosts travel with its spaces (#1858).
+    public var boosts: [Boost] = []
 
     public init(source: String) {
         self.source = source
@@ -254,6 +256,9 @@ extension ImportedSpace {
 public enum ImportError: LocalizedError, Equatable {
     case notFound(String)
     case unreadable(String)
+    case unreadableSpaces(String)
+    case unreadableSpacesAndTabs(String)
+    case unreadableSidebar(String)
 
     /// What the computer is called in messages.
     static var computer: String {
@@ -266,7 +271,15 @@ public enum ImportError: LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .notFound(let s): return "\(s) data was not found on \(Self.computer)."
+        case .notFound(let s):
+            #if os(Windows)
+            return "\(s) data was not found on this PC."
+            #else
+            return L10n.tr("\(s) data was not found on this Mac.")
+            #endif
+        case .unreadableSpaces(let s): return L10n.tr("Could not read \(s)'s spaces.")
+        case .unreadableSpacesAndTabs(let s): return L10n.tr("Could not read \(s)'s spaces and tabs.")
+        case .unreadableSidebar(let s): return L10n.tr("Could not read \(s)'s sidebar.")
         case .unreadable(let s): return "Could not read \(s)."
         }
     }
