@@ -21,6 +21,7 @@ final class ToolbarView {
     /// "reload", "stop", "editURL", "copyURL", "addSplitView", "toggleToolbar"; "siteControls" for
     /// the sliders and "toggleFullURL" for the address menu's Show Full URL.
     var onAction: (String) -> Void = { _ in }
+    var onReloadDuplicate: ((Bool) -> Void)?
     /// A key the bar doesn't use itself (it has the keyboard after a click): Cra's shortcuts.
     var onKey: (KeyPress) -> Bool = { _ in false }
     /// The tab switcher is up: every key is its, through `onKey`.
@@ -460,6 +461,9 @@ final class ToolbarView {
         content.opacity = enabled ? 1 : 0.4
         let b = UI.button(content, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) {}
         if case .reload = item { reloadHost = b }
+        if action == "reload", enabled, let duplicate = onReloadDuplicate {
+            ReloadMenuController.watchMiddleButton(b, duplicate: duplicate)
+        }
         // Back and Forward, held, list the tab's pages as a right-click does (#416, PressHold).
         let history: MenuFlyout? = switch item {
         case .back: menus?.back
@@ -468,6 +472,7 @@ final class ToolbarView {
         }
         if history != nil { historyButtons.append(b) }
         b.click.addHandler { [weak self, weak b] _, _ in
+            if action == "reload", enabled, ReloadMenuController.duplicates(self?.onReloadDuplicate) { return }
             let act: @MainActor () -> Void = { [weak self] in if enabled { self?.onAction(action) } }
             guard enabled, let history, let b else { return act() }
             PressHoldButton.press(act, hold: { [weak b] in if let b { PressHoldButton.show(history, at: b) } })

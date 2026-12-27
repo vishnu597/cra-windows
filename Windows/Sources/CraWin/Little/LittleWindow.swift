@@ -122,11 +122,11 @@ final class LittleWindow {
         targetSpaceID = parent.map { store.focusedSpaceID(window: $0.windowID) } ?? store.littleWindowTarget(requested: space)
         requestedSpaceID = parent == nil ? space : nil
         // The page's sign-ins (#172): a link or popup from a Little Window stays in its page's
-        // profile (Chromium hosts a popup in its opener's); a Peek takes its tab's, so a shared
+        // profile (Chromium hosts a popup in its opener's); a Peek or tab opened in a Little Window takes its tab’s, so a shared
         // favorite peeks in its list's profile; otherwise the target space's.
         if let opener {
             profileID = store.profileID(path: opener.profilePath)
-        } else if let fromTab, parent != nil, store.item(fromTab) != nil {
+        } else if let fromTab, store.item(fromTab) != nil, !store.isIncognito(item: fromTab) {
             profileID = store.profileID(item: fromTab)
         } else {
             profileID = store.littleWindowProfile(forSpace: targetSpaceID)

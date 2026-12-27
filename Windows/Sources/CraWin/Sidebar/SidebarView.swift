@@ -336,7 +336,11 @@ final class SidebarView {
         divider = nil
         // A Blank Window's sidebar is "This Window" over its tabs (BlankWindowChrome, #220).
         let chrome = BlankWindowChrome.sidebar(blank: store.isBlank(space: space.id))
-        if chrome.favorites { buildFavorites(space) } else { clearFavorites() }
+        if chrome.favorites || store.shownFavoritesID(of: space) != space.favoritesContainerID {
+            buildFavorites(space)
+        } else {
+            clearFavorites()
+        }
         buildHeader(space)
         list.children.clear()
         rowsHost = list
@@ -491,7 +495,9 @@ final class SidebarView {
         favoriteTiles = []
         var badges: [UUID: Bool] = [:]
         defer { favoriteBadges = badges }
-        let items = store.children(of: space.favoritesContainerID).filter { $0.isTab || $0.isSplit }
+        let list = store.shownFavoritesID(of: space)
+        let fromSource = list != space.favoritesContainerID
+        let items = store.children(of: list).filter { $0.isTab || (!fromSource && $0.isSplit) }
         favorites.visibility = items.isEmpty ? .collapsed : .visible
         showFavoritesCard()
         let grid = FavoritesLayout(count: items.count, width: CGFloat(favoritesWidth))
@@ -514,7 +520,11 @@ final class SidebarView {
             let dark = FavoriteTileColors.isDark(tileColor: tileColor, spaceIsDark: palette.isDark)
             let label = tileIcon(item, dark: dark, colored: tileColor != nil)
             label.horizontalAlignment = .center
-            let selected = item.id == open
+            let selected = fromSource ? store.showsDraggedOutFavorite(item.id, window: windowID) : item.id == open
+            if store.settings.fadeUnloadedFavorites {
+                let awake = store.paneTabIDs(for: item.id).contains { LoadedPages.shared.isAwake($0) }
+                label.opacity = UnloadedTabFade.favoriteOpacity(fadeFavorites: true, awake: awake, selected: selected)
+            }
             // The Mac's FavoriteTileView: the pill at rest, its hover under the pointer, lighter while
             // open; a coloured tile keeps its hue with a shade over it.
             func fill(hovered: Bool) -> Brush {
@@ -526,12 +536,27 @@ final class SidebarView {
             let away = item.tab.map { $0.url != $0.savedURL } == true
             let tile = UI.button(label, fill: rest) { [weak self] in
                 guard let self else { return }
+                if fromSource {
+                    _ = self.store.openDraggedOutFavorite(item.id, window: self.windowID)
+                    return
+                }
                 let clicks = self.mouseClickCount(.item(item.id))
                 self.dragPressed(.item(item.id))
-                if FavoriteClick.action(clickCount: clicks, navigatedAway: away) == .backToPinnedPage {
+                let held = Self.clickModifiers
+                let modifiers: KeyChord.Modifiers = held == 4 ? .option : held == 1 ? .command : []
+                let canSplit = self.store.selectedTabID(window: self.windowID).map {
+                    $0 != item.id && self.store.item($0)?.isEmptyTab == false
+                } ?? false
+                switch FavoriteClick.action(clickCount: clicks, navigatedAway: away,
+                                            modifiers: modifiers.rawValue, canSplit: canSplit) {
+                case .openInSplit: self.actions?.openInSplitView(item.id)
+                case .separateFromFavorite: self.actions?.separatePinnedTab(item.id)
+                case .backToPinnedPage:
                     self.actions?.resetPinnedTab(item.id)
+                    self.select(item.id)
+                case .select: self.select(item.id)
+                case .ignore: break
                 }
-                self.select(item.id)
             }
             _ = tile.resources.insert("ButtonBackgroundPointerOver", hover)
             _ = tile.resources.insert("ButtonBackgroundPressed", hover)
@@ -543,7 +568,7 @@ final class SidebarView {
             favoriteTiles.append((tile, item.id))
             tile.horizontalAlignment = .stretch
             tile.verticalAlignment = .stretch
-            tile.contextFlyout = tabMenu(item)
+            if !fromSource { tile.contextFlyout = tabMenu(item) }
             let tileID = item.id
             // A Calendar favorite keeps its Live Calendar fresh for the card and Join Meeting (Arc).
             if store.settings.liveCalendar, let url = item.tab?.url, CalendarPreview.isCalendar(url) {
@@ -1006,6 +1031,16 @@ final class SidebarView {
     }
 
     /// Arc's folder menu (the Mac's SidebarMenus.folder); on cards a live folder's, under Color ▸.
+    private func appendOpenFolderTabs(to menu: MenuFlyout, id: UUID) {
+        guard PinnedTabOpening.isInPinned(id, item: store.item) else { return }
+        let entry = UI.menuItem("Open All in New Tabs") { [weak self] in
+            guard let self else { return }
+            self.store.openPinnedFolderInToday(id, window: self.windowID)
+        }
+        entry.isEnabled = !PinnedTabOpening.folderTabs(id, item: store.item).isEmpty
+        menu.items.append(entry)
+    }
+
     private func arcFolderMenu(_ folder: SidebarItem, open: Bool, cards: Bool) -> MenuFlyout {
         let id = folder.id
         let menu = MenuFlyout()
@@ -1022,6 +1057,7 @@ final class SidebarView {
                 self.beginRename(item: inner.id)
             })
             menu.items.append(folderIconColorMenu(folder))
+            appendOpenFolderTabs(to: menu, id: id)
         }
         if !folder.isLiveFolder {
             menu.items.append(MenuFlyoutSeparator())
@@ -1294,6 +1330,7 @@ final class SidebarView {
                         : !store.isBlank(space: store.spaceID(ofItem: id))
                     menu.items.append(entry)
                 case .newTabInGroup:
+                    if pinned { appendOpenFolderTabs(to: menu, id: id) }
                     menu.items.append(UI.menuItem("New Tab in Group") { [weak self] in self?.actions?.newTabInGroup(id) })
                 case .newGroup:
                     let entry = UI.menuItem("New Group") { [weak self] in
@@ -2026,7 +2063,11 @@ final class SidebarView {
         case .nothing:
             break
         case .row:
-            select(id)
+            if store.openPinnedTabInToday(id, modified: onIcon || Self.clickModifiers != 0, window: windowID) {
+                picks.clear()
+            } else {
+                select(id)
+            }
         }
     }
 
@@ -2444,7 +2485,7 @@ final class SidebarView {
             menu.items.append(UI.menuItem("Change Space Icon…") { [weak self] in self?.showIconPicker(space: space.id) })
             menu.items.append(UI.menuItem("Edit Theme Color…") { [weak self] in self?.showStyleEditor(space: space.id) })
         }
-        menu.items.append(UI.menuItem("New Folder", action: "newFolder") { [weak self] in self?.newFolder(in: space, atTop: false) })
+        menu.items.append(UI.menuItem("New Folder", action: "newFolder") { [weak self] in self?.newFolder(in: space) })
         if !store.isIncognito(space: space.id) {
             menu.items.append(UI.menuItem("New Space") { [weak self] in self?.newSpace() })
         }
@@ -2563,11 +2604,33 @@ final class SidebarView {
         editor.show(beside: root)
     }
 
-    /// New Folder in the pinned section of `space` (the one in front by default), named at once
-    /// as in Arc: at the top for the command (the Mac's), after the rest from the space's menu.
-    func newFolder(in space: Space? = nil, atTop: Bool = true) {
-        let space = space ?? store.focusedSpace(window: windowID)
-        beginRename(item: store.createFolder(named: "New Folder", in: space.pinnedContainerID, index: atTop ? 0 : nil).id)
+    /// A Space's menu makes an empty folder there. The New Folder command takes the
+    /// selected rows in sidebar order, without also moving children of selected folders.
+    func newFolder(in requested: Space? = nil) {
+        let space = requested ?? store.focusedSpace(window: windowID)
+        guard !store.isBlank(space: space.id) else { return }
+        let picked: Set<UUID> = requested == nil ? picks.ids.filter {
+            store.spaceID(ofItem: $0, window: windowID) == space.id
+        } : []
+        let rows = TabGroupEdits.targetsForNewGroup(picked: picked,
+            order: store.pickableRows(in: space.id, window: windowID).map(\.id), folders: store.folderChain(of:), open: nil)
+        let made: UUID?
+        if store.settings.folderCards {
+            made = switch rows.count {
+            case 0: store.newGroup(inSpace: space.id)
+            case 1: store.newGroup(with: rows[0])
+            default: store.newGroup(with: rows)
+            }
+        } else {
+            guard let folder = store.newFolder(inSpace: space.id) else { return }
+            if !rows.isEmpty {
+                store.withPinningWindow(windowID) { store.moveItems(rows, to: folder.id, index: nil) }
+            }
+            made = folder.id
+        }
+        guard let made else { return }
+        if !rows.isEmpty { picks.clear() }
+        beginRename(item: made)
     }
 
     func newSpace() { beginSpaceCreation() }
