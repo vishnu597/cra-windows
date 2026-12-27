@@ -13,6 +13,7 @@ public struct L10nCatalog: @unchecked Sendable {
     public let strings: [String: String]
     /// Entries left out because their placeholders don't match the key's.
     public let rejected: [String]
+    #if canImport(Darwin)
     /// The folder holding this language's `.stringsdict`, for counted text ("%lld tabs"); nil without one.
     let pluralBundle: Bundle?
     /// English's own `.stringsdict`: the counted text where this language has none.
@@ -20,6 +21,10 @@ public struct L10nCatalog: @unchecked Sendable {
     /// The counted texts each of those files has in a form that reads one whole number (`L10nPlurals.safeKeys`).
     let pluralKeys: Set<String>
     let englishPluralKeys: Set<String>
+    #else
+    let pluralTable: L10nPlurals.Table
+    let englishPluralTable: L10nPlurals.Table
+    #endif
 
     /// The pseudo-language (`CRA_PSEUDO_L10N=1`): every looked-up text comes back accented, longer and in brackets,
     /// so text that skips the lookup, or gets cut off, stands out.
@@ -37,10 +42,15 @@ public struct L10nCatalog: @unchecked Sendable {
         }
         self.strings = kept
         self.rejected = rejected.sorted()
+        #if canImport(Darwin)
         self.pluralBundle = pluralBundle
         self.englishPluralBundle = englishPluralBundle
         pluralKeys = L10nPlurals.safeKeys(in: pluralBundle)
         englishPluralKeys = L10nPlurals.safeKeys(in: englishPluralBundle)
+        #else
+        pluralTable = .init(pluralBundle)
+        englishPluralTable = .init(englishPluralBundle)
+        #endif
     }
 
     /// The language's file in `folder` (`<folder>/<language>.lproj/Localizable.strings`), English where it has
@@ -103,18 +113,27 @@ public struct L10nCatalog: @unchecked Sendable {
     /// Counted text, as `%lld tabs` with `count`: the language's `.stringsdict` form for that count, else English's,
     /// else the key with the count in it.
     public func plural(_ key: String, one: String? = nil, _ count: Int) -> String {
-        let format = pluralFormat(key, one: count == 1 ? one : nil)
+        let format = pluralFormat(key, count: count, one: count == 1 ? one : nil)
         let text = String(format: format.text, locale: Locale(identifier: format.language), Int64(count))
         return isPseudo ? L10nPseudo.transform(text) : text
     }
 
-    private func pluralFormat(_ key: String, one: String?) -> (text: String, language: String) {
+    private func pluralFormat(_ key: String, count: Int, one: String?) -> (text: String, language: String) {
+        #if canImport(Darwin)
         if !isPseudo, let bundle = pluralBundle, pluralKeys.contains(key) {
             return (bundle.localizedString(forKey: key, value: key, table: nil), language)
         }
         if let bundle = englishPluralBundle, englishPluralKeys.contains(key) {
             return (bundle.localizedString(forKey: key, value: key, table: nil), "en")
         }
+        #else
+        if !isPseudo, let format = pluralTable.format(key, language: language, count: count) {
+            return (format, language)
+        }
+        if let format = englishPluralTable.format(key, language: "en", count: count) {
+            return (format, "en")
+        }
+        #endif
         if let one, L10nPlurals.readsOneNumber(one) { return (one, "en") }
         return (L10nPlurals.readsOneNumber(key) ? key : "%lld", "en")
     }

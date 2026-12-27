@@ -29,12 +29,55 @@ public enum L10nPlurals {
 
     /// The keys of the `.stringsdict` in `bundle` whose every form reads at most one whole number.
     public static func safeKeys(in bundle: Bundle?) -> Set<String> {
+        Set(entries(in: bundle).keys)
+    }
+
+    static func entries(in bundle: Bundle?) -> [String: Any] {
         guard let url = bundle?.bundleURL.appendingPathComponent("Localizable.stringsdict"),
               let data = try? Data(contentsOf: url),
               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
-        else { return [] }
-        return Set(plist.compactMap { key, value in safe(value) ? key : nil })
+        else { return [:] }
+        return plist.filter { safe($0.value) }
     }
+
+    #if !canImport(Darwin)
+    // Corelibs Foundation cannot expand NSStringPluralRuleType. In particular, passing the
+    // resulting format to String(format:) can crash. Resolve the one validated slot here.
+    struct Table {
+        let forms: [String: [String: String]]
+
+        init(_ bundle: Bundle?) {
+            forms = entries(in: bundle).compactMapValues { entry in
+                guard let entry = entry as? [String: Any], let format = entry["NSStringLocalizedFormatKey"] as? String,
+                      let slot = format.range(of: "%#@[A-Za-z0-9_]+@", options: .regularExpression),
+                      let variable = entry[String(format[slot].dropFirst(3).dropLast())] as? [String: Any]
+                else { return nil }
+                return variable.compactMapValues { value in
+                    (value as? String).map { format.replacingCharacters(in: slot, with: $0) }
+                }
+            }
+        }
+
+        func format(_ key: String, language: String, count: Int) -> String? {
+            guard let row = forms[key] else { return nil }
+            return row[Self.category(language, count)] ?? row["other"]
+        }
+
+        // Integer cardinal forms for the languages in resources/l10n/shipped.txt.
+        static func category(_ language: String, _ count: Int) -> String {
+            let n = count.magnitude
+            switch language.split(separator: "-").first {
+            case "ru", "uk":
+                if n % 10 == 1, n % 100 != 11 { return "one" }
+                if (2...4).contains(n % 10), !(12...14).contains(n % 100) { return "few" }
+                return "many"
+            case "fr": return n <= 1 ? "one" : "other"
+            case "ja", "zh": return "other"
+            default: return n == 1 ? "one" : "other"
+            }
+        }
+    }
+    #endif
 
     /// Whether one `.stringsdict` entry is safe: its format names one variable it defines (Cra passes one count), a
     /// whole-number plural whose forms read at most that number.

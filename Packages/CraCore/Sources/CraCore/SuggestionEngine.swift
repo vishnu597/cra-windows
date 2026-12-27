@@ -1477,7 +1477,8 @@ public final class SuggestionEngine {
         #if canImport(Darwin)
         relativeFormatter.localizedString(for: date, relativeTo: now)
         #else
-        RelativeTime.english(date.timeIntervalSince(now), style: .short)
+        Date(timeIntervalSinceNow: date.timeIntervalSince(now))
+            .formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated).locale(L10n.locale))
         #endif
     }
 

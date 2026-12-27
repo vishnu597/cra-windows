@@ -1,5 +1,4 @@
 import Foundation
-import CoreFoundation
 
 /// Policy governing which MCP tools are callable from inside `browser_repl` and which calls mutate state.
 public enum MCPReplPolicy {
@@ -64,7 +63,7 @@ public enum MCPReplPolicy {
 
     fileprivate static func isTrueBoolean(_ value: Any?) -> Bool {
         guard let number = value as? NSNumber else { return false }
-        return CFGetTypeID(number) == CFBooleanGetTypeID() && number.boolValue
+        return JSONNumber.isBoolean(number) && number.boolValue
     }
 }
 
@@ -125,7 +124,7 @@ public enum MCPReplLimits {
     public static func responseTimeout(arguments: [String: Any]) -> Double {
         let requested: Int?
         if let number = arguments["timeoutMs"] as? NSNumber,
-           CFGetTypeID(number) != CFBooleanGetTypeID(),
+           !JSONNumber.isBoolean(number),
            number.doubleValue.isFinite {
             let clampedDouble = min(Double(maxTimeoutMs), max(Double(minTimeoutMs), number.doubleValue))
             requested = Int(clampedDouble.rounded(.towardZero))
@@ -148,7 +147,7 @@ public enum MCPReplJSON {
             return nil
         }
         if let number = value as? NSNumber {
-            if CFGetTypeID(number) == CFBooleanGetTypeID() {
+            if JSONNumber.isBoolean(number) {
                 return nil
             }
             return number.doubleValue.isFinite ? nil : .invalidType
@@ -762,7 +761,7 @@ public struct MCPReplImageStore: Sendable {
             return true
         }
         if let number = dict["base64Bytes"] as? NSNumber,
-           CFGetTypeID(number) != CFBooleanGetTypeID() {
+           !JSONNumber.isBoolean(number) {
             let value = number.doubleValue
             if value.isFinite && value.rounded(.towardZero) == value {
                 return true
@@ -1703,7 +1702,7 @@ public struct MCPReplOverflowBreakdown: Equatable, Sendable {
                 continue
             }
             if let number = value as? NSNumber {
-                if CFGetTypeID(number) == CFBooleanGetTypeID() {
+                if JSONNumber.isBoolean(number) {
                     continue
                 }
                 if !number.doubleValue.isFinite {

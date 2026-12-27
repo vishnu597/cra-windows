@@ -1,4 +1,3 @@
-import CoreFoundation
 import Foundation
 
 /// `Cra --cli`: the agent tools from a shell, for agents and companies that run commands but not MCP servers.
@@ -966,7 +965,7 @@ public enum MCPCommandLine {
     }
 
     private static func exactInt(_ value: Any?) -> Int? {
-        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        guard let number = value as? NSNumber, !JSONNumber.isBoolean(number) else { return nil }
         return Int(exactly: number)
     }
 

@@ -203,6 +203,30 @@ struct L10nTests {
         """
     }
 
+    #if !canImport(Darwin)
+    @Test func countedTextUsesTheShippedLanguagesAndKeepsTheSurroundingWords() throws {
+        let forms = Self.stringsdict([Self.plural("%lld tabs", [
+            "one": "%lld one", "few": "%lld few", "many": "%lld many", "other": "%lld other",
+        ], format: "before %#@n@ after")])
+        let languages = ["fr", "ja", "ru", "tr", "uk", "zh-Hans", "zh-Hant"]
+        let root = try Self.folder(Dictionary(uniqueKeysWithValues: languages.map {
+            ("\($0).lproj/Localizable.stringsdict", forms)
+        }))
+        defer { try? FileManager.default.removeItem(at: root) }
+        for code in languages {
+            let catalog = L10nCatalog.load(language: code, from: root)
+            let slavic = code == "uk" || code == "ru"
+            let single = code == "ja" || code.hasPrefix("zh")
+            let categories = [slavic ? "many" : code == "fr" ? "one" : "other",
+                              single ? "other" : "one", slavic ? "few" : "other",
+                              slavic ? "many" : "other", slavic ? "one" : "other"]
+            for (count, category) in zip([0, 1, 2, 12, 21], categories) {
+                #expect(catalog.plural("%lld tabs", count) == "before \(count) \(category) after")
+            }
+        }
+    }
+    #endif
+
     @Test func aLanguageLoadsFromItsFolderWithCountsByItsOwnRules() throws {
         let root = try Self.folder([
             "en.lproj/Localizable.stringsdict": Self.stringsdict([

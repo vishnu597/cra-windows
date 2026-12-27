@@ -1,5 +1,5 @@
 #1293  Packages/CraCore/Tests/CraCoreTests/ThemeGrainTests.swift::eachTextureHasItsStrengthAndNoGrainDrawsNothing  1c99d6e10b71
-#1293  Packages/CraCore/Tests/CraCoreTests/ThemeGrainTests.swift::theDialsCentreShowsAndChangesTheTexture  705ade17359d
+#1293  Packages/CraCore/Tests/CraCoreTests/ThemeGrainTests.swift::theDialsCentreShowsAndChangesTheTexture  a78d12d85c47
 #1293  Packages/CraCore/Tests/CraCoreTests/ThemeGrainTests.swift::theLayerMatchesTheMacsBlend  bdff39ad7c7e
 #1293  Packages/CraCore/Tests/CraCoreTests/ThemeGrainTests.swift::theLayerRepeatsEvery96DIPsAndIsPremultiplied  8f42a68fad35
 #1293  Packages/CraCore/Tests/CraCoreTests/ThemeGrainTests.swift::theTilesAreSeededDistinctAndFull  aa91d5e64853

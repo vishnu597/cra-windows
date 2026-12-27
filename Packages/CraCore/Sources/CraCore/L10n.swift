@@ -130,7 +130,10 @@ public enum L10n {
         #if canImport(Darwin)
         return ago().localizedString(for: date, relativeTo: now)
         #else
-        return RelativeTime.english(date.timeIntervalSince(now), style: .full)
+        // RelativeFormatStyle uses the current time. Shift the supplied reference date
+        // with it so imported timestamps and deterministic clocks have the same age.
+        return Date(timeIntervalSinceNow: date.timeIntervalSince(now))
+            .formatted(.relative(presentation: .numeric, unitsStyle: .wide).locale(locale))
         #endif
     }
 

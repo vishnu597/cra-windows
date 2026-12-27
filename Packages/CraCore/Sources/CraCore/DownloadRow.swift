@@ -131,7 +131,7 @@ public enum DownloadRow {
         f.unitsStyle = .full
         return f.localizedString(fromTimeInterval: -seconds)
         #else
-        return RelativeTime.english(-seconds, style: .full)
+        return L10n.ago(Date(timeIntervalSinceNow: -seconds))
         #endif
     }
 }

@@ -110,7 +110,8 @@ public enum MediaPreview {
         return f.localizedString(for: min(date, now), relativeTo: now)
         #else
         // Foundation on Windows and Linux has no RelativeDateTimeFormatter.
-        return RelativeTime.english(min(date, now).timeIntervalSince(now), style: .full)
+        return Date(timeIntervalSinceNow: min(date, now).timeIntervalSince(now))
+            .formatted(.relative(presentation: .numeric, unitsStyle: .wide).locale(locale))
         #endif
     }
 }

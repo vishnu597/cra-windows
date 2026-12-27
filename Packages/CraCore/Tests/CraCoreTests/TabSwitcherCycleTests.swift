@@ -74,15 +74,16 @@ struct TabSwitcherCycleTests {
     @Test func theSelectedCardTakesTheSpacesHue() {
         let grey = SpaceTheme.presets[0]
         let dark = grey.switcherHighlightRGBA(dark: true), light = grey.switcherHighlightRGBA(dark: false)
-        #expect(dark.a == 0.48 && light.a == 1)
         for c in [dark, light] { #expect((0...1).contains(c.r) && (0...1).contains(c.g) && (0...1).contains(c.b)) }
         var red = grey
         red.accent = "#FF0000"
         let r = red.switcherHighlightRGBA(dark: true)
+        #expect(r.a == 0.48 && red.switcherHighlightRGBA(dark: false).a == 1)
         #expect(r.r > r.g && r.r > r.b, "a red space's card is red")
         var none = grey
         none.accent = "#808080"
         let g = none.switcherHighlightRGBA(dark: true)
-        #expect(abs(g.r - g.g) < 0.01 && abs(g.g - g.b) < 0.01, "a grey space's card stays grey")
+        #expect(g == (1, 1, 1, 0.10))
+        #expect(none.switcherHighlightRGBA(dark: false) == (0, 0, 0, 0.24))
     }
 }
