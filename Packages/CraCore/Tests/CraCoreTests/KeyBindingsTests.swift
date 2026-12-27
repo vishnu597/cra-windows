@@ -29,6 +29,14 @@ struct KeyBindingsTests {
 
     /// Windows lists Dark Websites and Dark Website for This Site in its command bar, without keys as on the Mac; the
     /// site's row says what it does on stock CEF (keeps the site light while Dark websites is on).
+    @Test func windowsOffersGroupAndLittleWindowActionsWithoutClaimingKeys() {
+        for id in ["closeGroup", OpenTabInLittleWindow.action] {
+            let action = KeyBindingDefaults.windows.first { $0.id == id }
+            #expect(action?.inCommandBar == true)
+            #expect(action?.shortcuts.isEmpty == true)
+        }
+    }
+
     @Test func windowsListsTheDarkWebsitesCommands() {
         let windows = Dictionary(uniqueKeysWithValues: KeyBindingDefaults.windows.map { ($0.id, $0) })
         for id in ["toggleDarkWebsites", "toggleDarkWebsiteForSite"] {

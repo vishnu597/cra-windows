@@ -50,6 +50,12 @@ public enum TabSwitcherKeys {
         }
     }
 
+    /// A pinned split closes as a unit. Close the pane that represents an ordinary
+    /// split last so the window never activates another pane about to go.
+    public static func tabsToClose(tab: UUID, panes: [UUID], pinned: Bool) -> [UUID] {
+        pinned ? [tab] : panes.filter { $0 != tab } + [tab]
+    }
+
     /// The card highlighted once card `index` has closed and `count` cards are left: the one that slides into its place,
     /// or the new last one when it was the last. Nil with none left: the switcher closes (#2473).
     public static func selection(afterClosing index: Int, count: Int) -> Int? {

@@ -7,6 +7,32 @@ import Testing
 struct TabSwitcherCycleTests {
     let tabs = (0..<4).map { _ in UUID() }
 
+    @Test func closingACardKeepsItsSlotAndDropsTheLastOne() {
+        var cycle = TabSwitcherCycle()
+        _ = cycle.open(tabs, delta: 1)
+        cycle.replaceAfterClosing([tabs[0], tabs[2], tabs[3]])
+        #expect(cycle.selected == tabs[2])
+        cycle.select(2)
+        cycle.replaceAfterClosing([tabs[0], tabs[2]])
+        #expect(cycle.selected == tabs[2])
+        cycle.replaceAfterClosing([])
+        #expect(!cycle.isOpen)
+        let choice = cycle.close(commit: true)
+        #expect(choice == nil)
+    }
+
+    @Test func aSplitClosesAsOneCardWithTheOpenPaneLast() {
+        let order = TabSwitcherKeys.tabsToClose(tab: tabs[1], panes: tabs, pinned: false)
+        #expect(order == [tabs[0], tabs[2], tabs[3], tabs[1]])
+        var record = ReopenClosedPicks.Records()
+        record.keep(order, front: tabs[1])
+        let archive = Array(order.reversed())
+        let reopened = record.reopening(tabs[1], inPlace: true, archived: archive)
+        #expect(reopened?.tabs == archive)
+        #expect(TabSwitcherKeys.tabsToClose(tab: tabs[1], panes: tabs, pinned: true) == [tabs[1]])
+        #expect(TabSwitcherKeys.tabsToClose(tab: tabs[0], panes: [], pinned: false) == [tabs[0]])
+    }
+
     @Test func theFirstPressOpensOnTheNextCardOrTheLast() {
         var forward = TabSwitcherCycle(), backward = TabSwitcherCycle(), one = TabSwitcherCycle(), none = TabSwitcherCycle()
         let opened = [forward.open(tabs, delta: 1), backward.open(tabs, delta: -1), one.open([tabs[0]], delta: 1), none.open([], delta: 1)]

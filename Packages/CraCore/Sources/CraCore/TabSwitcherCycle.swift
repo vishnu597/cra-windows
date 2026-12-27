@@ -35,6 +35,14 @@ public struct TabSwitcherCycle: Equatable, Sendable {
         selectedIndex = index
     }
 
+    /// Refill from recents after the selected tab closes. Another item may have entered
+    /// the visible five, so keep the slot rather than the ID of the removed item.
+    public mutating func replaceAfterClosing(_ cards: [UUID]) {
+        guard isOpen else { return }
+        items = cards
+        selectedIndex = TabSwitcherKeys.selection(afterClosing: selectedIndex, count: cards.count) ?? 0
+    }
+
     /// Closes it. `commit` (the key let go, Return, a click on a card) answers the tab to
     /// switch to; a cancel (Escape, a click elsewhere) answers nil.
     public mutating func close(commit: Bool) -> UUID? {
@@ -72,7 +80,7 @@ public struct TabSwitcherCycle: Equatable, Sendable {
 public enum TabSwitcherLayout {
     public static let maxItems = 5
     /// ⌃Tab to panel: Arc showed it 0.18–0.26 s after the key; a 0.13 s tap never showed it.
-    public static let showDelay: TimeInterval = 0.15
+    public static let showDelay: TimeInterval = TabSwitcherReveal.delay
     public static let card = CGSize(width: 180, height: 158)
     public static let thumbnail = CGSize(width: 158, height: 105)
     public static let thumbnailOrigin = CGPoint(x: 11.5, y: 12)
