@@ -56,7 +56,7 @@ final class PermissionPromptView {
         answers.horizontalAlignment = .right
         answers.margin = Thickness(left: 0, top: 16, right: 0, bottom: 0)
         allow = Button()
-        allow.content = UI.text("Allow", color: UI.brush(255, 255, 255), trimmed: false)
+        allow.content = UI.text(L10n.tr("Allow"), color: UI.brush(255, 255, 255), trimmed: false)
         allow.minWidth = 88
         // The default button, in Windows' accent colour (WinUI's AccentButtonStyle).
         let accent = WinAppearance.accent

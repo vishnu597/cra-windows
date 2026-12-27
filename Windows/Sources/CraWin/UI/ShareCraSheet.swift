@@ -94,7 +94,7 @@ final class ShareCraSheet {
         root.requestedTheme = .dark
         root.isTabStop = true
         root.padding = Thickness(left: 28, top: 20, right: 28, bottom: 26)
-        try? AutomationProperties.setName(root, "Share Cra with a friend")
+        try? AutomationProperties.setName(root, L10n.tr("Share Cra with a friend"))
         let stack = StackPanel()
         stack.orientation = .vertical
         stack.horizontalAlignment = .center
@@ -105,7 +105,7 @@ final class ShareCraSheet {
         closeGlyph.foreground = UI.brush(255, 255, 255, alpha: 204)
         let closeButton = UI.button(closeGlyph) { [weak self] in self?.close() }
         closeButton.horizontalAlignment = .right
-        try? AutomationProperties.setName(closeButton, "Close")
+        try? AutomationProperties.setName(closeButton, L10n.tr("Close"))
         root.children.append(closeButton)
 
         if let data = Self.markPNG(), let bitmap = Pixels.decode(data, side: 128)?.bitmap() {
@@ -120,7 +120,7 @@ final class ShareCraSheet {
         title.horizontalAlignment = .center
         title.margin = Thickness(left: 0, top: 14, right: 0, bottom: 0)
         stack.children.append(title)
-        let thanks = UI.text("Thanks for sharing Cra!", size: 15, color: UI.brush(255, 255, 255, alpha: 217), trimmed: false)
+        let thanks = UI.text(L10n.tr("Thanks for sharing Cra!"), size: 15, color: UI.brush(255, 255, 255, alpha: 217), trimmed: false)
         thanks.horizontalAlignment = .center
         thanks.margin = Thickness(left: 0, top: 14, right: 0, bottom: 0)
         stack.children.append(thanks)
@@ -133,14 +133,14 @@ final class ShareCraSheet {
         shareRow.orientation = .horizontal
         shareRow.spacing = 6
         shareRow.children.append(shareGlyph)
-        let shareLabel = UI.text("Share…", size: 13, color: UI.brush(255, 255, 255, alpha: 217), trimmed: false)
+        let shareLabel = UI.text(L10n.tr("Share…"), size: 13, color: UI.brush(255, 255, 255, alpha: 217), trimmed: false)
         shareLabel.fontWeight = UWP.FontWeight(weight: 500)
         shareRow.children.append(shareLabel)
         shareGlyph.foreground = UI.brush(255, 255, 255, alpha: 217)
         let shareButton = UI.button(shareRow) { [weak self] in self?.share() }
         shareButton.horizontalAlignment = .center
         shareButton.margin = Thickness(left: 0, top: 18, right: 0, bottom: 0)
-        try? AutomationProperties.setName(shareButton, "Share…")
+        try? AutomationProperties.setName(shareButton, L10n.tr("Share…"))
         stack.children.append(shareButton)
 
         root.children.append(stack)
@@ -194,7 +194,7 @@ final class ShareCraSheet {
         copy.horizontalContentAlignment = .center
         copy.minHeight = 30
         copy.margin = Thickness(left: 8, top: 8, right: 8, bottom: 12)
-        try? AutomationProperties.setName(copy, "Copy Link")
+        try? AutomationProperties.setName(copy, L10n.tr("Copy Link"))
         content.children.append(copy)
         copyButton = copy
         grid.children.append(content)

@@ -969,8 +969,8 @@ final class BrowserWindow {
         sidebarGlyph.fontSize = 13
         let sidebarButton = UI.button(sidebarGlyph, padding: noPadding) { [weak self] in self?.toggleSidebar() }
         sidebarToggle = sidebarButton
-        ArcTip.set(sidebarButton, "Toggle Sidebar")
-        try? AutomationProperties.setName(sidebarButton, "Toggle Sidebar")
+        ArcTip.set(sidebarButton, L10n.tr("Toggle Sidebar"))
+        try? AutomationProperties.setName(sidebarButton, L10n.tr("Toggle Sidebar"))
         toolbar.children.append(sidebarButton)
         // A held press lists the tab's pages too, as a right-click does (#416, PressHold).
         let back = UI.button(backGlyph, padding: noPadding) {}
@@ -1030,8 +1030,8 @@ final class BrowserWindow {
             guard let self, let more = self.headerButtons?.more else { return }
             try? self.headerMoreMenu.showAt(more)
         }
-        ArcTip.set(more, "More options")
-        try? AutomationProperties.setName(more, "More options")
+        ArcTip.set(more, L10n.tr("More options"))
+        try? AutomationProperties.setName(more, L10n.tr("More options"))
         headerMoreMenu.opening.addHandler { [weak self] _, _ in self?.buildHeaderMoreMenu() }
         toolbar.children.append(more)
         headerRow = toolbar
@@ -1068,8 +1068,8 @@ final class BrowserWindow {
         // Arc's URL pill: the address, then the sliders that open the Site Control Center.
         sliders = UI.button(slidersGlyph.root) { [weak self] in self?.toggleSiteControlCenter() }
         // Arc's tooltip names the popover (#1769).
-        ArcTip.set(sliders, "Site Control Center")
-        try? AutomationProperties.setName(sliders, "Site Control Center")
+        ArcTip.set(sliders, L10n.tr("Site Control Center"))
+        try? AutomationProperties.setName(sliders, L10n.tr("Site Control Center"))
         let pill = addressPill
         pill.columnDefinitions.append(UI.column(UI.star))
         pill.columnDefinitions.append(UI.column(UI.auto))
@@ -1100,7 +1100,7 @@ final class BrowserWindow {
         }
         translateLine.horizontalAlignment = .left
         translateLine.visibility = .collapsed
-        try? AutomationProperties.setName(translateLine, "Translation Options")
+        try? AutomationProperties.setName(translateLine, L10n.tr("Translation Options"))
         pill.children.append(translateLine)
         try? Grid.setRow(translateLine, 1)
         try? Grid.setColumnSpan(translateLine, 3)
@@ -1699,7 +1699,7 @@ final class BrowserWindow {
         switch store.openInSplit(s, typed: typed, query: commandBar.query, current: store.selectedTabID(window: windowID),
                                  window: windowID, searchURL: { engine.searchURL($0) }) {
         case .asReturn: return false
-        case .full: showToast("Cannot Add New Pane")
+        case .full: showToast(L10n.tr("Cannot Add New Pane"))
         case .joined: break
         case .addedPane: refresh()
         }
@@ -1757,8 +1757,8 @@ final class BrowserWindow {
         case "settings": openSettings()
         case "essentialShortcuts": showEssentialShortcuts()
         // Chrome's own Task Manager and Cast dialogs, on the page in front (the Mac's runChromeCommand).
-        case "taskManager": if shownPage?.runChromeCommand("IDC_TASK_MANAGER") != true { showToast("Open a Page First") }
-        case "cast": if shownPage?.runChromeCommand("IDC_ROUTE_MEDIA") != true { showToast("Nothing to Cast") }
+        case "taskManager": if shownPage?.runChromeCommand("IDC_TASK_MANAGER") != true { showToast(L10n.tr("Open a Page First")) }
+        case "cast": if shownPage?.runChromeCommand("IDC_ROUTE_MEDIA") != true { showToast(L10n.tr("Nothing to Cast")) }
         // Arc's Open Extensions (⌘E on the Mac): the Site Control Center, its extension tiles.
         case "openExtensions": toggleSiteControlCenter()
         case "manageExtensions": store.createTab(url: SiteControlCenter.manageExtensionsURL, window: windowID)
@@ -2932,7 +2932,7 @@ final class BrowserWindow {
         guard let window else { return }
         let url = store.selectedTab(window: windowID)?.tab?.url ?? ""
         guard let boost = id.flatMap(WinBoosts.shared.boost) ?? WinBoosts.shared.newBoost(for: url) else {
-            return showToast("Boosts Work on Websites")
+            return showToast(L10n.tr("Boosts Work on Websites"))
         }
         BoostEditorWin.shared.open(boost, over: self, host: window)
     }
@@ -2987,7 +2987,7 @@ final class BrowserWindow {
                                                     stacking: store.settings.splitStacks && !arrangement.isGrid, lines: lines),
               SplitDrop.drop(.link(.init(url: "", title: "")), at: target, panes: panes, splitOrientation: orientation,
                              store: store, window: windowID) != nil else {
-            return showToast("Cannot Add New Pane")
+            return showToast(L10n.tr("Cannot Add New Pane"))
         }
         refresh()
     }
@@ -3126,7 +3126,7 @@ final class BrowserWindow {
             return
         }
         guard store.canAddPane(to: current) else {
-            showToast("Cannot Add New Pane")
+            showToast(L10n.tr("Cannot Add New Pane"))
             return
         }
         store.joinSplit(id, with: current, window: windowID)
@@ -4454,7 +4454,7 @@ final class BrowserWindow {
             let url = CleanURL.withoutTrackers(address), title = row?.title ?? url
             guard WinShell.copy(url) else { return }
             commandBar.close()
-            showToast("Copied Current URL", action: ToastView.Action(title: "Share") { [weak self] in
+            showToast(L10n.tr("Copied Current URL"), action: ToastView.Action(title: "Share") { [weak self] in
                 self?.share(url: url, title: title)
             })
             return
@@ -4464,7 +4464,7 @@ final class BrowserWindow {
             let urls = CleanURL.tabsToCopy(picked: sidebar.picks.ids, listed: store.listedTabIDs(in: store.focusedSpaceID(window: windowID), window: windowID),
                                            open: store.selectedTabID(window: windowID)).compactMap { store.item($0)?.tab?.url }
             if urls.count > 1 {
-                if WinShell.copy(CleanURL.links(urls)) { showToast("Copied item links") }
+                if WinShell.copy(CleanURL.links(urls)) { showToast(L10n.tr("Copied item links")) }
                 return
             }
         }
@@ -4473,10 +4473,10 @@ final class BrowserWindow {
         let url = CleanURL.withoutTrackers(address)
         guard WinShell.copy(markdown ? "[\(tab.displayTitle)](\(url))" : url) else { return }
         if markdown {
-            showToast("Copied URL as Markdown")
+            showToast(L10n.tr("Copied URL as Markdown"))
         } else {
             let title = tab.displayTitle
-            showToast("Copied Current URL", action: ToastView.Action(title: "Share") { [weak self] in
+            showToast(L10n.tr("Copied Current URL"), action: ToastView.Action(title: "Share") { [weak self] in
                 self?.share(url: url, title: title)
             })
         }
@@ -4507,8 +4507,8 @@ final class BrowserWindow {
             let value = result.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
             let text = (value?["result"] as? [String: Any])?["value"] as? String ?? ""
             guard let self else { return }
-            guard let quote = CleanURL.quote(text, url: url) else { return self.showToast("Select Text to Copy as a Quote") }
-            if WinShell.copy(quote) { self.showToast("Copied URL as Quote") }
+            guard let quote = CleanURL.quote(text, url: url) else { return self.showToast(L10n.tr("Select Text to Copy as a Quote")) }
+            if WinShell.copy(quote) { self.showToast(L10n.tr("Copied URL as Quote")) }
         }
     }
 
@@ -4526,7 +4526,7 @@ final class BrowserWindow {
             page.captureScreenshot(params: params) { shot, error in self?.finishCapture(shot, error: error) }
         }
         guard fullPage else { return shoot(PageCapture.screenshotParams()) }
-        showToast("Capture in Progress")
+        showToast(L10n.tr("Capture in Progress"))
         page.sendDevToolsMethod("Page.getLayoutMetrics") { [weak self] result, error in
             guard let size = result.flatMap(PageCapture.contentSize(layoutMetrics:)) else {
                 self?.finishCapture(nil, error: error)
@@ -4554,7 +4554,7 @@ final class BrowserWindow {
             guard !self.closing else { return }
             guard let png = shot.flatMap(PageCapture.png(screenshot:)), let pixels = Pixels.decode(png, fitting: 8192) else {
                 print("Cra: portrait capture failed: \(error ?? "no data")")
-                self.showToast("Capture Failed")
+                self.showToast(L10n.tr("Capture Failed"))
                 return
             }
             let source = PortraitCapturePopover.Source(page: PortraitCaptureRaster.Image(pixels: pixels), siteColor: siteColor,
@@ -4574,16 +4574,16 @@ final class BrowserWindow {
     /// The full-size image, drawn and encoded off the main thread (seconds), then on the clipboard with the toast.
     private func renderPortrait(_ source: PortraitCapturePopover.Source, choices: PortraitCapture.Choices) {
         guard let dispatcher = (try? WinAppSDK.DispatcherQueue.getForCurrentThread()) ?? nil else { return }
-        showToast("Capture in Progress")
+        showToast(L10n.tr("Capture in Progress"))
         let queue = UncheckedSendable(value: dispatcher)
         let done: @MainActor (Data?) -> Void = { [weak self] png in
             guard let self, !self.closing else { return }
             guard let png, WinShell.copy(png: png) else {
                 print("Cra: portrait capture failed to draw")
-                self.showToast("Capture Failed")
+                self.showToast(L10n.tr("Capture Failed"))
                 return
             }
-            self.showToast("Screenshot Copied to Clipboard", action: ToastView.Action(title: "Save") { [weak self] in self?.saveCapture(png) })
+            self.showToast(L10n.tr("Screenshot Copied to Clipboard"), action: ToastView.Action(title: "Save") { [weak self] in self?.saveCapture(png) })
         }
         let finish = UncheckedSendable(value: done)
         let input = UncheckedSendable(value: source)
@@ -4600,10 +4600,10 @@ final class BrowserWindow {
         capturing = false
         guard let png = shot.flatMap(PageCapture.png(screenshot:)), WinShell.copy(png: png) else {
             print("Cra: capture failed: \(error ?? "no data")")
-            showToast("Capture Failed")
+            showToast(L10n.tr("Capture Failed"))
             return
         }
-        showToast("Screenshot Copied to Clipboard", action: ToastView.Action(title: "Save") { [weak self] in self?.saveCapture(png) })
+        showToast(L10n.tr("Screenshot Copied to Clipboard"), action: ToastView.Action(title: "Save") { [weak self] in self?.saveCapture(png) })
     }
 
     /// The toast's Save: Arc's "Save Capture Image", in Downloads.
@@ -4613,7 +4613,7 @@ final class BrowserWindow {
             try png.write(to: URL(fileURLWithPath: path))
         } catch {
             print("Cra: saving a capture failed: \(error)")
-            showToast("Failed to Save Capture")
+            showToast(L10n.tr("Failed to Save Capture"))
         }
     }
 
@@ -4989,7 +4989,7 @@ extension BrowserWindow: SidebarActions {
             }
         }
         guard let setup = entry.presentation.setup else { return create([:]) }
-        let dialog = AppDialog(title: setup.title, message: setup.message, actions: [DialogAction("Add Folder"), .cancel],
+        let dialog = AppDialog(title: setup.title, message: setup.message, actions: [DialogAction(L10n.tr("Add Folder")), .cancel],
                                input: "", placeholder: setup.placeholder, width: 496, buttonSpacing: 30, buttonOutset: 0)
         _ = try? dispatcher.tryEnqueue { [weak self] in
             guard let self, !self.closing else { return }
@@ -5011,7 +5011,7 @@ extension BrowserWindow: SidebarActions {
         guard !closing, let item = store.item(id) else { return }
         let dialog = AppDialog(title: "Delete your \(item.title ?? "Pull Requests") Live Folder?",
                                message: "You can restore this folder at any time by right-clicking the sidebar.",
-                               actions: [DialogAction("Delete Folder", role: .destructive), .cancel])
+                               actions: [DialogAction(L10n.tr("Delete Folder"), role: .destructive), .cancel])
         _ = try? dispatcher.tryEnqueue { [weak self] in
             guard let self, !self.closing else { return }
             dialog.present(over: self.window) { [weak self] picked in
@@ -5337,11 +5337,11 @@ extension BrowserWindow: WebPageDelegate {
         guard let id = shownTabID, let page = pages[id], let window else { return }
         if readers[id] != nil { return closeReader(id) }
         let url = page.currentURL
-        guard ReaderArticle.readable(url: url) else { return showToast("No article to read on this page") }
+        guard ReaderArticle.readable(url: url) else { return showToast(L10n.tr("No article to read on this page")) }
         page.sendDevToolsMethod("Runtime.evaluate", params: ReaderArticle.evaluateParams(ReaderArticle.jsonScript)) { [weak self, weak page] reply, _ in
             guard let self, !self.closing, let page, self.pages[id] === page, self.readers[id] == nil else { return }
             guard let article = ReaderArticle(devToolsReply: reply) else {
-                if id == self.shownTabID { self.showToast("No article to read on this page") }
+                if id == self.shownTabID { self.showToast(L10n.tr("No article to read on this page")) }
                 return
             }
             let reader = ReaderOverlay(tabID: id, article: article, settings: self.store.settings.reader, owner: window, parent: self.hwnd,
@@ -5611,7 +5611,7 @@ extension BrowserWindow: WebPageDelegate {
     func openLinkInSplit(_ url: String, fromTab id: UUID) {
         guard !closing else { return }
         guard store.openLinkInSplit(url, from: id, window: windowID) != nil else {
-            showToast("Cannot Add New Pane")
+            showToast(L10n.tr("Cannot Add New Pane"))
             return
         }
         refresh()

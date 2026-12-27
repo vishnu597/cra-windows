@@ -301,7 +301,7 @@ final class LibraryView {
         }
         back.horizontalAlignment = .left
         back.margin = Thickness(left: 8, top: 0, right: 0, bottom: 8)
-        ArcTip.set(back, "Exit the Library (Esc)")
+        ArcTip.set(back, L10n.tr("Exit the Library (Esc)"))
         try? AutomationProperties.setName(back, "Exit the Library")
         column.children.append(back)
         try? Grid.setRow(back, 3)
@@ -314,8 +314,8 @@ final class LibraryView {
         }
         gift.horizontalAlignment = .right
         gift.margin = Thickness(left: 0, top: 0, right: 8, bottom: 8)
-        ArcTip.set(gift, "Share Cra with a friend")
-        try? AutomationProperties.setName(gift, "Share Cra with a friend")
+        ArcTip.set(gift, L10n.tr("Share Cra with a friend"))
+        try? AutomationProperties.setName(gift, L10n.tr("Share Cra with a friend"))
         column.children.append(gift)
         try? Grid.setRow(gift, 3)
 
@@ -383,7 +383,7 @@ final class LibraryView {
         menuButton.width = 36
         menuButton.height = 36
         menuButton.cornerRadius = CornerRadius(topLeft: 12, topRight: 12, bottomRight: 12, bottomLeft: 12)
-        try? AutomationProperties.setName(menuButton, "More")
+        try? AutomationProperties.setName(menuButton, L10n.tr("More"))
         top.children.append(menuButton)
         try? Grid.setColumn(menuButton, 1)
         column.children.append(top)
@@ -451,7 +451,7 @@ final class LibraryView {
         pageMenu.items.clear()
         switch page {
         case .downloads:
-            pageMenu.items.append(UI.menuItem("Open Downloads Folder") { [weak self] in
+            pageMenu.items.append(UI.menuItem(L10n.tr("Open Downloads Folder")) { [weak self] in
                 // The focused space's profile, as the Mac's opens the Library's profile's folder.
                 guard let store = self?.store else { return }
                 let sid = store.focusedSpaceID
@@ -459,12 +459,12 @@ final class LibraryView {
                 Shell.openDownloadsFolder(store.settings.downloadLocation(profileID: profile))
             })
         case .archive:
-            let clear = UI.menuItem("Clear Archive") { [weak self] in self?.store.clearArchive() }
+            let clear = UI.menuItem(L10n.tr("Clear Archive")) { [weak self] in self?.store.clearArchive() }
             clear.isEnabled = !store.archive.isEmpty
             pageMenu.items.append(clear)
         case .media:
             // Arc's right-click on the Library button: "Show media", each folder ticked when shown.
-            let header = UI.menuItem("Show media") {}
+            let header = UI.menuItem(L10n.tr("Show media")) {}
             header.isEnabled = false
             pageMenu.items.append(header)
             for folder in MediaLibrary.Folder.allCases {
@@ -479,7 +479,7 @@ final class LibraryView {
             }
             if store.settings.mediaLibraryEnabled {
                 pageMenu.items.append(MenuFlyoutSeparator())
-                pageMenu.items.append(UI.menuItem("Hide Media") { [weak self] in self?.store.settings.mediaLibraryEnabled = false })
+                pageMenu.items.append(UI.menuItem(L10n.tr("Hide Media")) { [weak self] in self?.store.settings.mediaLibraryEnabled = false })
             }
         case .easels, .spaces, .boosts:
             break
@@ -665,10 +665,10 @@ final class LibraryView {
             tile.child = image
         }
         let menu = MenuFlyout()
-        menu.items.append(UI.menuItem("Restore") { [weak self] in self?.actions?.restoreArchived(id) })
-        menu.items.append(UI.menuItem("Copy Link") { _ = WinShell.copy(url) })
+        menu.items.append(UI.menuItem(L10n.tr("Restore")) { [weak self] in self?.actions?.restoreArchived(id) })
+        menu.items.append(UI.menuItem(L10n.tr("Copy Link")) { _ = WinShell.copy(url) })
         menu.items.append(MenuFlyoutSeparator())
-        menu.items.append(UI.menuItem("Remove from Archive") { [weak self] in self?.store.removeFromArchive(id) })
+        menu.items.append(UI.menuItem(L10n.tr("Remove from Archive")) { [weak self] in self?.store.removeFromArchive(id) })
         let row = addRow(tile: tile, tileInset: 9, title: entry.item.displayTitle,
                          detail: SuggestionEngine.humanURL(url), menu: menu) { [weak self] in
             self?.actions?.restoreArchived(id)
@@ -714,20 +714,20 @@ final class LibraryView {
             menu.items.append(UI.menuItem(boost.enabled ? "Turn Off" : "Turn On") { WinBoosts.shared.setEnabled(boost.id, !boost.enabled) })
             return
         }
-        menu.items.append(UI.menuItem("Rename") { [weak self, weak row] in
+        menu.items.append(UI.menuItem(L10n.tr("Rename")) { [weak self, weak row] in
             // Once the menu has gone and given the keyboard back.
             _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue {
                 row?.beginRename { self?.actions?.focusRenameField($0) }
             }
         })
-        let share = UI.menuItem("Share Boost…") { [weak self] in
+        let share = UI.menuItem(L10n.tr("Share Boost…")) { [weak self] in
             let shared = BoostOffer.share(boost)
             if let link = shared.link { _ = WinShell.copy(link) }
             self?.actions?.showToast(shared.toast, action: nil)
         }
         share.isEnabled = BoostOffer.share(boost).link != nil
         menu.items.append(share)
-        menu.items.append(UI.menuItem("Delete") { WinBoosts.shared.delete(boost.id) })
+        menu.items.append(UI.menuItem(L10n.tr("Delete")) { WinBoosts.shared.delete(boost.id) })
     }
 
     /// The site's icon, else that of a tab on it (icons are kept per page), else none until the site's own has been fetched.

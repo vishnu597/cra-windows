@@ -175,8 +175,8 @@ final class SiteControlCenterView {
         let add = UI.button(plus, fill: UI.clear, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) { [weak self] in
             self?.actions.addExtension()
         }
-        ArcTip.set(add, "Add Extension")
-        try? AutomationProperties.setName(add, "Add Extension")
+        ArcTip.set(add, L10n.tr("Add Extension"))
+        try? AutomationProperties.setName(add, L10n.tr("Add Extension"))
         cells.append(add)
         for (i, b) in cells.enumerated() {
             b.width = Double(M.tile.width)
@@ -256,7 +256,7 @@ final class SiteControlCenterView {
         let section = StackPanel()
         section.spacing = Double(M.settingRowGap)
         section.margin = Thickness(left: 0, top: 0, right: 0, bottom: Double(M.afterExtensions))
-        let title = UI.text("Boosts", size: 12, color: colors.header)
+        let title = UI.text(L10n.tr("Boosts"), size: 12, color: colors.header)
         title.fontWeight = UWP.FontWeight(weight: 600)
         title.height = Double(M.sectionHeader - M.settingRowGap)
         section.children.append(title)
@@ -403,8 +403,8 @@ final class SiteControlCenterView {
         more.height = Double(M.footer)
         more.cornerRadius = CornerRadius(topLeft: 16, topRight: 16, bottomRight: 16, bottomLeft: 16)
         Self.keepFill(more, colors.moreFill, hover: colors.moreHover)
-        ArcTip.set(more, "More")
-        try? AutomationProperties.setName(more, "More")
+        ArcTip.set(more, L10n.tr("More"))
+        try? AutomationProperties.setName(more, L10n.tr("More"))
         footer.children.append(more)
         try? Grid.setColumn(more, 1)
         return footer

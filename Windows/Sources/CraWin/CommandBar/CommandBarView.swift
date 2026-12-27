@@ -734,7 +734,7 @@ final class CommandBarView {
         let texts = StackPanel()
         texts.verticalAlignment = .center
         texts.spacing = 1
-        let title = UI.text("We talk to your search engine to help us suggest results.", size: 13, color: UI.brush(237, 237, 237))
+        let title = UI.text(L10n.tr("We talk to your search engine to help us suggest results."), size: 13, color: UI.brush(237, 237, 237))
         title.fontWeight = UWP.FontWeight(weight: 700)
         let more = StackPanel()
         more.orientation = .horizontal
@@ -742,7 +742,7 @@ final class CommandBarView {
         more.children.append(UI.text("Learn more about your data on Cra ", size: 12, color: grey, trimmed: false))
         // "here", underlined by a 1 px border under it.
         let here = Border()
-        here.child = UI.text("here", size: 12, color: grey, trimmed: false)
+        here.child = UI.text(L10n.tr("here"), size: 12, color: grey, trimmed: false)
         here.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
         here.borderBrush = grey
         here.background = UI.clear
@@ -847,8 +847,8 @@ final class CommandBarView {
         let items = result.items
         // A site's scope reads "Search…", ChatGPT's "Send a Message…" (SiteSearch.placeholder, #828).
         let scopedPlaceholder: String
-        if case .site(let site)? = scope { scopedPlaceholder = site.placeholder } else { scopedPlaceholder = "Search…" }
-        field.placeholderText = scope != nil ? scopedPlaceholder : mode == .newTab ? "Search or enter URL…" : "Edit URL or search…"
+        if case .site(let site)? = scope { scopedPlaceholder = site.placeholder } else { scopedPlaceholder = L10n.tr("Search…") }
+        field.placeholderText = scope != nil ? scopedPlaceholder : mode == .newTab ? L10n.tr("Search or Enter URL…") : L10n.tr("Edit URL or search…")
         pill.visibility = scope == nil ? .collapsed : .visible
         if let scope {
             pillLabel.text = scope.name

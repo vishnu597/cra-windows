@@ -23,7 +23,7 @@ extension SettingsPanes {
             guard choices.indices.contains(i), get() != choices[i] else { return }
             set(choices[i])
         }
-        try? AutomationProperties.setName(picker, title)
+        try? AutomationProperties.setName(picker, L10n.lookup(title))
         // The sync holds the picker: its handler's weak capture needs a Swift owner.
         syncs.append {
             let i = Int32(choices.firstIndex(of: get()) ?? -1)
@@ -63,16 +63,16 @@ extension SettingsPanes {
         let craHeader = header("Cra", palette: palette)
         craHeader.margin = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 20, right: 0, bottom: 8)
         let export = Button()
-        export.content = UI.text("Export Data", trimmed: false)
+        export.content = UI.text(L10n.tr("Export Data"), trimmed: false)
         export.verticalAlignment = .center
         export.click.addHandler { _, _ in SettingsPanes.exportData(store: store, owner: owner()) }
-        try? AutomationProperties.setName(export, "Export Data")
+        try? AutomationProperties.setName(export, L10n.tr("Export Data"))
         // Cra ▸ Check for Updates… (WinUpdater), with the version this copy is.
         let update = Button()
-        update.content = UI.text("Check for Updates…", trimmed: false)
+        update.content = UI.text(L10n.tr("Check for Updates…"), trimmed: false)
         update.verticalAlignment = .center
         update.click.addHandler { _, _ in WinUpdater.shared.check(userAsked: true) }
-        try? AutomationProperties.setName(update, "Check for Updates")
+        try? AutomationProperties.setName(update, L10n.tr("Check for Updates…"))
         let version = WinUpdater.shared.installed
         // Held by the sync so the buttons' handlers outlive the build.
         syncs.append { _ = export; _ = update }

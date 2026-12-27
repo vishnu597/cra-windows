@@ -259,8 +259,8 @@ final class ToastView {
         closeButton.margin = Thickness(left: Double(ToastStyle.closeGap), top: 0, right: 0, bottom: 0)
         closeButton.verticalAlignment = .center
         closeButton.visibility = .collapsed
-        ArcTip.set(closeButton, "Close")
-        try? AutomationProperties.setName(closeButton, "Close")
+        ArcTip.set(closeButton, L10n.tr("Close"))
+        try? AutomationProperties.setName(closeButton, L10n.tr("Close"))
         row.children.append(closeButton)
         outline.child = row
         root.child = outline

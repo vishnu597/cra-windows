@@ -74,7 +74,7 @@ final class SettingsWindow {
         presenter.isMinimizable = false
         guard let window = try AppWindow.create(presenter) else { throw FloatingWindowError.noWindow }
         appWindow = window
-        appWindow.title = "Settings"
+        appWindow.title = L10n.tr("Settings")
         palette.style(appWindow.titleBar)
         WindowIcon.apply(to: UInt(appWindow.id.value))
         try xaml.initialize(appWindow.id)
@@ -253,7 +253,7 @@ final class SettingsWindow {
         withObservationTracking {
             let pane = nav.pane
             buildSidebar(selected: pane)
-            titleText.text = pane.title
+            titleText.text = L10n.lookup(pane.title)
             // Not disabled: a disabled Button draws WinUI's grey disabled fill over the capsule.
             // Going back or forward with no history does nothing anyway; the arrow dims.
             backArrow.opacity = nav.back.isEmpty ? 0.3 : 0.75
@@ -283,7 +283,7 @@ final class SettingsWindow {
             icon.fontSize = 14
             icon.foreground = ink
             icon.width = 20
-            let label = UI.text(pane.title, color: ink)
+            let label = UI.text(L10n.lookup(pane.title), color: ink)
             label.margin = Thickness(left: 9, top: 0, right: 0, bottom: 0)
             label.verticalAlignment = .center
             let content = StackPanel()
@@ -383,9 +383,9 @@ final class SettingsWindow {
 /// row the arrows selected, opens its pane scrolled to the row and lights it.
 extension SettingsWindow {
     fileprivate func makeSearchField() -> UIElement {
-        searchField.placeholderText = "Search Settings"
+        searchField.placeholderText = L10n.tr("Search Settings…")
         searchField.margin = Thickness(left: 8, top: 10, right: 8, bottom: 0)
-        try? AutomationProperties.setName(searchField, "Search Settings")
+        try? AutomationProperties.setName(searchField, L10n.tr("Search Settings…"))
         searchField.textChanged.addHandler { [weak self] _, _ in self?.searchChanged() }
         searchField.keyDown.addHandler { [weak self] _, args in
             guard let self, let args, !self.searchQuery.isEmpty else { return }
@@ -454,10 +454,10 @@ extension SettingsWindow {
             let words = StackPanel()
             words.orientation = .vertical
             words.spacing = 2
-            words.children.append(UI.text(entry.title, size: 13, color: palette.text, trimmed: false))
+            words.children.append(UI.text(L10n.lookup(entry.title), size: 13, color: palette.text, trimmed: false))
             words.children.append(UI.text(entry.place, size: 11, color: palette.secondaryText, trimmed: false))
             if !entry.detail.isEmpty {
-                let detail = UI.text(entry.detail, size: 11, color: palette.secondaryText, trimmed: false)
+                let detail = UI.text(L10n.lookup(entry.detail), size: 11, color: palette.secondaryText, trimmed: false)
                 detail.textWrapping = .wrap
                 words.children.append(detail)
             }
@@ -465,7 +465,7 @@ extension SettingsWindow {
                                 padding: Thickness(left: 10, top: 7, right: 10, bottom: 7)) { [weak self] in self?.pick(entry) }
             row.horizontalAlignment = .stretch
             row.horizontalContentAlignment = .left
-            try? AutomationProperties.setName(row, "\(entry.title), \(entry.place)")
+            try? AutomationProperties.setName(row, "\(L10n.lookup(entry.title)), \(entry.place)")
             list.children.append(row)
         }
         scroll.content = list

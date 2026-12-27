@@ -228,7 +228,7 @@ final class SpacesManagerView {
         more.tapped.addHandler { _, args in args?.handled = true }
         more.verticalAlignment = .center
         more.flyout = cardMenu(id)
-        ArcTip.set(more, "More")
+        ArcTip.set(more, L10n.tr("More"))
         try? AutomationProperties.setName(more, "\(space.title) options")
         footer.children.append(more)
         kept.append(more)
@@ -253,17 +253,17 @@ final class SpacesManagerView {
         kept.append(menu)
         menu.items.append(UI.menuItem("Open Space") { [weak self] in self?.actions?.openFromLibrary(space: id) })
         menu.items.append(MenuFlyoutSeparator())
-        let left = UI.menuItem("Move Left") { [weak self] in self?.move(id, by: -1) }
-        let right = UI.menuItem("Move Right") { [weak self] in self?.move(id, by: 1) }
+        let left = UI.menuItem(L10n.tr("Move Left")) { [weak self] in self?.move(id, by: -1) }
+        let right = UI.menuItem(L10n.tr("Move Right")) { [weak self] in self?.move(id, by: 1) }
         left.isEnabled = shown.first != id
         right.isEnabled = shown.last != id
         menu.items.append(left)
         menu.items.append(right)
         menu.items.append(MenuFlyoutSeparator())
-        menu.items.append(UI.menuItem("Clear Today") { [weak self] in self?.store.clearToday(id, playing: []) })
+        menu.items.append(UI.menuItem(L10n.tr("Clear Today")) { [weak self] in self?.store.clearToday(id, playing: []) })
         if store.spaceOrder.count > 1 {
             menu.items.append(MenuFlyoutSeparator())
-            menu.items.append(UI.menuItem("Delete Space…") { [weak self] in self?.actions?.confirmDeleteSpace(id) })
+            menu.items.append(UI.menuItem(L10n.tr("Delete Space…")) { [weak self] in self?.actions?.confirmDeleteSpace(id) })
         }
         return menu
     }
@@ -347,7 +347,7 @@ final class SpacesManagerView {
         handle.verticalAlignment = .center
         handle.background = UI.clear  // takes the press over its whole square
         ArcTip.set(handle, "Drag to Move")
-        try? AutomationProperties.setName(handle, "Move Space")
+        try? AutomationProperties.setName(handle, L10n.tr("Move Space"))
         // Weakly: `kept` holds the handle while it is on screen, and a strong capture in its own
         // handler would keep it forever.
         handle.pointerPressed.addHandler { [weak self, weak handle] _, args in
@@ -421,8 +421,8 @@ final class SpacesManagerView {
         plus.cornerRadius = CornerRadius(topLeft: r, topRight: r, bottomRight: r, bottomLeft: r)
         plus.verticalAlignment = .center
         plus.margin = Thickness(left: SpacesManagerLayout.plusGap - SpacesManagerLayout.gap, top: 0, right: 0, bottom: 0)
-        ArcTip.set(plus, "New Space")
-        try? AutomationProperties.setName(plus, "New Space")
+        ArcTip.set(plus, L10n.tr("New Space"))
+        try? AutomationProperties.setName(plus, L10n.tr("New Space"))
         return plus
     }
 }

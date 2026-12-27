@@ -44,7 +44,7 @@ final class ZapShelfWin {
         cells.margin = Thickness(left: BoostZap.cellX(0), top: 0, right: 0, bottom: 0)
         cells.horizontalAlignment = .left
         cells.verticalAlignment = .center
-        let title = UI.text("Done", size: 13, color: UI.brush(tones.ink), trimmed: false)
+        let title = UI.text(L10n.tr("Done"), size: 13, color: UI.brush(tones.ink), trimmed: false)
         title.fontWeight = UWP.FontWeight(weight: 600)
         let done = cell(title, width: BoostZap.doneSize.width) { [weak self] in self?.onDone() }
         done.horizontalAlignment = .right

@@ -191,7 +191,7 @@ final class MediaPreviewWin {
         more.margin = Thickness(left: 0, top: 0, right: 8, bottom: 0)
         header.children.append(more)
         try? Grid.setColumn(more, 4)
-        let label = UI.text("Open", size: 13, color: UI.brush(255, 255, 255, alpha: 235))
+        let label = UI.text(L10n.tr("Open"), size: 13, color: UI.brush(255, 255, 255, alpha: 235))
         label.fontWeight = UWP.FontWeight(weight: 500)
         openLabel = label
         let openButton = filledButton(glyph: "arrow.up.right", title: label, label: "Open") { [weak self] in self?.openInApp() }
@@ -213,7 +213,7 @@ final class MediaPreviewWin {
         playButton.cornerRadius = CornerRadius(topLeft: 44, topRight: 44, bottomRight: 44, bottomLeft: 44)
         playButton.horizontalAlignment = .center
         playButton.verticalAlignment = .center
-        try? AutomationProperties.setName(playButton, "Play")
+        try? AutomationProperties.setName(playButton, L10n.tr("Play"))
         media.children.append(playButton)
         self.playButton = playButton
         root.children.append(media)

@@ -29,7 +29,7 @@ enum HomeMarkGlyph {
             path.data = geometry(HomeMark.polyline(i).map { CGPoint(x: ($0.x - crop.minX) * s, y: ($0.y - crop.minY) * s) })
             canvas.children.append(path)
         }
-        try? AutomationProperties.setName(canvas, "New Tab")
+        try? AutomationProperties.setName(canvas, L10n.tr("New Tab"))
         return canvas
     }
 

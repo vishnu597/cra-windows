@@ -78,14 +78,14 @@ final class SecureDNSRows {
             field.placeholderText = "https://dns.example/dns-query{?dns}"
             field.minWidth = 300
             field.isEnabled = !managed
-            try? AutomationProperties.setName(field, "Custom provider")
+            try? AutomationProperties.setName(field, L10n.tr("Custom provider"))
             field.textChanged.addHandler { [weak self] _, _ in self?.customText = field.text }
             field.keyDown.addHandler { [weak self] _, args in
                 guard let args, Int32(truncatingIfNeeded: args.key.rawValue) == 0x0D else { return }  // Return
                 args.handled = true
                 self?.saveCustom()
             }
-            let use = UI.button("Use") { [weak self] in self?.saveCustom() }
+            let use = UI.button(L10n.tr("Use")) { [weak self] in self?.saveCustom() }
             use.isEnabled = !managed
             kept += [field, use]
             let row = Grid()

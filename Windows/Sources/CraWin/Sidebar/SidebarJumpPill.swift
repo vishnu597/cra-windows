@@ -66,7 +66,7 @@ final class SidebarJumpPill {
             self.hideNow()
             self.onClick()
         }
-        ArcTip.set(body, "Scroll to the open tab")
+        ArcTip.set(body, L10n.tr("Scroll to the open tab"))
     }
 
     /// Shows the button at `edge` with the open tab's title as its tip, or hides it (nil).

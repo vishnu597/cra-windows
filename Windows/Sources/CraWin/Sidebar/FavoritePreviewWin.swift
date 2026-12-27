@@ -321,8 +321,8 @@ final class FavoritePreviewWin {
             button.verticalAlignment = .bottom
             let b = Double(FavoritePreviewMetrics.buttonInset)
             button.margin = Thickness(left: 0, top: 0, right: b, bottom: b)
-            ArcTip.set(button, "New Email")
-            try? AutomationProperties.setName(button, "New Email")
+            ArcTip.set(button, L10n.tr("New Email"))
+            try? AutomationProperties.setName(button, L10n.tr("New Email"))
             root.children.append(button)
             kept += [plus, button]
         }
@@ -523,7 +523,7 @@ final class FavoritePreviewWin {
             line.textWrapping = .wrap
             line.textAlignment = .center
             stack.children.append(line)
-            let signIn = UI.button("Sign In") { [weak self] in self?.open(favorite, in: id) }
+            let signIn = UI.button(L10n.tr("Sign In")) { [weak self] in self?.open(favorite, in: id) }
             signIn.horizontalAlignment = .center
             stack.children.append(signIn)
             root.children.append(stack)
@@ -626,7 +626,7 @@ final class FavoritePreviewWin {
         text.children.append(time)
         block.children.append(text)
         if let url = e.meetingURL, !past {
-            let join = UI.button(UI.text("Join", size: 10, color: UI.brush(0, 0, 0, alpha: 217), trimmed: false),
+            let join = UI.button(UI.text(L10n.tr("Join"), size: 10, color: UI.brush(0, 0, 0, alpha: 217), trimmed: false),
                                  fill: brush(tones.now), padding: Thickness(left: 6, top: compact ? 0 : 2, right: 6, bottom: compact ? 0 : 2)) { [weak self] in
                 self?.join(url)
             }
@@ -654,7 +654,7 @@ final class FavoritePreviewWin {
         last.text = CalendarPreview.lastFetch(LiveCalendarWin.shared.state(for: favorite, profilePath: profile)?.fetched, now: Date())
         last.isEnabled = false
         menu.items.append(last)
-        menu.items.append(UI.menuItem("Refresh") { LiveCalendarWin.shared.refresh(favorite: favorite, profilePath: profile) })
+        menu.items.append(UI.menuItem(L10n.tr("Refresh")) { LiveCalendarWin.shared.refresh(favorite: favorite, profilePath: profile) })
         menu.items.append(MenuFlyoutSeparator())
         if let kind = SidebarTabPreview.card(for: favorite), let title = kind.turnOffTitle {
             menu.items.append(UI.menuItem(title) { [weak self] in

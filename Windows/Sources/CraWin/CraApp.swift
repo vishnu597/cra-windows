@@ -40,6 +40,7 @@ public final class CraApp: SwiftApplication {
     override public func onShutdown(exitCode: Int32) {}
 
     override public func onLaunched(_ args: WinUI.LaunchActivatedEventArgs) {
+        WinLanguages.installCatalog()
         guard startChromium() else {
             // Another Cra already runs on this profile and was handed this launch.
             // (Not `exit`: inside an Application that names its own exit() method.)

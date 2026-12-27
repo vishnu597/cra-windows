@@ -101,7 +101,7 @@ final class DownloadsTray {
         badge.children.append(track)
         badge.children.append(ring)
         badge.children.append(badgeMark)
-        try? AutomationProperties.setName(badge, "Downloads")
+        try? AutomationProperties.setName(badge, L10n.tr("Downloads"))
         let icon = Grid()
         icon.verticalAlignment = .center
         icon.children.append(glyph)

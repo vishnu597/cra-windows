@@ -157,7 +157,7 @@ final class ReaderOverlay: WebPageDelegate {
         }
         smaller.isEnabled = s.canShrink
         menu.items.append(smaller)
-        let larger = UI.menuItem("Larger Text") { [weak self] in
+        let larger = UI.menuItem(L10n.tr("Larger Text")) { [weak self] in
             guard let self else { return }
             self.onSettings(self.settings.larger())
         }

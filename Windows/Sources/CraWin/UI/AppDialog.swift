@@ -51,7 +51,7 @@ final class AppDialog {
     /// The dialog on screen over each window, so a second one doesn't stack on it.
     private static var showing: [UInt64: AppDialog] = [:]
 
-    init(title: String, message: String = "", actions: [DialogAction] = [DialogAction("OK")],
+    init(title: String, message: String = "", actions: [DialogAction] = [DialogAction(L10n.tr("OK"))],
          input: String? = nil, placeholder: String = "", requiresInput: Bool = false, suppressionTitle: String? = nil,
          nameInput: String? = nil, namePlaceholder: String = "",
          width: Double = 450, buttonSpacing: Double = 38, buttonOutset: Double = 10.5, envelope: Bool = false, inset: Double = 38.5) {

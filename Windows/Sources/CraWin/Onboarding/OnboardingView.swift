@@ -584,7 +584,7 @@ final class OnboardingView {
         let previous = flow.previous(before: step)
         if back, backAction != nil || previous != nil {
             let button = Button()
-            button.content = UI.text("Back", trimmed: false)
+            button.content = UI.text(L10n.tr("Back"), trimmed: false)
             button.minWidth = 80
             button.clickMode = .release
             button.click.addHandler { [weak self] _, _ in

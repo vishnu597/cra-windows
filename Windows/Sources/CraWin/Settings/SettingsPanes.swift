@@ -51,7 +51,7 @@ enum SettingsPanes {
             // Back to what Windows has (toggled again, which then finds nothing to do).
             if error != nil { toggle.isOn = LaunchAtLogin.isEnabled }
         }
-        try? AutomationProperties.setName(toggle, "Open Cra at login")
+        try? AutomationProperties.setName(toggle, L10n.tr("Open Cra at login"))
 
         // "Default browser": Cra with a check, or the browser links open in now and the button.
         let isCra = StackPanel()
@@ -81,7 +81,7 @@ enum SettingsPanes {
         // Windows asks in its own Settings app: the row follows its answer for two minutes.
         let clock = (try? WinAppSDK.DispatcherQueue.getForCurrentThread()).map { WinScheduler(queue: $0) }
         var watch: ScheduledWork?
-        let setDefault = UI.button("Set Cra as Default") {
+        let setDefault = UI.button(L10n.tr("Set Cra as Default")) {
             guard DefaultBrowser.makeDefault() else {
                 footnote.text = "Cra could not be registered as a browser."
                 footnote.visibility = .visible
@@ -113,6 +113,15 @@ enum SettingsPanes {
         stack.children.append(hint)
         stack.children.append(footnote)
 
+        let languages = WinLanguages.choices
+        let codes: [String?] = [nil] + languages.map { Optional($0.code) }
+        stack.children.append(card([
+            pickerRow("Language", detail: "Restart Cra to apply the change.", choices: codes, label: { code in
+                languages.first { $0.code == code }?.name ?? L10n.tr("Automatic") + " (Windows)"
+            }, get: { store.settings.language }, set: { store.settings.language = $0 },
+            palette: palette, syncs: &syncs)
+        ], palette: palette))
+
         // The Mac's General ▸ New tab opens (Victor, 4 Dec 2026, after Dia; CraCore HomePage): what Ctrl+T opens. Only
         // Home Page shows Cra's home page, in a window with no tab too; Command Bar is Arc throughout.
         let newTab = header("New tab opens", palette: palette)
@@ -138,7 +147,7 @@ enum SettingsPanes {
         address.width = 200
         address.placeholderText = NewTabPage.chromeNewTab
         address.text = store.settings.newTabPageAddress
-        try? AutomationProperties.setName(address, "New tab web page")
+        try? AutomationProperties.setName(address, L10n.tr("New tab web page"))
         address.textChanged.addHandler { [weak address] _, _ in
             guard let address, store.settings.newTabPageAddress != address.text else { return }
             store.settings.newTabPageAddress = address.text
@@ -159,11 +168,11 @@ enum SettingsPanes {
         data.margin = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 20, right: 0, bottom: 8)
         stack.children.append(data)
         stack.children.append(card([
-            cardRow("Import from another browser", trailing: UI.button("Import…") { importData() }, palette: palette),
+            cardRow("Import from another browser", trailing: UI.button(L10n.tr("Import…")) { importData() }, palette: palette),
             // The Mac's Advanced ▸ Your data row (SidebarExport).
             cardRow("Export spaces and pinned tabs",
                     detail: "Save every space’s favorites, pinned tabs and folders as a bookmarks file that Chrome, Edge, Firefox and other browsers can import.",
-                    trailing: UI.button("Export…") { exportSpaces() }, palette: palette),
+                    trailing: UI.button(L10n.tr("Export…")) { exportSpaces() }, palette: palette),
         ], palette: palette))
 
         // Arc's Icon tab (the Mac's IconPane, #372, #1399): a mark on a background, Arc's ready-made set and the
@@ -233,7 +242,7 @@ enum SettingsPanes {
         stack.children.append(card([
             cardRow("Clear browsing data",
                     detail: "Delete history, cookies and cached files for the current space’s profile. History you delete also leaves the command bar.",
-                    trailing: UI.button("Clear…") { openURL(BrowsingDataClear.pageURL) }, palette: palette),
+                    trailing: UI.button(L10n.tr("Clear…")) { openURL(BrowsingDataClear.pageURL) }, palette: palette),
         ], palette: palette))
         // The Site Control Center's switch and the onboarding change them too.
         return SettingsPaneContent(element: stack) { syncs.forEach { $0() } }
@@ -249,12 +258,12 @@ enum SettingsPanes {
         section.orientation = .vertical
 
         let add = Button()
-        add.content = UI.text("Add List…", trimmed: false)
+        add.content = UI.text(L10n.tr("Add List…"), trimmed: false)
         let flyout = Flyout()
         let field = TextBox()
         field.placeholderText = "https://example.com/list.txt"
         field.minWidth = 300
-        try? AutomationProperties.setName(field, "List address")
+        try? AutomationProperties.setName(field, L10n.tr("List address"))
         let error = UI.text("", size: 11, color: palette.secondaryText, trimmed: false)
         error.textWrapping = .wrap
         error.maxWidth = 300
@@ -290,14 +299,14 @@ enum SettingsPanes {
         buttons.spacing = 8
         buttons.horizontalAlignment = .right
         let choose = Button()
-        choose.content = UI.text("Choose File…", trimmed: false)
+        choose.content = UI.text(L10n.tr("Choose File…"), trimmed: false)
         choose.click.addHandler { _, _ in
             try? shown?.hide()
             guard let file = WinShell.pickFile(owner: owner(), title: "Choose a block list: a hosts file, a list of domains or an Adblock Plus list") else { return }
             apply(CustomBlocklist.adding(file, to: store.settings.customBlocklists))
         }
         let confirm = Button()
-        confirm.content = UI.text("Add", trimmed: false)
+        confirm.content = UI.text(L10n.tr("Add"), trimmed: false)
         confirm.click.addHandler { _, _ in addTyped() }
         buttons.children.append(choose)
         buttons.children.append(confirm)
@@ -350,13 +359,13 @@ enum SettingsPanes {
                 case .failed(let why):
                     status = why
                     if !lists.fetching.contains(address) {
-                        actions.children.append(UI.button("Try Again", color: palette.text) { lists.fetch(address) })
+                        actions.children.append(UI.button(L10n.tr("Try Again"), color: palette.text) { lists.fetch(address) })
                     }
                 }
                 let detail = UI.text(status, size: 11, color: palette.secondaryText, trimmed: false)
                 detail.textWrapping = .wrap
                 words.children.append(detail)
-                let remove = UI.button("Remove", color: palette.text) {
+                let remove = UI.button(L10n.tr("Remove"), color: palette.text) {
                     store.settings.customBlocklists.removeAll { $0 == address }
                 }
                 try? AutomationProperties.setName(remove, "Remove \(name)")
@@ -387,7 +396,7 @@ enum SettingsPanes {
             let on = toggle.isOn
             if store.settings[keyPath: key] != on { store.settings[keyPath: key] = on }
         }
-        try? AutomationProperties.setName(toggle, title)
+        try? AutomationProperties.setName(toggle, L10n.lookup(title))
         syncs.append {
             let on = store.settings[keyPath: key]
             if toggle.isOn != on { toggle.isOn = on }
@@ -460,7 +469,7 @@ enum SettingsPanes {
         lines.orientation = .vertical
         lines.spacing = 3
         lines.padding = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 12, right: Double(DiaSettingsMetrics.cardRowInset), bottom: 12)
-        let label = UI.text(title, color: palette.text, trimmed: false)
+        let label = UI.text(L10n.lookup(title), color: palette.text, trimmed: false)
         label.fontWeight = UWP.FontWeight(weight: 600)
         label.fontSize = 14
         let copy = Button()
@@ -469,7 +478,7 @@ enum SettingsPanes {
         copy.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         copy.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         try? ToolTipService.setToolTip(copy, "Copy the Cra version")
-        try? AutomationProperties.setName(copy, "Copy the Cra version")
+        try? AutomationProperties.setName(copy, L10n.tr("Copy the Cra version"))
         copy.click.addHandler { [weak label] _, _ in
             guard WinShell.copy(CraVersion.windowsLine(version: version, engine: engine)) else { return }
             // Settings has no toast: the title says so for a moment.
@@ -523,7 +532,7 @@ enum SettingsPanes {
         func checkbox(_ title: String, get: @escaping @MainActor () -> Bool, set: @escaping @MainActor (Bool) -> Void) -> CheckBox {
             let box = CheckBox()
             SettingsIndexRecorder.row(title, detail: nil, element: box)
-            let label = UI.text(title, trimmed: false)
+            let label = UI.text(L10n.lookup(title), trimmed: false)
             label.textWrapping = .wrap
             box.content = label
             box.isChecked = get()
@@ -588,7 +597,7 @@ enum SettingsPanes {
             row.orientation = .horizontal
             row.spacing = 8
             row.margin = Thickness(left: 0, top: 2, right: 0, bottom: 2)
-            let name = UI.text(title, trimmed: false)
+            let name = UI.text(L10n.lookup(title), trimmed: false)
             name.verticalAlignment = .center
             name.minWidth = 64
             row.children.append(name)
@@ -602,7 +611,7 @@ enum SettingsPanes {
                 guard choices.indices.contains(i), get() != choices[i] else { return }
                 set(choices[i])
             }
-            try? AutomationProperties.setName(picker, title)
+            try? AutomationProperties.setName(picker, L10n.lookup(title))
             SettingsIndexRecorder.row(title, detail: nil, element: picker)
             // The sync holds the picker: its handler's weak capture needs a Swift owner.
             syncs.append {
@@ -703,7 +712,7 @@ enum SettingsPanes {
             guard thresholds.indices.contains(i), store.settings.autoArchive != thresholds[i] else { return }
             store.setAutoArchive(.after(thresholds[i]), profileID: nil)
         }
-        try? AutomationProperties.setName(duration, "Archive tabs after")
+        try? AutomationProperties.setName(duration, L10n.tr("Archive tabs after"))
         syncs.append {
             let i = Int32(thresholds.firstIndex(of: store.settings.autoArchive) ?? 0)
             if duration.selectedIndex != i { duration.selectedIndex = i }
@@ -797,7 +806,7 @@ enum SettingsPanes {
         func checkbox(_ title: String, get: @escaping @MainActor () -> Bool, set: @escaping @MainActor (Bool) -> Void) -> CheckBox {
             let box = CheckBox()
             SettingsIndexRecorder.row(title, detail: nil, element: box)
-            let label = UI.text(title, trimmed: false)
+            let label = UI.text(L10n.lookup(title), trimmed: false)
             label.textWrapping = .wrap
             box.content = label
             box.isChecked = get()
@@ -859,7 +868,7 @@ enum SettingsPanes {
         routesRow.spacing = 8
         routesRow.margin = Thickness(left: 0, top: 2, right: 0, bottom: 2)
         let routesButton = Button()
-        routesButton.content = UI.text("Air Traffic Control…", trimmed: false)
+        routesButton.content = UI.text(L10n.tr("Air Traffic Control…"), trimmed: false)
         routesButton.click.addHandler { [weak routesButton] _, _ in
             if let routesButton { airTrafficControl(routesButton) }
         }
@@ -918,7 +927,7 @@ enum SettingsPanes {
         stack.children.append(holder)
 
         let create = Button()
-        create.content = UI.text("Create Profile…", trimmed: false)
+        create.content = UI.text(L10n.tr("Create Profile…"), trimmed: false)
         create.margin = Thickness(left: 0, top: 10, right: 0, bottom: 0)
         create.click.addHandler { _, _ in newProfile() }
         if ArcProfileRebuilder.isAvailable {
@@ -929,7 +938,7 @@ enum SettingsPanes {
             row.spacing = 8
             row.children.append(create)
             let rebuild = Button()
-            rebuild.content = UI.text("Rebuild from Arc…", trimmed: false)
+            rebuild.content = UI.text(L10n.tr("Rebuild from Arc…"), trimmed: false)
             rebuild.margin = create.margin
             try? ToolTipService.setToolTip(rebuild, "Put spaces imported from Arc back on the profiles they use in Arc, with their sign-ins.")
             rebuild.click.addHandler { _, _ in ArcProfileRebuilder.run(store: store, present: presentDialog) }
@@ -1026,7 +1035,7 @@ enum SettingsPanes {
         search.orientation = .horizontal
         search.spacing = 6
         search.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
-        let searchLabel = UI.text("Search engine", size: 11, color: palette.secondaryText)
+        let searchLabel = UI.text(L10n.tr("Search engine"), size: 11, color: palette.secondaryText)
         searchLabel.verticalAlignment = .center
         search.children.append(searchLabel)
         search.children.append(searchEngineButton(name: name, profileID: profile?.id, store: store, openProfilePage: openProfilePage,
@@ -1039,7 +1048,7 @@ enum SettingsPanes {
         archive.orientation = .horizontal
         archive.spacing = 6
         archive.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
-        let archiveLabel = UI.text("Archive tabs after", size: 11, color: palette.secondaryText)
+        let archiveLabel = UI.text(L10n.tr("Archive tabs after"), size: 11, color: palette.secondaryText)
         archiveLabel.verticalAlignment = .center
         archive.children.append(archiveLabel)
         archive.children.append(autoArchiveButton(name: name, profileID: profile?.id, store: store, keep: keep))
@@ -1059,7 +1068,7 @@ enum SettingsPanes {
         try? Grid.setColumn(buttons, 1)
         buttons.children.append(downloadLocationButton(name: name, profileID: profile?.id, store: store, owner: owner, keep: keep))
         let languagesButton = Button()
-        languagesButton.content = UI.text("Languages…", trimmed: false)
+        languagesButton.content = UI.text(L10n.tr("Languages"), trimmed: false)
         languagesButton.isEnabled = !spaces.isEmpty
         try? AutomationProperties.setName(languagesButton, "Website languages for \(name)")
         try? ToolTipService.setToolTip(languagesButton, spaces.isEmpty ? "Set this Profile on a Space first."
@@ -1070,7 +1079,7 @@ enum SettingsPanes {
         // Rename…: Arc's sheet with the name in a field, Save waiting for one (the Mac's
         // ProfilesPane.rename, Default too).
         let rename = Button()
-        rename.content = UI.text("Rename…", trimmed: false)
+        rename.content = UI.text(L10n.tr("Rename…"), trimmed: false)
         try? AutomationProperties.setName(rename, "Rename “\(name)”…")
         let renamedID = profile?.id
         rename.click.addHandler { _, _ in
@@ -1193,7 +1202,9 @@ enum SettingsPanes {
 
         func group(_ label: String, _ controls: [UIElement]) {
             grid.rowDefinitions.append(UI.row(UI.auto))
-            let title = UI.text(label, color: palette.text, trimmed: false)
+            let heading = label.hasSuffix(":") ? L10n.lookup(String(label.dropLast())) + ":" : L10n.lookup(label)
+            let title = UI.text(heading, color: palette.text, trimmed: false)
+            title.textWrapping = .wrap
             title.horizontalAlignment = .right
             title.verticalAlignment = .top
             // On the first checkbox's text line (a CheckBox is 32 DIPs tall).
@@ -1212,7 +1223,7 @@ enum SettingsPanes {
     }
 
     static func header(_ title: String, palette: SettingsPalette) -> TextBlock {
-        let t = UI.text(title, size: 13, color: palette.text, trimmed: false)
+        let t = UI.text(L10n.lookup(title), size: 13, color: palette.text, trimmed: false)
         t.fontWeight = UWP.FontWeight(weight: 600)
         t.margin = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 0, right: 0, bottom: 8)
         SettingsIndexRecorder.section(title, element: t)
@@ -1220,7 +1231,7 @@ enum SettingsPanes {
     }
 
     static func note(_ text: String, palette: SettingsPalette) -> TextBlock {
-        let t = UI.text(text, size: 11, color: palette.secondaryText, trimmed: false)
+        let t = UI.text(L10n.lookup(text), size: 11, color: palette.secondaryText, trimmed: false)
         t.textWrapping = .wrap
         t.margin = Thickness(left: 28, top: 0, right: 0, bottom: 0)
         return t
@@ -1258,14 +1269,14 @@ enum SettingsPanes {
         row.padding = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: pad, right: Double(DiaSettingsMetrics.cardRowInset), bottom: pad)
         row.columnDefinitions.append(UI.column(UI.star))
         row.columnDefinitions.append(UI.column(UI.auto))
-        let label = UI.text(title, color: palette.text)
+        let label = UI.text(L10n.lookup(title), color: palette.text)
         if let detail {
             let words = StackPanel()
             words.spacing = 2
             words.verticalAlignment = .center
             words.margin = Thickness(left: 0, top: 0, right: 16, bottom: 0)
             words.children.append(label)
-            let more = UI.text(detail, size: 11, color: palette.secondaryText, trimmed: false)
+            let more = UI.text(L10n.lookup(detail), size: 11, color: palette.secondaryText, trimmed: false)
             more.textWrapping = .wrap
             words.children.append(more)
             row.children.append(words)

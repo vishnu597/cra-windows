@@ -25,10 +25,10 @@ extension SettingsPanes {
         buttons.columnDefinitions.append(UI.column(UI.star))
         buttons.columnDefinitions.append(UI.column(UI.auto))
         let add = Button()
-        add.content = UI.text("Add Unpacked Extension…", trimmed: false)
+        add.content = UI.text(L10n.tr("Add Unpacked Extension…"), trimmed: false)
         buttons.children.append(add)
         let manage = Button()
-        manage.content = UI.text("Open Chrome’s Extension Manager", trimmed: false)
+        manage.content = UI.text(L10n.tr("Open Chrome’s Extension Manager"), trimmed: false)
         manage.click.addHandler { _, _ in openURL(SiteControlCenter.manageExtensionsURL) }
         buttons.children.append(manage)
         try? Grid.setColumn(manage, 2)
@@ -49,7 +49,7 @@ extension SettingsPanes {
         popups.margin = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 20, right: 0, bottom: 8)
         stack.children.append(popups)
         let attach = CheckBox()
-        attach.content = UI.text("Attach popups to their icon", trimmed: false)
+        attach.content = UI.text(L10n.tr("Attach popups to their icon"), trimmed: false)
         attach.isChecked = store.settings.extensionPopupsAttachedToIcon
         attach.margin = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 6, right: 0, bottom: 0)
         attach.click.addHandler { [weak attach] _, _ in

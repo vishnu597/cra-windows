@@ -59,14 +59,14 @@ final class SpaceIconPickerView {
         tabs.spacing = 6
         tabs.horizontalAlignment = .center
         tabs.margin = Thickness(left: 0, top: 4, right: 0, bottom: 6)
-        emojiTab.content = UI.text("Emoji", size: 12, trimmed: false)
-        iconTab.content = UI.text("Icon", size: 12, trimmed: false)
+        emojiTab.content = UI.text(L10n.tr("Emoji"), size: 12, trimmed: false)
+        iconTab.content = UI.text(L10n.tr("Icon"), size: 12, trimmed: false)
         let glyph = FontIcon()
         glyph.glyph = WinGlyph.code("trash")
         glyph.fontSize = 14
         trash.content = glyph
         try? ToolTipService.setToolTip(trash, "Remove Icon")
-        try? AutomationProperties.setName(trash, "Remove Icon")
+        try? AutomationProperties.setName(trash, L10n.tr("Remove Icon"))
         for b in [emojiTab, iconTab, trash] { tabs.children.append(b) }
         emojiTab.click.addHandler { [weak self] _, _ in self?.showTab(icons: false) }
         iconTab.click.addHandler { [weak self] _, _ in self?.showTab(icons: true) }
@@ -75,7 +75,7 @@ final class SpaceIconPickerView {
 
         // Emoji: search, the grid, the category bar.
         for height in [UI.auto, UI.star, UI.auto] { emojiPage.rowDefinitions.append(UI.row(height)) }
-        search.placeholderText = "Search"
+        search.placeholderText = L10n.tr("Search")
         search.margin = Thickness(left: 8, top: 0, right: 8, bottom: 6)
         try? AutomationProperties.setName(search, "Search emoji")
         search.textChanged.addHandler { [weak self] _, _ in self?.fillEmoji() }

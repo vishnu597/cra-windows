@@ -36,7 +36,7 @@ final class FirstLaunchIntroWin {
     init(mark: WinUI.Image?) {
         self.mark = mark
         root.isHitTestVisible = false
-        try? AutomationProperties.setName(root, "Welcome to Cra")
+        try? AutomationProperties.setName(root, L10n.tr("Welcome to Cra"))
         for colour in Self.colours {
             let ripple = WinUI.Ellipse()  // not GDI's Ellipse
             ripple.stroke = UI.brush(colour)

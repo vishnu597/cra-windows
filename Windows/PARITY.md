@@ -38,11 +38,11 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Profiles, privacy and site data | 8 | 5 | 0 | 5 | 1 |
 | DevTools and Developer Mode | 3 | 0 | 0 | 1 | 3 |
 | Extensions | 1 | 10 | 0 | 1 | 1 |
-| Settings | 5 | 12 | 0 | 3 | 2 |
+| Settings | 5 | 13 | 0 | 2 | 2 |
 | Import and onboarding | 1 | 8 | 0 | 1 | 2 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 8 |
 | System integration and release | 7 | 9 | 0 | 4 | 19 |
-| **All** | 103 | 134 | 3 | 25 | 49 |
+| **All** | 103 | 135 | 3 | 24 | 49 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -360,7 +360,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Settings rows: one-line descriptions, rows fit their picture, macOS 27 tab bar | ➖ | `SettingsWindowController.swift` | `SettingsRowFit`, `SettingsTabBarLook` | Sync #48: the Mac's Settings window look; Windows' Settings keeps its own layout. |
 | Picking a search engine an extension sets asks to turn the extension off (#1987) | 🟡 | `SearchEngines.swift` | `ExtensionSearchControl` | Sync #48. Windows (`WinSearchEngines.blocker`): the question names the extension; stock CEF has no call to turn one off, so Open Extensions shows it in chrome://extensions, and the pick is set as soon as it is off there. |
 | Home page: Sites for This Space Only (#1920) | ✅ [#266] | `MainWindowController+HomePage.swift` | `HomeSpaceSites` | Sync #48. Windows [#266]: under Sites in the page's menu (right-click and the corner button). Ticked, the space starts with a copy of the row it showed, and Add Website…, Edit…, Move and Remove change only its own (`BrowserWindow.homeRow`); unticked, the shared row is back. Not in incognito or Blank Windows. |
-| Language selection and translated app text | ❌ [#307] | `L10nText.swift`, `Localization.swift`, `LanguageMenu.swift` | `L10n`, `L10nCatalog`, `L10nFormat`, `L10nLanguage`, `L10nLaunch`, `L10nPlurals`, `L10nPseudo`, `L10nSlots`, `L10nString`, `UnspacedScript` | Bundle the shipped catalogs, select the language before loading commands and translate native labels. |
+| Language selection and translated app text | 🟡 [#309] | `L10nText.swift`, `Localization.swift`, `LanguageMenu.swift` | `L10n`, `L10nCatalog`, `L10nFormat`, `L10nLanguage`, `L10nLaunch`, `L10nPlurals`, `L10nPseudo`, `L10nSlots`, `L10nString`, `UnspacedScript` | Windows bundles all the release catalogs. Settings ▸ General picks the app language for the next launch. Menus, settings search, shortcuts, common prompts and the command bar use catalog text. Windows-only strings without a matching translation still fall back to English. |
 | Air Traffic Control rule order | ❌ [#307] | `RouteDrag.swift`, `RouteHandleView.swift` | `LinkRouteList` | Add drag ordering to the existing Windows rule editor. |
 | Settings presentation and login preferences | 🟡 [#307] | — | `SettingsRowStaging`, `SettingsWindowFrame`, `LoginItemChoice` | Win32 owns settings placement and startup registration. |
 | Design gallery | ➖ [#307] | `DesignGalleryWindow.swift` | `Design`, `DesignGallery` | Mac component previews and design references. |
@@ -5911,3 +5911,4 @@ behavior until the new pane placement and preview are wired up.
 [#301]: https://github.com/vishnu597/cra-windows/pull/301
 [#307]: https://github.com/vishnu597/cra-windows/pull/307
 [#308]: https://github.com/vishnu597/cra-windows/pull/308
+[#309]: https://github.com/vishnu597/cra-windows/pull/309

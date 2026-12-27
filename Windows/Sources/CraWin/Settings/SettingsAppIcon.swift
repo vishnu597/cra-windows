@@ -88,7 +88,7 @@ extension SettingsPanes {
         let previewName = UI.text("", size: 14, color: palette.text, trimmed: false)
         previewName.fontWeight = UWP.FontWeight(weight: 600)
         let previewDetail = UI.text("", size: 11, color: palette.secondaryText, trimmed: false)
-        let current = UI.text("CURRENT ICON", size: 10, color: palette.accent, trimmed: false)
+        let current = UI.text(L10n.tr("CURRENT ICON"), size: 10, color: palette.accent, trimmed: false)
         current.fontWeight = UWP.FontWeight(weight: 600)
         let previewText = StackPanel()
         previewText.orientation = .vertical
@@ -132,7 +132,7 @@ extension SettingsPanes {
             pictures[AppIconChoice.customID] = nil
             refresh()
         }
-        let remove = UI.button("Remove") {
+        let remove = UI.button(L10n.tr("Remove")) {
             WindowIcon.removeCustom()
             problem.visibility = .collapsed
             pictures[AppIconChoice.customID] = nil
@@ -143,7 +143,7 @@ extension SettingsPanes {
         buttons.spacing = 8
         buttons.verticalAlignment = .center
         buttons.children.append(remove)
-        buttons.children.append(UI.button("Choose Image…") { chooseImage() })
+        buttons.children.append(UI.button(L10n.tr("Choose Image…")) { chooseImage() })
 
         let sync = {
             let id = WindowIcon.selectedID

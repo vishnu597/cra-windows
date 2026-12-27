@@ -50,7 +50,7 @@ final class ImportDialogView {
         root.padding = Thickness(left: 37, top: 30, right: 37, bottom: 24)
         content.orientation = .vertical
         root.children.append(content)
-        let label = UI.text("Passwords and sign-ins", size: 14, color: Self.white, trimmed: false)
+        let label = UI.text(L10n.tr("Passwords and sign-ins"), size: 14, color: Self.white, trimmed: false)
         credentials.content = label
         credentials.isChecked = true
         credentials.margin = Thickness(left: 0, top: 14, right: 0, bottom: 0)
@@ -165,7 +165,7 @@ final class ImportDialogView {
         buttons.columnDefinitions.append(UI.column(UI.star))
         buttons.columnDefinitions.append(UI.column(UI.auto))
         let back = Button()
-        back.content = UI.text("Back", trimmed: false)
+        back.content = UI.text(L10n.tr("Back"), trimmed: false)
         back.minWidth = 80
         back.clickMode = .release
         back.click.addHandler { [weak self] _, _ in
@@ -175,7 +175,7 @@ final class ImportDialogView {
         }
         buttons.children.append(back)
         let go = Button()
-        go.content = UI.text("Import", trimmed: false)
+        go.content = UI.text(L10n.tr("Import"), trimmed: false)
         go.minWidth = 96
         go.background = Self.white
         go.foreground = Self.card

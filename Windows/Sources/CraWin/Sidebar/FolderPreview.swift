@@ -194,7 +194,7 @@ final class FolderPreviewCard {
     private let field = TextBox()
     private let scroll = ScrollViewer()
     private let rowsPanel = StackPanel()
-    private let empty = UI.text("No tabs matching that search 🤔", size: 13, color: FolderPreviewCard.secondary)
+    private let empty = UI.text(L10n.tr("No tabs matching that search 🤔"), size: 13, color: FolderPreviewCard.secondary)
     private var entries: [FolderPreviewList.Entry] = []
     private var shown: [FolderPreviewList.Entry] = []
     private var rows: [Border] = []
@@ -386,11 +386,11 @@ final class FolderPreviewCard {
         row.background = UI.clear
         let id = entry.id, url = entry.url
         let menu = MenuFlyout()
-        menu.items.append(UI.menuItem("Copy Link") { [weak self] in self?.preview.copyLink(url) })
-        menu.items.append(UI.menuItem("Open in Split View") { [weak self] in self?.preview.openInSplitView(id) })
-        menu.items.append(UI.menuItem("Duplicate") { [weak self] in self?.preview.duplicate(id) })
+        menu.items.append(UI.menuItem(L10n.tr("Copy Link")) { [weak self] in self?.preview.copyLink(url) })
+        menu.items.append(UI.menuItem(L10n.tr("Open in Split View")) { [weak self] in self?.preview.openInSplitView(id) })
+        menu.items.append(UI.menuItem(L10n.tr("Duplicate")) { [weak self] in self?.preview.duplicate(id) })
         menu.items.append(MenuFlyoutSeparator())
-        menu.items.append(UI.menuItem("Archive") { [weak self] in self?.preview.archive(id) })
+        menu.items.append(UI.menuItem(L10n.tr("Archive")) { [weak self] in self?.preview.archive(id) })
         row.contextFlyout = menu
         row.pointerEntered.addHandler { [weak self] _, _ in
             self?.hoveredRow = index

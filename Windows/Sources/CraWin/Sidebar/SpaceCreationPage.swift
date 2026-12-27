@@ -133,7 +133,7 @@ final class SpaceCreationPageView {
         iconButton.click.addHandler { [weak self] _, _ in self?.showIconPicker() }
         try? AutomationProperties.setName(iconButton, "Space icon")
         fieldGrid.children.append(iconButton)
-        name.placeholderText = "Space name..."
+        name.placeholderText = L10n.tr("Space name...")
         name.fontSize = L.textFont
         name.fontWeight = UWP.FontWeight(weight: 600)
         name.background = UI.clear
@@ -171,17 +171,17 @@ final class SpaceCreationPageView {
         let profileGrid = rowContent(symbol: "face.smiling", label: "Profile")
         pillRow(in: profileGrid, pill: profilePill, text: profileName, info: info, note: SpaceCreationDraft.profileNote)
         setUpRow(profileRow, content: profileGrid, top: L.fieldGap) { [weak self] in self?.showProfileMenu() }
-        try? AutomationProperties.setName(profileRow, "Profile")
+        try? AutomationProperties.setName(profileRow, L10n.tr("Profile"))
         column.children.append(profileRow)
         setUpRow(themeRow, content: rowContent(symbol: "paintbrush.fill", label: "Choose a Theme"), top: L.rowGap) { [weak self] in
             self?.showThemeEditor()
         }
-        try? AutomationProperties.setName(themeRow, "Choose a Theme")
+        try? AutomationProperties.setName(themeRow, L10n.tr("Choose a Theme"))
         column.children.append(themeRow)
         let searchGrid = rowContent(symbol: "magnifyingglass", label: "Search Engine")
         pillRow(in: searchGrid, pill: enginePill, text: engineName, info: searchInfo, note: SpaceCreationDraft.searchNote)
         setUpRow(searchRow, content: searchGrid, top: L.rowGap) { [weak self] in self?.showEngineMenu() }
-        try? AutomationProperties.setName(searchRow, "Search Engine")
+        try? AutomationProperties.setName(searchRow, L10n.tr("Search Engine"))
         column.children.append(searchRow)
 
         // Create Space, and Cancel under it.

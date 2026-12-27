@@ -129,7 +129,7 @@ final class PortraitCapturePopover {
             stop.offset = offset
             fill.gradientStops.append(stop)
         }
-        button.content = UI.text("Capture in Portrait Mode", size: 13, color: UI.brush(255, 255, 255, alpha: 217), trimmed: false)
+        button.content = UI.text(L10n.tr("Capture in Portrait Mode"), size: 13, color: UI.brush(255, 255, 255, alpha: 217), trimmed: false)
         button.background = fill
         button.borderBrush = UI.brush(255, 255, 255, alpha: 56)
         button.borderThickness = Thickness(left: 0, top: 1, right: 0, bottom: 0)

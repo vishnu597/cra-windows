@@ -218,7 +218,7 @@ final class LittleDownloadCardView {
         _ = cancel.resources.insert("ButtonBackgroundPointerOver", UI.brush(255, 255, 255, alpha: 26))
         _ = cancel.resources.insert("ButtonBackgroundPressed", UI.brush(255, 255, 255, alpha: 46))
         cancel.visibility = .collapsed
-        try? AutomationProperties.setName(cancel, "Cancel Download")
+        try? AutomationProperties.setName(cancel, L10n.tr("Cancel Download"))
         root.children.append(cancel)
         try? Grid.setColumn(cancel, 2)
 

@@ -255,7 +255,7 @@ final class SidebarView {
         plusButton.verticalAlignment = .center
         // Arc 1.172.1: + opens the creation menu, with no tooltip.
         plusButton.click.addHandler { [weak self] _, _ in self?.showCreationMenu() }
-        try? AutomationProperties.setName(plusButton, "New")
+        try? AutomationProperties.setName(plusButton, L10n.tr("New"))
         plusMotion = SidebarPressMotion(plusButton) { [weak self] in self?.palette.isDark ?? true }
         footer.children.append(plusButton)
         // A narrower or wider sidebar can squeeze the dock into dots or give them room again.
@@ -771,7 +771,7 @@ final class SidebarView {
         name.margin = Thickness(left: 6, top: 4, right: 6, bottom: 4)
         name.verticalAlignment = .center
         row.children.append(name)
-        let label = UI.text("Move to…", size: 11, color: palette.secondaryText)
+        let label = UI.text(L10n.tr("Move to…"), size: 11, color: palette.secondaryText)
         label.fontWeight = UWP.FontWeight(weight: 500)
         let move = UI.button(label, padding: Thickness(left: 6, top: 3, right: 6, bottom: 3)) {}
         move.verticalAlignment = .center
@@ -792,7 +792,7 @@ final class SidebarView {
             menu.items.append(item)
         }
         move.flyout = menu
-        try? AutomationProperties.setName(move, "Move to")
+        try? AutomationProperties.setName(move, L10n.tr("Move to"))
         row.children.append(move)
         try? Grid.setColumn(move, 1)
         header.children.append(row)
@@ -829,7 +829,7 @@ final class SidebarView {
         field.isTextPredictionEnabled = false
         field.verticalAlignment = .center
         field.horizontalAlignment = .stretch
-        try? AutomationProperties.setName(field, "Name")
+        try? AutomationProperties.setName(field, L10n.tr("Name"))
         kept.append(field)
         let finish: @MainActor (Bool) -> Void = { [weak self, weak field] keep in
             guard isCurrent() else { return }
@@ -1033,7 +1033,7 @@ final class SidebarView {
     /// Arc's folder menu (the Mac's SidebarMenus.folder); on cards a live folder's, under Color ▸.
     private func appendOpenFolderTabs(to menu: MenuFlyout, id: UUID) {
         guard PinnedTabOpening.isInPinned(id, item: store.item) else { return }
-        let entry = UI.menuItem("Open All in New Tabs") { [weak self] in
+        let entry = UI.menuItem(L10n.tr("Open All in New Tabs")) { [weak self] in
             guard let self else { return }
             self.store.openPinnedFolderInToday(id, window: self.windowID)
         }
@@ -1047,9 +1047,9 @@ final class SidebarView {
         if cards { appendColorMenu(to: menu, folder) }
         menu.items.append(UI.menuItem(open ? "Collapse" : "Expand") { [weak self] in self?.setExpanded(id, !open) })
         if !folder.isLiveFolder {
-            menu.items.append(UI.menuItem("Change Icon…") { [weak self] in self?.showFolderIconPicker(id) })
-            menu.items.append(UI.menuItem("Rename…") { [weak self] in self?.beginRename(item: id) })
-            menu.items.append(UI.menuItem("New Folder Inside") { [weak self] in
+            menu.items.append(UI.menuItem(L10n.tr("Change Icon…")) { [weak self] in self?.showFolderIconPicker(id) })
+            menu.items.append(UI.menuItem(L10n.tr("Rename…")) { [weak self] in self?.beginRename(item: id) })
+            menu.items.append(UI.menuItem(L10n.tr("New Folder Inside")) { [weak self] in
                 guard let self else { return }
                 // Arc names a new folder at once, first inside the folder, which opens.
                 let inner = self.store.createFolder(named: "New Folder", in: id, index: 0)
@@ -1067,7 +1067,7 @@ final class SidebarView {
         // all it holds.
         if let move = moveToMenu(id) { menu.items.append(move) }
         menu.items.append(MenuFlyoutSeparator())
-        menu.items.append(UI.menuItem("Delete Folder (archives tabs)") { [weak self] in self?.store.deleteFolder(id) })
+        menu.items.append(UI.menuItem(L10n.tr("Delete Folder (archives tabs)")) { [weak self] in self?.store.deleteFolder(id) })
         return menu
     }
 
@@ -1177,7 +1177,7 @@ final class SidebarView {
         if let detail = live.plugin?.detailLabel { requests.items.append(noteItem(detail)) }
         if let intervals = entry?.presentation.refreshIntervals, !intervals.isEmpty {
             let sub = MenuFlyoutSubItem()
-            sub.text = "Fetch Interval"
+            sub.text = L10n.tr("Fetch Interval")
             let current = live.effectiveRefreshInterval(default: entry?.presentation.defaultRefreshInterval ?? LiveFolderManager.refreshInterval)
             for seconds in intervals {
                 sub.items.append(toggleItem(LiveFolderRefreshInterval.title(for: seconds), on: abs(current - seconds) < 1) { [weak self] in
@@ -1187,7 +1187,7 @@ final class SidebarView {
             }
             requests.items.append(sub)
         }
-        requests.items.append(UI.menuItem("Refresh") { LiveFolderManager.shared.refresh(id) })
+        requests.items.append(UI.menuItem(L10n.tr("Refresh")) { LiveFolderManager.shared.refresh(id) })
         if let filters = entry?.presentation.filters, !filters.isEmpty {
             requests.items.append(MenuFlyoutSeparator())
             for filter in filters {
@@ -1259,8 +1259,8 @@ final class SidebarView {
         if let move = moveToMenu(id) { menu.items.append(move) }
         menu.items.append(MenuFlyoutSeparator())
         menu.items.append(folderIconColorMenu(item))
-        menu.items.append(UI.menuItem("Rename…") { [weak self] in self?.beginRename(item: id) })
-        let copy = UI.menuItem("Copy All Links as Markdown") { [weak self] in
+        menu.items.append(UI.menuItem(L10n.tr("Rename…")) { [weak self] in self?.beginRename(item: id) })
+        let copy = UI.menuItem(L10n.tr("Copy All Links as Markdown")) { [weak self] in
             guard let self else { return }
             let lines = self.store.tabs(under: id).compactMap { c in c.tab.map { "- [\(c.displayTitle)](\($0.liveItemURL ?? $0.url))" } }
             _ = cra_clipboard_set_text(lines.joined(separator: "\n"))
@@ -1268,7 +1268,7 @@ final class SidebarView {
         copy.isEnabled = !item.children.isEmpty
         menu.items.append(copy)
         menu.items.append(MenuFlyoutSeparator())
-        menu.items.append(UI.menuItem("Delete Live Folder") { [weak self] in self?.actions?.confirmDeleteLiveFolder(id) })
+        menu.items.append(UI.menuItem(L10n.tr("Delete Live Folder")) { [weak self] in self?.actions?.confirmDeleteLiveFolder(id) })
         return menu
     }
 
@@ -1277,7 +1277,7 @@ final class SidebarView {
     /// for an address lists each folder made from it, ticked, then "Name…" to add another.
     private func liveFoldersMenu(_ space: Space) -> MenuFlyoutSubItem {
         let sub = MenuFlyoutSubItem()
-        sub.text = "Live Folders"
+        sub.text = L10n.tr("Live Folders")
         let standalone = store.isStandalone(space: space.id)
         for entry in LiveFolderPluginStore.shared.sortedEntries {
             let plugin = entry.package.manifest.id
@@ -1318,8 +1318,8 @@ final class SidebarView {
             for row in section {
                 switch row {
                 case .color: appendColorMenu(to: menu, item, separator: false)
-                case .rename: menu.items.append(UI.menuItem("Rename…") { [weak self] in self?.beginRename(item: id) })
-                case .changeIcon: menu.items.append(UI.menuItem("Change Icon…") { [weak self] in self?.showFolderIconPicker(id) })
+                case .rename: menu.items.append(UI.menuItem(L10n.tr("Rename…")) { [weak self] in self?.beginRename(item: id) })
+                case .changeIcon: menu.items.append(UI.menuItem(L10n.tr("Change Icon…")) { [weak self] in self?.showFolderIconPicker(id) })
                 case .pin:
                     // A Blank Window has no Pinned to go to, and a live folder in a group never moves into Today.
                     let entry = UI.menuItem(pinned ? "Unpin" : "Pin") { [weak self] in
@@ -1331,25 +1331,25 @@ final class SidebarView {
                     menu.items.append(entry)
                 case .newTabInGroup:
                     if pinned { appendOpenFolderTabs(to: menu, id: id) }
-                    menu.items.append(UI.menuItem("New Tab in Group") { [weak self] in self?.actions?.newTabInGroup(id) })
+                    menu.items.append(UI.menuItem(L10n.tr("New Tab in Group")) { [weak self] in self?.actions?.newTabInGroup(id) })
                 case .newGroup:
-                    let entry = UI.menuItem("New Group") { [weak self] in
+                    let entry = UI.menuItem(L10n.tr("New Group")) { [weak self] in
                         guard let self, let made = self.store.newGroup(inside: id) else { return }
                         self.beginRename(item: made)
                     }
                     entry.isEnabled = store.newGroupPlace(inside: id) != nil
                     menu.items.append(entry)
-                case .separateTabs: menu.items.append(UI.menuItem("Separate Tabs") { [weak self] in self?.store.separateTabs(id) })
+                case .separateTabs: menu.items.append(UI.menuItem(L10n.tr("Separate Tabs")) { [weak self] in self?.store.separateTabs(id) })
                 case .duplicate:
-                    menu.items.append(UI.menuItem("Duplicate") { [weak self] in
+                    menu.items.append(UI.menuItem(L10n.tr("Duplicate")) { [weak self] in
                         guard let self else { return }
                         _ = self.store.duplicateGroup(id, window: self.windowID)
                     })
                 case .copyAllLinks:
                     let urls = store.tabs(under: id).compactMap { $0.tab?.url }
-                    let entry = UI.menuItem("Copy All Links") { [weak self] in
+                    let entry = UI.menuItem(L10n.tr("Copy All Links")) { [weak self] in
                         _ = WinShell.copy(CleanURL.links(urls))
-                        self?.actions?.showToast("Copied item links", action: nil)
+                        self?.actions?.showToast(L10n.tr("Copied item links"), action: nil)
                     }
                     entry.isEnabled = !urls.isEmpty
                     menu.items.append(entry)
@@ -1373,7 +1373,7 @@ final class SidebarView {
         let id = item.id, own = item.groupColor
         let drawn = GroupColor.drawn(id, cards: true, item: { [store] in store.item($0) })
         let sub = MenuFlyoutSubItem()
-        sub.text = "Color"
+        sub.text = L10n.tr("Color")
         for color in GroupColor.dias {
             let entry = ToggleMenuFlyoutItem()
             entry.text = color.rawValue.prefix(1).uppercased() + color.rawValue.dropFirst()
@@ -1410,7 +1410,7 @@ final class SidebarView {
     /// Icon Color ▸ Auto, White, Black (the Mac's SidebarMenus.iconColor).
     private func folderIconColorMenu(_ folder: SidebarItem) -> MenuFlyoutSubItem {
         let sub = MenuFlyoutSubItem()
-        sub.text = "Icon Color"
+        sub.text = L10n.tr("Icon Color")
         for (title, style) in [("Auto", FolderIconStyle?.none), ("White", .white), ("Black", .black)] {
             let entry = ToggleMenuFlyoutItem()
             entry.text = title
@@ -1434,7 +1434,7 @@ final class SidebarView {
         let header = StackPanel()
         header.orientation = .horizontal
         header.spacing = 14
-        let title = UI.text("Icon", size: 13, trimmed: false)
+        let title = UI.text(L10n.tr("Icon"), size: 13, trimmed: false)
         title.fontWeight = UWP.FontWeight(weight: 700)
         title.verticalAlignment = .center
         header.children.append(title)
@@ -1446,8 +1446,8 @@ final class SidebarView {
                 self?.store.setFolderSymbol(nil, for: id)
                 try? flyout?.hide()
             }
-            try? AutomationProperties.setName(remove, "Remove Icon")
-            ArcTip.set(remove, "Remove Icon")
+            try? AutomationProperties.setName(remove, L10n.tr("Remove Icon"))
+            ArcTip.set(remove, L10n.tr("Remove Icon"))
             header.children.append(remove)
         }
         panel.children.append(header)
@@ -1988,7 +1988,7 @@ final class SidebarView {
         try? Grid.setColumn(add, 0)
         if !store.children(of: space.todayContainerID).isEmpty {
             // Arc's "Clear": every Today tab goes to the archive.
-            let clear = UI.button("Clear", color: palette.secondaryText) { [weak self] in self.map { $0.store.clearToday(playing: $0.audibleTabIDs) } }
+            let clear = UI.button(L10n.tr("Clear"), color: palette.secondaryText) { [weak self] in self.map { $0.store.clearToday(playing: $0.audibleTabIDs) } }
             row.children.append(clear)
             try? Grid.setColumn(clear, 1)
         }
@@ -2129,7 +2129,7 @@ final class SidebarView {
                 store.item(id)?.isFolder == true ? store.tabs(under: id).compactMap { $0.tab?.url } : [store.item(id)?.tab?.url].compactMap { $0 }
             }
             guard !urls.isEmpty, WinShell.copy(CleanURL.links(urls)) else { return }
-            actions?.showToast("Copied item links", action: nil)
+            actions?.showToast(L10n.tr("Copied item links"), action: nil)
         case "mute":
             for id in ids where store.item(id)?.tab?.muted == allMuted { actions?.toggleMute(id) }
         case "openInSplitView":
@@ -2180,7 +2180,7 @@ final class SidebarView {
             move.items.append(entry)
         }
         move.items.append(MenuFlyoutSeparator())
-        move.items.append(UI.menuItem("New Space…") { [weak self] in self?.beginSpaceCreation { made in go(made) } })
+        move.items.append(UI.menuItem(L10n.tr("New Space…")) { [weak self] in self?.beginSpaceCreation { made in go(made) } })
         return move
     }
 
@@ -2202,23 +2202,23 @@ final class SidebarView {
             menu.items.append(MenuFlyoutSeparator())
         }
         if favorite {
-            menu.items.append(UI.menuItem("Remove from Favorites", action: "favoriteTab") { [weak self] in self?.store.removeFromFavorites(id) })
+            menu.items.append(UI.menuItem(L10n.tr("Remove from Favorites"), action: "favoriteTab") { [weak self] in self?.store.removeFromFavorites(id) })
         } else if BlankWindowChrome.sidebar(blank: store.isBlank(space: store.spaceID(ofItem: id))).pinned {
             // A Blank Window's tabs have no favorites or pinned section to go to (Arc).
-            menu.items.append(UI.menuItem("Add to Favorites", action: "favoriteTab") { [weak self] in self?.store.addToFavorites(id) })
+            menu.items.append(UI.menuItem(L10n.tr("Add to Favorites"), action: "favoriteTab") { [weak self] in self?.store.addToFavorites(id) })
             menu.items.append(UI.menuItem(pinned ? "Unpin" : "Pin", action: "pinTab") { [weak self] in self?.store.togglePinned(id) })
         }
         if item.isTab {
             // A favorite's tile has no name to edit in place: Arc's Rename Tab… dialog (TabRenameDialog, #1372).
             if TabRenameDialog.asks(isFavorite: favorite) {
-                menu.items.append(UI.menuItem("Rename…", action: "renameTab") { [weak self] in self?.actions?.renameFavorite(id) })
+                menu.items.append(UI.menuItem(L10n.tr("Rename…"), action: "renameTab") { [weak self] in self?.actions?.renameFavorite(id) })
             } else {
-                menu.items.append(UI.menuItem("Rename…", action: "renameTab") { [weak self] in self?.beginRename(item: id) })
+                menu.items.append(UI.menuItem(L10n.tr("Rename…"), action: "renameTab") { [weak self] in self?.beginRename(item: id) })
             }
             // Change Icon… (Arc's Emoji | Icon picker, #640), and Use Site Icon while it has one.
-            menu.items.append(UI.menuItem("Change Icon…") { [weak self] in self?.showTabIconPicker(id) })
+            menu.items.append(UI.menuItem(L10n.tr("Change Icon…")) { [weak self] in self?.showTabIconPicker(id) })
             if let custom = item.tab?.customIconKey {
-                menu.items.append(UI.menuItem("Use Site Icon") { [weak self] in
+                menu.items.append(UI.menuItem(L10n.tr("Use Site Icon")) { [weak self] in
                     self?.store.setCustomIcon(nil, for: id)
                     self?.favicons.removeCustomIcon(custom)
                 })
@@ -2226,33 +2226,33 @@ final class SidebarView {
             if favorite { menu.items.append(tileColorMenu(item)) }
             // Arc: "Add Split View" on the open tab, "Open in Split View" on another in its space.
             if store.isSelected(id, window: windowID) {
-                menu.items.append(UI.menuItem("Add Split View", action: "addSplitView") { [weak self] in self?.actions?.addSplitView() })
+                menu.items.append(UI.menuItem(L10n.tr("Add Split View"), action: "addSplitView") { [weak self] in self?.actions?.addSplitView() })
             } else if store.selectedTabID(window: windowID) != nil, store.spaceID(ofItem: id) == store.focusedSpaceID(window: windowID) {
-                menu.items.append(UI.menuItem("Open in Split View") { [weak self] in self?.actions?.openInSplitView(id) })
+                menu.items.append(UI.menuItem(L10n.tr("Open in Split View")) { [weak self] in self?.actions?.openInSplitView(id) })
             }
-            menu.items.append(UI.menuItem("Duplicate", action: "duplicateTab") { [weak self] in _ = self?.store.duplicateTab(id) })
+            menu.items.append(UI.menuItem(L10n.tr("Duplicate"), action: "duplicateTab") { [weak self] in _ = self?.store.duplicateTab(id) })
             // Always offered: the Mac dims it on a quiet tab, but Windows can't hear players in
             // other sites' frames or Web Audio (AudibleProbe), so a quiet-looking tab may play.
             menu.items.append(UI.menuItem(TabSound.menuTitle(muted: item.tab?.muted ?? false), action: "muteTab") { [weak self] in
                 self?.actions?.toggleMute(id)
             })
             // Not in Arc (Zen's Unload Tab): dimmed while the tab has no live page (TabUnload).
-            let unload = UI.menuItem("Unload Tab", action: "unloadTab") { [weak self] in self?.actions?.unloadTab(id) }
+            let unload = UI.menuItem(L10n.tr("Unload Tab"), action: "unloadTab") { [weak self] in self?.actions?.unloadTab(id) }
             unload.isEnabled = TabUnload.isEnabled(awake: LoadedPages.shared.isAwakeNow(id))
             menu.items.append(unload)
             // A pinned tab away from its pinned page (the Mac's tab menu).
             if pinned, let tab = item.tab, tab.url != tab.savedURL {
                 menu.items.append(MenuFlyoutSeparator())
-                menu.items.append(UI.menuItem("Back to Pinned Page") { [weak self] in self?.actions?.resetPinnedTab(id) })
+                menu.items.append(UI.menuItem(L10n.tr("Back to Pinned URL")) { [weak self] in self?.actions?.resetPinnedTab(id) })
             }
             // Arc's Edit Pinned Page ▸ (SidebarMenus.pinnedURLItems): not on a live folder's rows.
             if pinned, let tab = item.tab, tab.liveItemURL == nil {
                 let edit = MenuFlyoutSubItem()
                 edit.text = "Edit Pinned Page"
-                let replace = UI.menuItem("Replace Pinned URL with Current") { [weak self] in self?.store.setPinnedHomeToCurrent(id) }
+                let replace = UI.menuItem(L10n.tr("Replace Pinned URL with Current")) { [weak self] in self?.store.setPinnedHomeToCurrent(id) }
                 replace.isEnabled = tab.url != tab.savedURL
                 edit.items.append(replace)
-                edit.items.append(UI.menuItem("Edit…") { [weak self] in self?.actions?.editPinnedURL(id) })
+                edit.items.append(UI.menuItem(L10n.tr("Edit…")) { [weak self] in self?.actions?.editPinnedURL(id) })
                 menu.items.append(edit)
             }
         }
@@ -2272,7 +2272,7 @@ final class SidebarView {
         // Arc's Today tab menu: Archive Tabs Below, when there are tabs below it.
         if let parent = item.parentID, let rows = store.item(parent)?.children, rows.last != id,
            store.spaceID(ofItem: id).flatMap(store.space)?.todayContainerID == parent {
-            menu.items.append(UI.menuItem("Archive Tabs Below") { [weak self] in self?.store.archiveTabsBelow(id) })
+            menu.items.append(UI.menuItem(L10n.tr("Archive Tabs Below")) { [weak self] in self?.store.archiveTabsBelow(id) })
         }
         return menu
     }
@@ -2284,7 +2284,7 @@ final class SidebarView {
     private func containerMenu(_ ids: [UUID]) -> MenuFlyoutSubItem? {
         guard ids.contains(where: { store.offersContainers(item: $0) }) else { return nil }
         let sub = MenuFlyoutSubItem()
-        sub.text = "Move to Container"
+        sub.text = L10n.tr("Move to Container")
         let own = ids.first.flatMap { store.container(ofItem: $0)?.id }
         let offered = store.containersForMenu
         sub.items.append(containerChoice("No Container", color: nil, on: own == nil) { [weak self] in
@@ -2297,7 +2297,7 @@ final class SidebarView {
             })
         }
         sub.items.append(MenuFlyoutSeparator())
-        sub.items.append(UI.menuItem("New Container") { [weak self] in
+        sub.items.append(UI.menuItem(L10n.tr("New Container")) { [weak self] in
             guard let self else { return }
             let used = Set(self.store.tabContainers.map(\.color))
             let c = self.store.addContainer(name: "Container \(self.store.tabContainers.count + 1)",
@@ -2328,7 +2328,7 @@ final class SidebarView {
     /// new tabs in the space open in (Ctrl+T, the command bar, links from other apps), in Move to Container ▸'s form.
     private func defaultContainerMenu(_ space: Space) -> MenuFlyoutSubItem {
         let sub = MenuFlyoutSubItem()
-        sub.text = "Default Container"
+        sub.text = L10n.tr("Default Container")
         let current = SpaceContainerRule.defaultContainer(space.defaultContainerID, spaceProfile: space.profileID,
                                                          incognito: store.isIncognito(space: space.id), in: store.tabContainers)
         let id = space.id
@@ -2351,12 +2351,12 @@ final class SidebarView {
     /// tile's countdown and meeting link items wait for the tile's own Live Calendar line.
     private func liveCalendarMenu(url: String, profilePath: String?) -> MenuFlyoutSubItem {
         let sub = MenuFlyoutSubItem()
-        sub.text = "Live Calendar"
+        sub.text = L10n.tr("Live Calendar")
         let glyph = FontIcon()
         glyph.glyph = "\u{E787}"  // Segoe Fluent Icons' calendar
         sub.icon = glyph
         guard store.settings.liveCalendar else {
-            sub.items.append(UI.menuItem("Enable Live Calendar") { [weak self] in self?.store.settings.liveCalendar = true })
+            sub.items.append(UI.menuItem(L10n.tr("Enable Live Calendar")) { [weak self] in self?.store.settings.liveCalendar = true })
             return sub
         }
         let state = LiveCalendarWin.shared.state(for: url, profilePath: profilePath)
@@ -2364,7 +2364,7 @@ final class SidebarView {
                                  : CalendarPreview.lastFetch(state?.fetched, now: Date())) {}
         status.isEnabled = false
         sub.items.append(status)
-        sub.items.append(UI.menuItem("Refresh") { LiveCalendarWin.shared.refresh(favorite: url, profilePath: profilePath) })
+        sub.items.append(UI.menuItem(L10n.tr("Refresh")) { LiveCalendarWin.shared.refresh(favorite: url, profilePath: profilePath) })
         sub.items.append(MenuFlyoutSeparator())
         let hover = ToggleMenuFlyoutItem()
         hover.text = "Show Hover Preview"
@@ -2377,7 +2377,7 @@ final class SidebarView {
     private func tileColorMenu(_ item: SidebarItem) -> MenuFlyoutSubItem {
         let id = item.id, current = item.tab?.tileColor
         let sub = MenuFlyoutSubItem()
-        sub.text = "Tile Color"
+        sub.text = L10n.tr("Tile Color")
         for choice in FavoriteTileColors.choices(current: current) {
             let entry = ToggleMenuFlyoutItem()
             entry.text = choice.title
@@ -2392,14 +2392,14 @@ final class SidebarView {
             sub.items.append(entry)
         }
         // The Mac's Other Color… (NSColorPanel): Windows' colour dialog, on the tile's colour.
-        sub.items.append(UI.menuItem("Other Color…") { [weak self] in
+        sub.items.append(UI.menuItem(L10n.tr("Other Color…")) { [weak self] in
             var picked: UInt32 = 0
             let owner = UInt(bitPattern: GetActiveWindow())
             guard let self, cra_choose_color(owner, Int32(FavoriteTileColors.dialogRGB(tileColor: current)), &picked) != 0 else { return }
             self.store.setTileColor(FavoriteTileColors.hex(rgb: picked), for: [id])
         })
         sub.items.append(MenuFlyoutSeparator())
-        sub.items.append(UI.menuItem("Use This Color for All Favorites") { [weak self] in
+        sub.items.append(UI.menuItem(L10n.tr("Use This Color for All Favorites")) { [weak self] in
             guard let self, let space = self.store.spaceID(ofItem: id).flatMap(self.store.space) else { return }
             self.store.setTileColor(current, for: self.store.favoriteTabs(in: space).map(\.id))
         })
@@ -2424,7 +2424,7 @@ final class SidebarView {
             move.items.append(entry)
         }
         move.items.append(MenuFlyoutSeparator())
-        move.items.append(UI.menuItem("New Space…") { [weak self] in
+        move.items.append(UI.menuItem(L10n.tr("New Space…")) { [weak self] in
             self?.beginSpaceCreation { [weak self] made in
                 guard let self else { return }
                 self.store.moveTab(id, toSpace: made, window: self.windowID)
@@ -2440,9 +2440,9 @@ final class SidebarView {
         let panes = store.children(of: id).filter(\.isTab)
         menu.items.append(shareRow("Share Split View…", in: menu, for: id, kind: "Split View"))
         menu.items.append(MenuFlyoutSeparator())
-        menu.items.append(UI.menuItem("Separate All Tabs") { [weak self] in self?.store.separateAll(id) })
+        menu.items.append(UI.menuItem(L10n.tr("Separate All Tabs")) { [weak self] in self?.store.separateAll(id) })
         // Arc greys it out while the split is closed (no pane to add next to).
-        let add = UI.menuItem("Add Tab…") { [weak self] in self?.actions?.addPane(toSplit: id) }
+        let add = UI.menuItem(L10n.tr("Add Tab…")) { [weak self] in self?.actions?.addPane(toSplit: id) }
         add.isEnabled = open && panes.count < SplitPaneLayout.Constants.maximumPanes
         menu.items.append(add)
         let vertical = split.split?.orientation == .vertical
@@ -2454,24 +2454,24 @@ final class SidebarView {
             let options = MenuFlyoutSubItem()
             options.text = pane.displayTitle
             let paneID = pane.id
-            options.items.append(UI.menuItem("Separate from Split View") { [weak self] in self?.store.separateFromSplit(paneID) })
-            options.items.append(UI.menuItem("Close") { [weak self] in self?.actions?.closeSplitPane(paneID) })
+            options.items.append(UI.menuItem(L10n.tr("Separate from Split View")) { [weak self] in self?.store.separateFromSplit(paneID) })
+            options.items.append(UI.menuItem(L10n.tr("Close")) { [weak self] in self?.actions?.closeSplitPane(paneID) })
             menu.items.append(options)
         }
         menu.items.append(MenuFlyoutSeparator())
         // Arc's way back to the panes from a renamed split or one with an icon.
         if store.splitHasOwnNameOrIcon(id) {
-            menu.items.append(UI.menuItem("Reset Name and Icon") { [weak self] in self?.store.resetSplitNameAndIcon(id) })
+            menu.items.append(UI.menuItem(L10n.tr("Reset Name and Icon")) { [weak self] in self?.store.resetSplitNameAndIcon(id) })
         }
-        menu.items.append(UI.menuItem("Rename…") { [weak self] in self?.beginRename(item: id) })
+        menu.items.append(UI.menuItem(L10n.tr("Rename…")) { [weak self] in self?.beginRename(item: id) })
         menu.items.append(MenuFlyoutSeparator())
-        menu.items.append(UI.menuItem("Duplicate") { [weak self] in
+        menu.items.append(UI.menuItem(L10n.tr("Duplicate")) { [weak self] in
             guard let self else { return }
             _ = self.store.duplicateSplit(id, window: self.windowID)
         })
         if let move = moveToMenu(id) { menu.items.append(move) }
         menu.items.append(MenuFlyoutSeparator())
-        menu.items.append(UI.menuItem("Archive Item") { [weak self] in
+        menu.items.append(UI.menuItem(L10n.tr("Archive Item")) { [weak self] in
             guard let self else { return }
             for pane in panes { self.store.archiveTab(pane.id, reason: .manual) }
         })
@@ -2481,16 +2481,16 @@ final class SidebarView {
     func spaceMenu(_ space: Space) -> MenuFlyout {
         let menu = MenuFlyout()
         if !store.isIncognito(space: space.id) {
-            menu.items.append(UI.menuItem("Rename Space…") { [weak self] in self?.beginRename(space: space.id) })
-            menu.items.append(UI.menuItem("Change Space Icon…") { [weak self] in self?.showIconPicker(space: space.id) })
-            menu.items.append(UI.menuItem("Edit Theme Color…") { [weak self] in self?.showStyleEditor(space: space.id) })
+            menu.items.append(UI.menuItem(L10n.tr("Rename Space…")) { [weak self] in self?.beginRename(space: space.id) })
+            menu.items.append(UI.menuItem(L10n.tr("Change Space Icon…")) { [weak self] in self?.showIconPicker(space: space.id) })
+            menu.items.append(UI.menuItem(L10n.tr("Edit Theme Color…")) { [weak self] in self?.showStyleEditor(space: space.id) })
         }
-        menu.items.append(UI.menuItem("New Folder", action: "newFolder") { [weak self] in self?.newFolder(in: space) })
+        menu.items.append(UI.menuItem(L10n.tr("New Folder"), action: "newFolder") { [weak self] in self?.newFolder(in: space) })
         if !store.isIncognito(space: space.id) {
-            menu.items.append(UI.menuItem("New Space") { [weak self] in self?.newSpace() })
+            menu.items.append(UI.menuItem(L10n.tr("New Space")) { [weak self] in self?.newSpace() })
         }
         if !store.isIncognito(space: space.id) { menu.items.append(liveFoldersMenu(space)) }
-        menu.items.append(UI.menuItem("Clear Today", action: "clearToday") { [weak self] in self.map { $0.store.clearToday(space.id, playing: $0.audibleTabIDs) } })
+        menu.items.append(UI.menuItem(L10n.tr("Clear Today"), action: "clearToday") { [weak self] in self.map { $0.store.clearToday(space.id, playing: $0.audibleTabIDs) } })
         if !store.isIncognito(space: space.id) { menu.items.append(profileMenu(space)) }
         // After Set Profile, as SpaceMenuLayout puts it: only in a space on Default, with containers to pick.
         if SpaceContainerRule.offers(spaceProfile: space.profileID, incognito: store.isIncognito(space: space.id)),
@@ -2501,14 +2501,14 @@ final class SidebarView {
         if !store.isIncognito(space: space.id) {
             // Arc's group of Manage Spaces… and, with one space, Hide Space Header (SpaceMenuLayout).
             menu.items.append(MenuFlyoutSeparator())
-            menu.items.append(UI.menuItem("Manage Spaces…", action: "manageSpaces") { [weak self] in self?.actions?.showLibrary(.spaces) })
+            menu.items.append(UI.menuItem(L10n.tr("Manage Spaces…"), action: "manageSpaces") { [weak self] in self?.actions?.showLibrary(.spaces) })
         }
         if store.spaceOrder.count == 1 && !store.isIncognito(space: space.id) {
-            menu.items.append(UI.menuItem("Hide Space Header") { [weak self] in self?.store.settings.showSpaceHeaderOnSingleSpace = false })
+            menu.items.append(UI.menuItem(L10n.tr("Hide Space Header")) { [weak self] in self?.store.settings.showSpaceHeaderOnSingleSpace = false })
         }
         if store.spaceOrder.count > 1 {
             menu.items.append(MenuFlyoutSeparator())
-            menu.items.append(UI.menuItem("Delete Space…", action: "deleteSpace") { [weak self] in self?.actions?.confirmDeleteSpace(space.id) })
+            menu.items.append(UI.menuItem(L10n.tr("Delete Space…"), action: "deleteSpace") { [weak self] in self?.actions?.confirmDeleteSpace(space.id) })
         }
         return menu
     }
@@ -2517,7 +2517,7 @@ final class SidebarView {
     /// the Mac's SpaceMenu.addSearchEngines): the profile's Chromium engines, or Cra's own until it has any.
     private func searchEngineMenu(_ space: Space) -> MenuFlyoutSubItem {
         let sub = MenuFlyoutSubItem()
-        sub.text = "Search Engine"
+        sub.text = L10n.tr("Search Engine")
         let rows = SpaceSearchEngineMenu(defaultEngine: WinSearchEngines.shared.defaultEngine(profilePath: store.profilePath(space: space.id),
                                                                                               legacy: store.settings.searchEngine),
                                          engines: WinSearchEngines.shared.freshKeywords(profilePath: store.profilePath(space: space.id)),
@@ -2539,7 +2539,7 @@ final class SidebarView {
     /// Arc's Set Profile: Default, the profiles (the space's ticked), New Profile….
     private func profileMenu(_ space: Space) -> MenuFlyoutSubItem {
         let sub = MenuFlyoutSubItem()
-        sub.text = "Set Profile"
+        sub.text = L10n.tr("Set Profile")
         func choice(_ title: String, _ id: UUID?) -> ToggleMenuFlyoutItem {
             let item = ToggleMenuFlyoutItem()
             item.text = title
@@ -2550,7 +2550,7 @@ final class SidebarView {
         sub.items.append(choice(store.profileName(nil), nil))
         for p in store.profiles { sub.items.append(choice(p.name, p.id)) }
         sub.items.append(MenuFlyoutSeparator())
-        sub.items.append(UI.menuItem("New Profile…") { [weak self] in self?.actions?.newProfile(forSpace: space.id) })
+        sub.items.append(UI.menuItem(L10n.tr("New Profile…")) { [weak self] in self?.actions?.newProfile(forSpace: space.id) })
         return sub
     }
 
