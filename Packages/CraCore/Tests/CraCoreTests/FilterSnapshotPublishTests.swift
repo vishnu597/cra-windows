@@ -70,19 +70,30 @@ struct FilterSnapshotPublishTests {
 
         let rulesURL = dir.appendingPathComponent("rules.json")
         let revisionURL = dir.appendingPathComponent("revision.json")
-        var rulesStatBefore = stat(), revStatBefore = stat()
-        #expect(lstat(rulesURL.path, &rulesStatBefore) == 0)
-        #expect(lstat(revisionURL.path, &revStatBefore) == 0)
+        // An atomic rewrite changes the inode on POSIX. Windows does not expose lstat,
+        // so give both files a known old timestamp that any rewrite would replace.
+        #if os(Windows)
+        let old = Date(timeIntervalSince1970: 1_600_000_000)
+        for file in [rulesURL, revisionURL] {
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: file.path)
+        }
+        #else
+        let before = try [rulesURL, revisionURL].map { try #require(FileStamp($0)) }
+        #endif
 
         let second = try FilterSnapshotPublish.writeIfNeeded(rules: rules, siteExceptions: [], in: dir, sha256: Self.sha256)
         #expect(second.action == .reuse)
         #expect(second.revision == first.revision)
 
-        var rulesStatAfter = stat(), revStatAfter = stat()
-        #expect(lstat(rulesURL.path, &rulesStatAfter) == 0)
-        #expect(lstat(revisionURL.path, &revStatAfter) == 0)
-        #expect(rulesStatBefore.st_ino == rulesStatAfter.st_ino)
-        #expect(revStatBefore.st_ino == revStatAfter.st_ino)
+        #if os(Windows)
+        for file in [rulesURL, revisionURL] {
+            let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+            #expect(attributes[.modificationDate] as? Date == old)
+        }
+        #else
+        let after = try [rulesURL, revisionURL].map { try #require(FileStamp($0)) }
+        #expect(before == after)
+        #endif
 
         // If rules.json is deleted, publishing again writes it back.
         try FileManager.default.removeItem(at: rulesURL)

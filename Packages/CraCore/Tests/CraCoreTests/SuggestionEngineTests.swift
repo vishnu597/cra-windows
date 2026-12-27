@@ -197,7 +197,8 @@ struct SuggestionEngineTests {
         #expect(SiteSearch.match("you tube", completion: nil) == nil && SiteSearch.match("github.com/x", completion: nil) == nil)
         #expect(SiteSearch.match("www.", completion: nil) == nil)
         let maps = try #require(SiteSearch.all.first { $0.name == "Google Maps" })
-        #expect(maps.searchURL("a&b c") == "https://www.google.com/maps/search/a%26b%20c")
+        // Maps puts the words in its path (#1777). Only query parameters must escape the ampersand.
+        #expect(maps.searchURL("a&b c?") == "https://www.google.com/maps/search/a&b%20c%3F")
     }
 
     @Test func theTabsScopeListsTheSpacesOpenTabs() {

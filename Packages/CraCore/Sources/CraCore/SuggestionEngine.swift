@@ -223,7 +223,8 @@ public final class SuggestionEngine {
             historyStamp: index.history.stamp,
             sourceCap: sourceCap,
             folderCards: settings.folderCards,
-            learned: learned
+            learned: learned,
+            commandUsage: store.ranking.commandUsage
         )
         var items: [Suggestion]
         if let cached = localResultCache, cached.key == localKey {
@@ -518,6 +519,8 @@ public final class SuggestionEngine {
         let sourceCap: Int
         let folderCards: Bool
         let learned: String?
+        // Command scores can change without any page or history revision.
+        let commandUsage: [String: Int]
     }
 
     private struct LocalResultCache {
