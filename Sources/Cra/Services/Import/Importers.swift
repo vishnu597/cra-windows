@@ -23,7 +23,7 @@ extension ArcImporter {
     /// is the fixture's own.
     static var accountCache: URL {
         let root = ProcessInfo.processInfo.environment["CRA_ARC_DIR"] != nil ? supportDir : supportDir.deletingLastPathComponent()
-        return root.appendingPathComponent("firestore/Arc/bcny-arc-server/main", isDirectory: true)
+        return ArcBoostsImport.accountCache(in: root)
     }
 
     /// Arc's Chromium profiles: Default and "Profile <n>", one per profile a space can be on.
@@ -90,15 +90,10 @@ extension ArcImporter {
 
     /// Arc's Boosts, from a copy of its account cache: a running Arc holds the folder's lock and replaces files in it.
     private static func boosts() -> [Boost] {
-        let files = FileManager.default
-        guard files.fileExists(atPath: accountCache.path) else { return [] }
-        let copy = files.temporaryDirectory.appendingPathComponent("cra-arc-boosts-\(UUID().uuidString)", isDirectory: true)
-        defer { try? files.removeItem(at: copy) }
-        do { try files.copyItem(at: accountCache, to: copy) } catch {
+        do { return try ArcBoostsImport.snapshot(in: accountCache) } catch {
             CraLog.note("import: Arc's boosts not read: \(error.localizedDescription)")
             return []
         }
-        return ArcBoostsImport.boosts(in: copy)
     }
 
     /// Whether macOS has an SF Symbol of this name, for Arc's `symbol` space icons.

@@ -9,6 +9,38 @@ struct ArcBoostsImportTests {
 
     private static func id(_ n: Int) -> UUID { UUID(uuidString: "B0057000-0000-4000-8000-00000000000\(n)")! }
 
+    @Test func windowsArcImportAdoptsThePreviewOnlyOnceAndLeavesScriptsOff() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let package = root.appendingPathComponent("Packages/TheBrowserCompany.Arc_fixture/LocalCache/Local", isDirectory: true)
+        try fm.createDirectory(at: package, withIntermediateDirectories: true)
+        let arc = package.appendingPathComponent("Arc", isDirectory: true)
+        let fixture = (1...4).reduce(Self.cache) { value, _ in value.deletingLastPathComponent() }
+        try fm.copyItem(at: fixture, to: arc)
+        let folders = WindowsImportSource.Folders(local: root, roaming: root)
+        let first = try WindowsImportSource.arc.plan(in: folders)
+        #expect(first.boosts.count == 4)
+        #expect(!first.spaces.isEmpty)
+        let tab = ImportedItem(pageTitle: "one", url: "https://example.com")
+        let folder = ImportedItem(pageTitle: "folder", isFolder: true, children: [tab])
+        let split = ImportedItem(isFolder: true, children: [tab, tab], split: ImportedSplit())
+        let preview = ImportPreviewRows.rows([folder, split], list: 0, open: [[0, 0], [0, 1]], children: ImportPreviewRows.children(of:))
+        #expect(preview.map(\.depth) == [0, 1, 0])
+        #expect(preview.map(\.isOpen) == [true, false, false])
+        var library = BoostLibrary(saved: [], off: [])
+        let added = library.adopt(first.boosts)
+        #expect(added == 4)
+        #expect(library.saved.contains { !$0.js.isEmpty })
+        #expect(library.saved.allSatisfy { $0.js.isEmpty || !$0.enabled })
+        try fm.moveItem(at: arc.appendingPathComponent("firestore"), to: package.appendingPathComponent("firestore"))
+        let again = try WindowsImportSource.arc.plan(in: folders)
+        #expect(first.boosts == again.boosts)
+        let repeated = library.adopt(again.boosts)
+        #expect(repeated == 0)
+        #expect(library.saved.count == 4)
+    }
+
     @Test func arcsBoostsComeWithEverythingTheyChange() throws {
         let boosts = ArcBoostsImport.boosts(in: Self.cache)
         #expect(boosts.map(\.id) == [Self.id(1), Self.id(3), Self.id(8), Self.id(2)], "the last edited first; deleted, empty and stale ones left out")

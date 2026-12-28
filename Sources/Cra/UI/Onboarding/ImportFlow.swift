@@ -528,7 +528,7 @@ extension ImportFlowModel {
 
     /// What opens in the preview: a folder with something in it. A split's panes share its row.
     static func previewChildren(_ item: ImportedItem) -> [ImportedItem]? {
-        item.isFolder && item.split == nil && !item.children.isEmpty ? item.children : nil
+        ImportPreviewRows.children(of: item)
     }
 
     func previewRows(_ items: [ImportedItem], _ list: PreviewList) -> [ImportPreviewRow<ImportedItem>] {

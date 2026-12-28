@@ -71,6 +71,15 @@ public struct BoostLibrary: Equatable, Sendable {
         return boost.host
     }
 
+    /// Import once, preserving local edits. Arc scripts stay disabled until explicitly enabled.
+    @discardableResult
+    public mutating func adopt(_ imported: [Boost]) -> Int {
+        let all = ArcBoostsImport.adding(imported, to: boosts)
+        let count = all.count - boosts.count
+        if count > 0 { boosts = all }
+        return count
+    }
+
     /// A Boost from a link or an import: added, or put in place of the one with its id; on, it is the site's one on.
     public mutating func add(_ boost: Boost) -> String {
         if let i = boosts.firstIndex(where: { $0.id == boost.id }) { boosts[i] = boost } else { boosts.append(boost) }
