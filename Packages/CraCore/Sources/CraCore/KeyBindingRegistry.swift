@@ -48,6 +48,9 @@ extension Notification.Name {
 @Observable
 public final class KeyBindingRegistry {
     public private(set) var actions: [KeyAction]
+    /// Only assigned tab shortcuts participate in matching. The bar already lists the tabs.
+    public private(set) var tabActions: [KeyAction] = []
+    @ObservationIgnored public var canSwitchToTab: (UUID) -> Bool = { _ in true }
     @ObservationIgnored private let defaults: [KeyAction]
     @ObservationIgnored private var pluginActions: [KeyAction] = []
     @ObservationIgnored private let overridesFile: JSONStore<KeyBindingOverrides>
@@ -82,6 +85,11 @@ public final class KeyBindingRegistry {
             if let o = overrides.shortcuts[a.id] { a.shortcuts = o }
             return a
         }
+        tabActions = overrides.shortcuts.keys.sorted().compactMap { id in
+            guard PinnedTabShortcut.tabID(for: id) != nil,
+                  let keys = overrides.shortcuts[id]?.filter(PinnedTabShortcut.accepts), !keys.isEmpty else { return nil }
+            return KeyAction(id: id, name: L10n.key("Switch to Pinned Tab"), section: .none, shortcuts: keys, inCommandBar: false)
+        }
     }
 
     /// Commands supplied by installed live-folder plugins, immediately after New Folder.
@@ -99,7 +107,15 @@ public final class KeyBindingRegistry {
         NotificationCenter.default.post(name: .craKeyBindingsChanged, object: nil)
     }
 
-    public func action(_ id: String) -> KeyAction? { actions.first { $0.id == id } }
+    public func action(_ id: String) -> KeyAction? { actions.first { $0.id == id } ?? tabActions.first { $0.id == id } }
+
+    /// A new tab shortcut must not shadow a command (even one temporarily off) or a different tab. Conversely,
+    /// editing a command must not silently take an assigned tab's keys.
+    public func tabConflict(_ chord: KeyChord, for id: String) -> KeyAction? {
+        if PinnedTabShortcut.tabID(for: id) != nil,
+           let command = actions.first(where: { $0.shortcuts.contains(chord) }) { return command }
+        return tabActions.first { $0.id != id && $0.shortcuts.contains(chord) }
+    }
 
     /// The first action one of whose shortcuts is `chord`.
     public func action(matching chord: KeyChord) -> KeyAction? {
@@ -111,6 +127,10 @@ public final class KeyBindingRegistry {
     }
 
     public func setShortcuts(_ shortcuts: [KeyChord], for id: String) {
+        if shortcuts.isEmpty, PinnedTabShortcut.tabID(for: id) != nil {
+            resetShortcuts(for: id)
+            return
+        }
         overrides.shortcuts[id] = shortcuts
         overridesFile.save(overrides)
         apply()
@@ -159,8 +179,8 @@ public final class KeyBindingRegistry {
     /// `inPrivateWindow` leaves out what a private window doesn't do
     /// (`KeyBindingDefaults.hiddenInPrivateWindows`).
     public func barCommands(display: (KeyChord) -> String, inPrivateWindow: Bool = false) -> [CommandBarCommand] {
-        actions.filter { $0.inCommandBar && !(inPrivateWindow && KeyBindingDefaults.hiddenInPrivateWindows.contains($0.id)) }.map {
-            CommandBarCommand(id: $0.id, name: $0.name, triggers: $0.triggers, symbol: $0.symbol, shortcut: $0.primary.map(display))
+        actions.filter { ($0.inCommandBar || ActionSearchScope.lists(actionID: $0.id, inCommandBar: $0.inCommandBar)) && !(inPrivateWindow && KeyBindingDefaults.hiddenInPrivateWindows.contains($0.id)) }.map {
+            CommandBarCommand(id: $0.id, name: $0.name, triggers: $0.triggers, symbol: $0.symbol, shortcut: $0.primary.map(display), inCommandBar: $0.inCommandBar)
         }
     }
 }

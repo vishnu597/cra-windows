@@ -36,9 +36,11 @@ final class CommandTextField {
     /// Arc fills the field's selected text with a colour of the space's theme (its subtitle colour, #2115) or a searched
     /// site's, and leaves the system's highlight colour to the caret (#1759). The editor is the field's alone, so no
     /// other field sees it.
-    func setSelectionFill(_ colour: NSColor) {
-        guard CommandBarType.fieldSelection != .system, let cell, cell.selectionFill != colour else { return }
-        cell.selectionFill = colour
+    func setSelectionFill(_ colour: NSColor, ink: NSColor? = nil) {
+        guard CommandBarType.fieldSelection != .system, let cell else { return }
+        var selection: [NSAttributedString.Key: NSColor] = [.backgroundColor: colour]
+        selection[.foregroundColor] = ink
+        if cell.selection != selection { cell.selection = selection }
     }
 
     /// cra://debug?commandBarType: "subtitle" when the selection takes the space's subtitle colour `subtitle` (#2115),
@@ -52,16 +54,21 @@ final class CommandTextField {
         return same(row) ? "row" : same(subtitle) ? "subtitle" : "system"
     }
 
-    func update() {
+    func update(placeholderInk: NSColor? = nil) {
         if let p = placeholderOverride, field.placeholderAttributedString != p { field.placeholderAttributedString = p }
-        Self.update(field, controller: controller, coordinator: coordinator, keepsPlaceholder: placeholderOverride != nil)
+        Self.update(field, controller: controller, coordinator: coordinator, keepsPlaceholder: placeholderOverride != nil, placeholderInk: placeholderInk)
         // A completion needs the field's editor, which exists once the field is first responder
-        // (made so on the next turn when the bar opens): apply what is pending again then.
+        // (made so on the next turn when the bar opens, unless takeKeys came first): apply what is pending again then.
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            Self.update(self.field, controller: self.controller, coordinator: self.coordinator, keepsPlaceholder: self.placeholderOverride != nil)
+            Self.update(self.field, controller: self.controller, coordinator: self.coordinator, keepsPlaceholder: self.placeholderOverride != nil, placeholderInk: placeholderInk)
         }
     }
+
+    /// The keys to the field now, once whoever opened the bar has it on screen (a panel not shown yet refuses them), not
+    /// on the next turn: what is pressed right after ⌘T, a ⌘V say, is handled before a busy main thread's next turn, and
+    /// went nowhere while the field waited for it (Victor, 22 Dec 2026).
+    func takeKeys() { coordinator.takePendingKeys() }
 
     private static func makeField(controller: CommandBarController, coordinator: Coordinator) -> NSTextField {
         let field = CommandInputField(string: controller.fieldText)
@@ -83,19 +90,20 @@ final class CommandTextField {
         return field
     }
 
-    private static func placeholder(_ text: String, size: CGFloat = CommandBarType.fieldSize) -> NSAttributedString {
+    private static func placeholder(_ text: String, size: CGFloat = CommandBarType.fieldSize, ink: NSColor? = nil) -> NSAttributedString {
         NSAttributedString(string: text, attributes: [
             .font: NSFont.systemFont(ofSize: size, weight: NSFont.Weight(CommandBarType.fieldWeight)),
             // Arc 1.172.1 live: the placeholder's ink peaks at (163,162,162).
-            .foregroundColor: NSColor(white: 0.64, alpha: 1),
+            .foregroundColor: ink ?? NSColor(white: 0.64, alpha: 1),
         ])
     }
 
     private static func update(_ field: NSTextField, controller: CommandBarController, coordinator coord: Coordinator,
-                               keepsPlaceholder: Bool = false) {
-        // Runs on every keystroke: rebuild the placeholder only when its text changes.
-        if !keepsPlaceholder, field.placeholderAttributedString?.string != controller.placeholder {
-            field.placeholderAttributedString = placeholder(controller.placeholder, size: field.font?.pointSize ?? CommandBarType.fieldSize)
+                               keepsPlaceholder: Bool, placeholderInk: NSColor?) {
+        // The same field serves ⌘L after the card expands.
+        if !keepsPlaceholder, field.placeholderAttributedString?.string != controller.placeholder || coord.placeholderInk != placeholderInk {
+            coord.placeholderInk = placeholderInk
+            field.placeholderAttributedString = placeholder(controller.placeholder, size: field.font?.pointSize ?? CommandBarType.fieldSize, ink: placeholderInk)
         }
         if coord.appliedVersion != controller.fieldTextVersion {
             coord.appliedVersion = controller.fieldTextVersion
@@ -108,7 +116,7 @@ final class CommandTextField {
             let selected = controller.fieldTextSelected
             let caret = controller.fieldTextCaret
             controller.fieldTextCaret = nil
-            DispatchQueue.main.async {
+            coord.pendingKeys = {
                 // If typing already started, focusing the field again selects the whole query, including
                 // what was typed before the completion. The next key would replace it all (#1318).
                 if field.currentEditor() != nil, coord.lastTyped != controller.fieldText { return }
@@ -118,6 +126,7 @@ final class CommandTextField {
                 let end = (field.stringValue as NSString).length
                 if selected { editor.selectAllShowingStart() } else { editor.selectedRange = NSRange(location: min(caret ?? end, end), length: 0) }
             }
+            DispatchQueue.main.async { coord.takePendingKeys() }
         }
         if coord.appliedPreview != controller.previewVersion {
             coord.appliedPreview = controller.previewVersion
@@ -136,6 +145,7 @@ final class CommandTextField {
     final class Coordinator: NSObject, NSTextFieldDelegate {
         let controller: CommandBarController
         weak var field: NSTextField?
+        var placeholderInk: NSColor?
         var appliedVersion = 0
         var appliedPreview = 0
         var lastTyped = ""
@@ -143,6 +153,14 @@ final class CommandTextField {
         var pendingCompletion: String?
         /// ⌘Z for what was typed (#809).
         var undo: FieldTypingUndo?
+        /// Pushed text's focus, selection and caret, not applied yet: by takeKeys, else on the next turn.
+        var pendingKeys: (() -> Void)?
+
+        func takePendingKeys() {
+            let take = pendingKeys
+            pendingKeys = nil
+            take?()
+        }
 
         init(controller: CommandBarController) { self.controller = controller }
 

@@ -8,9 +8,9 @@ public enum ShareLinkPrompt {
 
     /// `kind` is what is shared: "Folder" (picked tabs too), "Group" on cards, or "Split View".
     public static func warning(kind: String) -> DialogPrompt {
-        DialogPrompt(title: "Send this \(kind) to anyone, on any browser.",
-                     message: "Anyone with this link can view your \(kind). Viewers won’t receive future updates and this permalink cannot be deleted.",
-                     actions: [DialogAction("Copy Link to \(kind)"), .cancel], suppressionTitle: "Never show me this again.")
+        DialogPrompt(title: L10n.tr("Send this \(kind) to anyone, on any browser."),
+                     message: L10n.tr("Anyone with this link can view your \(kind). Viewers won’t receive future updates and this permalink cannot be deleted."),
+                     actions: [DialogAction(L10n.tr("Copy Link to \(kind)")), .cancel], suppressionTitle: L10n.tr("Never show me this again."))
     }
 
     /// The toast once the link is copied: Arc's "Copied Folder URL", also for a split; on cards "Copied Group URL".

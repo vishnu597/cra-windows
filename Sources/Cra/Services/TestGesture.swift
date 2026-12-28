@@ -75,7 +75,7 @@ enum TestGesture {
     /// Within a microsecond: the queue hands the event back on the window server's nanosecond clock.
     static func posted(_ event: NSEvent) -> Bool { postedPresses.contains { abs($0 - event.timestamp) < 1e-6 } }
 
-    private static func post(_ e: NSEvent) {
+    static func post(_ e: NSEvent) {
         if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(e.type) {
             postedPresses.append(e.timestamp)
             if postedPresses.count > 16 { postedPresses.removeFirst() }
@@ -193,8 +193,11 @@ enum TestGesture {
     /// `label`: logs "page key <label>: page|window", whether the page's view had the key down or the window kept it. A view
     /// with a text field focused asks macOS's text input about a key first, which beeps at a command it doesn't know.
     static func pageKey(_ characters: String, keyCode: UInt16, modifiers: NSEvent.ModifierFlags, in roots: [NSView], window: NSWindow?,
-                        fromKeyboard: Bool = false, throughApp: Bool = false, throughQueue: Bool = false, label: String? = nil) {
-        func isPage(_ v: NSView) -> Bool { NSStringFromClass(type(of: v)) == "RenderWidgetHostViewCocoa" }
+                        fromKeyboard: Bool = false, throughApp: Bool = false, throughQueue: Bool = false, label: String? = nil,
+                        pressedAgo: Double = 0) {
+        /// CraWebView by its name (Cra.CraWebView): test harnesses compile this file without it.
+        func isSafariPage(_ v: NSView) -> Bool { NSStringFromClass(type(of: v)).hasSuffix(".CraWebView") }
+        func isPage(_ v: NSView) -> Bool { NSStringFromClass(type(of: v)) == "RenderWidgetHostViewCocoa" || isSafariPage(v) }
         func pageView(_ v: NSView) -> NSView? { isPage(v) ? v : v.subviews.lazy.compactMap(pageView).first }
         let focused = (window?.firstResponder as? NSView).flatMap { isPage($0) ? $0 : nil }
         guard let view = roots.lazy.compactMap(pageView).first ?? focused, let target = view.window else {
@@ -207,9 +210,14 @@ enum TestGesture {
             if let label { CraLog.note("page key \(label): \(watch.map { $0.stop() ? "page" : "window" } ?? "not watched")") }
         }
         for type in [NSEvent.EventType.keyDown, .keyUp] {
-            guard let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
+            guard let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers,
+                                           timestamp: ProcessInfo.processInfo.systemUptime - pressedAgo,
                                            windowNumber: target.windowNumber, context: nil, characters: characters,
                                            charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode) else { return }
+            // AppKit offers a ⌘ key to the views before it is a key press, and that is where a page in Safari's engine
+            // gets it; the window's sendEvent: alone skips that.
+            if isSafariPage(view), type == .keyDown, modifiers.contains(.command), !throughQueue, !throughApp,
+               target.performKeyEquivalent(with: asTyped(e, fromKeyboard: fromKeyboard)) { continue }
             // `throughQueue`: into the app's event queue, as a typed key comes, so the app's key monitors see it on the way (#1955).
             if throughQueue { NSApp.postEvent(asTyped(e, fromKeyboard: fromKeyboard), atStart: false) }
             else if throughApp { NSApp.sendEvent(asTyped(e, fromKeyboard: fromKeyboard)) } else { target.sendEvent(asTyped(e, fromKeyboard: fromKeyboard)) }

@@ -58,10 +58,10 @@ public struct TabSwitcherCycle: Equatable, Sendable {
     /// `RecentTabOrder.listsPane`).
     public static func cards(_ recent: [RecentTabOrder.Card], selected: UUID?, isPinned: (UUID) -> Bool,
                              isLoaded: (UUID) -> Bool, closedWithCmdW: (UUID) -> Bool = { _ in false },
-                             limit: Int = TabSwitcherLayout.maxItems) -> [RecentTabOrder.Card] {
+                             closing: (UUID) -> Bool = { _ in false }, limit: Int = TabSwitcherLayout.maxItems) -> [RecentTabOrder.Card] {
         Array(recent.filter { card in
             card.panes.contains {
-                RecentTabOrder.listsPane(selected: $0 == selected, pinned: isPinned($0), loaded: isLoaded($0), closedWithCmdW: closedWithCmdW($0))
+                RecentTabOrder.listsPane(selected: $0 == selected, pinned: isPinned($0), loaded: isLoaded($0), closedWithCmdW: closedWithCmdW($0), closing: closing($0))
             }
         }.prefix(limit))
     }
@@ -109,6 +109,7 @@ public extension SpaceTheme {
         let c = HexColor.components(hex) ?? (0.5, 0.5, 0.5)
         let lab = OKLab.from(r: c.r, g: c.g, b: c.b)
         let chroma = (lab.a * lab.a + lab.b * lab.b).squareRoot()
+        if chroma < 0.001 { return dark ? (1, 1, 1, 0.10) : (0, 0, 0, 0.24) }
         let hue = atan2(lab.b, lab.a)
         let L = dark ? 0.60 : 0.885
         // Greys stay grey; anything with a clear hue gets Arc's near-full saturation.

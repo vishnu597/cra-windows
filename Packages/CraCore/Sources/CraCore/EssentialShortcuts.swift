@@ -12,13 +12,13 @@ public enum EssentialShortcuts {
     }
 
     /// Arc's five, with Cra's action for each.
-    public static let rows: [Row] = [
-        Row(action: "newTab", title: "Open a New Tab", detail: "Open the Command Bar to create a new tab"),
-        Row(action: "recentTab", title: "Switch to a Recent Tab", detail: "Hold this to quickly switch between recent tabs"),
-        Row(action: "copyURL", title: "Copy Page URL", detail: "Copy the current tab's URL without trackers"),
-        Row(action: "addSplitView", title: "Add Split View", detail: "View multiple websites side-by-side"),
-        Row(action: "newLittleWindow", title: "Open Little Window", detail: "Use a smaller browser window for quick searches"),
-    ]
+    public static var rows: [Row] { [
+        Row(action: "newTab", title: L10n.tr("Open a New Tab"), detail: L10n.tr("Open the Command Bar to create a new tab")),
+        Row(action: "recentTab", title: L10n.tr("Switch to a Recent Tab"), detail: L10n.tr("Hold this to quickly switch between recent tabs")),
+        Row(action: "copyURL", title: L10n.tr("Copy Page URL"), detail: L10n.tr("Copy the current tab's URL without trackers")),
+        Row(action: "addSplitView", title: L10n.tr("Add Split View"), detail: L10n.tr("View multiple websites side-by-side")),
+        Row(action: "newLittleWindow", title: L10n.tr("Open Little Window"), detail: L10n.tr("Use a smaller browser window for quick searches")),
+    ] }
 
     /// Points: Arc's card is 475 × 462, its rows 73 apart under a 20.5 pt heavy title.
     public static let width: Double = 475

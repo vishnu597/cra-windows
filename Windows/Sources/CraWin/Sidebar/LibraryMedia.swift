@@ -29,6 +29,7 @@ final class MediaScannerWin {
     nonisolated static func url(_ folder: MediaLibrary.Folder) -> URL? {
         let fm = FileManager.default
         switch folder {
+        case .captures: return WinPaths.supportDir.appendingPathComponent("Captures", isDirectory: true)
         case .documents: return fm.urls(for: .documentDirectory, in: .userDomainMask).first
         case .desktop: return fm.urls(for: .desktopDirectory, in: .userDomainMask).first
         case .downloads: return fm.urls(for: .downloadsDirectory, in: .userDomainMask).first

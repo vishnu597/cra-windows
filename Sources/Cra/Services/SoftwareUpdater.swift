@@ -96,8 +96,15 @@ final class SoftwareUpdater: NSObject {
 
     @ObservationIgnored private var bundleCheck: ScheduledWork?
 
+    @ObservationIgnored private var bundleCheckClock: Scheduler?
+
+    @ObservationIgnored private var bundleCheckIsActive: @MainActor () -> Bool = { NSApp?.isActive ?? false }
+
+    @ObservationIgnored private var bundleObservers: [NSObjectProtocol] = []
+
     /// "Downloads in progress" is up for Install and Relaunch.
     @ObservationIgnored private var askingAboutDownloads = false
+    @ObservationIgnored private var launchFlagsPrepared = false
 }
 
 extension SoftwareUpdater {
@@ -160,15 +167,15 @@ extension SoftwareUpdater {
 
     /// Settings ▸ Advanced, next to Check for Updates: when Sparkle last looked.
     var lastCheckSummary: String {
-        guard isAvailable else { return "Development builds don’t update." }
-        guard let date = updater?.lastUpdateCheckDate else { return "Not checked yet." }
-        return "Last checked " + RelativeDateTimeFormatter().localizedString(for: date, relativeTo: Date()) + "."
+        guard isAvailable else { return L10n.tr("Development builds don’t update.") }
+        guard let date = updater?.lastUpdateCheckDate else { return L10n.tr("Not checked yet.") }
+        return L10n.tr("Last checked \(L10n.ago(date)).")
     }
 
     /// What's new on the "Cra updated!" card, tagged so the site can count visits from it.
     static let releaseNotesURL = UpdatedCardRow.whatsNew.url
 
-    static let downloadURL = "https://github.com/VictorKildahl/cra/releases/latest"
+    static let downloadURL = "https://github.com/crabrowser/cra/releases/latest"
 
     private enum Keys {
         static let pendingBuild = "updateSummaryPendingBuild"
@@ -204,11 +211,12 @@ extension SoftwareUpdater {
     /// Shortens every wait of the automatic restart to this many seconds, for testing.
     private var quickRestart: TimeInterval? { ProcessInfo.processInfo.environment["CRA_UPDATE_IDLE_SECONDS"].flatMap(TimeInterval.init) }
 
-    func start(app: AppDelegate) {
-        self.app = app
-        watchInstalledBundle(clock: app.composition.clock)
+    func prepareLaunchFlags() {
+        guard !launchFlagsPrepared else { return }
+        launchFlagsPrepared = true
         let d = UserDefaults.standard
         launchedByAutoUpdate = d.bool(forKey: Keys.autoRelaunch)
+            || ProcessInfo.processInfo.environment["CRA_TEST_AUTO_UPDATE_LAUNCH"] == "1"
         d.removeObject(forKey: Keys.autoRelaunch)
         if let build = d.string(forKey: Keys.pendingBuild) {
             d.removeObject(forKey: Keys.pendingBuild)
@@ -216,6 +224,12 @@ extension SoftwareUpdater {
                 updatedTo = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
             }
         }
+    }
+
+    func start(app: AppDelegate) {
+        self.app = app
+        prepareLaunchFlags()
+        watchInstalledBundle(clock: app.composition.clock)
         // Dev builds carry no feed (scripts/build.sh drops SUFeedURL outside releases), so they
         // never replace themselves with a release.
         guard !ProcessInfo.processInfo.arguments.contains("--disable-software-updater"),
@@ -243,15 +257,47 @@ extension SoftwareUpdater {
     /// Development builds too: scripts/build.sh replaces build/Cra.app under a running copy the same way.
     private func watchInstalledBundle(clock: Scheduler) {
         let info = Bundle.main.infoDictionary
-        runningBundle = (info?["CFBundleShortVersionString"] as? String).flatMap { short in
+        let version = (info?["CFBundleShortVersionString"] as? String).flatMap { short in
             (info?["CFBundleVersion"] as? String).map { InstalledBundle.Version(short: short, build: $0) }
         }
-        bundleCheck = clock.every(30) { [weak self] in
-            guard NSApp.isActive else { return }
-            self?.checkInstalledBundle()
-        }
-        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkInstalledBundle() }
+        watchInstalledBundle(clock: clock, running: version)
+    }
+
+    func watchInstalledBundle(clock: Scheduler, running: InstalledBundle.Version?,
+                              isActive: @escaping @MainActor () -> Bool = { NSApp?.isActive ?? false }) {
+        bundleObservers.forEach(NotificationCenter.default.removeObserver)
+        bundleObservers.removeAll()
+        bundleCheck?.cancel()
+        bundleCheck = nil
+        runningBundle = running
+        bundleCheckClock = clock
+        bundleCheckIsActive = isActive
+        guard runningBundle != nil else { return }
+        updateBundleCheckTimer(active: isActive())
+        let nc = NotificationCenter.default
+        bundleObservers = [
+            nc.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.updateBundleCheckTimer(active: true)
+                    self?.checkInstalledBundle()
+                }
+            },
+            nc.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.updateBundleCheckTimer(active: false) }
+            },
+        ]
+    }
+
+    private func updateBundleCheckTimer(active: Bool) {
+        if active {
+            guard bundleCheck == nil, runningBundle != nil, let clock = bundleCheckClock else { return }
+            bundleCheck = clock.every(30) { [weak self] in
+                guard let self, self.bundleCheckIsActive() else { return }
+                self.checkInstalledBundle()
+            }
+        } else {
+            bundleCheck?.cancel()
+            bundleCheck = nil
         }
     }
 
@@ -441,6 +487,21 @@ extension SoftwareUpdater {
         }
     }
 
+    /// `cra://debug?updaterPlace=<label>&step=checking|offer|show|close|drag|read`: the updater window's place, one step at
+    /// a time (#2749). The first two set what it shows, and the last two are the window's own (its `debugPlace`).
+    func debugPlace(_ step: String, label: String) {
+        switch step {
+        case "checking": phase = .checking
+        case "offer":
+            var release = Release(version: "9.9.9", build: "999999999999")
+            release.notesHTML = "<ul><li>One change</li></ul>"
+            phase = .found(release, downloaded: false)
+        case "show": showWindow()
+        case "close": window?.close()
+        default: window?.debugPlace(step, label: label)
+        }
+    }
+
     func debugRelaunchClick(answer: String) {
         let label = "updater relaunch \(answer)"
         phase = .readyToInstall
@@ -453,7 +514,7 @@ extension SoftwareUpdater {
             let started = Date()
             let poll = Timer(timeInterval: 0.25, repeats: true) { timer in
                 MainActor.assumeIsolated {
-                    guard let dialog = AppDialog.presented, dialog.title == "Downloads in progress", let panel = dialog.window else {
+                    guard let dialog = AppDialog.presented, dialog.title == L10n.tr("Downloads in progress"), let panel = dialog.window else {
                         if Date().timeIntervalSince(started) > 5 { timer.invalidate(); CraLog.note("\(label): no question") }
                         return
                     }

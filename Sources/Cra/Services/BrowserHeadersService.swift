@@ -29,8 +29,14 @@ final class BrowserHeadersService {
     @ObservationIgnored private var serialWaiters: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private var globalMutationEpoch: UInt64 = 0
     @ObservationIgnored private var hasPushedRules = false
+    @ObservationIgnored private var conflictWatch = BrowserHeaders.ConflictWatch()
     @ObservationIgnored private var ownerMutationEpoch: [UUID: UInt64] = [:]
+    @ObservationIgnored private var abortEpoch: UInt64 = 0
+    @ObservationIgnored private var ownerAbortEpoch: [UUID: UInt64] = [:]
     @ObservationIgnored var onRulesChanged: ((Bool) -> Void)?
+    /// Synchronous `@MainActor` hook fired when the user clicks Abort on the banner: `nil` for a global
+    /// abort affecting all owners, or the non-empty set of specifically aborted owners.
+    @ObservationIgnored var onAbort: ((Set<UUID>?) -> Void)?
     @ObservationIgnored var attachedBrowsersProvider: ((UUID) -> [CraBrowser])?
     @ObservationIgnored var ownersForTabProvider: ((UUID) -> Set<UUID>)?
     @ObservationIgnored var ownersForBrowserProvider: ((CraBrowser) -> Set<UUID>)?
@@ -49,6 +55,11 @@ final class BrowserHeadersService {
 
 extension BrowserHeadersService {
     var hasActiveRules: Bool { !store.isEmpty }
+
+    /// True while Chromium has, or may be getting, rules a tab must lose before the user takes it over.
+    var handoffNeedsSync: Bool {
+        BrowserHeaders.handoffNeedsSync(hasRules: hasActiveRules, hasPushedRules: hasPushedRules, isSyncing: serialBusy)
+    }
 
     var bannerSummary: BrowserHeaders.BannerSummary? {
         store.bannerSummary(pausedOwners: pausedOwners, conflicts: conflicts)
@@ -172,8 +183,10 @@ extension BrowserHeadersService {
         notifyChanged()
         onRulesChanged?(hasActiveRules)
         let singleOwner = toResume.count == 1 ? toResume.first : nil
+        let resume = conflictWatch.resumed(toResume)
         Task { @MainActor in
             _ = await self.syncSessionRules(failingOwner: singleOwner)
+            self.conflictWatch.rulesAreBack(after: resume)
         }
     }
 
@@ -191,8 +204,15 @@ extension BrowserHeadersService {
     /// and notifies affected sessions on their next turn.
     func abortFromBanner(owners: Set<UUID>? = nil) {
         if let owners {
+            guard !owners.isEmpty else { return }
+            for owner in owners {
+                ownerAbortEpoch[owner, default: 0] &+= 1
+            }
             let targets = store.prunedOwners(owners)
-            guard !targets.isEmpty else { return }
+            guard !targets.isEmpty else {
+                onAbort?(owners)
+                return
+            }
             for owner in targets {
                 ownerMutationEpoch[owner, default: 0] &+= 1
                 _ = store.clearOwner(owner)
@@ -208,12 +228,14 @@ extension BrowserHeadersService {
             }
             notifyChanged()
             onRulesChanged?(hasActiveRules)
+            onAbort?(owners)
             Task { @MainActor in
                 _ = await self.syncSessionRules()
             }
             return
         }
         globalMutationEpoch &+= 1
+        abortEpoch &+= 1
         let activeOwners = Set(store.rules.compactMap(\.ownerID))
         let wasEmpty = store.isEmpty
         store.clearAll()
@@ -230,6 +252,7 @@ extension BrowserHeadersService {
         if !wasEmpty {
             onRulesChanged?(false)
         }
+        onAbort?(nil)
         Task { @MainActor in
             _ = await self.syncSessionRules()
         }
@@ -392,10 +415,25 @@ extension BrowserHeadersService {
     ) async -> Result<[String: Any], BrowserHeaders.Failure> {
         let action = arguments["action"] as? String ?? ""
         if action == "list" {
-            return .success(store.listPayload(for: owner, conflicts: conflicts, isPaused: pausedOwners.contains(owner)))
+            let scopedTabCount = eligibleAttachedBrowsers(for: owner).count
+            return .success(store.listPayload(
+                for: owner,
+                conflicts: conflicts,
+                isPaused: pausedOwners.contains(owner),
+                scopedTabCount: scopedTabCount
+            ))
         }
+        let dispatchGlobalAbort = abortEpoch
+        let dispatchOwnerAbort = ownerAbortEpoch[owner] ?? 0
         return await runSerialized {
-            await applyMCPLocked(arguments: arguments, owner: owner, agentName: agentName, isSessionActive: isSessionActive)
+            await applyMCPLocked(
+                arguments: arguments,
+                owner: owner,
+                agentName: agentName,
+                dispatchGlobalAbort: dispatchGlobalAbort,
+                dispatchOwnerAbort: dispatchOwnerAbort,
+                isSessionActive: isSessionActive
+            )
         }
     }
 
@@ -403,12 +441,17 @@ extension BrowserHeadersService {
         arguments: [String: Any],
         owner: UUID,
         agentName: String?,
+        dispatchGlobalAbort: UInt64,
+        dispatchOwnerAbort: UInt64,
         isSessionActive: @MainActor () -> Bool
     ) async -> Result<[String: Any], BrowserHeaders.Failure> {
         let hadOwnerRules = hasRules(for: owner)
         let action = arguments["action"] as? String ?? ""
         switch action {
         case "clear":
+            guard isSessionActive() else {
+                return .failure(BrowserHeaders.Failure(message: "Session ended or header overrides were disabled."))
+            }
             var next = store
             let result = next.clear(arguments: arguments, ownerID: owner)
             switch result {
@@ -450,6 +493,10 @@ extension BrowserHeadersService {
                 }
             }
         case "set":
+            guard abortEpoch == dispatchGlobalAbort,
+                  (ownerAbortEpoch[owner] ?? 0) == dispatchOwnerAbort else {
+                return .failure(BrowserHeaders.Failure(message: "Header overrides were aborted by the user."))
+            }
             guard isSessionActive() else {
                 return .failure(BrowserHeaders.Failure(message: "Session ended or header overrides were disabled."))
             }
@@ -489,6 +536,8 @@ extension BrowserHeadersService {
                 let targets = await resolveTabTargets(for: activeRules)
                 guard globalMutationEpoch == startGlobal,
                       (ownerMutationEpoch[owner] ?? 0) == startOwner,
+                      abortEpoch == dispatchGlobalAbort,
+                      (ownerAbortEpoch[owner] ?? 0) == dispatchOwnerAbort,
                       isSessionActive() else {
                     _ = await syncSessionRulesLocked(failingOwner: nil)
                     return .failure(BrowserHeaders.Failure(message: "Session ended or header overrides were aborted while applying."))
@@ -505,6 +554,8 @@ extension BrowserHeadersService {
 
                 guard globalMutationEpoch == startGlobal,
                       (ownerMutationEpoch[owner] ?? 0) == startOwner,
+                      abortEpoch == dispatchGlobalAbort,
+                      (ownerAbortEpoch[owner] ?? 0) == dispatchOwnerAbort,
                       isSessionActive() else {
                     _ = await syncSessionRulesLocked(failingOwner: nil)
                     return .failure(BrowserHeaders.Failure(message: "Session ended or header overrides were aborted while applying."))
@@ -532,8 +583,7 @@ extension BrowserHeadersService {
                     if hadOwnerRules != hasRules(for: owner) {
                         onRulesChanged?(hasActiveRules)
                     }
-                    payload["applied"] = true
-                    payload["scopedTabCount"] = ownerTabCount
+                    BrowserHeaders.decorateAppliedSetPayload(&payload, scopedTabCount: ownerTabCount)
                     return .success(payload)
                 case .timedOut:
                     store = next
@@ -568,7 +618,7 @@ extension BrowserHeadersService {
         tabOwners: Set<UUID>
     ) {
         guard !store.isEmpty, !tabOwners.isEmpty else { return }
-        let activeOwners = tabOwners.subtracting(pausedOwners)
+        let activeOwners = conflictWatch.checked(tabOwners, paused: pausedOwners)
         guard !activeOwners.isEmpty else { return }
         let scopedRules = store.rules.filter { $0.ownerID.map(activeOwners.contains) == true }
         guard !scopedRules.isEmpty else { return }
@@ -625,14 +675,65 @@ extension BrowserHeadersService {
         return nil
     }
 
+    /// Re-arms a pending user-Abort notice for `owner` when a `browser_repl` run is cancelled
+    /// before delivering its outer response.
+    func rearmPendingAbort(for owner: UUID) {
+        pendingAbortOwners.insert(owner)
+    }
+
+    /// Non-destructive snapshot of all pending header notices for `owner`, used by `browser_repl`
+    /// to record warnings into its ledger before inner calls without losing them on cancellation.
+    func peekPendingNotices(for owner: UUID) -> (aborted: Bool, notices: [String]) {
+        var notices: [String] = []
+        let aborted = pendingAbortOwners.contains(owner)
+        if aborted {
+            notices.append(BrowserHeaders.formatNotice(.abortedByUser))
+        }
+        if let err = pendingErrorByOwner[owner] {
+            notices.append(err)
+        }
+        if !aborted, let pauseNotice = pendingPauseNoticeByOwner[owner] {
+            notices.append(BrowserHeaders.formatNotice(pauseNotice))
+        }
+        if let pending = pendingConflictsByOwner[owner], !pending.isEmpty {
+            let exts = (pendingConflictExtensionsByOwner[owner] ?? []).sorted()
+            notices.append(BrowserHeaders.formatNotice(.conflict(pending, networkExtensions: exts)))
+        }
+        return (aborted, notices)
+    }
+
+    /// Atomically snapshots and drains all pending header notices for `owner` at `browser_repl` commit.
+    @discardableResult
+    func consumeAllPendingNotices(for owner: UUID) -> (aborted: Bool, notices: [String]) {
+        let snapshot = peekPendingNotices(for: owner)
+        pendingAbortOwners.remove(owner)
+        pendingErrorByOwner.removeValue(forKey: owner)
+        pendingPauseNoticeByOwner.removeValue(forKey: owner)
+        pendingConflictsByOwner.removeValue(forKey: owner)
+        pendingConflictKeysByOwner.removeValue(forKey: owner)
+        pendingConflictExtensionsByOwner.removeValue(forKey: owner)
+        return snapshot
+    }
+
+    private func eligibleAttachedBrowsers(for owner: UUID) -> [CraBrowser] {
+        guard let provider = attachedBrowsersProvider else { return [] }
+        var seen = Set<ObjectIdentifier>()
+        var eligible: [CraBrowser] = []
+        for browser in provider(owner) where !browser.isClosed && !browser.isIncognito && !(browser is WebKitBrowser) {
+            if seen.insert(ObjectIdentifier(browser)).inserted {
+                eligible.append(browser)
+            }
+        }
+        return eligible
+    }
+
     private func resolveTabTargets(for activeRules: [BrowserHeaders.Rule]) async -> (byClient: [Int: [UUID: [Int]]], tabCountByOwner: [UUID: Int]) {
-        guard let provider = attachedBrowsersProvider else { return ([:], [:]) }
+        guard attachedBrowsersProvider != nil else { return ([:], [:]) }
         let owners = Set(activeRules.compactMap(\.ownerID))
         var byClientSets: [Int: [UUID: Set<Int>]] = [:]
         var ownerTabs: [UUID: Set<Int>] = [:]
         for owner in owners {
-            let browsers = provider(owner)
-            for browser in browsers where !browser.isClosed && !browser.isIncognito && !(browser is WebKitBrowser) {
+            for browser in eligibleAttachedBrowsers(for: owner) {
                 if let target = await ChromiumFilterLists.probeTabTarget(for: browser), target.tabID > 0 {
                     byClientSets[target.clientID, default: [:]][owner, default: []].insert(target.tabID)
                     ownerTabs[owner, default: []].insert(target.tabID)
@@ -681,7 +782,7 @@ extension BrowserHeadersService {
         if keepActive {
             ChromiumFilterLists.setHeaderRulesExpected(true)
         }
-        let outcome = await ChromiumFilterLists.pushHeaderRules(byClient: byClient, keepSentinel: keepActive, timeout: 5.0)
+        let outcome = await ChromiumFilterLists.pushHeaderRules(byClient: byClient, keepSentinel: keepActive, timeout: BrowserHeaders.dnrApplyTimeout)
         if !keepActive {
             ChromiumFilterLists.setHeaderRulesExpected(false)
         }

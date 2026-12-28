@@ -36,26 +36,28 @@ public struct ImportedLogin: Codable, Equatable {
     public var passwordElement: String = ""
     public var password: String
     public var signonRealm: String
+    /// The source's sign-in scheme, when known (SavedLoginScheme).
+    public var scheme: Int64?
     public var created: Int64
     /// The source browser's profile folder it was read from.
     public var sourceProfile: String?
 
-    /// A login from a CSV or Firefox: the realm is the page's origin.
-    public init?(url: String, username: String, password: String, created: Int64 = ChromiumTime.now) {
+    /// A login from a CSV or Firefox: a browser sign-in box may also specify an HTTP realm (#2492).
+    public init?(url: String, username: String, password: String, httpRealm: String = "", created: Int64 = ChromiumTime.now) {
         guard let u = URL(string: url), let scheme = u.scheme, let host = u.host, !password.isEmpty else { return nil }
         let origin = "\(scheme)://\(host)\(u.port.map { ":\($0)" } ?? "")"
         originURL = origin + "/"
-        signonRealm = origin + "/"
+        signonRealm = origin + "/" + httpRealm
         self.username = username
         self.password = password
         self.created = created
     }
 
     public init(originURL: String, actionURL: String, usernameElement: String, username: String, passwordElement: String,
-                password: String, signonRealm: String, created: Int64) {
+                password: String, signonRealm: String, scheme: Int64? = nil, created: Int64) {
         self.originURL = originURL; self.actionURL = actionURL; self.usernameElement = usernameElement
         self.username = username; self.passwordElement = passwordElement; self.password = password
-        self.signonRealm = signonRealm; self.created = created
+        self.signonRealm = signonRealm; self.scheme = scheme; self.created = created
     }
 }
 

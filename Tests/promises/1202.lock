@@ -24,3 +24,4 @@
 #1202  Packages/CraCore/Tests/CraCoreTests/WindowsReaderTests.swift::onlyWebPagesAreRead  c1f8a4e5d1e1
 #1202  Packages/CraCore/Tests/CraCoreTests/WindowsReaderTests.swift::theArticleComesBackFromDevTools  47fdd9bc1ae1
 #1202  Tests/Scenarios/reader-mode.scenario  f0a49fbea3fc
+#1202  Tests/Scenarios/reader-mode.scenario  b3530d646968

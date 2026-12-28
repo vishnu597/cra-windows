@@ -170,7 +170,7 @@ public enum SiteControlCenter {
 
     /// The footer's connection pill: its label and its tooltip.
     public static func securityLabel(secure: Bool) -> (title: String, help: String) {
-        secure ? ("Secure", "Your connection to this site is secure") : ("Not Secure", "Your connection to this site is not secure")
+        secure ? (L10n.tr("Secure"), L10n.tr("Your connection to this site is secure")) : (L10n.tr("Not Secure"), L10n.tr("Your connection to this site is not secure"))
     }
 }
 

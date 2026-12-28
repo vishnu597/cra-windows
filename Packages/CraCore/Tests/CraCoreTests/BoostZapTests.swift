@@ -39,6 +39,22 @@ struct BoostZapTests {
                 "the page answers: nothing that closes the rule or opens a block gets into the boost")
     }
 
+    @Test func rejectsCSSCommentOpenersFromThePage() {
+        #expect(BoostZap.parseTaken(##"["#a","#ad/*","/*","/* comment */ .x","a[title=\"x/*y\"]",".b"]"##) == ["#a", ".b"],
+                "an unclosed /* would comment out later zapped selectors and user CSS")
+        #expect(BoostZap.parseTaken(##"["a[href=\"/foo\"]","div > *","a[href=\"https://example.com\"]"]"##) ==
+                ["a[href=\"/foo\"]", "div > *", "a[href=\"https://example.com\"]"])
+        #expect(!BoostZap.isPlainSelector("#ad/*"))
+        #expect(BoostZap.isPlainSelector("a[href=\"/foo\"]"))
+        #expect(BoostZap.isPlainSelector("div > *"))
+
+        var b = Boost(host: "example.com")
+        b.css = "body { color: red }"
+        for s in BoostZap.parseTaken(##"["#ad/*",".promo"]"##) { b.zap(s) }
+        #expect(b.stylesheet == ".promo { display: none !important; }\nbody { color: red }",
+                "an unclosed comment from the page must not swallow later zapped selectors or user CSS")
+    }
+
     @Test func thePopoverSaysWhatArcSays() {
         #expect([BoostZap.zapThis, BoostZap.zapRelated, BoostZap.cancel] == ["Zap this", "Zap all related elements", "Cancel"])
         #expect(BoostZap.script.contains("Zap this") && BoostZap.script.contains("Zap all related elements"))
@@ -48,7 +64,7 @@ struct BoostZapTests {
 
 /// Arc 1.172.2's "Zap all related elements" slider (Hacker News, 17 Nov 2026, #478).
 struct BoostZapSliderTests {
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/478"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/478"))
     func thePointerStepsThroughCandidatesInEqualSlices() {
         // Arc, 8 candidates over 250 pt: 1 at the left edge, the most at the right, a slice each.
         #expect(BoostZap.candidateIndex(fraction: 0, count: 8) == 0)
@@ -59,7 +75,7 @@ struct BoostZapSliderTests {
         #expect(BoostZap.candidateIndex(fraction: 0.5, count: 0) == 0)
     }
 
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/478"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/478"))
     func theScriptIsASlider() {
         #expect(BoostZap.script.contains("scrub") && BoostZap.script.contains("display-p3 0.9608 0.7020 0.4510"),
                 "the fill takes Arc's lighter orange")
@@ -69,7 +85,7 @@ struct BoostZapSliderTests {
     /// A page that requires Trusted Types (YouTube, Gmail, Google Meet) refuses HTML as a plain string, so Zap's overlay
     /// is built from elements: with innerHTML its script threw before it set anything up (#1346; the scenario
     /// zap-trusted-types runs it on such a page).
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1346"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/1346"))
     func theOverlayIsBuiltWithoutHTMLStrings() {
         for sink in ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"] {
             #expect(!BoostZap.script.contains(sink), "\(sink)")

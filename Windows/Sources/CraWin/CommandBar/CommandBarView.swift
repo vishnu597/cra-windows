@@ -976,6 +976,8 @@ final class CommandBarView {
         private let pill = Border()
         private let pillIcon = SpaceMark()
         private let pillName = TextBlock()
+        private let pillRow = StackPanel()
+        private let pillTail = TextBlock()
         /// A Move Tab to <space> row's space icon, before what Return does.
         private let trailingMark = SpaceMark()
         private let trailingStack = StackPanel()
@@ -1030,8 +1032,14 @@ final class CommandBarView {
             inPill.children.append(pillIcon.root)
             inPill.children.append(pillName)
             pill.child = inPill
-            grid.children.append(pill)
-            try? Grid.setColumn(pill, 2)
+            pillTail.fontSize = Double(CommandBarType.titleSize)
+            pillTail.fontWeight = commandBarWeight(CommandBarType.titleWeight)
+            pillTail.verticalAlignment = .center
+            pillRow.orientation = .horizontal
+            pillRow.children.append(pill)
+            pillRow.children.append(pillTail)
+            grid.children.append(pillRow)
+            try? Grid.setColumn(pillRow, 2)
             let parts: [FrameworkElement] = [icon, title, subtitle, trailingStack]
             for (i, part) in parts.enumerated() {
                 grid.children.append(part)
@@ -1051,7 +1059,12 @@ final class CommandBarView {
             icon.glyph = WinGlyph.code(WinGlyph.symbol(for: s))
             icon.foreground = selected ? ink : secondary
             let pillName = s.pillName
-            title.text = pillName == nil ? s.title : CommandBarSpaceRow.lead
+            let words = pillName == nil ? (lead: s.title, tail: "") : CommandBarSpaceRow.words
+            title.text = words.lead
+            pillTail.text = words.tail
+            pillTail.foreground = ink
+            let gap = Double(CommandBarSpaceRow.pillGap)
+            pill.margin = Thickness(left: words.lead.isEmpty ? 0 : gap, top: 0, right: words.tail.isEmpty ? 0 : gap, bottom: 0)
             title.foreground = ink
             subtitle.text = s.subtitle.isEmpty || pillName != nil ? "" : "  —  \(s.subtitle)"
             subtitle.visibility = pillName == nil && !compact ? .visible : .collapsed
@@ -1061,7 +1074,7 @@ final class CommandBarView {
             try? Grid.setColumn(title, compact && pillName == nil ? 2 : 1)
             title.maxWidth = compact && pillName == nil ? .infinity : 420
             subtitle.foreground = secondary
-            pill.visibility = pillName == nil ? .collapsed : .visible
+            pillRow.visibility = pillName == nil ? .collapsed : .visible
             if let pillName {
                 // White at 13 % on the selected row (measured on Arc); unselected, a faint fill of the ink.
                 pill.background = selected ? UI.brush(255, 255, 255, alpha: UI.byte(CommandBarSpaceRow.selectedPillWhite))

@@ -21,6 +21,8 @@ public enum SiteLinks {
         case helpMenu = "help-menu"
         /// "Learn more" on the site control center's protected-media card.
         case protectedMedia = "protected-media"
+        /// Show How on the 1Password toast (OnePasswordHint, #2817).
+        case onePassword = "1password-hint"
         /// "Learn more" under onboarding's sharing row and in Settings ▸ Privacy.
         case privacy
         /// "here" on the command bar's search-suggestions banner (#314).
@@ -57,11 +59,11 @@ public enum HelpMenuLinks {
     public static let discord = "https://discord.gg/nQMSBTgFRy"
 
     public static let all: [Link] = [
-        Link(title: "Cra Help", url: SiteLinks.tagged("https://crabrowser.app/help", from: .helpMenu)),
-        Link(title: "Release Notes", url: nil),
-        Link(title: "Report an Issue…", url: "https://github.com/VictorKildahl/cra/issues"),
-        Link(title: "Join the Cra Discord…", url: discord),
-        Link(title: "Star Cra on GitHub", url: SiteLinks.tagged(UpdatedCardRow.starLink, from: .helpMenu)),
-        Link(title: "Support Cra…", url: SiteLinks.tagged("https://crabrowser.app/support", from: .helpMenu)),
+        Link(title: L10n.tr("Cra Help"), url: SiteLinks.tagged("https://crabrowser.app/help", from: .helpMenu)),
+        Link(title: L10n.tr("Release Notes"), url: nil),
+        Link(title: L10n.tr("Report an Issue…"), url: "https://github.com/crabrowser/cra/issues"),
+        Link(title: L10n.tr("Join the Cra Discord…"), url: discord),
+        Link(title: L10n.tr("Star Cra on GitHub"), url: SiteLinks.tagged(UpdatedCardRow.starLink, from: .helpMenu)),
+        Link(title: L10n.tr("Support Cra…"), url: SiteLinks.tagged("https://crabrowser.app/support", from: .helpMenu)),
     ]
 }

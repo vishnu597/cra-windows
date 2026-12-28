@@ -106,9 +106,9 @@ public enum CustomBlocklist {
         f.numberStyle = .decimal
         f.locale = Locale(identifier: "en_US")
         let n = { (value: Int) in f.string(from: NSNumber(value: value)) ?? String(value) }
-        var text = domains == 1 ? "1 domain" : "\(n(domains)) domains"
+        var text = domains == 1 ? L10n.tr("1 domain") : L10n.tr("\(n(domains)) domains")
         if skippedRules > 0 {
-            text += " · \(n(skippedRules)) " + (skippedRules == 1 ? "rule" : "rules") + " Cra can’t use"
+            text += " · " + (skippedRules == 1 ? L10n.tr("1 rule Cra can’t use") : L10n.tr("\(n(skippedRules)) rules Cra can’t use"))
         }
         return text
     }
@@ -121,9 +121,9 @@ public enum CustomBlocklist {
         f.numberStyle = .decimal
         f.locale = Locale(identifier: "en_US")
         let n = { (value: Int) in f.string(from: NSNumber(value: value)) ?? String(value) }
-        var text = rules.appliedRules == 1 ? "1 rule" : "\(n(rules.appliedRules)) rules"
+        var text = BlockListCount.rules(rules.appliedRules)
         if rules.skippedRules > 0 {
-            text += " · \(n(rules.skippedRules)) " + (rules.skippedRules == 1 ? "rule" : "rules") + " Cra can’t use"
+            text += " · " + (rules.skippedRules == 1 ? L10n.tr("1 rule Cra can’t use") : L10n.tr("\(n(rules.skippedRules)) rules Cra can’t use"))
         }
         return text
     }
@@ -211,15 +211,34 @@ public struct ParsedBlocklist: Equatable {
         return .unusable(adblock: true)
     }
 
+    private static let hidingMarkers: [[UInt8]] = [
+        Array("#@?#".utf8), Array("#@$#".utf8), Array("#@%#".utf8),
+        Array("#?#".utf8), Array("#$#".utf8), Array("#%#".utf8), Array("#@#".utf8),
+        Array("##".utf8),
+    ]
+
     /// An element-hiding rule ("##.ad", "site.example##.ad", "#@#", "#?#", …), told apart from
-    /// a hosts file's "## comment" and "#####" lines: a selector never starts with a space or "#".
+    /// a hosts file's "## comment", "#####" and inline "0.0.0.0 ads.example ## note" lines: a
+    /// selector never starts with a space or "#", and the domain list before a marker never has
+    /// whitespace or "/".
     static func isHidingRule(_ line: String) -> Bool {
-        guard line.utf8.contains(UInt8(ascii: "#")) else { return false }
-        let markers = ["##", "#@#", "#?#", "#$#", "#%#"]
-        guard line.hasPrefix("#") else { return markers.contains { line.contains($0) } }
-        if let marker = markers.dropFirst().first(where: { line.hasPrefix($0) }) { return line.count > marker.count }
-        guard line.hasPrefix("##"), let next = line.dropFirst(2).first else { return false }
-        return next != " " && next != "#" && next != "\t"
+        let utf8 = line.utf8
+        guard let firstHash = utf8.firstIndex(of: 0x23) else { return false }
+        let rest = utf8[firstHash...]
+        if firstHash > utf8.startIndex {
+            // Hosts, plain, wildcard and dnsmasq lines can carry inline comments containing "##" or "#@#".
+            // Keep malformed rules like "example.com##" or "example.com## .ad" unusable rather than blocking the host.
+            guard !utf8[..<firstHash].contains(where: { $0 == 0x20 || $0 == 0x09 || $0 == 0x2F }) else { return false }
+            return hidingMarkers.contains { rest.starts(with: $0) }
+        }
+        for marker in hidingMarkers.dropLast() where rest.starts(with: marker) {
+            return utf8.index(firstHash, offsetBy: marker.count, limitedBy: utf8.endIndex).map { $0 < utf8.endIndex } ?? false
+        }
+        guard let doubleHash = hidingMarkers.last, rest.starts(with: doubleHash),
+              let nextIndex = utf8.index(firstHash, offsetBy: 2, limitedBy: utf8.endIndex),
+              nextIndex < utf8.endIndex else { return false }
+        let next = utf8[nextIndex]
+        return next != 0x20 && next != 0x23 && next != 0x09
     }
 
     /// "||ads.example^" or "||ads.example^$third-party": the domain and its subdomains.
@@ -291,6 +310,8 @@ public struct CachedBlocklist: Equatable {
     /// fetches it again.
     private static let formatVersion = "5"
     public var hasNetworkSource = false
+    // Standard keeps only YouTube or $popup subsets from uBlock/EasyList until subscribed.
+    public var isStandardSubset = false
     // Mixed lists keep the original hosts independently of their legacy ABP domain projection.
     public var sourceHosts: [String]?
     public var plainDomains: [String] { sourceHosts ?? domains }
@@ -302,6 +323,37 @@ public struct CachedBlocklist: Equatable {
         self.fetched = fetched
         domains = list.domains
         skippedRules = list.skippedRules
+    }
+
+    public init(url: String, title: String? = nil, fetched: Date, domains: [String] = [],
+                hidingRules: [String] = [], networkRules: [String] = [],
+                hasNetworkSource: Bool = true, isStandardSubset: Bool = false,
+                sourceHosts: [String]? = nil, skippedRules: Int = 0) {
+        self.url = url
+        self.title = title
+        self.fetched = fetched
+        self.domains = domains
+        self.hidingRules = hidingRules
+        self.networkRules = networkRules
+        self.hasNetworkSource = hasNetworkSource
+        self.isStandardSubset = isStandardSubset
+        self.sourceHosts = sourceHosts
+        self.skippedRules = skippedRules
+    }
+
+    public func compactedForStandard(youTube: Bool, popups: Bool) -> CachedBlocklist {
+        CachedBlocklist(
+            url: url,
+            title: title,
+            fetched: fetched,
+            domains: [],
+            hidingRules: youTube ? StandardYouTubeRules.rules(self) : [],
+            networkRules: popups ? StandardPopupRules.rules(self) : [],
+            hasNetworkSource: hasNetworkSource,
+            isStandardSubset: true,
+            sourceHosts: nil,
+            skippedRules: 0
+        )
     }
 
     private static func dateFormatter() -> ISO8601DateFormatter { ISO8601DateFormatter() }
@@ -324,6 +376,7 @@ public struct CachedBlocklist: Equatable {
         lines.append("# fetched: " + Self.dateFormatter().string(from: fetched))
         lines.append("# skipped: \(skippedRules)")
         if hasNetworkSource { lines.append("# network-format: " + Self.formatVersion) }
+        if isStandardSubset { lines.append("# standard-subset: 1") }
         if let sourceHosts {
             lines.append("# separate-hosts: 1")
             lines.append(contentsOf: sourceHosts.map { "# host: " + $0 })
@@ -355,6 +408,7 @@ public struct CachedBlocklist: Equatable {
             else if let v = value("host"), let domain = ParsedBlocklist.domain(v[...]) { sourceHosts?.append(domain) }
             else if let v = value("net") { networkRules.append(v) }
             else if value("network-format") == Self.formatVersion { hasNetworkSource = true }
+            else if value("standard-subset") == "1" { isStandardSubset = true }
             else if let v = value("url") { url = v }
             else if let v = value("title") { title = v }
             else if let v = value("fetched") { fetched = Self.dateFormatter().date(from: v) }

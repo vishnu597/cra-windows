@@ -26,11 +26,30 @@ final class DrawnWindowShadow {
     /// The look on screen, nil while hidden.
     private(set) var look: DrawnShadowLook?
     private var imageKey: ImageKey?
+    private var shownState: ShownState?
+    /// Asks whether Mission Control is up, from the shadow's window going out of sight until it has closed (#2495).
+    private var missionControl = ShadowInMissionControl()
+    private var missionControlTimer: Timer?
+    private var openingObserver: NSObjectProtocol?
+    /// The shadow's window went out of sight: on macOS 27 that may be Mission Control as well (#2810).
+    private var unseenObserver: NSObjectProtocol?
 
     private struct ImageKey: Hashable {
         var active: Bool
+        var dark: Bool
         var radius: CGFloat
         var scale: CGFloat
+    }
+
+    private struct ShownState: Equatable {
+        var look: DrawnShadowLook
+        var imageKey: ImageKey
+        var ownerFrame: NSRect
+        var ownerLevel: NSWindow.Level
+        var ownerVisible: Bool
+        var ownerMiniaturized: Bool
+        var screenFrame: NSRect?
+        var screenVisibleFrame: NSRect?
     }
 
     /// One image per look, corner radius and screen scale, made once.
@@ -41,12 +60,21 @@ final class DrawnWindowShadow {
         images.removeAll()
     }
 
-    /// The macOS it runs on, for WindowShadow.kind (#1672). `cra://debug?shadowMacOS=<n>` plays another one, 0 the real one.
-    static var macOSMajorOverride: Int?
-    static var macOSMajor: Int { macOSMajorOverride ?? ProcessInfo.processInfo.operatingSystemVersion.majorVersion }
+    /// The macOS it runs on, for WindowShadow.kind (#1672, #2266). `cra://debug?shadowMacOS=<n>` or `<n>.<m>` plays
+    /// another one (`27` is 27.0), 0 the real one.
+    static var macOSOverride: (major: Int, minor: Int)?
+    static var macOS: (major: Int, minor: Int) {
+        let real = ProcessInfo.processInfo.operatingSystemVersion
+        return macOSOverride ?? (real.majorVersion, real.minorVersion)
+    }
 
     init(owner: NSWindow) {
         self.owner = owner
+    }
+
+    deinit {
+        missionControlTimer?.invalidate()
+        for o in [openingObserver, unseenObserver] { o.map(NotificationCenter.default.removeObserver) }
     }
 
     var isShown: Bool { look != nil && panel?.isVisible == true }
@@ -54,9 +82,19 @@ final class DrawnWindowShadow {
     /// Under the window, with the key window's look or any other window's.
     func show(active: Bool) {
         guard let owner else { return }
-        let look = DrawnShadowLook.look(active: active)
+        let dark = owner.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let key = ImageKey(active: active, dark: dark, radius: Self.cornerRadius(of: owner), scale: max(1, owner.backingScaleFactor))
+        let look = DrawnShadowLook.look(active: active, dark: dark, scale: key.scale)
+        let screen = owner.screen ?? NSScreen.main
+        let state = ShownState(look: look, imageKey: key, ownerFrame: owner.frame, ownerLevel: owner.level,
+                               ownerVisible: owner.isVisible, ownerMiniaturized: owner.isMiniaturized,
+                               screenFrame: screen?.frame, screenVisibleFrame: screen?.visibleFrame)
+        // Skip WindowServer sub-level/order IPC when window geometry, level, visibility, and look are unchanged.
+        if let panel, self.look == look, shownState == state,
+           (panel.isVisible == (owner.isVisible && !owner.isMiniaturized)) || panel.parent === owner {
+            return
+        }
         let panel = self.panel ?? makePanel()
-        let key = ImageKey(active: active, radius: Self.cornerRadius(of: owner), scale: max(1, owner.backingScaleFactor))
         if key != imageKey, let image = Self.image(for: key, look: look), let layer = picture {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -67,12 +105,14 @@ final class DrawnWindowShadow {
             imageKey = key
         }
         self.look = look
-        fit()
+        fit(syncLevel: false)
         place()
+        shownState = state
     }
 
     func hide() {
         look = nil
+        shownState = nil
         guard let panel, panel.parent != nil || panel.isVisible else { return }
         panel.parent?.removeChildWindow(panel)
         panel.orderOut(nil)
@@ -83,7 +123,8 @@ final class DrawnWindowShadow {
     func place() {
         guard let owner, let panel, look != nil, panel.parent !== owner else { return }
         switch DrawnShadowPlacement.of(windowShown: owner.isVisible, minimized: owner.isMiniaturized,
-                                       windowOnSpaceInFront: owner.isOnActiveSpace, shadowOnSpaceInFront: panel.isOnActiveSpace) {
+                                       windowOnSpaceInFront: owner.isOnActiveSpace, shadowOnSpaceInFront: panel.isOnActiveSpace,
+                                       outForMissionControl: missionControl.isOut) {
         case .under:
             if panel.level != owner.level { panel.level = owner.level }
             Self.syncSubLevel(of: panel, to: owner)
@@ -95,11 +136,41 @@ final class DrawnWindowShadow {
         }
     }
 
-    /// The window is going to the Dock: its shadow goes now, not after the animation.
-    func windowWillMinimize() {
-        guard let panel, panel.isVisible else { return }
-        panel.parent?.removeChildWindow(panel)
-        panel.orderOut(nil)
+    /// Mission Control may be opening. Nothing is asked before that, and nothing at all on a macOS that puts the shadow back
+    /// under its window (ShadowInMissionControl).
+    private func missionControlOpening(event: UInt32) {
+        guard ShadowInMissionControl.mayOpen(event: event, macOSMajor: Self.macOS.major, macOSMinor: Self.macOS.minor),
+              !missionControl.isOut, let panel, panel.isVisible else { return }
+        // Asking already, for the app switch just before: the quick asks start over.
+        missionControlTimer?.invalidate()
+        missionControl = ShadowInMissionControl(macOSMajor: Self.macOS.major)
+        askMissionControl()
+    }
+
+    private func askMissionControlLater() {
+        let timer = Timer(timeInterval: missionControl.untilNextAsk, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.askMissionControl() }
+        }
+        missionControlTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func askMissionControl() {
+        switch missionControl.tick(missionControl: MainWindowController.missionControlShowing()) {
+        case .wait: return askMissionControlLater()
+        case .takeOut:
+            CraLog.note("window shadow: out for Mission Control")
+            place()
+            return askMissionControlLater()
+        case .putBack:
+            CraLog.note("window shadow: back after Mission Control")
+            shownState = nil
+            fit()
+            place()
+        case .stop: break
+        }
+        missionControlTimer?.invalidate()
+        missionControlTimer = nil
     }
 
     /// The user starts dragging the window: the shadow is attached for the drag, so AppKit moves it in the same frame, and
@@ -116,6 +187,7 @@ final class DrawnWindowShadow {
             guard let self, let panel = self.panel, let owner = self.owner, panel.parent === owner else { return }
             if DrawnShadowPlacement.attachedWhileDragging(Self.buttonDown()) { self.watchDragEnd(); return }
             owner.removeChildWindow(panel)
+            self.shownState = nil
             self.fit()
             self.place()
         }
@@ -125,13 +197,13 @@ final class DrawnWindowShadow {
     static var buttonDown: () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }
 
     /// The window moved or changed size: the shadow follows, stopped at the menu bar.
-    func fit() {
+    func fit(syncLevel: Bool = true) {
         guard let owner, let panel, let look else { return }
         let whole = look.frame(around: owner.frame)
         let frame = Self.frame(around: owner, look: look)
         let layout = CGRect(origin: .zero, size: whole.size)
         guard panel.frame != frame || picture?.frame != layout else {
-            if panel.parent !== owner, Self.syncSubLevel(of: panel, to: owner) {
+            if syncLevel, panel.parent !== owner, Self.syncSubLevel(of: panel, to: owner) {
                 panel.order(.below, relativeTo: owner.windowNumber)
             }
             return
@@ -141,7 +213,7 @@ final class DrawnWindowShadow {
         picture?.frame = layout
         panel.setFrame(frame, display: false)
         CATransaction.commit()
-        if panel.parent !== owner, Self.syncSubLevel(of: panel, to: owner) {
+        if syncLevel, panel.parent !== owner, Self.syncSubLevel(of: panel, to: owner) {
             panel.order(.below, relativeTo: owner.windowNumber)
         }
     }
@@ -160,10 +232,10 @@ final class DrawnWindowShadow {
 
     /// For cra://debug?windowShadow: "drawn=active frame=…" or "drawn=none".
     var readout: String {
-        guard let look, let panel else { return "drawn=none" }
+        guard look != nil, let imageKey, let panel else { return "drawn=none" }
         // The shadow round the whole window, as it is laid out; its window stops at the menu bar (menuBarReadout).
         let f = CGRect(origin: panel.frame.origin, size: picture?.frame.size ?? panel.frame.size)
-        return "drawn=\(look == .active ? "active" : "inactive") visible=\(panel.isVisible) below=\(isRightUnder)"
+        return "drawn=\(imageKey.active ? "active" : "inactive") visible=\(panel.isVisible) below=\(isRightUnder)"
             + String(format: " frame=%.0f,%.0f,%.0fx%.0f", f.minX, f.minY, f.width, f.height)
     }
 
@@ -198,6 +270,9 @@ final class DrawnWindowShadow {
         return false
     }
 
+    /// The appearance whose shadow is on screen, for cra://debug?drawnShadow: "dark", "light" or "none".
+    var shownAppearance: String { look == nil ? "none" : imageKey.map { $0.dark ? "dark" : "light" } ?? "none" }
+
     /// The window number of the shadow's window, for a capture of it alone (cra://debug?drawnShadow).
     var windowNumber: Int? { isShown ? panel?.windowNumber : nil }
 
@@ -228,6 +303,17 @@ final class DrawnWindowShadow {
         view.setAccessibilityElement(false)
         p.contentView = view
         panel = p
+        MissionControlOpening.watch()
+        openingObserver = NotificationCenter.default.addObserver(forName: MissionControlOpening.name, object: nil, queue: .main) { [weak self] n in
+            let event = (n.userInfo?[MissionControlOpening.eventKey] as? UInt32) ?? 0
+            MainActor.assumeIsolated { self?.missionControlOpening(event: event) }
+        }
+        unseenObserver = NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: p, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let panel = self.panel, !panel.occlusionState.contains(.visible) else { return }
+                self.missionControlOpening(event: ShadowInMissionControl.shadowUnseen)
+            }
+        }
         return p
     }
 
@@ -286,33 +372,53 @@ final class DrawnWindowShadow {
         let s = key.scale
         let shape = renderShapeSize(for: look, radius: Double(key.radius))
         let width = Int(((shape.width + look.left + look.right) * s).rounded()), height = Int(((shape.height + look.top + look.bottom) * s).rounded())
-        let ring = CGFloat(look.ringWidth) * s
         // CoreGraphics is y up here: the bottom reach comes first.
         let shapeRect = CGRect(x: CGFloat(look.left) * s, y: CGFloat(look.bottom) * s, width: shape.width * s, height: shape.height * s)
+        let outer = shapeRect.insetBy(dx: -1, dy: -1)
         guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
               let window = shapeImage(size: shapeRect.size, radius: key.radius * s),
-              let outline = shapeImage(size: shapeRect.insetBy(dx: -ring, dy: -ring).size, radius: key.radius * s + ring) else { return nil }
-        // The shadow's blur and offset are in pixels: CoreGraphics keeps them out of the transform.
+              let outline = shapeImage(size: outer.size, radius: key.radius * s + 1, corner: look.corner) else { return nil }
+        // Cast from outside the bitmap. Erasing a black shape with its own antialiased mask
+        // leaves some black at every partially covered corner pixel.
+        let shift = shapeRect.maxX
         ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: -CGFloat(look.drop) * s), blur: CGFloat(look.blur) * s,
+        ctx.setShadow(offset: CGSize(width: shift, height: -CGFloat(look.drop) * s), blur: CGFloat(look.blur) * s,
                       color: CGColor(gray: 0, alpha: CGFloat(look.opacity)))
-        ctx.draw(window, in: shapeRect)
+        ctx.draw(window, in: shapeRect.offsetBy(dx: -shift, dy: 0))
         ctx.restoreGState()
-        ctx.setAlpha(CGFloat(look.ringOpacity))
-        ctx.draw(outline, in: shapeRect.insetBy(dx: -ring, dy: -ring))
+        if look.feather > 0 {
+            ctx.setAlpha(look.feather)
+            ctx.draw(outline, in: outer.insetBy(dx: -1, dy: -1))
+        }
+        ctx.setAlpha(look.ringOpacity)
+        ctx.draw(outline, in: outer)
         ctx.setAlpha(1)
         // Nothing under the window itself: its see-through parts show what is behind it, as with the system's shadow.
         ctx.setBlendMode(.destinationOut)
-        ctx.draw(window, in: shapeRect)
+        let cutout = look.corner == .solid ? solidPart(of: window) ?? window : window
+        ctx.draw(cutout, in: shapeRect)
         let image = ctx.makeImage()
         images[key] = image
         return image
     }
 
+    // The window already antialiases its edge. Erasing those pixels a second time thins the 1× outline.
+    // Black on white gives a mask where only fully covered pixels are black.
+    private static func solidPart(of window: CGImage) -> CGImage? {
+        guard let mask = CGContext(data: nil, width: window.width, height: window.height, bitsPerComponent: 8,
+                                   bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                   bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+        let bounds = CGRect(x: 0, y: 0, width: window.width, height: window.height)
+        mask.setFillColor(gray: 1, alpha: 1)
+        mask.fill(bounds)
+        mask.draw(window, in: bounds)
+        return mask.makeImage()?.copy(maskingColorComponents: [1, 255])
+    }
+
     /// The window's shape, black, with the continuous corners macOS gives windows.
-    private static func shapeImage(size: CGSize, radius: CGFloat) -> CGImage? {
+    private static func shapeImage(size: CGSize, radius: CGFloat, corner: DrawnShadowLook.Corner = .plain) -> CGImage? {
         let width = Int(size.width.rounded()), height = Int(size.height.rounded())
         guard width > 0, height > 0,
               let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -321,10 +427,57 @@ final class DrawnWindowShadow {
         let layer = CALayer()
         layer.frame = CGRect(x: 0, y: 0, width: width, height: height)
         layer.backgroundColor = CGColor(gray: 0, alpha: 1)
-        layer.cornerRadius = radius
         layer.cornerCurve = .continuous
-        layer.masksToBounds = true
+        layer.masksToBounds = corner != .solid
+        switch corner {
+        case .plain:
+            layer.cornerRadius = radius
+        case .solid:
+            // The border follows the fill's curve. Clipping the layer would soften it twice.
+            layer.cornerRadius = radius
+            layer.borderWidth = 1
+            layer.borderColor = CGColor(gray: 0, alpha: DrawnShadowLook.cornerBlend)
+        case .blended:
+            // Blend adjacent curves on the outline alone. The window cutout keeps its exact radius.
+            ctx.setAlpha(DrawnShadowLook.cornerBlend)
+            layer.cornerRadius = radius - 1
+            layer.render(in: ctx)
+            ctx.setAlpha(1)
+            layer.cornerRadius = radius + 1
+        }
         layer.render(in: ctx)
         return ctx.makeImage()
+    }
+}
+
+/// The window server's word that Mission Control may be opening, posted as `name`: it made a Space, as it does for
+/// Mission Control within 0.1 s of it opening, and otherwise only for a new desktop, an app going full screen or a screen
+/// recording. AppKit has no word for it: a window's occlusion state changes as Mission Control opens only with Reduce
+/// motion on (both on macOS 15.8.3, 24 Dec 2026).
+@MainActor
+enum MissionControlOpening {
+    static let name = Notification.Name("CraMissionControlOpening")
+    /// The window server's event it is posted for (ShadowInMissionControl.mayOpen).
+    static let eventKey = "event"
+    private static var watching = false
+
+    private typealias Handler = @convention(c) (UInt32, UnsafeMutableRawPointer?, Int, UnsafeMutableRawPointer?, Int32) -> Void
+
+    /// Once per run; without the call, or on a macOS that never sends it, nothing is posted.
+    static func watch() {
+        guard !watching else { return }
+        watching = true
+        let any = UnsafeMutableRawPointer(bitPattern: -2) // RTLD_DEFAULT
+        guard let main = dlsym(any, "CGSMainConnectionID"),
+              let register = dlsym(any, "SLSRegisterConnectionNotifyProc") ?? dlsym(any, "CGSRegisterConnectionNotifyProc") else { return }
+        let cid = unsafeBitCast(main, to: (@convention(c) () -> Int32).self)()
+        let handler: Handler = { event, _, _, _, _ in
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: MissionControlOpening.name, object: nil, userInfo: [MissionControlOpening.eventKey: event])
+            }
+        }
+        for event in [ShadowInMissionControl.spaceMade, ShadowInMissionControl.frontChanged] {
+            _ = unsafeBitCast(register, to: (@convention(c) (Int32, Handler, UInt32, UnsafeMutableRawPointer?) -> Int32).self)(cid, handler, event, nil)
+        }
     }
 }

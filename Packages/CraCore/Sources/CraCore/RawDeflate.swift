@@ -44,9 +44,10 @@ public enum RawDeflate {
 
     /// A raw DEFLATE stream unpacked in Swift (after zlib's puff.c), on every platform; nil for a
     /// broken stream or one that would unpack past `limit` bytes.
-    public static func inflate(_ data: Data, limit: Int = 1 << 24) -> Data? {
+    public static func inflate(_ data: Data, limit: Int = 1 << 24, requireEnd: Bool = false) -> Data? {
+        guard limit >= 0 else { return nil }
         var inflater = Inflater(input: [UInt8](data), limit: limit)
-        guard (try? inflater.run()) != nil else { return nil }
+        guard (try? inflater.run()) != nil, !requireEnd || inflater.position == data.count else { return nil }
         return Data(inflater.out)
     }
 }

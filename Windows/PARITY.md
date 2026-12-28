@@ -4,9 +4,10 @@ Every feature of the Mac app, what the Windows app has of it, and where the code
 can share lives. The goal is the Mac app's features on Windows, built on the Mac's own logic:
 what decides something goes in CraCore once and both shells call it (CLAUDE.md, rule 1).
 
-<!-- upstream-reviewed: 3e9862b1 -->
-Upstream reviewed through **3e9862b1** (VictorKildahl/cra main, 20 Dec 2026). Sync #48
-triages the 664 commits after bfba9bc7 and catches the fork up with upstream main as of 20 Dec 2026. Sync #47
+<!-- upstream-reviewed: 2ddca4d9 -->
+Upstream reviewed through [v1.0.6](https://github.com/crabrowser/cra/releases/tag/v1.0.6)
+at **2ddca4d9**. Sync #49 [#307] covers the 1,758 commits after 3e9862b1. Sync #48
+triaged the 664 commits after bfba9bc7 and catches the fork up with upstream main as of 20 Dec 2026. Sync #47
 triaged the 621 commits after c082897b and catches the fork up with upstream main as of 17 Dec 2026. Sync #46
 triaged the 327 commits after e89dbc88. Sync #45
 triages the 106 commits after 6e4e7bce; sync #44 the 176 after 40324e90; sync #43 the 166 after 0676ab5c; sync #42 the 194 after 7ef52e24; sync #41 the 158 after 899b1bca; sync #40 the 169 after 6e170290. Syncs #40 to #45 caught the fork up with upstream main as of 9 Dec 2026. Sync #39
@@ -27,21 +28,21 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 <!-- summary: parity.py summary --write -->
 | Area | ✅ | 🟡 | 🔜 | ❌ | ➖ |
 |---|--:|--:|--:|--:|--:|
-| Window, pages and toolbar | 31 | 17 | 0 | 2 | 7 |
-| Sidebar | 19 | 27 | 0 | 0 | 2 |
-| Command bar and shortcuts | 9 | 10 | 0 | 0 | 1 |
-| Split view | 5 | 4 | 0 | 0 | 0 |
-| Little Windows, Peek and the Library | 5 | 7 | 0 | 1 | 0 |
-| Tabs and memory | 6 | 6 | 0 | 0 | 0 |
-| Media and capture | 3 | 4 | 0 | 1 | 2 |
-| Profiles, privacy and site data | 8 | 3 | 0 | 4 | 0 |
-| DevTools and Developer Mode | 3 | 0 | 0 | 1 | 0 |
-| Extensions | 1 | 8 | 0 | 1 | 0 |
-| Settings | 5 | 11 | 0 | 1 | 1 |
-| Import and onboarding | 1 | 7 | 0 | 1 | 2 |
-| Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 7 |
-| System integration and release | 7 | 9 | 0 | 4 | 17 |
-| **All** | 103 | 114 | 0 | 16 | 39 |
+| Window, pages and toolbar | 31 | 20 | 0 | 2 | 8 |
+| Sidebar | 19 | 30 | 0 | 4 | 2 |
+| Command bar and shortcuts | 9 | 12 | 0 | 2 | 1 |
+| Split view | 5 | 4 | 0 | 1 | 0 |
+| Little Windows, Peek and the Library | 5 | 10 | 0 | 1 | 0 |
+| Tabs and memory | 6 | 8 | 0 | 0 | 0 |
+| Media and capture | 3 | 5 | 0 | 3 | 2 |
+| Profiles, privacy and site data | 8 | 5 | 0 | 5 | 1 |
+| DevTools and Developer Mode | 3 | 0 | 0 | 1 | 3 |
+| Extensions | 1 | 10 | 0 | 1 | 1 |
+| Settings | 5 | 12 | 0 | 3 | 2 |
+| Import and onboarding | 1 | 8 | 0 | 1 | 2 |
+| Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 8 |
+| System integration and release | 7 | 9 | 0 | 4 | 19 |
+| **All** | 103 | 134 | 0 | 28 | 49 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -105,6 +106,11 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Pages in Safari's engine: per-site engine overrides, the Engines submenu (#2092), artwork route, Picture in Picture return | ➖ | `PerfEngine.swift` | `PageEngineOverrides`, `NowPlayingArtworkRoute`, `PictureInPictureReturn` | Sync #48: WebKit is the Mac's second engine; Windows has CEF only. |
 | Standard filters stop the ad tabs a click opens (EasyList $popup) | ✅ | `BlockLists.swift` | `PopupFilters`, `StandardPopupRules`, `WindowsPopupRules` | Sync #48. Windows (`WinPopupRules`): while ad blocking is on, EasyList is fetched a day apart at most and only its `$popup` rules are kept (Blocklists\popup-rules.txt); `WebPage` asks them in CEF's `OnBeforePopup`, before a page's new tab, Peek or Little Window opens. An extension's popup and Cra's own pages aren't asked. `$popup` rules in lists the person adds, and paused sites, wait for Windows' filters to read more than domains. |
 | Chrome's password save prompt in Arc's sheet; sidebar mirrored into Chrome bookmarks; extension tab groups | ➖ | `PasswordSavePrompts.swift`, `SidebarBookmarksMirror.swift`, `EngineTabGroups.swift` | `PasswordSavePrompt`, `SidebarBookmarks`, `EngineTabGroup` | Sync #48: Cra's own Chromium build (password manager, bookmarks model, chrome.tabs.group). Stock CEF has none of them; on hold with the Chromium move. |
+| Startup, window placement and recovery | 🟡 [#307] | `AppDelegate+GraphicsFallback.swift`, `CrashedPageView.swift`, `LaunchShimmerPanel.swift`, `ObserverBag.swift`, `AmbientMotion.swift` | `CrashedPage`, `DialogPlacement`, `LaunchShimmer` | Windows has its own renderer recovery. Check relaunch hints, failure actions and initial paint in the native shell. |
+| Window focus, page keys and window ordering | ➖ [#307] | — | `InWindowOrder`, `KeyWindowMismatch`, `KeysAfterClose`, `NextWindowKey`, `ReturnedPageKey`, `WebKitPageMenu`, `SafariEngineNotice` | AppKit, WebKit and macOS window-server behavior. Win32 and CEF deliver keys directly. |
+| Site Control Center and Boost titles | 🟡 [#307] | — | `SiteControlBoosts`, `SiteControlCenterMotion`, `SiteControlCenterOrigin`, `SiteRowTitle` | Check title space, popover anchor and edit actions on Windows. |
+| Overlay material, tooltips and frame pacing | 🟡 [#307] | `BehindWindowCapture.swift`, `OverlayMaterial.swift` | `OverlayGround`, `SlideFramePacing`, `TooltipCorner`, `TooltipKeys`, `TooltipShortcut` | Windows composites its own overlays. Check placement at mixed display scales. |
+
 
 ## Sidebar
 
@@ -158,6 +164,14 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Sidebar player card opens under the pointer and folds back as Arc's (#1818) | ✅ [#268] | `NowPlayingTray.swift` | `PlayerCardMotion` | Sync #48. Windows opens and folds its cards over Arc's 0.2 s and curve, the title row riding the card's top edge from behind the controls; the cards behind grow and fade with it. |
 | Space pager mounts only nearby spaces | ➖ | `SpacePagerView.swift` | `SpacePagerWindow` | Sync #48: a Mac drawing optimisation; Windows' sidebar shows one space column at a time. |
 | Delete Space: an empty space goes without asking, the window moves to the space on its left (#1944) | ✅ [#268] | `AppDelegate.swift` | `SpaceDeletion`, `SpaceDeleteConfirmation` | Sync #48. Windows asks through `SpaceDeleteConfirmation.prompt(deleting:in:)`, nil for an empty space. |
+| Sidebar swipe completion and floating edge | 🟡 [#307] | `GlowSpillView.swift` | `SidebarSpring`, `SidebarSwipeEnds`, `SidebarWindowDrag` | The Mac blur fix in 1.0.6 concerns the material after a swipe. Check the native Windows transition and repaint on completion. |
+| Sidebar labels, favorites and favicons | 🟡 [#307] | `SidebarLabel.swift` | `LabelPixels`, `SidebarFaviconMatch`, `SidebarRowLook`, `FavoriteGlass`, `SidebarCreationMenuLayout` | Use shared row sizing and matching where the Win32 sidebar draws its own labels and icons. |
+| Folder search and previews | 🟡 [#307] | — | `FolderNameMatch`, `FolderPreviewEntry` | Compare matching, opening and dragging entries from the native preview. |
+| Today section headings | ❌ [#307] | — | `TidyTabs+ManualHeaders`, `TidyTabs+Names` | Expose manual header creation and naming in the sidebar. |
+| Close a group and undo | ❌ [#307] | `EngineTabGroupStandIn.swift`, `closeGroup` | — | Offer the group action in Windows menus and the command bar. Preserve pinned groups. |
+| Opening pinned tabs in Today | ❌ [#307] | — | `PinnedTabOpening`, `SeparatedPinnedPage` | Add the opt-in preference and resolve pinned links through the shared decision. |
+| Responsive page titles | ❌ [#307] | `ResponsiveTitles.swift` | `ResponsiveTitle` | Connect the shared title handling to CEF page updates. |
+
 
 ## Command bar and shortcuts
 
@@ -183,6 +197,11 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | New tab opens ▸ Web Page (#2008) | 🟡 [#267] | `MainWindowController+Tabs.swift` | `NewTabPage` | Windows [#267]: Settings ▸ General ▸ New tab opens has Web Page and its address field; Ctrl+T, + New Tab, a new window and starting on a new tab open it as a tab. New ChatGPT Message still opens the bar. An extension's own new tab page is not checked on a PC yet. |
 | ⌘. over a page stays a shortcut (#1990) | ➖ | `AppDelegate.swift` | `CommandPeriodKey` | Sync #48: ⌘. is the Mac's Esc chord. |
 | Settings ▸ Shortcuts: big keys in the accent colour, dark key chips (#2156) | ✅ | `ShortcutsPane.swift` | `ShortcutKeyCapColors` | Sync #48. Windows (`ShortcutsPaneView`): the action's keys as big caps over its name in Windows' accent colour, one per key by its Windows name (`KeyChord.windowsCaps`), smaller when there are more than three; each row's keys on `ShortcutChipStyle`'s chip. |
+| New search engines and site search history | 🟡 [#307] | `SiteSearchSeeding.swift`, `CustomSearchEngineRows.swift`, `SpaceEngineRows.swift` | `CustomSearchEngine`, `SiteSearchHistory`, `SiteSearchSeed` | Built-in engines already work. Add editable engines, URL templates and seeding from history. |
+| Command aliases, shortcuts and pinned destinations | 🟡 [#307] | `ShortcutRecorder.swift` | `ActionAliases`, `PinnedTabShortcut`, `SharedShortcut`, `ShortcutChipRipple`, `ShortcutDetailCaps`, `ShortcutRecording`, `ShortcutsSmiley` | Shared ranking and shortcut rules are present. Wire alias editing, recorder conflicts and pinned destinations. |
+| Quick Actions with scripts | ❌ [#307] | — | `QuickActionScript` | Persist user-created scripts separately. Add explicit creation and page execution to the existing editor. |
+| Open an existing tab in a Little Window | ❌ [#307] | `openTabInLittleWindow` | `OpenTabInLittleWindow` | Add a native action and retain the tab's profile and destination. |
+
 
 ## Split view
 
@@ -197,6 +216,8 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Stack panes in a split (Links ▸ Stack panes in a split, on by default): layouts with pictures in a pane's split menu and labels on the drop region | 🟡 [#202](https://github.com/vishnu597/cra-windows/pull/202) | `SplitLayoutMenu.swift` | `SplitStackLayout`, `SplitLayoutPreset`, `SidebarStore.setSplitStacks`, `SplitArrangement` (`previewing`, `SidebarStore.applySplitLayout`) | Upstream 92025db5, 2aa6f9c3, b6f695ce, c1046ed4 (sync #44). Windows [#202](https://github.com/vishnu597/cra-windows/pull/202): the switch in Settings ▸ Links ▸ Split View; a stacked split lays out from `SplitStackLayout` (through `SplitArrangement`), each stack's dividers drag on their own axis, a tab dropped on a pane's top or bottom fifth stacks with it (`SplitDropProposal` with `stacking`/`lines`, the region previewed by `SplitArrangement.previewing`, `SplitDrop` stores it), and a pane's Split View Options menu opens with a Layout section (each `SplitLayoutPreset` for the split's size, the current one ticked; a click runs the shared `applySplitLayout`, which the Mac's could call too). Left: the menu rows' pictures (WinUI menu rows show the names only) and the region's label (Windows' tinted overlay has no text). |
 | Swap Panes in a pane's menu, a pane dragged by its bar swaps, the divider ticks at 50/50 (#1417) | ✅ [#202](https://github.com/vishnu597/cra-windows/pull/202) | `SplitView` | `SplitPaneSwap`, `SidebarStore.swapSplitPanes` | Upstream 4843be07 (sync #45). Windows [#202](https://github.com/vishnu597/cra-windows/pull/202): a pane's Split View Options menu has Swap Panes (two panes) or Swap With ▸ the other panes by name after Separate Tab from Split, and pressing a pane bar's ground and dragging it past `SplitPaneSwap.dragThreshold` moves the pane: it takes the focus, and over another pane (`SplitPaneSwap.dropTarget` on the laid-out frames) the two trade places. The 50/50 tick is the Mac's haptic; Windows has none (➖). |
 | Add Right Split (`addRightSplit`), Add Bottom Split (`addBottomSplit`), focus a pane by direction (`focusPaneLeft`, `focusPaneRight`, `focusPaneUp`, `focusPaneDown`), panes' 32 pt bars | 🟡 [#250] | `MainWindowController.swift`, `KeyBindings.swift` | `SplitPaneFocus`, `PaneBar` | Sync #47. Windows [#250]: Add Right Split (Ctrl+Shift+Up) and Add Bottom Split (Ctrl+Shift+Down) put an empty pane on that side through `SplitDropProposal.beside` + `SplitDrop.drop` and open the bar for it; Focus Pane Left/Right/Up/Down are Ctrl+Alt+Shift and an arrow (Ctrl+Alt+Left/Right step through spaces here), by `SplitPaneFocus.neighbor` over the panes as shown. Left: the panes' 32 pt bars (`PaneBar`). |
+| Reorder split panes | ❌ [#307] | `PaneMoveDrag.swift` | `SplitPaneMove`, `SplitPaneSlide` | Wire the pointer gesture, live preview and commit to the shared pane ordering. |
+
 
 ## Little Windows, Peek and the Library
 
@@ -215,6 +236,10 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Peek: a download-only link closes its blank Peek, ⌘ ⌥ ⇧ clicks in a Peek or Little Window (#1756, #1771) | ✅ [#245] | `LittleWindowController+Peek.swift`, `LittleWindowController.swift` | `PeekDownload`, `WindowLinkClick`, `LinkSplitClick`, `LittleWindowTrigger`, `DownloadOnlyTabs` | Sync #47. Windows [#245], with Ctrl as ⌘ and Alt as ⌥ (`WindowLinkClick+Windows`: `WindowLinkClick.modifiers(windowsKeys:)`): the bridge keeps each page's last left or middle press with its keys (`cra_browser_last_click`), and a Peek's or Little Window's new tab, new window, popup or Alt-click download asks what that click meant. Shift- and Alt+Shift-click open a new window on the window's space; in a Peek, Alt-click closes it into Split View with its tab ("Cannot Add New Pane" when full) and Ctrl+Alt-click opens a Little Window (Split View with the switch off); in a Little Window, Alt-click, Ctrl-click, a middle click and Ctrl+Shift-click load in it and Ctrl+Alt-click opens a second one (`WindowLinkClick.windowsNewTab`). The page menu's Open Link in New Tab still opens another Little Window. Settings ▸ Tabs ▸ Little Window gains "Open Little Window when clicking on links with Ctrl+Alt held" (on by default, `littleWindowOnOptionCommandClick`), which a tab's Ctrl+Alt-click follows too (`LittleWindowTrigger`), in place of Split View. A blank Peek whose link only downloads closes as the download starts (`PeekDownload`); its page waits out of sight in the window under it until the download ends (`DownloadOnlyTabs.hold`). Left: Alt+Return on a focused link, the link preview's words (link preview row). |
 | Little Window: download card, placement on its screen, green button into a full-screen window (#1928, #1849) | ✅ [#271] | `LittleDownloadCardPanel.swift`, `LittleWindowController.swift` | `LittleDownloadCard`, `LittleWindowPlacement`, `LittleWindowGreenButton` | Sync #48. Windows [#271]: `LittleDownloadCardView` is a window of its own over the page's bottom left corner, as the toast is, with the badge, the name, the progress line and the ✕ under the pointer; not in a Peek. A new window opens in the middle of the monitor under the pointer and cascades only off Little Windows on screen (`LittleWindowPlacement.cascade`, not Peeks or minimized ones). The title bar's maximize button (or a double-click on it) moves the page into the browser window "Open in" uses when that one is in full screen (F11), else maximizes. PC fix [#290]: the card had light lines on its edges and an outline under it in one frame; it is placed in one step and only when it moves (`FloatingPlacement`, every floating window), its first frame is drawn before it shows, and Windows draws its rim dark (`cra_window_paint_dark_frame`). |
 | Link preview fades in and out as Chrome's (#1810) | ✅ [#272](https://github.com/vishnu597/cra-windows/pull/272) | `Overlays.swift` | `LinkPreviewFade` | Sync #48. Windows [#272](https://github.com/vishnu597/cra-windows/pull/272): `LinkPreviewView` runs the shared `LinkPreviewFade` (80 ms on a link before it shows, 250 ms off the links before it goes, 120 ms and 200 ms fades) and the bridge blends the drawn capsule at each frame's opacity (`cra_link_preview_set_opacity`). Leaving the tab or opening a Peek still hides it at once. Not yet looked at on a PC. |
+| Library search, dates and Spaces drag gaps | 🟡 [#307] | `LibraryCaptures.swift` | `LibraryCommandBarPick`, `LibraryDayGroups`, `SpaceCardReorder` | Connect the Library and command bar. Keep day groups and card drag targets consistent. |
+| Little Window growth and permission prompts | 🟡 [#307] | `LittleWindowController+Permissions.swift`, `LittleWindowGrower.swift` | `LittleWindowGrowth` | Check resize limits and anchor permission prompts in the owning window. |
+| Download landing animation | 🟡 [#307] | `DownloadLandingPanel.swift` | `DownloadMotion` | Compare the native download flight with the shared landing rules. |
+
 
 ## Tabs and memory
 
@@ -232,6 +257,9 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Unload Tab (`unloadTab`), Fade pinned or Today tabs that aren't loaded, Reset pinned tabs when Cra opens | ✅ [#226](https://github.com/vishnu597/cra-windows/pull/226) | `SidebarRowViews.swift`, `GeneralPane.swift` | `TabUnload`, `UnloadedTabFade`, `PinnedLaunchReset`, `PinnedLaunchLoad` | Upstream 4367958d (sync #40), aa9c8ccf and eb9d286c (sync #41), all Cra's own and off by default. Windows [#226](https://github.com/vishnu597/cra-windows/pull/226): Unload Tab on a tab's menu (dimmed without a live page, `TabUnload.isEnabled`) and in the command bar closes the tab's page in every window holding it (a split's panes together), the open tab first handing over to `SidebarStore.unloadSuccessor`; opened again it loads its page with its saved list. Settings ▸ Tabs ▸ General has the two fade switches (rows of tabs with no live page in any window draw their icon and name at `UnloadedTabFade.opacity`, from `LoadedPages`, which each window keeps current) and Reset pinned tabs when Cra opens (the shared `SidebarStore` load runs `PinnedLaunchReset`). Split rows don't fade. Windows [#306](https://github.com/vishnu597/cra-windows/pull/306): Settings ▸ Tabs ▸ "Load pinned tabs when Cra opens" (#1283, off by default) loads every Favorite and pinned tab behind the open tab, one every 0.2 s from a second after launch. |
 | Tab containers: tabs whose cookies and site data are kept apart within a space (Firefox's four to start), Settings ▸ Containers, `ext+container:` links, a space's default container (#1535, #1716, #1749) | 🟡 [#243](https://github.com/vishnu597/cra-windows/pull/243) | `ContainersPage.swift`, `ContainerLinkOpen.swift`, `ExtensionStore+Containers.swift`, `MainWindowController+SpaceContainers.swift` | `TabContainer`, `ContainerLink`, `ContainerExtensions`, `SpaceContainerRule` | Sync #47: the store keeps `tabContainers` and each tab's `containerID` (CraCore). Windows: a container is its own CEF request context with its own cache folder (`SidebarStore.containerPath`), as profiles already are. Buildable on CEF. Windows [#243](https://github.com/vishnu597/cra-windows/pull/243): a container's tab loads in its own CEF request context (`SidebarStore.profilePath(item:)` gives the container's folder, `ProfileContext` makes one context per folder, and the window's refresh remakes a page left in the wrong one); the tab menu's Move to Container ▸ (No Container, each with its colour's dot, New Container) and a colour bar at the row's leading edge; the space menu's Default Container ▸ in spaces on Default, used by Ctrl+T, the command bar, Paste and Go, links from other apps and cra://open (`fresh:`); a profile space holding container tabs asks once (`SpaceContainerRule.question`, the Mac's `MainWindowController+SpaceContainers`); Settings ▸ Tabs ▸ Containers (`ContainersRows`: colour menu, name, Clear Data… opening Chrome's Delete browsing data in a tab in that container, which leaves Cra's history alone, Remove, Add Container); a removed container's folder goes at the next launch (`DeletedProfiles` takes `Container …` folders); `ext+container:` links registered for this user and from the command line, asked about first (`WindowList.offerContainerLink`). Left: the spaces' extensions in containers (`ContainerExtensions`, needs Windows' shared-extension plumbing), a Peek's or Little Window's page keeping its container when it becomes a tab, and an extension's new tab staying in the container (`TabContainerRule.forExtensionTab`). |
 | Renamed pinned tabs show the page you're on (#1560) | ✅ [#252] | `TabsLinksPages.swift` | `RenamedTabTitle` | Sync #47, off by default as in Arc. Windows [#252]: Settings ▸ Tabs has the switch; with it on, a renamed pinned tab's row away from its pinned page shows the page's title (`SidebarItem.pageTitle`), and its name again back there (`RenamedTabTitle.showsPage`). |
+| Archive access, old tabs and auto-archive choices | 🟡 [#307] | — | `ArchiveRecent`, `AutoArchiveTimes`, `OldTabsCard` | Recent archive lookup is shared. Check the profile time picker and the cleanup prompt. |
+| Tab reuse and memory pressure | 🟡 [#307] | — | `TabReuse`, `TabSleepMemoryLevel` | Apply reuse checks when navigating. Compare the Windows pressure signal with the new sleep thresholds. |
+
 
 ## Media and capture
 
@@ -247,6 +275,10 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Full-screen videos in their own Space (opt-in) | ➖ | `MainWindowController+VideoSpaces.swift`, `VideoSpaceWindow.swift` | `FullscreenVideoSpaces` | Upstream 4b4f1b78 (sync #45). macOS Spaces; Windows has no counterpart. |
 | Downloads folder rows in the downloads list; bins wait on paused downloads (#1747) | ✅ [#273] | `DownloadsFolderWatcher.swift`, `DownloadWatchdog.swift` | `DownloadsFolderFeed`, `DownloadHistory` | Sync #48: the fork's CraCore `DownloadHistory` gains `folder`, `hideFile`, `fileTrashed` and the shared bin check (ported by hand, `DownloadHistoryBinsTests`). Windows keeps its own stall check (`BrowserWindow.checkStalledDownloads`, CEF's quiet ending). Windows [#273]: `DownloadsFolderWatcherWin` reads the folder's top level off the UI thread as the Library button is hovered (never at launch, not in private windows) and again when a name in it comes, goes or changes (`FindFirstChangeNotificationW`). Left out as on the Mac: dotted names, `.crdownload`, links, and what Explorer hides (desktop.ini). Hide from Cra keeps the file off the list and Library ▸ Media (`mediaHidden`); Move to Recycle Bin doesn't hide its name (`fileTrashed`). `DownloadsFolderFeed.isTopLevel` takes Windows paths. Windows has no file on the Library button, so the shared bin check has nothing to hide there. Not run on a PC yet. |
 | Toasts: swipe up sends a timed toast away (#1967) | ✅ [#268] | `ShinyToast.swift` | `ToastDismissal`, `ToastWheelSwipe` | Sync #48. Windows: a drag up from the toast (its buttons act on the press, so not from them), or two fingers swiped up on a touchpad, read from wheel deltas and the touchpad's direction setting (`ToastWheelSwipe`); a mouse wheel leaves it. |
+| Picture in Picture subtitles and edge tuck | ❌ [#307] | `PictureInPictureCaptionsView.swift`, `PictureInPicturePinchHelper.swift`, `PictureInPictureStripView.swift` | `PictureInPictureCaptionScript`, `PictureInPictureCaptions`, `PictureInPicturePinchHelper`, `PictureInPictureTuck` | CEF needs a native floating player surface for captions, pinch resizing and edge gestures. |
+| Player controls and site video behavior | 🟡 [#307] | — | `MediaWelcomeLook`, `PlayerControlsRow`, `PrimeVideoRules` | Windows has player controls. Verify site-specific behavior against stock CEF. |
+| Easel capture controls and page images | ❌ [#307] | — | `EaselCaptureText`, `EaselColorPicker`, `EaselHover`, `EaselSizePill`, `PagePicture` | Share capture bounds and controls when a native Easel surface is available. |
+
 
 ## Profiles, privacy and site data
 
@@ -267,6 +299,11 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Passkeys with the platform authenticator | ❌ | `webauthn-keychain-access-group.patch` | | Windows counterpart: Windows Hello, which Chromium uses on Windows. Check it works in CEF. |
 | Opt-in anonymous usage stats and crash reports | ❌ | `SharingService.swift`, `PrivacyPane.swift`, `OnboardingSteps.swift`, `SidebarView.swift` | `Sharing` | Upstream ff99afd, 2eb5877 and 0495029; `docs/sharing.md` describes the fields, release-only guard, daily timing and separate consent. Upstream CONTRIBUTING now expressly documents this opt-in exception. The models and Mac service arrive in the sync; Windows has no sending service, consent UI or sidebar prompt, so the Windows app sends none of these reports. |
 | Ad blocking on Standard takes YouTube's ads out with uBlock Origin's YouTube rules | ✅ [#214] | `ContentBlocking` services | `StandardYouTubeRules`, `StandardYouTubePageScripts` | Upstream da7a55b1 (sync #43). Windows [#214] (`WinYouTubeRules`): with ad and tracker blocking on, both uBO lists are fetched a day apart at most (kept in Blocklists), and only YouTube's rules run: the scriptlets in the script each new page runs before its own, element and procedural hiding as each page commits, on YouTube's own hosts. CEF hands the start script to each page as it is made, so on the first run a tab opened before the lists arrive gets the scriptlets once it is reopened (the Mac reinstalls them in open pages); later launches start with the kept rules. Added lists' page rules still don't run on Windows, so a subscribed uBO list doesn't replace these. |
+| Move open tabs between profiles | ❌ [#307] | `ProfileMoveDialog.swift` | `ProfileMove` | Use the shared choice and reopen in the destination request context. |
+| Standard and strict filtering and custom rules | 🟡 [#307] | `BlockListsSheet.swift`, `editAdBlockFilters` | `AdBlockFilters`, `AdBlocker`, `FilterSnapshotPublish`, `ListPageRules`, `StandardNetworkRules` | Windows has a block list loader. Check the new modes, per-page rules and personal filter editor. |
+| History deletion and saved login schemes | 🟡 [#307] | — | `DeletedHistoryPages`, `SavedLoginScheme` | Check clearing typed history and rejecting unsupported schemes on import. |
+| Translation and one-time codes | ➖ [#307] | `SelectionTranslator.swift`, `OneTimeCodeAutoFillAnchor.swift` | `SelectionTranslation` | Apple Translation and AuthenticationServices require Windows alternatives. |
+
 
 ## DevTools and Developer Mode
 
@@ -276,6 +313,10 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Developer Mode for a site (`toggleDeveloperMode`): the striped bar with the full URL edited in place, Copy, Console, Network, Inspect; host and port under the tab's title; the ring round the open tab | ✅ [#22] | `PaneToolbarView.swift`, `SidebarRowViews.swift`, `CommandBarDeveloperInput.swift` | `ToolbarComposition`, `DeveloperBar` (`SpaceTheme.developerBar`, `DeveloperStripes`, `DeveloperTabRing`, `OKLab`), `DeveloperBarPanel` | Windows: Ctrl+Shift+D (the Mac's ⌃D is Pin Tab there). The bar's colours, stripes and ring moved to CraCore in #22 for both apps. Not in a split, as on the Mac; Windows has no normal toolbar yet, so a split pane shows no bar. localhost, 127.0.0.1 and *.localhost start in Developer Mode on any port (upstream 0efe33a, 6d65cf8): Windows gets it from the shared `isDeveloperMode`. |
 | Performance recorder, Settings ▸ Performance, Export Diagnostics | ❌ | `PerformancePane.swift`, `Perf.swift`, `PerfCEF.swift`, `PerfFiles.swift`, `PerfRecorder.swift`, `PerfSamplers.swift`, `MainLoopObserver.swift`, `HitchMonitor.swift`, `Diagnostics.swift`, `CraLog.swift` | `PerfHistory`, `PerfInsights`, `PerfMetric`, `PerfProcessTable`, `PerfReport`, `PerfSampleStack`, `PerfSession`, `PerfStall`, `PerfState`, `LogHistogram`, `SiteNames`, `DiagnosticsRedaction`, `DisplayDiagnostics`, `PerfRunaway` | The recorder's model is shared; samplers are per platform. `CraLog.swift` is Foundation only: move it to CraCore so both apps log the same way. Sync #39: `PerfClock` bounds monotonic-time conversions. Its shared policy arrives, while Windows still has no recorder or samplers. |
 | Developer Mode bar in Arc's look: ← → ↻ ⌄ boxes, lock and address, address edits as Arc's; DevTools handle between page and docked DevTools (#1730, #1731, #1762) | ✅ [#248] | `DevToolsHandleView.swift`, `ShellView.swift` | `DeveloperBarAddress`, `DeveloperAddressEdit`, `DevToolsHandle` (`DevToolsHandle+TopLeft`), `SidebarHeaderLayout`, `RefreshMenuChevron` | Sync #47. Windows [#248]: `DeveloperBarView` draws the glyph `DeveloperBarAddress` picks (14 DIP lock, the red crossed-out lock over http off this computer as a lock with a slash, an i for loopback) in a 28 DIP button that opens the Site Control Center, the URL 11 DIP with no tooltip; a click leaves the caret where it lands, the first edit hands text and caret to the compact command bar over the bar as wide as it, and a click away keeps the edit on the bar until the tab or address changes (`DeveloperAddressEdit`). The title row's ↻ ⌄ are the 19 + 14 DIP split button and ⌄ opens its menu at the pointer. The handle is a Win32 strip (`CraCEFWin.cpp`) placed by `DevToolsHandle.split(topLeftRoom:)` in the room the frontend leaves, painted in Arc's greys for View ▸ Appearance, and a drag calls the frontend's `setSidebarSize`; it shows in Little Windows too and goes when DevTools undock. |
+| Local debugging approval and launch switches | ➖ [#307] | `DebuggingPrompts.swift` | `DebuggingRequests`, `LocalAgentsListener`, `HeadlessLaunch`, `AppLaunchHelp`, `ProcessArguments`, `ChromiumArguments` | Mac debugging service and custom engine flags. Keep the Windows CEF launch policy. |
+| MCP command-line transport, downloads and REPL | ➖ [#307] | `MCPServer+Repl.swift` | `MCPDownloadState`, `MCPPendingNavigation`, `MCPRepl`, `MCPReplProcess`, `MCPRequestURLMap`, `MCPStreamReader`, `MCPTabSleepGuard`, `MCPUploadCopy`, `MCPWriteBacklog` | The Mac service owns these entry points. Portable parsing is covered by CraCore tests. |
+| Instrumentation and Mac gesture tests | ➖ [#307] | `TestGesture+ContextMenu.swift`, `TestGesture+SideButton.swift` | `PerfPageText`, `PerfPause`, `PerfSummary`, `ShownColours`, `StackFrameName` | Mac test harness and diagnostic output. |
+
 
 ## Extensions
 
@@ -291,6 +332,10 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Site Control Center in Arc's look: the squircle glyph, a Boost's sparks, tile menus, site settings in a Peek (#1742, #1769, #1815) | 🟡 [#245] | `SiteControlCenter.swift` | `SiteControlsGlyph`, `BoostSparks`, `SiteSettingsPage`, `SiteControlCenterHeaders`, `ExtensionActionMenu`, `SiteControlCenterTones` | Sync #47. Windows: the address field's sliders and the toolbar's are Arc's squircle (`SiteControlsGlyphView` strokes CraCore's `SiteControlsGlyph.framePoints` and `sliders`), their tooltip reads "Site Control Center"; a right-click on an extension's tile opens its menu (`ExtensionActionMenu.rows(pinned:)`: name, Options, Remove from Cra, Pin or Unpin, Manage Extension, View Web Permissions; it opens from the message loop, not inside XAML's event, so a program can read it through UI Automation; Remove opens Chrome's page for the extension, and the extension's own items and site access need Chrome's action, so they're left out); the Secure pill and "…" are 4 % white on the dark popover (`darkFooterWhite`); hovering Extensions or Settings fades in Manage or More over 0.1 s (`SiteControlCenterHeaders`), which open the extensions page and the site's settings. With a Boost of the user's own on for the site (`BoostSparks.lit`, not Cra's built-in ones), both sliders show Arc's filled squircle with the sliders cut out (a bitmap of CraCore's `SiteControlsGlyph.boostedCoverage` in the glyph's colour, since WinUI can't subtract paths) and its three sparks (`BoostSparks.starCurves`, `scales(at:)`) twinkle round the corners every 4.08 s, none with animations off. Windows [#245]: those site settings open in a Peek over the page (`SiteSettingsPage`, `BrowserWindow.openSiteSettings(for:)`), in a tab from a private window. |
 | Extension popups: placed from a shortcut at the window's top left, toggled by their action, their page and #route kept (#1703, #1654) | 🟡 | `ExtensionPopover.swift` | `ExtensionPopupCorner`, `ExtensionPopupPage`, `ExtensionPopupToggle` | Sync #47. Buildable on CEF. |
 | Site Control Center in Arc's look: the squircle glyph, a Boost's sparks, tile menus, site settings in a Peek (#1742, #1769, #1815) | 🟡 [#245] | `SiteControlCenter.swift` | `SiteControlsGlyph`, `BoostSparks`, `SiteSettingsPage` | Sync #47. Windows [#245]: the More menu's Site Settings opens the site's settings in a Peek over the page (`SiteSettingsPage`, `BrowserWindow.openSiteSettings(for:)`), a tab from a private window; the header's More and fades are still to do. Buildable on CEF. |
+| Extension health checks and source identity | 🟡 [#307] | `ExtensionPulseCheck.swift` | `ExtensionPulse`, `ExtensionSource` | Verify extension identity and disabled states through the Windows extension loader. |
+| 1Password hints and uBlock Origin setup | ➖ [#307] | `AppDelegate+OnePasswordHint.swift`, `UBlockOriginInstall.swift` | `OnePasswordHint`, `UBlockOrigin` | The Mac instructions and installer depend on platform-specific extension integration. |
+| Boost code, history, menus and zoom | 🟡 [#307] | `BoostZoomStore.swift`, `BoostCodeColorPicker.swift`, `BoostCodeEditor.swift`, `BoostPageTools.swift` | `BoostCode`, `BoostHistory`, `BoostMenu`, `BoostZooms` | Connect editor history, zoom and menu state to the Windows Boost editor. |
+
 
 ## Settings
 
@@ -315,6 +360,11 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Settings rows: one-line descriptions, rows fit their picture, macOS 27 tab bar | ➖ | `SettingsWindowController.swift` | `SettingsRowFit`, `SettingsTabBarLook` | Sync #48: the Mac's Settings window look; Windows' Settings keeps its own layout. |
 | Picking a search engine an extension sets asks to turn the extension off (#1987) | 🟡 | `SearchEngines.swift` | `ExtensionSearchControl` | Sync #48. Windows (`WinSearchEngines.blocker`): the question names the extension; stock CEF has no call to turn one off, so Open Extensions shows it in chrome://extensions, and the pick is set as soon as it is off there. |
 | Home page: Sites for This Space Only (#1920) | ✅ [#266] | `MainWindowController+HomePage.swift` | `HomeSpaceSites` | Sync #48. Windows [#266]: under Sites in the page's menu (right-click and the corner button). Ticked, the space starts with a copy of the row it showed, and Add Website…, Edit…, Move and Remove change only its own (`BrowserWindow.homeRow`); unticked, the shared row is back. Not in incognito or Blank Windows. |
+| Language selection and translated app text | ❌ [#307] | `L10nText.swift`, `Localization.swift`, `LanguageMenu.swift` | `L10n`, `L10nCatalog`, `L10nFormat`, `L10nLanguage`, `L10nLaunch`, `L10nPlurals`, `L10nPseudo`, `L10nSlots`, `L10nString`, `UnspacedScript` | Bundle the shipped catalogs, select the language before loading commands and translate native labels. |
+| Air Traffic Control rule order | ❌ [#307] | `RouteDrag.swift`, `RouteHandleView.swift` | `LinkRouteList` | Add drag ordering to the existing Windows rule editor. |
+| Settings presentation and login preferences | 🟡 [#307] | — | `SettingsRowStaging`, `SettingsWindowFrame`, `LoginItemChoice` | Win32 owns settings placement and startup registration. |
+| Design gallery | ➖ [#307] | `DesignGalleryWindow.swift` | `Design`, `DesignGallery` | Mac component previews and design references. |
+
 
 ## Import and onboarding
 
@@ -331,6 +381,8 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | First launch: Cra's mark intro before the cover | ✅ [#278](https://github.com/vishnu597/cra-windows/pull/278) | `FirstLaunchIntroView.swift` | `FirstLaunchIntro`, `FirstDraw` | Windows [#278](https://github.com/vishnu597/cra-windows/pull/278): the same show on the onboarding card (`FirstLaunchIntro.Place.windowsCard`), once per PC, skipped with Escape and not played with Windows' animation effects off. XAML has no multiply blend, so the mark's picture takes over from the strokes once they have curled. The card stays out of sight until its first frame is drawn (`FirstDraw`), over a window in the card's own colour (`cra_window_set_fill`), as it opened white at first. |
 | Import brings the whole history into the profile's Chromium history (#1726, #1761, #2108) | ❌ | `Importers.swift` | `WholeHistoryImport` | Sync #48: the Mac hands the copy to its engine's history service. CEF exposes no history writer, so Windows keeps the newest pages in history.json only. |
 | Archive travels through CloudKit sync (#2166) | ➖ | `CloudSyncMirror.swift` | `ArchiveSync` | Sync #48: CloudKit is Mac only. |
+| Import Arc Boosts and preview imported data | 🟡 [#307] | `FileCopy.swift` | `ArcBoostsImport`, `ImportPreviewRows`, `LevelDBFolder` | Use shared parsing and row summaries. Keep imported scripts disabled. |
+
 
 ## Arc Max (on-device AI)
 
@@ -345,6 +397,8 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Notify Me (`notifyMe`): Cra checks a page on a schedule and says when what you described shows up | ➖ | `PageWatchCommand.swift`, `PageWatchLive.swift`, `PageWatchModel.swift`, `PageWatchNotifier.swift`, `PageWatchPage.swift`, `PageWatchService.swift`, `NotifyMeDebug.swift`, `NotifyMePopover.swift`, `NotifyMeWatchList.swift` | `PageWatch`, `PageWatchAmount`, `PageWatchCondition`, `PageWatchContent`, `PageWatchDiff`, `PageWatchJudging`, `PageWatchNotification`, `PageWatchOpening`, `PageWatchPolicy`, `PageWatchPrompt`, `PageWatchStatus`, `PageWatchStructured`, `PageWatches` | Upstream 89f3198a (sync #41). Judging runs on Apple Intelligence. CraCore's `SuggestionEngine.pageWatchOffered` keeps the command out unless the Mac offers it (fork port). |
 
 | ChatGPT in the command bar (`newChatGPTMessage`) | 🟡 [#208] | `CommandBarView.swift`, `CommandBarController.swift` | `ChatGPTCommandBar` | Sync #37, upstream #828: an optional site search and scoped message command. Windows [#208]: the shared engine's Ask ChatGPT row and Tab scope, Arc's "Ask ChatGPT" hint and "Send a Message…" placeholder, and Ctrl+Alt+G (`newChatGPTMessage`) opening the bar scoped to ChatGPT (plain with the switch off). Its switch is in Windows Settings ▸ Advanced ▸ Command bar ([#215](https://github.com/vishnu597/cra-windows/pull/215)). |
+| On-device model failure and pictures | ➖ [#307] | `LanguageModelFailure.swift`, `MaxPictures.swift` | — | Mac model availability and settings artwork. |
+
 
 ## System integration and release
 
@@ -439,6 +493,9 @@ Sync #23 merges **8cda780..d1d90693** (156 commits, 18 Nov 2026). Every commit i
 | Installed web apps open alone while Cra is quit (#2072) | ➖ | `ChromeAppController.swift` | `WebAppLaunch` | Sync #48: Install Page as App is Chromium-only and on hold. |
 | Agents and MCP: client channel, peer identity, snapshot diffs and frame trees, isolated worlds, agent tab reclaim | ➖ | `MCPClientChannel.swift` | `MCPAgentTabReclaim`, `MCPCommandLineCompact`, `MCPError`, `MCPIsolatedWorldCache`, `MCPPeerCache`, `MCPPeerIdentity`, `MCPSnapshotDiff`, `MCPSnapshotFrameTree` | Sync #48: agents and MCP stay Mac only. |
 | iPhone: completion flow and widget look | ➖ | | `MobileCompletionFlow`, `MobileWidgetLook` | Sync #48: iPhone app. |
+| macOS launchers, folder monitors and resource limits | ➖ [#307] | `DescriptorRoom.swift`, `FolderWatch.swift`, `InstalledAppLaunchers.swift` | `MacUsageDescriptions` | Use native Windows file events and application registration. |
+| iPhone cloud and page behavior | ➖ [#307] | — | `MobileCloudSidebar`, `MobileLateAnswer`, `MobilePagePinch`, `MobilePageRules` | iOS app only. |
+
 
 ## Moving Mac code into CraCore
 
@@ -4492,6 +4549,1180 @@ Fork ports: CraCore `SuggestionEngine` is regenerated from upstream's engine wit
 | `6551c1a9` | Merge pull request #2122 from tonibiocic/extension-tab-groups | Merge; see its commits. |
 | `3e9862b1` | Menu bar: Cra ▸ Services, as in Arc, so Services and Shortcuts keys work (#2205) | Shared decision in CraCore (`AppMenu`); Windows gets the model with this sync, its shell is checked in the matching PARITY row. |
 
+### Sync #49, through v1.0.6 at 2ddca4d9
+
+[#307] merges the release commit from crabrowser/cra with the Windows history intact.
+The 1,758 commits since 3e9862b1 include 607 without a separate file diff. The table covers
+each of the 1,151 changes with a file diff. The history includes 605 merge subjects plus
+`06378cad` (caption sources) and `e342a78f` (Mac engine checks) with no separate diff.
+The feature rows above distinguish a shared
+decision from a working Windows control. Windows keeps its CEF build and fork-only CI.
+The release's blur repair applies to the Mac material view. The native sidebar has a
+separate rendering path.
+
+The shared store keeps deferred startup and archive lookup. Windows uses portable file
+identity and JSON handling. The command list follows the Mac release, including actions
+with IDs defined in CraCore. Membership of the Windows command table is tracked separately.
+The Mac and Windows adapters supply platform history, search, image and import services.
+The Windows command bar respects text on both sides of the Space name and the Library
+looks for Cra Captures in its own data directory. Toolbar dragging keeps its existing swap
+behavior until the new pane placement and preview are wired up.
+
+| Commit | Upstream change | Windows |
+|---|---|---|
+| `be7e2cc5` | Sidebar: Test that the reload glyph stays centred across loads | Mac tests, fixtures or promise locks. |
+| `a35ba3d3` | Tests: little-window-click-keys reads the two Little Windows' order until it holds, not once, so a loaded Mac's late window server can't fail it (#1771) | Mac tests, fixtures or promise locks. |
+| `48467214` | Peek: a link in a frame of the same site grows its Peek out of the link, on both engines, not out of the whole page area (#1771) | CraCore `PeekLayout`. |
+| `1bcb8a4c` | Peek: a link in a frame that a CSS transform scales or turns grows its Peek from the click, as before, not from a wrong point and size (#1771) | CraCore `PeekLayout`. |
+| `98a418f2` | Peek: closing finds a link that the page drew again inside a frame too, so the card closes back into it, not out to the whole area (#1771) | CraCore `PeekLayout`. |
+| `38735d20` | Tests: the frame Peek checks where the link is, not only its size: the fixture's frame has a border and a padding, its link sits off the frame's corner, and peekFrom's place=1 reads the link's place on the page (#1771) | Mac shell in `AppDelegate+DebugURL4.swift`, `MainWindowController+PageWindows.swift`. |
+| `b7edaaee` | Tests: PeekSourceScriptTests finds a link in an open shadow root inside a frame, as a page built from web components in a frame keeps it (#1771) | Shared tests. Covered by the CraCore jobs where supported. |
+| `907c8310` | Docs: the Peek script reads same-origin frames, and a WebKit tab grows the card from the link too (#1771) | CraCore `PeekLayout`. |
+| `060fd1e4` | Create a Space: a space whose Create Space was pressed is made, also when another space comes to the front during its animation | Mac shell in `MainWindowController+Library.swift`, `MainWindowController.swift`. |
+| `2aac16a3` | Sidebar: Move to on picked tabs keeps their order in the space they go to | CraCore `PickedTabsMenu`. |
+| `91376077` | Sidebar: on Open folders on cards, the edges of the gap between two open cards go into the cards, as in Dia (#2051) | CraCore `SidebarDragGap`. |
+| `8aa9043a` | Extensions: a popup on a WebKit page takes the keys as it opens, and Esc closes it | Mac shell in `ExtensionPopupWindow.swift`, `MainWindowController+Extensions.swift`. |
+| `91cfc957` | Safari's engine: the notice folds into a compass in the address field, off the site's Sign In | CraCore `DeveloperBarAddress`, `SafariEngineNotice`, `SidebarAddressField` and others. See Window focus, page keys and window ordering. |
+| `58ac7b32` | Safari's engine: the notice's scenario runs on the plain toolbar, not localhost's developer bar | Mac tests, fixtures or promise locks. |
+| `7f49ec34` | Safari's engine: the notice's caret points at the compass's middle, not half a point left of it | CraCore `ToastPlacement`. |
+| `8b2f6924` | Search engine menu: Brave and Ecosia join Cra's own engines, and the menu offers each of Google, DuckDuckGo, Bing, Brave, Kagi, Ecosia and Startpage that the profile's Chromium list lacks | CraCore `SidebarModel`, `SiteSearch`. |
+| `cb62e0f9` | CraCore: CustomSearchEngine, a search engine added with one field, its address with %s, in one list for the whole app | CraCore `CustomSearchEngine`, `Sharing`, `SidebarModel` and others. See New search engines and site search history. |
+| `37cc31cd` | Sidebar: a colored group's name keeps its hue and gets lighter on a dark space, darker on a light one, only until it reads at 4.5 : 1 on its card (#1268) | CraCore `GroupColor`, `ThemeTones`. |
+| `8c369ad6` | Sidebar: a folder's and a Tidy Tabs group's name on cards reads on its card over the space it is on, as GroupColor.title decides; cra://debug?groupNameContrast= reads its ratio (#1268) | Mac shell in `AppDelegate+DebugURL1.swift`, `Colors.swift`. |
+| `4225502a` | Settings search: an entry can carry keywords, words that find it though Settings doesn't show them. They rank as the entry's detail does; scripts/settings-index.py writes them from its KEYWORDS table, by the row's title, and stops when a title there names no row | CraCore `SettingsSearch`. |
+| `b5cc68dc` | Settings search: "Dia" lists every Dia row. The 14 rows that bring Dia's look or behavior, or work only for one that does, get the keyword Dia on whatever tab they sit (General, Design ▸ Sidebar, Tabs & Links ▸ New tabs, AI ▸ Max and Agents, Extensions); no row moves and nothing new shows. Before, "Dia" found the two whose detail says "as in Dia". Every other search finds what it found before | CraCore `SettingsIndex+Entries`. |
+| `a4dcedc5` | Command bar and search engine menus: the engines added in Settings ▸ Profiles are in every profile, and their keywords take Tab as Site Search does | Mac shell in `SearchEngines.swift`, `SuggestionEngine.swift`. |
+| `349da862` | Settings ▸ Profiles: under the Search engine row, the engines added for every profile, each with a pencil and a remove button, and one field that adds one from its address with %s | CraCore `SettingsIndex+Entries`. See New search engines and site search history. |
+| `5a10c1dd` | Scenarios: custom-search-engine adds, changes and removes Settings ▸ Profiles' engines through cra://debug?customSearchEngine= | Mac shell in `AppDelegate+DebugURL6.swift`. |
+| `a4d76c86` | Sidebar: responsive tab titles, a prototype: the Mac's model writes a shorter title for a row's width class | Mac shell. See Responsive page titles. |
+| `854b8e2d` | Sidebar: a tab row shows the model's shorter title when its page title does not fit, a prototype | Mac shell in `SidebarRowViews.swift`. |
+| `96a58dbd` | Sidebar: responsive tab titles' decisions move to CraCore, ResponsiveTitleBoard, with the prototype's rules | CraCore `ResponsiveTitle`. See Responsive page titles. |
+| `66f7759e` | Sidebar: responsive tab titles change only after a drag of the sidebar's edge ends, each row once, all together, and never to one word | CraCore `ResponsiveTitle`. See Responsive page titles. |
+| `d8747fa6` | Scenarios: responsive-titles-drag, three drags of the sidebar's edge change no title while they run and each row once after | Mac shell. See Responsive page titles. |
+| `bc04fd34` | Create a Space: Cancel and Escape during the animation drop the draft, as #2112 has it; leaving the page makes the space | Mac shell in `SidebarView.swift`, `SidebarUIState.swift`. |
+| `d78025e7` | Search engines: the pencil logs "the default in N profile(s)", as "their default: N" held "fault:" | Mac shell in `SearchEngines.swift`. |
+| `623d8772` | Tests: customSearchEnginesTakeTab keeps its KeyBindingRegistry in a local, as SuggestionEngine holds it unowned | Mac tests, fixtures or promise locks. |
+| `8895a1d9` | Max: Responsive tab titles get a switch, off by default and shown only while Apple Intelligence can run | CraCore `ResponsiveTitle`, `SettingsIndex+Entries`, `Sharing` and others. See Responsive page titles. |
+| `b5c1968a` | Scenarios: responsive-titles-drag turns the switch on in its seed, and responsive-titles-off pins the default | Mac tests, fixtures or promise locks. |
+| `09db9d9e` | Settings: the Responsive tab titles switch is greyed like the other Max switches while Apple Intelligence can't run | Mac shell in `MaxPane.swift`. |
+| `3ca28dc0` | CraCore: when the sidebar's card for old tabs shows in a Space, what Not Now and Clean Up keep, and each profile's Ask to clean up tabs | CraCore `OldTabsCard`, `Sharing`, `SidebarModel`. See Archive access, old tabs and auto-archive choices. |
+| `d1450f32` | Store: the card for old tabs counts the shown Space's Today tabs at each archive pass, and Clean Up archives them as one Clear | Mac shell in `SidebarStore.swift`. |
+| `bb83a275` | Sidebar: a card at the bottom offers to archive the shown Space's old Today tabs, after Dia's, with Clean Up Once, Clean Up Daily and Not Now | Mac shell in `AppDelegate+DebugURL6.swift`, `SidebarView.swift`. |
+| `4d00a9fd` | Settings: Profiles gets Ask to clean up tabs under Archive tabs after, only where the archive waits 7 days or longer, or never | CraCore `SettingsIndex+Entries`. |
+| `e4cb58f8` | Tests: the card for old tabs in the sidebar, its buttons, and Not Now in every window, as a scenario | Mac tests, fixtures or promise locks. |
+| `0aaf03d0` | Settings ▸ Profiles: Add stays off until the address holds %s, and a hint under the field says why | CraCore `CustomSearchEngine`. See New search engines and site search history. |
+| `c68826c6` | Command bar: Cra's own engines that a profile's Chromium list lacks take Tab, as the engines added in Settings ▸ Profiles do | CraCore `SiteSearch`. |
+| `d77af2d3` | Tests: the old tabs card scenario expects 12 tabs in a second window, as a new window selects none of them | Mac tests, fixtures or promise locks. |
+| `f6230ea0` | Tests: StoreTests.oldTabsCard expects the card's tabs in the sidebar's order, where new tabs go to the top | Mac tests, fixtures or promise locks. |
+| `aa8814a3` | Search engine menus and command bar: Google under a keyword changed on Chromium's page is offered once, and google.com takes no second Tab | CraCore `SiteSearch`. |
+| `6a6bb59f` | Sidebar: the card for old tabs shows its whole line under the icons, which lost its second line to an ellipsis | Mac shell in `AppDelegate+DebugURL6.swift`, `UpdateBanner.swift`. |
+| `48f44854` | Sidebar: the card for old tabs draws its icons as the tab rows do, and shows an icon that comes later | Mac shell in `AppDelegate+DebugURL6.swift`, `SidebarView.swift`. |
+| `7c82cab6` | Settings: the Responsive tab titles picture shows a page title cut by its row above its short title, whole | Mac shell in `MaxPane.swift`. |
+| `f479434c` | Sidebar: the model's line for responsive tab titles names the feature, not a prototype | Mac shell. See Responsive page titles. |
+| `887c46db` | Docs: arc-parity.md has Max ▸ Responsive tab titles, Cra's own after Dia's demo | Documentation or resources (`arc-parity.md`). |
+| `cd7ce76c` | Tests: the old tabs card's ⌘Z after many sync bundles keeps its tabs on both Macs (#2165) | Mac tests, fixtures or promise locks. |
+| `1be14f6a` | Tests: the old tabs card's #2165 case takes Mac names of its own, as main's #2165 case runs before it | Mac tests, fixtures or promise locks. |
+| `25a2c2a3` | Tests: lock the old tabs card's #2165 case with main's two | Mac tests, fixtures or promise locks. |
+| `63d4bba1` | Tidy Tabs: name Today's groups in the prompt from macOS 27 (#2167) | CraCore `TidyTabs`. |
+| `673ce7fa` | CraCore: the card for old tabs counts no empty tab, and Clean Up still archives the old empty tabs with the rest | CraCore `OldTabsCard`. See Archive access, old tabs and auto-archive choices. |
+| `9ff4b45a` | Docs: arc-parity.md has the card for old tabs, Cra's own after Dia | Documentation or resources (`arc-parity.md`). |
+| `058ccfed` | Tests: StoreTests.oldTabsCard seeds two old empty tabs, which the card does not count and Clean Up archives with the rest | Mac tests, fixtures or promise locks. |
+| `d4a460a7` | Docs: arc-parity.md says that Clean Up also archives the old empty tabs, which the card for old tabs does not count | Documentation or resources (`arc-parity.md`). |
+| `90e60fe4` | Sidebar: ⌘S slides over 260 ms on an ease-out instead of Arc's 85 ms | CraCore `SidebarMotion`. |
+| `dbc1dda2` | feat(themes): use 1x1 Retina film grain and dark hard-light blend | Mac shell in `Theme.swift`, `ThemeNoise.swift`. |
+| `934884d0` | peek-origin-frame: read once the frame's link is laid out | Mac tests, fixtures or promise locks. |
+| `7aea8891` | peek-origin-frame: read at y=0.254, on the link for a view 617 to 1004 pt tall | Mac tests, fixtures or promise locks. |
+| `7926411a` | Tests: mcp_agent's small scroll wheels over a heading, not the viewport's middle, so CI's short window doesn't fail it | Mac tests, fixtures or promise locks. |
+| `fe0075b2` | Privacy: choose uBlock Origin as the ad blocker; Chrome keeps it updated from its own releases | CraCore `SettingsIndex+Entries`, `Sharing`, `SidebarModel` and others. See 1Password hints and uBlock Origin setup. |
+| `937ca26e` | Tests: mcp_agent centres the heading before the small scroll, and checks the page moved one wheel step (1 to 40 px) | Mac tests, fixtures or promise locks. |
+| `1c306724` | Sidebar: pages keep their size while ⌘S slides and reflow once at the end | CraCore `SidebarSlidePage`, `SlideFramePacing`. See Overlay material, tooltips and frame pacing. |
+| `1e57bc25` | Sidebar: rows and toggle where Arc draws them, a grey square for a page with no icon (#2206) | CraCore `SidebarHeaderLayout`, `SidebarRowLook`. See Sidebar labels, favorites and favicons. |
+| `adc11651` | Launch: a soft white shimmer rises up each browser window as Cra starts, as Arc's does (#2207) | CraCore `LaunchShimmer`. See Startup, window placement and recovery. |
+| `2e18e45d` | Agent cursor: its panel leaves the window when the tab closes or the session ends (#2213) | Mac shell in `AppDelegate+DebugURL2.swift`, `AgentFace.swift`. |
+| `f3edf3a5` | WebKit pages: Arc's page menu on right-click (#2209) | CraCore `WebKitPageMenu`. See Window focus, page keys and window ordering. |
+| `2e0b5a89` | Little Window: grows out of the pointer drawn scaled, as Arc's Little Arc does, not cropped from a 48×30 frame | CraCore `LittleWindowGrowth`, `LittleWindowGrowthSession`. See Little Window growth and permission prompts. |
+| `e897fc98` | (perf) Prepare the Search Tabs query once per keystroke | Mac shell in `SuggestionEngine.swift`. |
+| `837df264` | Put macOS's one-time-code AutoFill bubble at the page's field (#2219) | Mac shell. See Translation and one-time codes. |
+| `a72f8744` | Picture in Picture: leaving a tab asks again after its window closed unheard (#2210) | CraCore `AutoPictureInPictureMoment`. |
+| `411f5e93` | perf: pause idle timers and deduplicate dark website pref resets | Mac shell in `AppDelegate.swift`, `DarkWebsitesSetting.swift`. |
+| `00cec01b` | Sidebar: names a pixel higher on a 1x screen, where Arc's are (#2206) | CraCore `SidebarRowLook`. See Sidebar labels, favorites and favicons. |
+| `1288606e` | Agent cursor: with no fade, its panel leaves at once (#2213) | Mac shell in `AgentFace.swift`. |
+| `f36fd458` | perf: skip window coverage IPCs without auto-PiP media | CraCore `WindowCoverage`. |
+| `9a126674` | perf(blocking): defer WebKit content rules and unused standard lists | Mac shell in `BlockLists.swift`, `WebKitContentBlocking.swift`. |
+| `d79d40ee` | Picture in Picture: pipLoseWindow waits for Chromium to drop the video before Cra listens again | Mac shell in `BrowserManager.swift`. |
+| `7f24a9a3` | perf: skip launch sampling and pause recorder when inactive | Mac shell in `PerfEngine.swift`, `PerfRecorder.swift`. |
+| `e2114889` | perf(sidebar): lazily attach row shadow and fade layers | Mac shell in `SidebarJumpPill.swift`, `SidebarRowViews.swift`. |
+| `351768c7` | Little Window: the growth session's tests give up a wait after 10 s | Shared tests. Covered by the CraCore jobs where supported. |
+| `7c4b6e19` | fix(webkit): hold first WebKit page load until content rules install | Mac shell in `WebKitBrowser.swift`, `WebKitContentBlocking.swift`. |
+| `8f976426` | Write history.json and commandbar.json off the main thread when deleting a suggestion | Mac shell in `SidebarStore.swift`. |
+| `3a4c22d5` | perf: keep inactive on-screen recording and launch sampling intact | Mac shell in `PerfEngine.swift`, `PerfRecorder.swift`. |
+| `8f406964` | Tests: cra://debug?rowLook with label= reads one row's fill and lift again (#831), not #2206's sidebar layout | Mac shell in `AppDelegate+DebugURL4.swift`. |
+| `52df8a99` | Little Window: the growth session's tests run their side calls on threads of their own | Shared tests. Covered by the CraCore jobs where supported. |
+| `2e8e17f0` | fix(perf): preserve current-session hang files during startup rotation | Mac shell in `PerfFiles.swift`, `PerfRecorder.swift`. |
+| `80383ddd` | Sync's poller looks every 5 minutes while Cra is in the background (#2224) | CraCore `SettingsSync`. |
+| `da2756b8` | Tests: unloaded tabs show see-through on their switches, as #2233 asks | Shared tests. Covered by the CraCore jobs where supported. |
+| `37eaa571` | feat(themes): preserve light translucency on vibrant dark Arc imports | CraCore `ArcThemeImport`, `SpaceTheme`. |
+| `d4b29cb0` | Match the macOS Developer Mode bar to Arc | CraCore `DeveloperBarAddress`, `DeveloperExtensionsList`. |
+| `5e767e50` | Hide the root slash in the developer bar without changing the editable URL | CraCore `DeveloperBarAddress`. |
+| `30fa125b` | fix(themes): keep imported P3 colors and light translucency on slider drags | CraCore `SpaceThemeVariants`. |
+| `f24d3197` | Centre the address and match Arc’s standard toolbar controls | CraCore `ToolbarAddressPlacement`. |
+| `9244b49a` | Tab switcher: its own shortcut moves it on when another command has the same keys | CraCore `TabSwitcherKeys`. |
+| `1b21f10f` | iPhone: a Wallet pass from the page on screen opens the Add Pass sheet (#2245) | CraCore `MobileDownloads`. |
+| `2ff26edc` | Easels: a hand over items and an outline round an unpicked text box's text, as in Arc (#2247) | CraCore `EaselHover`. See Easel capture controls and page images. |
+| `a931b762` | Match Arc’s Space card controls and New Space hover | Mac shell in `LibraryView.swift`, `SidebarRowViews.swift`. |
+| `5214cb8a` | Preview the new Space order while dragging a card | CraCore `SpaceCardReorder`. See Library search, dates and Spaces drag gaps. |
+| `c81588e2` | Restore tab and folder hover in Library Spaces | Mac shell in `AppDelegate+DebugURL2.swift`, `SpaceListView.swift`. |
+| `562e0aab` | Open and close the theme editor from the Space card brush | CraCore `ThemeEditorReveal`. |
+| `2b898afb` | Position the Library theme editor at the brush click within the display | CraCore `ThemeEditorReveal`. |
+| `fd364229` | Exercise the brush at the usable top on either side of the display | Mac tests, fixtures or promise locks. |
+| `fe660aa8` | Match the measured click height of the unclamped Spaces panel | CraCore `ThemeEditorReveal`. |
+| `5851e104` | Give Library Space cards a soft shadow outside the clipped palette | Mac shell in `SpacesManagerView.swift`. |
+| `98187fd5` | Back the Space drag image with a neutral surface before AppKit fades it | Mac shell in `SpacesManagerView.swift`. |
+| `6d940963` | Keep the Space visible as a cancelled drag lands outside the window | Mac shell in `SpacesManagerView.swift`. |
+| `172bfe83` | Show the Space name at full opacity while editing and finish on an outside click | Mac shell in `SpacesManagerView.swift`. |
+| `d01949bf` | Keep the resting Space title color outside the native text selection | Mac shell in `SpacesManagerView.swift`. |
+| `5438121f` | Match the theme grain dial’s 20 dots and radial indicator to Arc | Mac shell in `SpaceStyleEditor.swift`. |
+| `c1e0cadb` | fix(now-playing): clip glass fill layer directly to card corners | Mac shell in `NowPlayingFill.swift`. |
+| `99ae932b` | Easel canvas: put back the diagonal resize cursors' doc comment that #2253 dropped (#2247) | Mac shell in `EaselCanvasView.swift`. |
+| `e5f10fb6` | Scenario: wait for the page the keys go to before opening the switcher | Mac tests, fixtures or promise locks. |
+| `ab18fca9` | fix(mcp): allow page_download on tabs redirected by Show what agents do | CraCore `MCPOpenInView`. |
+| `12265fdd` | fix(mcp): click associated labels for hidden radios and confirm pointerdown triggers | CraCore `MCPInputPlan`, `MCPTargetVisibility`. |
+| `5121a499` | fix(mcp): parse page_batch step outputs into JSON for cra --json | CraCore `MCPCommandLine`. |
+| `3b3eb747` | fix(mcp): show site_notes write activity and block cross-origin tabId writes | CraCore `MCPAgentAids`, `MCPAgentPresence`. |
+| `2b725622` | Theme editor swatches get Arc's faint rim and slide between pages (#2206) | CraCore `SpaceColorPresets`. |
+| `bc4ce443` | Scenario: the theme editor's arrows turn the swatch row a page at a time (#2206) | Mac shell in `AppDelegate+DebugURL5.swift`, `SpaceStyleEditor.swift`. |
+| `f4d896af` | Promises: lock #2206's swatch rim, slide and page tests | Mac tests, fixtures or promise locks. |
+| `3a779857` | Easels: a double-click on empty canvas starts a text box there, as in Arc (#2244) | CraCore `EaselTextBox`. |
+| `5515a316` | Easels: the Aa pill is white in Light and Arc's size, with its point toward the text box (#2243) | CraCore `EaselSizePill`, `EaselTones`. See Easel capture controls and page images. |
+| `daee981d` | Scenario: a sidebar top bar pass with nothing changed builds no symbols or badge fonts (#2260) | Mac shell in `AppDelegate+DebugURL6.swift`, `ExtensionStore.swift`. |
+| `471bbd95` | Sidebar top bar: a pass with nothing changed redraws no symbols and builds no badge fonts (#2260) | Mac shell in `ExtensionStore.swift`, `SidebarRowViews.swift`. |
+| `db79ed25` | Promises: lock #2260's top bar idle cost scenario | Mac tests, fixtures or promise locks. |
+| `ec3eaa58` | Top bar symbol skip: not while the plus mark has the glyph hidden (#2260) | Mac shell in `SidebarRowViews.swift`. |
+| `485e73f7` | Tests: the extension badge font is built once a size (#2260) | Mac tests, fixtures or promise locks. |
+| `a43994ab` | Promises: lock #2260's badge font harness test | Mac tests, fixtures or promise locks. |
+| `ffa160da` | Page toolbar: Arc's 1 pt rule under a light page's bar (#2250) | CraCore `ToolbarColor`. |
+| `d1c79b9a` | The floating sidebar and the overlays are drawn in the browser window by default, as Arc's are (#1927) | Mac shell in `FeatureFlags.swift`. |
+| `59f01f58` | Drawn in the window by default: what the scenarios found there | Mac shell in `AppDelegate+DebugURL4.swift`, `AgentGlow.swift`. |
+| `b19c9b43` | Shortcuts: each shortcut Arc has starts at Arc's priority, read row by row in Arc's Settings (#2135) | CraCore `ShortcutPriority`. |
+| `300e6dad` | Tests: a folder whose tabs are all unloaded fades on its section's switch (#2233) | Shared tests. Covered by the CraCore jobs where supported. |
+| `b1753db2` | Fade tabs that aren't loaded: a folder whose tabs are all unloaded fades too (#2233) | CraCore `SettingsIndex+Entries`, `UnloadedTabFade`. |
+| `e62d2851` | Promises: lock #2233's folder fade tests | Mac tests, fixtures or promise locks. |
+| `35647eae` | Open Tab in Little Window: a shortcut people set themselves (#2161) | CraCore `OpenTabInLittleWindow`. See Open an existing tab in a Little Window. |
+| `bc10e746` | Crash: opening a certificate macOS's sheet can't read no longer quits Cra (crash-certificate-sheet-unreadable) | Mac shell in `CertificateWindow.swift`, `MainWindowController+Extensions.swift`. |
+| `17fbd1f7` | Scenario: the command bar's ✕ is drawn as a tab row's ✕, bare at rest, a soft fill under the pointer (#2048) | Mac tests, fixtures or promise locks. |
+| `be5df99d` | Command bar: the selected row's ✕ looks like a tab row's ✕ (#2048) | Mac shell in `AppDelegate+DebugURL4.swift`, `CommandBarView.swift`. |
+| `f97b04d0` | Promises: lock #2048's command bar ✕ look scenario | Mac tests, fixtures or promise locks. |
+| `0a5be752` | fix(mcp): keep MCPAgentPresence free of MCPSiteNotes | CraCore `MCPAgentPresence`. |
+| `03b59552` | Scenario: the address stays on the bar's middle with the compass before it | Mac tests, fixtures or promise locks. |
+| `982e293a` | Sidebar rename: a rename takes the keys from the command bar drawn in the window (#1927) | Mac shell in `SidebarRowViews.swift`, `SidebarView.swift`. |
+| `d754d711` | Little Window: the growth runs inside &#96;show&#96;, in 1.0.2's order, and the page is there from the start | CraCore `LittleWindowGrowth`, `LittleWindowGrowthSession`. See Little Window growth and permission prompts. |
+| `e7930cfc` | fix(mcp): back clean sessions with disposable DevTools OTR profiles | Mac engine. Windows stays on stock CEF. |
+| `1229769e` | Snapshots: re-recorded for 1.0.3's intended changes, checked against Arc 1:1 | Mac tests, fixtures or promise locks. |
+| `281e9e59` | Sidebar: the card for old tabs draws a page with no icon as Arc's grey square, as the tab rows do since #2206 | Mac shell in `UpdateBanner.swift`. |
+| `2df27d0d` | Clip recorder keeps the traffic lights: filter the display, not the app | Build or CI tooling. Keep Windows packaging and fork workflow boundaries. |
+| `d4b17816` | Capture: Capture Full Page of a page in Safari's engine tints a Boost's page once, not twice, on macOS 27 (#1857) | CraCore `Boost`. |
+| `742be5a8` | Update the approved Developer Mode address and Extensions expectations | Shared tests. Covered by the CraCore jobs where supported. |
+| `71446a13` | GitHub: the repo is crabrowser/cra | CraCore `SiteLinks`, `UpdateChangelog`. |
+| `4b295690` | feat(sidebar): Added optional tab row colors. | CraCore `SettingsIndex+Entries`, `Sharing`, `SidebarMerge` and others. |
+| `d6302558` | Exercise Space card controls at the CI window height of 677 pt | Mac tests, fixtures or promise locks. |
+| `a8359ba9` | Theme editor: a click on the grain dial turns the grain off after the last texture and on at 80 % from none, and a step ticks once (#2206) | CraCore `SpaceStyleControls`. |
+| `a5bf6a9d` | Theme editor: tweed is Arc's fourth texture on the grain dial, after denim (#2206) | CraCore `ThemeOverlay`. |
+| `2d3d1869` | Promises: lock #2206's dial click and single tick, and #1293's four textures then off | Mac tests, fixtures or promise locks. |
+| `a362e281` | Scenario: with no colour, the dial's centre still shows the grain the real click turned on (#2206) | Mac tests, fixtures or promise locks. |
+| `d293dcdf` | Promises: lock #1293's texture scenario after the colourless step | Mac tests, fixtures or promise locks. |
+| `17fc3a23` | Scenarios: drags take negative screen points, for a test window on a display left of the main one | Build or CI tooling. Keep Windows packaging and fork workflow boundaries. |
+| `7fab8a12` | Theme editor: the grain dial turns in Arc's 20 fixed steps and ticks once at each (#2206) | CraCore `SpaceStyleControls`. |
+| `566afc0a` | Promises: lock #2206's 20-step dial test and turn | Mac tests, fixtures or promise locks. |
+| `eac11fde` | Theme editor tests: #2206's tags name crabrowser/cra | Shared tests. Covered by the CraCore jobs where supported. |
+| `da1c1c3e` | Issues: anyone can take one with /take and give it back with /drop | Mac tests, fixtures or promise locks. |
+| `08ab1199` | Typed addresses: a query right after the host opens the site (#2284) | CraCore `TypedURL`. |
+| `561cc137` | iPhone: a link's long-press menu is Arc Search's glass panel, not WebKit's blurred system menu (#2269) | CraCore `MobileLinkMenu`. |
+| `b1c24a91` | Picture in Picture: with the display it was left on unplugged, it opens in the same corner at the same size, as Arc does | CraCore `PictureInPictureLayout`. |
+| `8ae92337` | Window shadow: macOS 27.3 and later draw a see-through window's shadow again (#2266) | CraCore `WindowShadow`. |
+| `cbdf94c9` | Command bar: a host with a query, a fragment or a trailing dot opens as an address | CraCore `TypedURL`. |
+| `ef5431e3` | Sidebar + menu stays inside the window, its tail on the + (#2279) | CraCore `SidebarCreationMenuLayout`. See Sidebar labels, favorites and favicons. |
+| `9e7b1178` | Toasts go away with a two-finger swipe toward their edge or up, every toast as in Arc (#1966) | CraCore `ToastDismissal`. |
+| `170fa632` | Promises: lock #1966's toast swipe tests and scenario | Mac tests, fixtures or promise locks. |
+| `689c5cad` | Engine 159.0.8154.113-9: extension tab groups reach the sidebar (#2096, PR #2122) | Build or CI tooling. Keep Windows packaging and fork workflow boundaries. |
+| `1dd41fe2` | iPhone: 0.1.7, the next version after App Store 0.1.6 | iPhone shell. |
+| `9d6d9853` | Toasts: the Safari's engine notice still lets clicks through; harness pins #1966's swipe rules | Mac shell in `ShinyToast.swift`. |
+| `c0ce7fea` | Command bar: a click on a window or space with no tab closes it, as in Arc (#2278) | Mac shell in `AppDelegate+DebugURL3.swift`, `CraWindow.swift`. |
+| `ae1d12c0` | Promises: lock #2278's empty card click harness test and scenario | Mac tests, fixtures or promise locks. |
+| `dbba45f4` | Scenario: a sidebar row click leaves the keys with the page since the sidebar is drawn in the window | Mac tests, fixtures or promise locks. |
+| `4e327f10` | Command bar and folder preview: drawn in the browser window, their material blurs the page under them, not the desktop, as Arc's command bar does. Since 59f01f583 (#1927) both are drawn in the browser window by default, and their NSVisualEffectView still blended behind the window, which from inside it is the wallpaper. CraCore OverlayGround.material(drawnInWindow:) picks within-window there and behind-window for an overlay in a window of its own (sidebar=panels, a Little Window), set when the overlay moves into its window. On the same page the drawn bar's pixels now match the panels path's (222B3C over the blue page). Tests: OverlayGroundTests.anOverlayDrawnInTheBrowserWindowBlursThePageNotTheDesktop, scenarios overlay-material-blurs-page (failed without the fix: command=behind folder=behind) and overlay-material-own-window, readout cra://debug?overlayGround (#2286) | CraCore `OverlayGround`. See Overlay material, tooltips and frame pacing. |
+| `78c2bb50` | A page open in another window shows dimmed and sharp, as Arc does (#2290) | CraCore `PageElsewhere`. |
+| `6d9cb368` | Overlay ground readout: the comments name cra://debug?overlayGround, the readout #2293 added | Mac shell in `CommandBarView.swift`, `FolderPreview.swift`. |
+| `a8abfa38` | Launch shimmer: pin that every start plays it, as Arc's does (#2283) | Shared tests. Covered by the CraCore jobs where supported. |
+| `1aaeb054` | Docs: Cra's Homebrew tap is crabrowser/homebrew-tap | Documentation or resources (`release.md`). |
+| `ffe6c44d` | Tab colors: a picked tab shows the pick, the setting gets its own picture and one short line (#2178) | CraCore `SettingsIndex+Entries`. |
+| `c6bd0c71` | feat(tabs): Added opt-in reuse of existing tabs. | CraCore `SettingsIndex+Entries`, `Sharing`, `SidebarModel` and others. See Tab reuse and memory pressure. |
+| `7e836179` | Reuse existing tabs: the setting's description is one short line | CraCore `SettingsIndex+Entries`. |
+| `bec1365f` | Block cookie banners: a banner inside an open modal dialog stays, so Cookiebot's Overlay prompt can be answered (#2292) | CraCore `CookieBanners`. |
+| `05f5e043` | Discord: a Mac release also goes out in 💻・macos, an iPhone one in 📱・ios | Mac tests, fixtures or promise locks. |
+| `1a4513f2` | iPhone: a bundle of Wallet passes from a page opens one Add Passes sheet, as in Safari (#2282) | CraCore `MobileDownloads`. |
+| `e528e618` | iPhone UI test: a bundle's passes reach one sheet, with -CraFakeWallet standing in for Wallet (#2282) | iPhone shell. |
+| `f03a0066` | iPhone UI test: a second download's number is whatever is free, not always 2 | iPhone shell. |
+| `1b95433b` | Promises: lock #2282's bundle tests (CraCore and the iPhone UI test) | Mac tests, fixtures or promise locks. |
+| `837fded5` | Contributing: the website is open to contributors too | Build or CI tooling. Keep Windows packaging and fork workflow boundaries. |
+| `ef4a0c15` | feat(quick-actions): Added JavaScript quick actions with arguments. | CraCore `QuickActionScript`, `QuickActions`, `SettingsIndex+Entries`. See Quick Actions with scripts. |
+| `d734e0ea` | Floating sidebar: drawn in the browser window, its ground captures the page under it, not the desktop (#2276) | Mac shell in `AppDelegate+DebugURL6.swift`, `FloatingSidebar.swift`. |
+| `bae977f5` | WebKit: keep restored tabs silent after automatic update restarts (#2298) | CraCore `LaunchStart`. |
+| `60645674` | feat(sidebar): Added opt-in manual Today tab headers. | CraCore `SettingsIndex+Entries`, `Sharing`, `SidebarModel` and others. See Today section headings. |
+| `dee9a454` | WebKit: drop global .audio policy and add #2298 scenario | Mac shell in `SoftwareUpdater.swift`, `WebKitBrowser.swift`. |
+| `65cf6701` | Create Today headers manually: one short line under the setting (#2180) | CraCore `SettingsIndex+Entries`. |
+| `d81cfe89` | Engine: chrome.tabs.group tells the app which extension made a tab group (#2096) | Mac engine. Windows stays on stock CEF. |
+| `dd341d3d` | MCP: add urlFilter to page_network | CraCore `MCPNetwork`, `MCPProtocol`. |
+| `fe9e0dfe` | Keep the space palette fill when selected tab glow is on | CraCore `ClearGlass`, `SettingsIndex+Entries`. |
+| `e8226ff4` | Blend artwork into expanded sidebar players on request | CraCore `NowPlayingIsland`, `SettingsGate`, `SettingsIndex+Entries` and others. |
+| `e777abd9` | fix(quick-actions): Preserved URL aliases in older Cra versions. | CraCore `QuickActions`. |
+| `47905463` | (perf) Sort favicon cache entries by last access without repeated lookups | Mac shell in `FaviconCache.swift`. |
+| `437fd9ac` | (fix) Reuse the Mach host port when sampling CPU usage | Mac shell in `PerfSamplers.swift`. |
+| `d522c1b7` | (perf) Pause floating sidebar polling while the window is covered | Mac shell in `FloatingSidebar.swift`. |
+| `3d2ee67a` | (perf) Reuse the command bar index test binary across runs | Build or CI tooling. Keep Windows packaging and fork workflow boundaries. |
+| `93f6e5d7` | Keep Zap confirmations on screen and clear stale highlights | CraCore `BoostZap`. |
+| `13320214` | Match Boost panel controls and preserve saved font selections | CraCore `Boost`. |
+| `ee4dfd4a` | (perf) Walk page elements without building a list for video detection | Mac shell in `PageScript.swift`. |
+| `48c7a186` | Capture: Copy, Save… and Send via iMessage… leave the capture and its menu up, as Arc's do (#2154) | CraCore `CaptureMenuLayout`. |
+| `b5fe5300` | Show the Boost wheel orbit and undo a colour drag in one step | CraCore `Boost`, `BoostHistory`, `BoostZap`. See Boost code, history, menus and zoom. |
+| `31e71507` | (perf) Encode WebKit screenshots off the main thread | Mac shell in `WebKitBrowser.swift`. |
+| `e0a4407e` | CI: a PR that changes PageScript.swift runs the video-watch, player island and frame scenarios | Mac tests, fixtures or promise locks. |
+| `370b0c68` | Site Control Center: a Peek on a boosted site lists its Boosts, as Arc's does (#2309) | CraCore `SiteControlBoosts`. See Site Control Center and Boost titles. |
+| `907b21f1` | CI: a PR that changes Boosts or Zap runs the Boost editor and Zap scenarios | Mac tests, fixtures or promise locks. |
+| `98a7b05e` | CI: a PR that changes WebKitBrowser.swift runs the WebKit capture, DRM tab and PiP scenarios | Mac tests, fixtures or promise locks. |
+| `2ead3343` | Scenarios: player-island takes the island's Light Mode fill too, so GitHub's light runners don't fail it | Mac tests, fixtures or promise locks. |
+| `632d2e1d` | Library: Archived Tabs' "How was the tab closed?" is one choice, as Arc's is (#2320) | CraCore `LibraryFilter`. |
+| `98f6ccab` | Refine Site Control Center hover feedback and footer contrast | Mac shell in `SiteControlCenter.swift`. |
+| `5eb4d22d` | iPhone: the link menu shows in the simulator and its rows work (#2269) | iPhone shell. |
+| `26dd5af4` | Sidebar: ⌘S in a window with no tab hides the sidebar instead of holding it back out (#2297) | CraCore `SidebarPresentation`. |
+| `37b6ac37` | Downloads: Save Image As… asks where to save, as in Chrome and Arc (#2321) | CraCore `DownloadLocation`. |
+| `eb661205` | Tests: the developer bar through a server's 302, an engine change and Back (#2142) | Shared tests. Covered by the CraCore jobs where supported. |
+| `d34ab051` | save-image-as-asks waits for engine -10 before joining web-features | Mac tests, fixtures or promise locks. |
+| `91dfd842` | Keep Library tiles separated and ease labels and icons into compact mode | CraCore `LibraryRailIcons`. |
+| `d2af7852` | Boosts: the editor's title menu offers only Shuffle until a new Boost's first edit (#2320) | CraCore `BoostMenu`. See Boost code, history, menus and zoom. |
+| `ef06dfb7` | Align native window buttons with the Library search field | Mac shell in `LibraryView.swift`, `CraWindow.swift`. |
+| `2c26be24` | Boost editor: keep main's code editor, so the PR builds | Mac shell in `BoostEditor.swift`. |
+| `45dfe7a7` | Floating sidebar: on macOS 27 its corner in a rounder window corner rounds with it, as the page's does (#2275) | CraCore `FloatingSidebarGeometry`. |
+| `c61e1fe8` | Promises: lock #2275's tests | Mac tests, fixtures or promise locks. |
+| `511eeb72` | Harnesses: the floating sidebar's and the settings ones compile the window's corners (#2275) | Mac tests, fixtures or promise locks. |
+| `abcc76f1` | Floating sidebar: its blur's corner mask is solid in the middle (#2275) | Mac shell in `FloatingSidebar.swift`. |
+| `4b734ed6` | Promises: lock #2275's harness test | Mac tests, fixtures or promise locks. |
+| `6454f170` | new-window-sidebar: ⌘S hides the sidebar in a new empty window too (#2297) | Mac tests, fixtures or promise locks. |
+| `658a82aa` | tick only finished downloads in the open tray | CraCore `DownloadList`. |
+| `1ea1e914` | CI: a change to the Site Control Center runs its scenarios | Mac tests, fixtures or promise locks. |
+| `6ce50d41` | test both floating sidebar modes | Build or CI tooling. Keep Windows packaging and fork workflow boundaries. |
+| `1626748d` | Crash: a page host window whose own layout needs more than 1 pt no longer stops Cra in a layout loop (crash-page-host-layout-loop) | CraCore `ScreenshotPick`. |
+| `86ec8d10` | Calendar: the Join card no longer writes the meeting's title to the log (#2303) | Mac shell in `FavoritePreviewCard.swift`. |
+| `f410ca0b` | Tidy downloads harness: the engine's Save As handler is the one installed (#2321) | Mac tests, fixtures or promise locks. |
+| `b907d8f4` | Check Library window button alignment on open, back and swipe | Mac shell in `AppDelegate+DebugURL3.swift`. |
+| `f0bbd698` | Add local CSS and JavaScript editing tools to Boosts | CraCore `BoostCode`. See Boost code, history, menus and zoom. |
+| `1cd12e15` | Test compact cover colours and thumbnail loading when switching players | Mac tests, fixtures or promise locks. |
+| `6bc41d67` | Show the loaded page during Peek opening and start the backdrop with the gesture | Mac shell in `LittleWindowController+Delegates.swift`, `LittleWindowController+Peek.swift`. |
+| `7246a77b` | CI: a PR touching Peek's window code runs Peek's core scenarios | Mac tests, fixtures or promise locks. |
+| `a2c3b78c` | Boost code footer: no "Refresh to Run" label, the refresh square where main has it | Mac shell in `BoostEditor.swift`. |
+| `e97ea6b7` | PDF filter probe: a probe page that never finishes counts as failed after 5 s | Mac shell in `WebKitBrowser.swift`. |
+| `d2141602` | Tests: the perf tests wait for blackbox.json instead of spinning a fixed 0.6 s | Mac tests, fixtures or promise locks. |
+| `d3585dea` | ⌘S slide: 260 ms with the page resizing live, no held pages (#2191) | CraCore `SidebarSlidePage`. |
+| `9b181e52` | Player card: the title shows as the card folds, and fades as Arc's does (#1818) | CraCore `PlayerCardMotion`. |
+| `230c4ef5` | Boost editor: the debug click lands two letters into the code, as before (#2316) | Mac shell in `BoostEditor.swift`. |
+| `3822d782` | Keep Clear-row swipes in the sidebar | Mac shell in `ChromiumHistorySwipe.swift`, `MainWindowController+Library.swift`. |
+| `85d23a63` | Keep floating Clear divider input out of page history | Mac shell in `ChromiumHistorySwipe.swift`, `MainWindowController+Library.swift`. |
+| `c6c14c2e` | Settings: show all five keys of a hyper-key shortcut in Shortcuts | CraCore `ShortcutDetailCaps`. See Command aliases, shortcuts and pinned destinations. |
+| `e1be79d0` | Extensions: focus the side panel on open, handle extension shortcuts in it, and return focus on close | CraCore `ExtensionSidePanel`. |
+| `9453c314` | iPhone widgets: Cra's mark is small enough for iOS to draw, so the widgets no longer stay grey (#2063) | iPhone shell. |
+| `29975893` | Keep the history guard and test both pointer locations | Mac shell in `AppDelegate+DebugURL6.swift`, `MainWindowController+Library.swift`. |
+| `db3e7924` | Dark websites: a light page over a dark body is darkened again, engine 159.0.8154.113-10 (#2326) | Mac engine. Windows stays on stock CEF. |
+| `9313b4ff` | Guard parked Peeks and test the page appearing before the card lands | Mac shell in `LittleWindowController+Peek.swift`, `PeekChrome.swift`. |
+| `644d7133` | Perf harness: the SAMPLES check matches in the shell, so a listed perf test is no longer reported as missing | Mac tests, fixtures or promise locks. |
+| `3104ddd6` | Preview Capture in Portrait Mode when hovering its developer toolbar button | Mac shell in `PaneToolbarView.swift`, `PortraitCapturePopover.swift`. |
+| `d4fb004c` | Check the live Peek handoff and veil restoration on dismissal | Mac tests, fixtures or promise locks. |
+| `ef5d2f1f` | Tests: Edit ▸ Paste and Match Style stays enabled in a page's editor after an installed site's window has opened (#2333, #192) | Mac shell in `AppDelegate+DebugURL1.swift`, `AppDelegate.swift`. |
+| `5ed846fa` | Prepare the portrait preview during hover and decode the wallpaper thumbnail asynchronously | Mac shell in `PortraitCapturePopover.swift`, `PageCommands.swift`. |
+| `a01585d2` | Reuse Site Control Center action buttons for Portrait capture | Mac shell in `PortraitCapturePopover.swift`, `SiteControlCenter.swift`. |
+| `12041655` | Updates: the warm-up runs the helper apps again, so one macOS refuses Cra Framework isn't installed (crash-update-relaunch-library-denied) | CraCore `UpdatePrewarm`. |
+| `dc8ce067` | Boosts gallery: Dim for X | Documentation or resources (`boost.json`). |
+| `23e4fbaf` | Command bar: go/docs opens there once go was entered as an address (#2344) | CraCore `SidebarAddressEdit`, `TypedURL`. |
+| `b37a1962` | Boost Zap: a scenario for an element taller than the window (#2349) | Mac tests, fixtures or promise locks. |
+| `6103addc` | Tests: the floating sidebar's width check waits for the reveal's completion, which a busy runner delivers late | Mac tests, fixtures or promise locks. |
+| `e1a8f83e` | Localization mechanism: English text as the key, contributor tables, pseudo-language (#240) | CraCore `L10n`, `L10nCatalog`, `L10nFormat` and others. See Language selection and translated app text. |
+| `4ff54b9a` | Localization: every Mac string and CraCore's UI text go through L10n (#240) | CraCore `ActionSearchScope`, `AddressBarPlacement`, `AgentMarks` and others. See New search engines and site search history, Open an existing tab in a Little Window. |
+| `0e636186` | Localization: the iPhone app goes through the same CraCore L10n (#240) | iPhone shell. |
+| `f12a23a5` | Localization: Russian by @timido22 and Simplified Chinese by @jerry699 (#240) | Catalog resources. See Language selection and translated app text. |
+| `de2b9ce8` | Contributing: translating Cra (#240) | Documentation or resources (`CONTRIBUTING.md`). |
+| `260095d7` | Peek: another page closes its find bar, as a tab's does (#2149) | Mac shell in `LittleWindowController+Delegates.swift`. |
+| `fa1546fd` | Library ▸ Boosts: a Boost's row opens its site in a Peek with its editor beside the card, as Arc does | CraCore `Boost`. See Boost code, history, menus and zoom. |
+| `3ce319e9` | Boost Peek: shorter comments | CraCore `Boost`. See Boost code, history, menus and zoom. |
+| `30c40867` | Peek: peek-opening-page no longer races the opening on a slow machine (#2342) | Mac shell in `AppDelegate+DebugURL4.swift`, `PeekChrome.swift`. |
+| `7d63c94c` | Capture the first tab switcher preview once content has painted | Mac shell in `BrowserManager.swift`, `MainWindowController+Extensions.swift`. |
+| `3b173e1f` | Count Ctrl-Tab dwell from key down to avoid delaying the switcher twice | Mac shell in `TabSwitcher.swift`, `TabSwitcherView.swift`. |
+| `26f80e71` | Refresh a retained pane when its split changes | Mac shell in `BrowserManager.swift`. |
+| `4263b71d` | Align switcher cards and neutral highlights with Arc | Mac shell in `TabSwitcherView.swift`. |
+| `d949543f` | Refresh the split card reference after comparing with Arc | Mac tests, fixtures or promise locks. |
+| `14e977e2` | Refresh the split card reference after comparing with Arc | Mac tests, fixtures or promise locks. |
+| `0505279f` | Exception diagnostics: the harness runs under a name of its own, so macOS keeps its crash report | Mac tests, fixtures or promise locks. |
+| `13411920` | Fade the Portrait watermark on hover and match action button edge travel | Mac shell in `PortraitCapturePopover.swift`, `SiteControlCenter.swift`. |
+| `61a57d46` | Tab switcher: a page that stays is captured again once it has settled (#2369) | Mac shell in `BrowserManager.swift`. |
+| `9c0d995e` | Tab switcher: the wait before its panel is CraCore's, with tests (#2371) | CraCore `TabSwitcherKeys`. |
+| `931ba038` | Test: a button in a pinned tab that goes to another site opens a Peek, as in Arc (#2322) | Mac tests, fixtures or promise locks. |
+| `4bc29926` | Tab switcher: the split reference shows all three previews, Arc's card spacing and colours | Mac tests, fixtures or promise locks. |
+| `ba9db37d` | Localization: an icon or italic word in a sentence is drawn, not described (#240) | CraCore `L10nSlots`, `L10nString`. See Language selection and translated app text. |
+| `4577961c` | Privacy: with uBlock Origin chosen, pages on Safari's engine keep Cra's lists; the old Web Store copy is replaced | CraCore `AdBlocker`, `SettingsIndex+Entries`, `SidebarModel` and others. See Standard and strict filtering and custom rules, 1Password hints and uBlock Origin setup. |
+| `90f8df8c` | Privacy: uBlock Origin chosen but not installed says most pages have no ad blocking (#2211) | Mac shell in `PrivacyPane.swift`. |
+| `3b8f0815` | Peek: return keyboard focus to the Peek when an extension popup closes (#2304) | CraCore `ExtensionPopupFocus`. |
+| `68f83daa` | Sidebar: preserve custom tab name when duplicating a tab (#2376) | Mac shell in `SidebarStore.swift`. |
+| `f1a1f0df` | Share toolbar button feedback and Split View controls across pages and panes | Mac shell in `PaneToolbarView.swift`, `ShellView.swift`. |
+| `f8630aca` | Show a single landing slot when combining sidebar tabs | Mac shell in `AppDelegate+DebugURL5.swift`, `SidebarRowViews.swift`. |
+| `06906fc8` | Show an ellipsis for a clipped Developer Mode address | Mac shell in `PaneToolbarView.swift`. |
+| `f3511fbe` | uBlock Origin scenario: wait until Chromium has taken the new block rules | Mac tests, fixtures or promise locks. |
+| `cbdc7dae` | Keep the resize cursor across the full split divider | Mac shell in `AppDelegate+DebugURL5.swift`, `SplitDraggerHandleView.swift`. |
+| `d0bf5f7b` | Peek: the card opens on Arc's spring, with its small bounce (#2363) | CraCore `PeekControlLook`, `PeekLayout`. |
+| `97da370b` | Sidebar: New Group with Tab groups every picked row (#2368) | CraCore `TabGroupEdits`. |
+| `74dd0241` | Keep the shared hover fade and preserve existing press feedback | Mac shell in `PaneToolbarView.swift`. |
+| `548bfe68` | Use the same extended divider area for presses, hover and the resize cursor | Mac shell in `SplitDraggerHandleView.swift`. |
+| `b346ef17` | Localization: expose embedded English in prompts, counts and onboarding (#240) | CraCore `AgentMarks`, `BlockListCounts`, `CustomBlocklists` and others. |
+| `dd491d90` | Translate Cra for Mac and iPhone into Simplified Chinese (#240) | Catalog resources. See Language selection and translated app text. |
+| `b70bc6e6` | Enable zh-Hans on both platforms after human review of the table and interface | Catalog resources. See Language selection and translated app text. |
+| `19369345` | Cover ellipsis rendering in a narrow developer toolbar at 2× | Mac tests, fixtures or promise locks. |
+| `3bcac8dc` | Portrait preview on hover: also after a click in the page | Mac shell in `PortraitCapturePopover.swift`, `PageCommands.swift`. |
+| `2b26cc99` | Refine Simplified Chinese and localize remaining link, dialog and accessibility labels (#240) | CraCore `LinkHandlerSites`, `PasswordSavePrompt`, `PinTabToast` and others. |
+| `80798793` | Centre command bar text on the magnifier and search scope badge | Mac shell in `CommandBarView.swift`. |
+| `c924a265` | Sidebar: names sit on whole pixels on a 1x screen under macOS 15 and older (#2374) | CraCore `LabelPixels`. See Sidebar labels, favorites and favicons. |
+| `c51dea87` | Tab switcher: Esc closes it while ⌘ holds it open, also when macOS or another app keeps ⌘Esc for itself (#2366) | CraCore `TabSwitcherKeys`. |
+| `e783f582` | Command bar: the centred text goes on a whole pixel, from CraCore with a test | CraCore `CommandBarType`. |
+| `5994767c` | Peek: its address bar goes with it when it closes (#2372) | Mac shell in `AppDelegate+DebugURL1.swift`, `InWindowPanel.swift`. |
+| `806ab0a1` | Address second-pass zh-Hans review and localize ProfileSyncNote, BlockListCounts and list separators (#240) | CraCore `AgentMarks`, `BlockListCounts`, `ProfileSyncNote`. |
+| `8b7d0acb` | l10n(zh-Hant): add Traditional Chinese localization for Mac and iPhone | Catalog resources. See Language selection and translated app text. |
+| `493e246b` | Easel: a trackpad pinch keeps the page centred, as ⌘− and Arc do (#2307) | CraCore `EaselCanvas`. |
+| `fbbd8244` | l10n(zh-Hant): finalize review tweaks and enable in shipped.txt | Catalog resources. See Language selection and translated app text. |
+| `b71c5118` | Refine Simplified Chinese after review and localize archive, glass, page watch and extension messages | CraCore `ClearGlass`, `PageWatchStatus`, `SharedExtensions`. |
+| `0244bb45` | Localization: Turkish, first part: the menu bar, dialogs and sidebar menus (#240) | Catalog resources. See Language selection and translated app text. |
+| `4ef2a043` | Localization: whole sentences instead of pieces, so a translation can reorder them (#2389) | CraCore `CloudSync`, `DownloadRow`, `HomeExtras` and others. See Language selection and translated app text. |
+| `b0619632` | Portrait preview on hover: only when the pointer was moved onto the button | CraCore `PortraitCapture`. |
+| `4eb36684` | Localization: lowercase by the language's rules, and skip the numbered lookup in English (#2389) | CraCore `L10n`, `L10nCatalog`. See Language selection and translated app text. |
+| `999bba39` | Performance recorder: a new helper's type is read without splitting all its arguments | CraCore `ProcessArguments`. See Local debugging approval and launch switches. |
+| `6c9e7df9` | Pages: a link within a site never shows a frame that is neither page (#2332) | Mac engine. Windows stays on stock CEF. |
+| `8dffc813` | Engine: the bridge's download handler compiles, and -11 has Save Image As… (#2321) | Mac engine. Windows stays on stock CEF. |
+| `2ba9df97` | Localization: Turkish, second part: Settings ▸ Shortcuts (#240) | Catalog resources. See Language selection and translated app text. |
+| `4e2da2fa` | Localize the Mac Home Page shortcut tips and add Simplified Chinese | CraCore `HomeExtras`. |
+| `46e2f75e` | Localization: Turkish, the Library: Archive, Downloads, Media (#240) | Catalog resources. See Language selection and translated app text. |
+| `231a7194` | Localize Site Control Center actions, settings, security and media labels | Catalog resources. See Language selection and translated app text. |
+| `51a636b4` | Localize space creation, including restyled labels and custom image controls | Catalog resources. See Language selection and translated app text. |
+| `b0a871bf` | Picture in Picture: the video comes home after its window was clicked or resized on another Space (#2394) | CraCore `WindowCoverage`. |
+| `3c1781de` | Localization: Turkish, the Easel and the menu bar's last English lines (#240) | Catalog resources. See Language selection and translated app text. |
+| `1677f4bc` | Picture in Picture: a pinch resizes it while another app is in front (#2400) | CraCore `PictureInPicturePinchHelper`. See Picture in Picture subtitles and edge tuck. |
+| `b73667fa` | Splits: a pane dragged by its toolbar lifts out and the others make room for it, and it can turn or stack the split, not only trade places | CraCore `SplitPaneMove`, `SplitPaneSlide`. See Reorder split panes. |
+| `01502c86` | CI: a change to Picture in Picture runs three of its scenarios | Mac tests, fixtures or promise locks. |
+| `b5bfa9ab` | Settings: opening it no longer waits for macOS's login item service | Mac shell in `SystemIntegration.swift`, `GeneralPage.swift`. |
+| `a4eca432` | Ask on Page: ignore title-bar safe area so the card aligns with its backdrop (#2398) | Mac shell in `AskOnPageCard.swift`. |
+| `bf3cc7cd` | Engine: a web app's window comes forward when its page asks, as in Chrome (#1914) | Mac engine. Windows stays on stock CEF. |
+| `5440def3` | Engine: the bridge says which page's process ended, and with what code (#2360) | Mac engine. Windows stays on stock CEF. |
+| `a6af896b` | Engine: -12, a web app's window comes forward when its page asks (#1914) | Mac tests, fixtures or promise locks. |
+| `7166414a` | perf(pages): lazy-arm input listener, pause hidden observers, skip subframe churn | Mac shell in `BrowserManager.swift`, `PageScript.swift`. |
+| `8cd52572` | Localization: one key for each case instead of English words chosen inside a value (#2405) | CraCore `AgentMarks`, `BlockListCounts`, `ImportReport` and others. |
+| `46e2e3f9` | Translate: languages already on the Mac need no system pop-up (#2393) | CraCore `OnDeviceTranslation`. |
+| `8454db6f` | Ask on Page: a frame's load still has the page read again | Mac shell in `BrowserManager+AskOnPage.swift`, `BrowserManager.swift`. |
+| `4215fb68` | Localization: Turkish, Boosts (#240) | Catalog resources. See Language selection and translated app text. |
+| `c4b4c0c1` | Extensions: a new Cra asks the Web Store again for an import it refused (#2402) | CraCore `WebStoreInstalls`. |
+| `4102667e` | Translate selected text on-device from the page context menu | CraCore `SelectionTranslation`. See Translation and one-time codes. |
+| `310f417f` | Localization: Turkish, the Boost editor's short "Case" label is "B/k Harf" (#240) | Catalog resources. See Language selection and translated app text. |
+| `24db3214` | Pin selection translation tests to #2131 | Shared tests. Covered by the CraCore jobs where supported. |
+| `54db5396` | Peek: its permission card goes with it, instead of staying over every tab and space with dead buttons | Mac shell. See Little Window growth and permission prompts. |
+| `cc78f523` | Splits: a dragged pane's empty place says where it lands ("Add Bottom Split") | CraCore `SplitPaneMove`. See Reorder split panes. |
+| `5d269936` | Localization: Turkish, Settings ▸ System and Privacy (#240) | Catalog resources. See Language selection and translated app text. |
+| `c34f2d01` | Arc parity: the shapes space icon is Arc's triangle over a circle, and onboarding's ad blocker caption is no longer cut off | CraCore `ArcSpaceIcon`, `FolderIconPick`, `SFSymbolCatalog`. |
+| `6c4cd879` | Translate: a language that was only just downloaded is waited for (#2393) | CraCore `OnDeviceTranslation`. |
+| `db784845` | Address review: TranslationSession popover, single menu-title path, tab/nav dismissal, scenario | CraCore `SelectionTranslation`. See Translation and one-time codes. |
+| `cb3f2bb4` | Harden selection translation teardown, test pasteboard, and self-close dismissal | Mac shell. See Translation and one-time codes. |
+| `4af4169f` | Brighten dark Peek icons to 94% white (#2373) | CraCore `ThemeTones`. |
+| `39f3b3e2` | Show the developer toolbar per site in Split View (#2387) | Mac shell in `PaneToolbarView.swift`. |
+| `d1990061` | Offer Add and Manage in the developer Extensions menu (#2375) | CraCore `DeveloperExtensionsList`. |
+| `6d3ac011` | Tabs: a crashed page shows Arc's sad face and a reload link, not an empty card (#2360) | CraCore `CrashedPage`. See Startup, window placement and recovery. |
+| `c6938451` | Library: Media shows a picture as soon as it is saved or exported, and Copy Image pastes everywhere | CraCore `MediaLibrary`. See Import Arc Boosts and preview imported data, macOS launchers, folder monitors and resource limits. |
+| `995201a5` | Launch: the first look at the login item is off the main thread too (#1677) | CraCore `LoginItemChoice`. See Settings presentation and login preferences. |
+| `80eaaac1` | Tests: a Peek's Ask card closes with its page (#1097, #2149), and settings-declutter's budget fits its pages | Mac tests, fixtures or promise locks. |
+| `6ec2377f` | Test: the in-window panel test waits for the main queue's turn, not for 0.02 s | Mac tests, fixtures or promise locks. |
+| `ad60ab31` | Test: the toast test gives a fade that ends late up to 5 s | Mac tests, fixtures or promise locks. |
+| `b44f3984` | Copy URL: Reddit's share_id is left out of a copied Reddit link (#1517) | CraCore `CleanURL`. |
+| `8bc42a89` | Agents: Show what agents do can open their tabs in the background, so you stay on yours | CraCore `MCPAgents`, `MCPOpenInView`, `MCPProtocol`. |
+| `f2ddef3c` | Match Arc’s first-visit Media card and placeholder rows in the Library | Mac shell in `LibraryMedia.swift`, `LibraryView.swift`. |
+| `9c9f6442` | perf(launch): defer non-visual startup work past first window frame | Mac shell in `AppComposition.swift`, `AppDelegate+DebugURL5.swift`. |
+| `d94ff293` | Peek: the swipe that dismisses it follows Arc's own numbers (Arc 1.177.0, read by Aawegg on #1826). The card is tugged 0.06 pt a point of finger travel, moves by the tug and scales by 1 − 0.001 × the tug, the same all the way, where Cra reached × 0.964 at 100 pt and then resisted: about six times looser (giladgd: "the resistance is too loose"). The trackpad taps as the travel crosses 152 pt moving right, again each time it crosses on the way out. Let go, it closes moving right (over 50 pt/s) past 75 pt or still past 152 pt, where Cra closed at 60 pt whatever the speed. The settle back keeps the recordings' 0.19 s. Changes the locked PeekSwipeTests (#944, #1728) and peek-swipe-dismiss / peek-close-speed to those numbers; cra://debug?peekSwipe= takes speed= and rest= (#1826) | CraCore `PeekSwipe`. |
+| `5aa5bf7d` | Lock the Peek swipe's Arc numbers under #1826; re-pin the #944, #1728 and #1757 tests it changes | Mac tests, fixtures or promise locks. |
+| `8f4a47c2` | Floating sidebar: the player card takes the page's colour, not the wallpaper's, and nothing in the sidebar can again (#2276) | Mac shell. See Overlay material, tooltips and frame pacing. |
+| `08ebedac` | A page open in another window shows without the "Open in another window" card, as in Arc (#2290) | Mac shell in `AppDelegate+DebugURL5.swift`, `PageStandInCard.swift`. |
+| `d42ed008` | Scenario: the floating sidebar's dark ground is read over a dark page and a white one (#2276, #1304) | Mac tests, fixtures or promise locks. |
+| `01f66861` | Scenario: one click on a dimmed page brings it to that window, and does only that (#2290) | Mac shell in `AppDelegate+DebugURL3.swift`. |
+| `21b75452` | Library: Esc still leaves Media's first visit when the page had the keys | Mac shell in `LibraryView.swift`. |
+| `981d2bd4` | perf(blocking): cut blocklist RAM and startup disk footprint | CraCore `CustomBlocklists`, `DesktopFilterLists`. |
+| `5cb86b6a` | Localization: Turkish, Settings ▸ Design and Tabs & Links; Safari's engine is "Safari motoru" in both strings (#240) | Catalog resources. See Language selection and translated app text. |
+| `421937a6` | build: extract verified dSYMs and strip release binaries | Mac tests, fixtures or promise locks. |
+| `38cc317c` | perf: fix sidebar, command bar, tab-switch hitches, and sleep reclaim | CraCore `SidebarFaviconMatch`. See Sidebar labels, favorites and favicons. |
+| `534c98b0` | Test: portrait-capture accepts the site colour as a Display P3 screen reads it (#1295) | Mac tests, fixtures or promise locks. |
+| `06f1eb59` | Import: the space step's preview shows the whole space and scrolls, and its folders open | CraCore `ImportPreviewRows`. See Import Arc Boosts and preview imported data. |
+| `500ca40c` | Arc parity: the albums space icon is a stack of cards, as in Arc, not an archive box | CraCore `ArcSpaceIcon`. |
+| `4cf9b4db` | Easel: "Untitled Easel" is see-through white with the caret in front of it | CraCore `EaselTextBox`. |
+| `798d5c68` | MCP: a clean session sits on an empty profile, never on the user's (#2273) | CraCore `MCPCleanProfile`. |
+| `6ab89eab` | Spare pages go only at critical memory pressure | Mac shell in `AppDelegate.swift`. |
+| `6d27c27f` | Localization: Turkish, Settings ▸ General, Profiles, Containers and Sync; one spelling for Library and spaces (#240) | Catalog resources. See Language selection and translated app text. |
+| `3dfd169f` | Translate: languages on the Mac are tried before the system asks (#2393) | CraCore `OnDeviceTranslation`. |
+| `39af7195` | Translate a selection with the installed session (#2131, #2393) | CraCore `OnDeviceTranslation`, `SelectionTranslation`. See Translation and one-time codes. |
+| `04f153c2` | New tab: ⌘T's field takes the keys at once, so a ⌘V right after it is never lost | Mac shell in `AppDelegate+DebugURL1.swift`, `AppDelegate.swift`. |
+| `10e89224` | Log a stripped app's own frames by offset (#1298) | CraCore `StackFrameName`. See Instrumentation and Mac gesture tests. |
+| `bbbf2c78` | Easel: no scrolling above the title or left of the page, as Arc's (#2308) | CraCore `EaselCanvas`, `EaselSelection`. |
+| `bf6e40f8` | Easel: zooming out from the title keeps it at the top, and the page is centred in its whole pane (#2308) | Mac shell in `EaselCanvasView.swift`, `EaselServices.swift`. |
+| `068ce9ef` | Discord: each release post tags the role people picked for it | Mac tests, fixtures or promise locks. |
+| `addf6a63` | Design system: CraCore's Design tokens, lint rules that keep views on them, and the audit | CraCore `Design`. See Design gallery. |
+| `4f66e843` | cra://design: a gallery of the design system, drawn from its own tokens | CraCore `Design`, `DesignGallery`. See Design gallery. |
+| `c660bc1c` | Peek's hover shows on a light page; toasts, Peek, the link card and update banners hold still with Reduce Motion on | CraCore `Design`, `DesignGallery`, `PeekLayout` and others. See Design gallery. |
+| `e8551e95` | Harnesses that compile the design tokens build CraCore's Design folder | Mac tests, fixtures or promise locks. |
+| `da359fd7` | Split view: the focused pane's glow follows Arc 1.178.2 (#1522) | CraCore `SplitPaneLook`. |
+| `e8dffe3d` | Split view: a dragged pane's card takes its duration and corner from the split's own tokens | CraCore `SplitPaneLayout`. See Reorder split panes. |
+| `f43387e5` | Library Media's first visit: its sizes, corners and inks are named in CraCore | CraCore `MediaWelcomeLook`. See Player controls and site video behavior. |
+| `84bb7e7c` | CI: a draft pull request takes no Mac runner, and the daily runs start in the evening | Mac tests, fixtures or promise locks. |
+| `661037fb` | Tests: a mouse's Back leaves a link's tab open, by button or Logi swipe, as in Arc 1.178.2 (#273) | Mac shell. See Instrumentation and Mac gesture tests. |
+| `d249f492` | Use less memory and battery over a long session | CraCore `ItemTable`, `ObserveChanges`, `PerfPause` and others. See Instrumentation and Mac gesture tests, Startup, window placement and recovery. |
+| `5f52b1ea` | Soak: disk writes per round | Build or CI tooling. Keep Windows packaging and fork workflow boundaries. |
+| `4668b638` | A scenario checks that closed windows leave memory; docs for long sessions | Mac shell. See Startup, window placement and recovery. |
+| `d7380e60` | Soak: a longer quiet stretch can be measured | Build or CI tooling. Keep Windows packaging and fork workflow boundaries. |
+| `1502e42a` | Paused now-playing cards are read as before | Mac shell in `BrowserManager.swift`. |
+| `b6c54825` | Closing a tab no longer rewrites the whole archive | CraCore `ArchiveLimit`, `ArchiveRecent`. See Archive access, old tabs and auto-archive choices. |
+| `482cd08f` | Docs: two Chromium settings that saved nothing, and a trap in the idle bench | Documentation or resources (`speed.md`). |
+| `d048cd73` | Tabs sleep when macOS is critically short of memory (#153) | CraCore `Sharing`, `SidebarModel`, `TabSleepMemoryLevel` and others. See Tab reuse and memory pressure. |
+| `ffc0d260` | Test: site-saves-on-close waits for the page, not for 2 s (#705) | Mac tests, fixtures or promise locks. |
+| `90503784` | Contributing: translations are no longer the example of upkeep (#240) | Documentation or resources (`CONTRIBUTING.md`). |
+| `b96daed3` | iPhone: the text that skipped translation goes through it, and a check keeps it so (#240) | CraCore `MobileArchive`, `MobileBlockerNotices`, `MobileBrowseForMe` and others. |
+| `8bac4a4d` | Localization: what Cra compares isn't translated, and CraDev has the translations (#240) | CraCore `LocalAgentsListener`, `SidebarModel`, `TooltipShortcut` and others. See Local debugging approval and launch switches, Overlay material, tooltips and frame pacing. |
+| `54bf3cad` | CI: the Tests job checks the translations (#240) | Mac tests, fixtures or promise locks. |
+| `030b0d86` | Site controls: the engine row's help is found by the row, not by its translated title (#240) | Mac shell in `SiteControlCenter.swift`. |
+| `c9eed40b` | Localization: what VoiceOver reads for Settings' picture tiles and a Boost that's off is translated (#240) | Mac shell in `AppIconPicker.swift`, `GeneralPage.swift`. |
+| `163df137` | Developer Tools: their own shortcut closes them on the first press, also with Use Both (#2414) | CraCore `ShortcutPriority`. |
+| `5a3708cd` | Installed sites' apps run on their own: quitting Cra leaves an open app running, and an app opened alone starts Cra with no Dock icon (#2334) | CraCore `DownloadMenu`, `MenuBarMode`, `WebAppLaunch`. See macOS launchers, folder monitors and resource limits. |
+| `f60e329d` | perf(idle): park idle timers, debounce metadata, prune stale favicons | Mac shell in `AppDelegate.swift`, `MainLoopObserver.swift`. |
+| `9b7f37a0` | Drafts: one that has been quiet for 3 days is closed, with a note that it can be reopened | Mac tests, fixtures or promise locks. |
+| `183fc43f` | A Boost's sliders reach as far as Arc's: the far left dims and flattens the page, never blacks it out (#1857) | CraCore `Boost`. |
+| `87ea2ed1` | Launch: nothing gets lost while the files load behind the window (#2408) | Mac shell in `AppDelegate.swift`, `Importers.swift`. |
+| `f072a6e7` | Ideas: closed after 14 days with 3 upvotes or fewer, or once shipped; others with more stay | Mac tests, fixtures or promise locks. |
+| `b5b7f1b6` | Little Cra: the next window opens at the size the last one was given, also by a window manager or macOS' tiling (#2430) | CraCore `LittleWindowPlacement`. |
+| `6235a637` | Sidebar: no folder preview opens while a name is being typed (#2431) | CraCore `FolderPreviewPresence`. |
+| `8e9cc584` | Extensions: a popup picked from the menu bar's Extensions menu opens at the window's top left, by the menu, as in Arc (#2434) | CraCore `ExtensionPopupCorner`. |
+| `c7cd8bbf` | Side panels: an extension's side panel keeps a split's gap to the page and rounds with the window's corner (#2275) | Mac shell in `ShellView.swift`, `ExtensionSidePanel.swift`. |
+| `b153e1e9` | Engine: -13, an extension loaded from its folder isn't installed again at every launch (#2402) | Mac engine. Windows stays on stock CEF. |
+| `00cde929` | Test: the floating sidebar's corners are read until its blur is rounded, not after 1 s (#2275) | Mac tests, fixtures or promise locks. |
+| `17089d00` | Space dock: a row of many spaces stops shrinking at 8 pt and is cut off before the Library and + buttons, as in Arc (#2429) | CraCore `SpaceCreation`, `SpaceDock`. |
+| `b8ddefbd` | Scenarios: until-log finds a state within a tenth of a second and says how long it took; lint stops new waits before a readout | Mac tests, fixtures or promise locks. |
+| `9acc7f64` | Scenarios: five poll their readout with until-log instead of sleeping before it (Discussion #1641) | Mac tests, fixtures or promise locks. |
+| `ad1323ad` | Peek: its address bar goes when ⌘T opens the window's bar (#2435) | Mac shell in `LittleWindowController+Toolbar.swift`, `MainWindowController+CommandBar.swift`. |
+| `4f62ed0e` | l10n(zh-Hant): align consistency wording from review | Catalog resources. See Language selection and translated app text. |
+| `b5cb037f` | Russian: translate the Mac View menu and command bar | Catalog resources. See Language selection and translated app text. |
+| `937f161c` | Review points of #2403, #2408 and #2409 before they land | CraCore `PageHistory`, `SpacePagerWindow`, `SplitPaneSwap`. See Reorder split panes. |
+| `3e2b529e` | Nightly: six scenario jobs per backdrop instead of four, so they reach the end of their lists | Mac tests, fixtures or promise locks. |
+| `a6dcfaef` | Release builds stop on a dSYM with no debug info in it | Build or CI tooling. Keep Windows packaging and fork workflow boundaries. |
+| `293a1bf7` | Localization: Simplified Chinese ships on the Mac; the iPhone waits for 90 % (#2386) | Catalog resources. See Language selection and translated app text. |
+| `a9fea531` | Lint: the new Peek bar scenario's waits join the baseline of wait-before-readout | Mac tests, fixtures or promise locks. |
+| `aab3935a` | The site icon scenario asks for the row with until-log | Mac tests, fixtures or promise locks. |
+| `0558c8cb` | Engine: dead keys work in password fields with a plain keyboard layout (#2310) | Mac engine. Windows stays on stock CEF. |
+| `ecc9ed1d` | Engine: macOS never reads a password field's text, and never changes a shown one (#2310) | Mac engine. Windows stays on stock CEF. |
+| `3fd812b8` | Engine: a page's picture copied from the screen, without a screenshot (#2230) | Mac engine. Windows stays on stock CEF. |
+| `611cd49e` | The toolbar's colour and the switcher's thumbnail no longer take two screenshots a load (#2230) | CraCore `PagePicture`. See Easel capture controls and page images. |
+| `ffc8a3c0` | Peek: a sign-in link's Peek starts with what the site kept for the tab (#2322) | CraCore `PeekPage`. |
+| `e6d0b94f` | Translate selected text: the popover points at text in another site's frame, and says why there is no translation (#2131) | CraCore `SelectionTranslation`. See Translation and one-time codes. |
+| `34c25b04` | Remote debugging: "Allow remote debugging" at chrome://inspect works, and Cra asks before each connection (#2427) | CraCore `DebuggingRequests`, `DialogActions`. See Local debugging approval and launch switches. |
+| `cfd30a3e` | Test: the plain page's copied colour is white, not the page before it (#2230) | Mac tests, fixtures or promise locks. |
+| `37c24991` | Engine: -14, dead keys in password fields, pictures without screenshots, remote debugging, translating selected text (#2310, #2230, #2322, #2427, #2131, #2273) | Mac tests, fixtures or promise locks. |
+| `a8d941f8` | feat(shortcuts): jump to a pinned tab or favorite from any space | CraCore `PinnedTabShortcut`, `SettingsIndex+Entries`, `ShortcutPriority`. See Command aliases, shortcuts and pinned destinations. |
+| `da3f6aee` | Test: the popover in another site's frame sits at the frame's own offset too (#2131) | Mac tests, fixtures or promise locks. |
+| `2d8e8dcf` | MCP clean-session test: the copy is opened by its path, so one in a temporary folder works | Mac tests, fixtures or promise locks. |
+| `d476f817` | Freeze reports keep the offset of a frame without a name | CraCore `PerfSampleStack`. |
+| `e24f2336` | Remote debugging question: chrome://inspect stays on one line (#2427) | CraCore `DebuggingRequests`. See Local debugging approval and launch switches. |
+| `29e56341` | Downloads move between the page, the Library button and the list as in Arc (#1747) | CraCore `DownloadBin`, `DownloadMotion`. See Download landing animation. |
+| `7f237c92` | iPhone 0.1.8: the version after the one in the App Store | iPhone shell. |
+| `81313228` | scripts/ios.sh test fails when a test fails or none ran | Mac tests, fixtures or promise locks. |
+| `3dc4b15c` | fix(shortcuts): keep text editing keys in focused fields | CraCore `KeyChord`, `PinnedTabShortcut`. See Command aliases, shortcuts and pinned destinations. |
+| `314e2fcb` | Command bar: a bar open on another desktop no longer takes the user there when Cra comes forward (#1930) | CraCore `CommandBarClosing`. |
+| `3bcaa66a` | Floating sidebar: a sideways swipe over it switches space and no longer goes back or forward on the page, as in Arc (#2277) | Mac shell in `AppDelegate+DebugURL6.swift`, `FloatingSidebar.swift`. |
+| `acb54d40` | Floating sidebar: the guard that keeps a swipe from the page's history is locked too (#2277) | Mac tests, fixtures or promise locks. |
+| `2716f077` | Test: the site icon comes 4 s late, so only the cache's news can put it on the row (#2409) | Mac tests, fixtures or promise locks. |
+| `17ca4246` | Live folders: a plugin's subtitle shows under its tab on any site, not only on github.com | CraCore `SidebarModel`. |
+| `841ab7f4` | Russian: complete the Mac and iPhone catalog | Catalog resources. See Language selection and translated app text. |
+| `0c5952ca` | Localization: Turkish, the rest of Settings (#240) | Catalog resources. See Language selection and translated app text. |
+| `3b11b9bb` | Site Control Center answers the pointer as Arc's does (#1815) | CraCore `ConnectionSecurity`, `SiteControlCenterMotion`. See Site Control Center and Boost titles. |
+| `de48596e` | A tip, hover card or agent's pill never takes you to another desktop (#1930) | CraCore `ChildWindowRaise`. |
+| `518d606a` | Settings: the app icon's detail line and joined profile names can be translated | CraCore `SharedExtensions`. |
+| `31a21aee` | Responsive tab titles: a row under the pointer follows a resize (CRA-102) | Mac shell in `SidebarRowViews.swift`. |
+| `84cedcf3` | Responsive tab titles: the picture's text goes through L10n.tr (CRA-102) | Mac shell. See On-device model failure and pictures. |
+| `830b8838` | Responsive tab titles: a changed title waits to be still, the answers are capped and go with the font, and a resize holds one window (CRA-102) | CraCore `ResponsiveTitle`. See Responsive page titles. |
+| `2a85c977` | Sidebar: the card for old tabs stacks its buttons and its links in a narrow sidebar, keeps the Space's name out of the log, and takes its text from L10n | CraCore `OldTabsCard`. See Archive access, old tabs and auto-archive choices. |
+| `c969306f` | Localization: Turkish, onboarding, import and updates; a bookmark is "yer işareti" everywhere (#240) | Catalog resources. See Language selection and translated app text. |
+| `6cede331` | MCP: add opt-in sandboxed browser_repl tool via JavaScriptCore helper | CraCore `MCPAgents`, `MCPProtocol`, `MCPRepl` and others. See MCP command-line transport, downloads and REPL. |
+| `1f8ecc54` | MCP: remove cra.withTab sugar and refine browser_repl allowlist to 38 tools | CraCore `MCPProtocol`, `MCPRepl`, `MCPReplProcess`. See MCP command-line transport, downloads and REPL. |
+| `95a7e2eb` | MCP: harden browser_repl cancellation, state reservation, safety summary, and benchmarks | CraCore `MCPAgents`, `MCPRepl`, `MCPReplProcess` and others. See MCP command-line transport, downloads and REPL. |
+| `d1812dbb` | MCP: split opt-in cra.toolMode compact handshake out of browser_repl PR | CraCore `MCPSession`. |
+| `a7746469` | MCP: preserve state reservation across reset, guard disconnect before commit, and tighten REPL tests | CraCore `MCPRepl`. See MCP command-line transport, downloads and REPL. |
+| `c2c94718` | MCP: freeze browser_repl JS contract (const state, callRaw validation, ipc_limit_exceeded) and commit disconnect check | Mac shell. See MCP command-line transport, downloads and REPL. |
+| `63611686` | Sidebar: "Ask to clean up tabs" starts at Never, so the card for old tabs shows only once somebody turns it on | CraCore `OldTabsCard`, `SidebarModel`. See Archive access, old tabs and auto-archive choices. |
+| `171758e2` | MCP: add user line numbers, DOM/sandbox ReferenceError hints, and trailing failure logs to browser_repl | CraCore `MCPRepl`. See MCP command-line transport, downloads and REPL. |
+| `5bcf1b64` | Russian: names as macOS writes them, and lines that said something else than the English | Catalog resources. See Language selection and translated app text. |
+| `cb29a767` | Capture: Edit moves the capture to the middle and back, and its text sits on Arc's band (#2154) | CraCore `CaptureEditorLayout`, `EaselCaptureText`. See Easel capture controls and page images. |
+| `b19b132e` | Tests: a test copy's own clipboard starts empty (#2154) | Mac shell in `AppDelegate.swift`. |
+| `1152c79a` | Tooltips: the shortcut's keys go down as they are held (#2154) | CraCore `TooltipKeys`. See Overlay material, tooltips and frame pacing. |
+| `21f6755a` | Little Window: a link from another app no longer flashes the browser window in front (#607) | CraCore `LittleWindowRaise`. |
+| `eedd5fe6` | Localization: English words no longer land in the middle of translated text | CraCore `DownloadRow`, `MCPHandoff`, `MediaPause` and others. |
+| `b5990af7` | Picture in Picture: a pinch resizes it only after a click (#2400) | CraCore `PictureInPicturePinchHelper`. See Picture in Picture subtitles and edge tuck. |
+| `2288b2c2` | Responsive tab titles: a new page drops the short title, a slower beat counts as restless, the resting width leaves room for the row's own controls, and a row that goes is forgotten (CRA-102) | CraCore `ResponsiveTitle`, `TabRowTrailing`. See Responsive page titles. |
+| `5f3e6f5b` | Responsive tab titles: the file's comment names the one drawing it holds (CRA-102) | Mac shell. See On-device model failure and pictures. |
+| `6064a836` | Developer Extensions menu: it follows the puzzle, and Escape always closes it (#2375, on PR #2416) | CraCore `DeveloperExtensionsList`. |
+| `791abc64` | iPhone tests: the loading line check skips a frame that isn't drawn yet | iPhone shell. |
+| `7b41aff9` | Release builds strip the pinch helper too and keep its dSYM (#2400) | Build or CI tooling. Keep Windows packaging and fork workflow boundaries. |
+| `5fa651cc` | Shortcuts: let New Group with Tab take a shared Find shortcut while rows are picked (#2368) | CraCore `KeyChord`, `SharedShortcut`. See Command aliases, shortcuts and pinned destinations. |
+| `8c9bf2f5` | Sidebar: a dragged tab opens a Space after 0.2 s on its icon, as Arc did (CRA-185) | CraCore `SpaceDock`. |
+| `df460589` | Settings ▸ Shortcuts records on a row's key chip, and its face comes alive, as in Arc (#2156) | CraCore `KeyChord`, `ShortcutDetailCaps`, `ShortcutKeyCapColors` and others. See Command aliases, shortcuts and pinned destinations. |
+| `e92d7e52` | iPhone tests: the address drawer's loading line test loads a page that takes 12 s | iPhone shell. |
+| `5c829d2d` | Tests: the release's dSYM list has the pinch helper (#2400) | Mac tests, fixtures or promise locks. |
+| `359dd306` | Sidebar follows the page: keep the outgoing page colour while an unvisited page loads (#1850) | CraCore `PageTint`. |
+| `5ca27038` | Defer Reader article probes on hidden tabs and skip redundant UI updates | Mac shell in `BrowserManager+Reader.swift`, `BrowserManager.swift`. |
+| `eb641c0d` | Reader: an article shown while one of its frames loads is looked at too (#2455) | Mac shell in `BrowserManager.swift`. |
+| `ba357a03` | Moving a tab to a space on another profile asks first, as Arc did (#2320) | CraCore `ProfileMove`. See Move open tabs between profiles. |
+| `fa172bab` | Tests: tab-group-menu expects New Tab in Group with cards off too | Mac tests, fixtures or promise locks. |
+| `1254079e` | Share 32x32 RGBA pixel rendering across FaviconCache glyph and mainColor analysis | Mac shell in `FaviconCache.swift`. |
+| `c53614f8` | Peek: ⇧⌘T brings a closed Peek back with its back and forward list, as Arc did (#2320) | CraCore `ReopenClosedTab`. |
+| `ac2338ee` | Skip redundant filter writes and DNR re-indexing on unchanged launches | CraCore `FilterSnapshotPublish`. See Standard and strict filtering and custom rules. |
+| `251b5742` | Pinned tab scenario: New Tab's name has its dots | Mac tests, fixtures or promise locks. |
+| `faf895e5` | Command bar: Liquid Glass reads over a white page too (#2433) | CraCore `CommandBarTones`. |
+| `9f2a9a23` | browser_repl: a large result fails its own call, cut-off calls count as unknown, and a closed client stops the clicks | CraCore `MCPRepl`, `MCPReplProcess`, `SettingsIndex+Entries`. See MCP command-line transport, downloads and REPL. |
+| `65a612c3` | Ad blocker: a damaged or left-over rules.json is written again (#2454) | CraCore `FilterSnapshotPublish`. See Standard and strict filtering and custom rules. |
+| `ca67fb87` | Keep the live page when separating from a pinned tab (#2457) | CraCore `SeparatedPinnedPage`. See Opening pinned tabs in Today. |
+| `8f23e7dc` | Sidebar blur: the layer has every setting macOS gives its own (#2459) | Mac shell. See Overlay material, tooltips and frame pacing. |
+| `d819c7d8` | Separate From Pinned Tab: a muted page's new tab shows it is muted (#2457) | Mac shell in `BrowserManager.swift`. |
+| `c9e79fc2` | Permission prompts: a favorite's prompt goes with its tab across spaces, pinned by a scenario | Mac tests, fixtures or promise locks. |
+| `025e34f1` | Agents: browser_repl joins the tools that are off by default (#1570) | Mac tests, fixtures or promise locks. |
+| `7245618f` | Capture: Save to Library, first in the capture's menu as in Arc (#2154) | CraCore `CaptureMenuLayout`, `MediaLibrary`. See Library search, dates and Spaces drag gaps. |
+| `be08f7d4` | Library: a click on an archived tab previews it, only the arrow restores it, as in Arc (#2320) | CraCore `SidebarModel`. |
+| `eac7e3f8` | Library: Restore follows Air Traffic Control, as in Arc (#2320) | CraCore `LinkRouting`. |
+| `5bf6a3bf` | Ad blocking: the filter lists' xml-prune runs, so Prime Video's ad Period leaves the stream's manifest | CraCore `Scriptlets`. |
+| `9f59f04d` | Contributing: comments say only what the code can't, and link to the issue (Discussion #2364) | Documentation or resources (`CONTRIBUTING.md`). |
+| `5a8fad2c` | Scriptlets: xml-prune's comment says what it leaves out in plain words | Documentation or resources (`scriptlets.js`). |
+| `cf6e8df7` | Dark mode: a space made in Cra's editor keeps Arc's lighter grey in the docked sidebar (#2363) | CraCore `SpaceTheme`. |
+| `4d2ea4d9` | Little Window: ⌘Y in an empty one opens History in it, as in Arc (#2320) | CraCore `HistoryPage`. |
+| `bfd21f75` | Settings: add a switch to turn off the launch shimmer (#2347) | CraCore `LaunchShimmer`, `SettingsIndex+Entries`, `Sharing` and others. See Startup, window placement and recovery. |
+| `59dc71bf` | Icon picker: emoji are found by common words, as in Arc (#2320) | CraCore `EmojiCatalog+Data`, `EmojiCatalog`. |
+| `5d29a6c9` | Scenarios: a folder's icon grid opens on 140 icons since shapes is Arc's own artwork | Mac tests, fixtures or promise locks. |
+| `254497d1` | Sidebar blur: the comment names the cause, now that the reporter confirmed it (#2459) | Mac shell. See Overlay material, tooltips and frame pacing. |
+| `5111256a` | Test: the scenario of the card for old tabs sets the sidebar width each step reads, and 228 pt is the snap width, not the default | CraCore `OldTabsCard`. See Archive access, old tabs and auto-archive choices. |
+| `58368544` | browser_headers: a request made before Resume's rules are back isn't reported as a conflict | CraCore `BrowserHeaders`. |
+| `a9076948` | Scenarios: filter-page-scripts waits for the page after its list is removed | Mac tests, fixtures or promise locks. |
+| `397305e6` | Add setting to disable window dragging from empty sidebar space | CraCore `SettingsIndex+Entries`, `Sharing`, `SidebarModel` and others. See Sidebar swipe completion and floating edge. |
+| `59bc904b` | Split View: the address bar opens over the focused pane, as in Arc (#2320) | CraCore `CommandBarPlacement`. |
+| `deedd399` | Icon picker: an emoji that comes in skin tones offers them, as in Arc (#2320) | CraCore `EmojiCatalog+Data`, `EmojiCatalog`, `IconPickerEscape`. |
+| `71eaac1c` | MCP: an agent's own tab_close keeps the window's pill, and two MCP suite checks stop racing CI's slow, short window | CraCore `MCPAgentTabReclaim`. |
+| `de981b81` | Picture in Picture: the video's subtitles show in the floating window | CraCore `PictureInPictureCaptionScript`, `PictureInPictureCaptions`. See Picture in Picture subtitles and edge tuck. |
+| `e3678aa3` | Tests: mcp_agent reads the pill's times from cra.log | Mac tests, fixtures or promise locks. |
+| `5a055be7` | Localization: Turkish, the sidebar, site controls and spaces (#240) | Catalog resources. See Language selection and translated app text. |
+| `ee64a726` | Downloads: with the sidebar hidden they land on a Library button over the page, as in Arc (#2320) | CraCore `DownloadMotion`. See Download landing animation. |
+| `aafa5f33` | Crash: All Site Settings from an incognito window no longer quits Cra (crash-site-settings-incognito) | Mac shell in `AppDelegate.swift`. |
+| `4dfff222` | Launch: Cra holds descriptors 3 and 4 until the engine's pipe is on them | CraCore `DevToolsPipeDescriptors`. |
+| `aa172796` | Engine -15, crash: running out of file descriptors, or attaching to an ended shared worker, no longer quits Cra (crash-no-descriptors-left, crash-shared-worker-attach) | Mac engine. Windows stays on stock CEF. See macOS launchers, folder monitors and resource limits. |
+| `59e1cb59` | Localization: the Tab and Space keycaps have names of their own, and language names follow Cra's language (#2469) | CraCore `BlockedPopups`, `BrowserLanguages`, `CommandBarScopeHint` and others. See Language selection and translated app text. |
+| `f77f41e8` | Site controls: Automatic Picture-in-Picture says Allowed or Blocked, and isn't on http pages (#2320) | CraCore `SidebarModel`. |
+| `7c7a096a` | Library: a click on a downloaded picture previews it, as in Arc (#2320) | CraCore `DownloadList`, `MediaPreview`. |
+| `3a899709` | browser_repl tests: a helper process gets a minute, not 10 s, before its test fails | Shared tests. Covered by the CraCore jobs where supported. |
+| `2f08f945` | Tests: the sidebar blur's layer is checked on Macs where AppKit makes none (#2459) | Mac tests, fixtures or promise locks. |
+| `dd77abb1` | Boosts: a switched-off Boost shows its look while its editor is open, as in Arc (#2320) | CraCore `Boost`. |
+| `1fd20a32` | Tests: boost-linked-pages waits for its second page, not the first one's log line | Mac tests, fixtures or promise locks. |
+| `8c922309` | Boosts: Size is the site's own zoom, as in Arc (#2320) | CraCore `Boost`, `BoostZooms`. See Boost code, history, menus and zoom. |
+| `aca6b249` | Perf tests: a nameless frame's offset in a freeze report is no address (#91, #2426) | Mac tests, fixtures or promise locks. |
+| `550d3505` | Boosts: Shuffle varies the advanced colour controls too, and names a new size (#2320) | CraCore `Boost`. |
+| `2bd0f267` | Easel tests: a long name's caret is measured against the view that draws it, not the field's edge | Mac tests, fixtures or promise locks. |
+| `75a388d3` | Diagnostics: name the extension that stops answering while pages wait for it (#1766) | CraCore `ExtensionPulse`, `PerfProcessTable`. See Extension health checks and source identity. |
+| `4d77565f` | Theme editor: swatches fade in and out beside the arrows as the row slides, as Arc's do (#2320) | CraCore `SpaceColorPresets`. |
+| `9b4011d7` | Command bar: another tab in front closes it, however it got there | CraCore `CommandBarClosing`. |
+| `bfa53dd6` | Keep pages sharp beside a restored fractional sidebar width | Mac shell in `ShellView.swift`. |
+| `60a93457` | Sidebar: the page's edge follows a Library swipe exactly, and lands on a whole point | CraCore `SidebarWidth`. |
+| `1197f7c8` | Tab switcher: ⌘W closes the highlighted card's tab, as in Arc (#2473) | CraCore `RecentTabOrder`, `TabSwitcherKeys`. |
+| `866e2bfd` | Scenario: the page's height follows the screen it runs on (#2476) | Mac tests, fixtures or promise locks. |
+| `ba076e05` | Picture in Picture tests: the interrupted corner return is driven frame by frame, not by the clock | Mac tests, fixtures or promise locks. |
+| `dbe8b385` | iPhone: the Browse for Me tip shows only where its text fits | CraCore `MobileCoachMark`. |
+| `28cb8532` | Scenario: the reload arrow alone is read, and the header says it needs a 1x display (#1805) | Mac tests, fixtures or promise locks. |
+| `fa888a24` | MCP: add opt-in compact tools/list discovery (cra.replOnly) | CraCore `MCPOnDemand`, `MCPSession`. |
+| `a2f7623b` | Check the Arc player fill clip across open and fold cycles | Mac shell in `NowPlayingTray.swift`. |
+| `b3a0834e` | Extensions: one that has stopped answering and holds a page is turned off and on again (#1766) | CraCore `ExtensionPulse`. See Extension health checks and source identity. |
+| `b316d973` | First page: held for the ad filter past 20 seconds, it is asked for again instead of ending in an error | CraCore `ExtensionPageRetry`. |
+| `01d0275d` | CI: changes to the player card run its scenarios | Mac tests, fixtures or promise locks. |
+| `92f6d9e3` | Spaces: ⌘Z brings back an empty Space after Delete Space, and a notice says so (#2320) | CraCore `SpaceDeletion`. |
+| `0d54468f` | Undo Delete Space: a container removed meanwhile is not the space's default any more (#2320) | Mac shell in `SidebarStore.swift`. |
+| `d4cf5f29` | Complete Simplified Chinese translations and enable zh-Hans on iPhone | Catalog resources. See Language selection and translated app text. |
+| `06f166e0` | Icon clean-up: no list of icons in use until history and the archive are read, with its test | Mac shell in `AppDelegate.swift`, `SidebarStore.swift`. |
+| `d88c1d80` | iPhone: the share prompt's text wraps in other languages instead of running off both edges (#240) | iPhone shell. |
+| `b4f7eddf` | Library: a click beside it that closes the command bar leaves the Library open again (#1136) | Mac shell in `CraWindow.swift`, `MainWindowController+Library.swift`. |
+| `e343aaf2` | Scenario: the Library's window buttons are where #2331 put them | Mac tests, fixtures or promise locks. |
+| `a300831b` | Test page: canvas-undo draws something, so Chromium gives it its keys at once (#1010) | Mac tests, fixtures or promise locks. |
+| `5f3ce978` | Localization: Turkish, filter lists, Home, shortcuts and dialogs (#240) | Catalog resources. See Language selection and translated app text. |
+| `db3a589a` | Localization: Turkish, the rest of the Mac app (#240) | Catalog resources. See Language selection and translated app text. |
+| `3b9868aa` | Localization: a translation puts the space's name where it belongs in "Focus on" (#2484) | CraCore `CommandBarSpaceRow`. |
+| `e6c2e0b9` | Localization: Settings texts with a key in them, Passwords and two menu rows are translated, and Turkish wording after a look through the app (#240) | CraCore `TabsMenu`. |
+| `81886fa3` | Localization: what Cra says after adding itself to an agent is translated, and Turkish ships on the Mac (#2486, #240) | CraCore `MCPAgentSetup`. |
+| `437dd351` | Localization: Turkish, the toast after deleting a space (#240) | Catalog resources. See Language selection and translated app text. |
+| `19b21072` | Store tests: the burst of saves waits for its writes instead of counting tenths of a second (#2410) | Mac tests, fixtures or promise locks. |
+| `0bec2b06` | CI: a pull request on the command bar's rows runs their scenarios | Mac tests, fixtures or promise locks. |
+| `01427af5` | iPhone: Archive Inactive Tabs has the Mac's times and Never | CraCore `AutoArchiveTimes`, `MobileSettings`, `MobileTabs` and others. See Archive access, old tabs and auto-archive choices. |
+| `4d8b4cfe` | Test: in Turkish the command bar's row puts the space's pill first (#2484) | Mac tests, fixtures or promise locks. |
+| `f816a735` | Title row scenarios: the sidebar toggle's glyph sits half a point lower, as in Arc (#876, #1730, #2206) | Mac tests, fixtures or promise locks. |
+| `a2e3eaee` | Link card test: waits for the card to close instead of 0.4 s | Mac tests, fixtures or promise locks. |
+| `8d2e7376` | Command bar: Edit Ad Block Filters… opens My filters ready to type in, and Done keeps what is typed | CraCore `AdBlockFilters`, `SettingsGate`, `SettingsIndex+Entries` and others. See Standard and strict filtering and custom rules. |
+| `9eb03aa4` | Command bar: ⌘L and an archived tab's row loads the page in the tab or split pane whose address is edited | CraCore `LittleBarRows`. |
+| `5e9ef369` | Selected tab glow scenario: Reduce Motion off from the start | Mac tests, fixtures or promise locks. |
+| `5da31024` | Settings ▸ Profiles: a line under Search engine names each space that searches another engine, with Reset (#2481) | CraCore `SiteSearch`. See New search engines and site search history. |
+| `4db07542` | Library: Clear Archive asks first, in Arc's words (#2320) | Mac shell in `AppDelegate+DebugURL2.swift`, `AppDelegate.swift`. |
+| `abc77c56` | Stable is Cra 1.0.3 | Build or CI tooling. Keep Windows packaging and fork workflow boundaries. |
+| `9289c261` | Picture in Picture: a playing video its page opted out floats as its tab is left, as in Arc (#2320) | CraCore `PictureInPictureRequest`. |
+| `71a0e4b9` | Picture in Picture: the page tests expect a Chromium page's opted-out video to be taken (#2320) | Mac tests, fixtures or promise locks. |
+| `f4cce223` | Air Traffic Control: Host equals matches every page of one host (#2480) | CraCore `LinkRouting`. |
+| `7dfed94b` | Clear Archive's sheet shows Arc's archive box, and a test pins its words and keys (#2320) | Mac shell in `SidebarMenus.swift`, `AppDialog.swift`. |
+| `b0664dae` | Site search: "c++" searches for c++ on Arc's own sites and in ChatGPT, not for "c" | CraCore `SiteSearch`. |
+| `91363646` | Command bar: past searches on a site can be listed in its site search, off by default (#2478) | CraCore `SettingsIndex+Entries`, `Sharing`, `SidebarModel` and others. See New search engines and site search history. |
+| `29a3cf33` | Folder previews: a Split View is one row with its icons side by side (#2488) | CraCore `FolderPreviewEntry`. See Folder search and previews. |
+| `a4b262d1` | The Performance page goes through the translations (#2486) | CraCore `PerfInsights`, `PerfPageText`, `PerfSummary`. See Instrumentation and Mac gesture tests. |
+| `ecb36cc0` | Mac: text put on screen without a translation fails the check, and eight places that did (#2486) | Mac shell in `SuggestionEngine.swift`, `WebKitBrowser.swift`. |
+| `ef696f2f` | File ▸ Close Group: on Open folders on cards the open tab's whole group closes at once | CraCore `FileMenu`, `TabGroupEdits`. |
+| `cf68daba` | Localization: the choices in Settings' menus are translated (#240) | CraCore `AutoArchiveTimes`, `Boost`, `BoostPicker` and others. See Archive access, old tabs and auto-archive choices, New search engines and site search history. |
+| `f0e549b9` | Localization: Russian ships on the Mac and the iPhone (#2445, #240) | CraCore `SharedExtensions`. |
+| `af4e56a7` | Scenarios: two that failed now and then wait for what they measure (page-pre-frame-canvas, remote-debugging-asks) | CraCore `ShownColours`. See Instrumentation and Mac gesture tests. |
+| `a7a344fe` | Engine -16, crash: "Exit page" on a page that stopped answering no longer quits the Intel Cra on an Apple silicon Mac (crash-hung-page-dump-rosetta) | Mac engine. Windows stays on stock CEF. |
+| `ff7f8c14` | Engine: a live folder's session request can be a POST of JSON (#1918) | Mac engine. Windows stays on stock CEF. |
+| `a0468b35` | Live Folders: Documents can list the Notion pages you opened lately (#1918) | CraCore `LiveFolderModel`, `LiveFolderPlugin`, `LiveFolderPluginConfiguration` and others. |
+| `77676811` | feat: Added pinned-page copies in Today. | CraCore `PinnedTabOpening`, `SettingsIndex+Entries`, `Sharing` and others. See Opening pinned tabs in Today. |
+| `59c92809` | MCP: walk target shadow-root chain in hitPoint and activeElement checks | CraCore `MCPTargetVisibility`. |
+| `3438cfaf` | Tests: add closed shadow root ref click and fill regression test | Mac tests, fixtures or promise locks. |
+| `f31e6a0d` | Localization: Turkish catches up on the Mac (#240, #2486) | Catalog resources. See Language selection and translated app text. |
+| `8c890a6c` | Pinned folders' menus start with Open All in New Tabs: the scenarios that read them say so (#2420) | Mac tests, fixtures or promise locks. |
+| `c3d1b77d` | Ad blocking: a rule that starts with the page's path asks the page once, not from every element (#2490) | Mac tests, fixtures or promise locks. |
+| `93af7317` | Peek: Not Now on its permission card is pinned by a scenario that clicks it (#2494) | Mac shell in `AppDelegate+DebugURL6.swift`, `PermissionPopover.swift`. |
+| `277726f4` | iPhone: Site Settings' header is in the capitals of Cra's language (#2500) | CraCore `L10n`, `MobileSettings`. See Language selection and translated app text. |
+| `97700f3e` | MCP: parse --repl-only bridge flag, inject cra.replOnly, and preserve it in agent setup | CraCore `MCPAgentSetup`, `MCPCommandLine`, `MCPOnDemand`. |
+| `aefb25cd` | MCP: adapt initialize.instructions when browser_repl or cra.replOnly is active | CraCore `MCPSession`. |
+| `6ace4724` | Localization: Turkish for the iPhone's settings, menus, search and messages (#240) | Catalog resources. See Language selection and translated app text. |
+| `ec62d510` | Extensions stay quick on a busy Mac: Cra turns on three Chromium priority switches (#2499) | CraCore `ChromiumStartFeatures`. |
+| `0e2e707f` | l10n(zh-Hant): complete Traditional Chinese translations and enable iPhone support | Catalog resources. See Language selection and translated app text. |
+| `113f1db4` | Settings ▸ Icon: the icons' names are translated | CraCore `AppIconComposition`. |
+| `2236254f` | Localization: Turkish ships on the iPhone (#240) | Catalog resources. See Language selection and translated app text. |
+| `c193edc0` | MCP: wire --repl-only into Cra --mcp bridge and document client setup | Mac shell in `main.swift`, `MCPConnection.swift`. |
+| `43eefac4` | Complete the Russian translation and fix clipped sidebar labels | Catalog resources. See Language selection and translated app text. |
+| `464858a1` | MCP integration test: the WebKit screenshot waits for its page | Mac tests, fixtures or promise locks. |
+| `90e93f28` | First page of a new profile: it has the focus its tab was given while the ad filter started (#574) | CraCore `ExtensionPageRetry`. |
+| `ed244d62` | Extensions: D.Bridge 2 reaches D.Launcher 2 without an import from Chrome | CraCore `KnownNativeHosts`. |
+| `833fba6d` | Scenarios: a download saved outside the Downloads folder is in both downloads lists (#2510) | Mac tests, fixtures or promise locks. |
+| `e47d5876` | MCP: add bounded run-scoped REPL image handles and return-value extraction | CraCore `MCPRepl`. See MCP command-line transport, downloads and REPL. |
+| `c7cdcd9b` | MCP: keep screenshot base64 off REPL IPC and return inline images from browser_repl | Mac shell. See MCP command-line transport, downloads and REPL. |
+| `d0a5b550` | MCP: add browser_repl inline image E2E tests, docs, and cra skill note | CraCore `MCPCommandLine`. |
+| `2159fe1d` | MCP: notes about images a script didn't get never replace an answer that fits (#2491) | CraCore `MCPCommandLine`, `MCPRepl`. See MCP command-line transport, downloads and REPL. |
+| `d5a35f66` | Localization: Open pinned tabs in Today and Open All in New Tabs in Russian, Turkish and Traditional Chinese (#240, #2420) | Catalog resources. See Language selection and translated app text. |
+| `8f53e35f` | Live Folders: a merged request leaves its folder while Cra is in the background again (#697) | Mac shell in `LiveFolderManager.swift`, `SidebarStore.swift`. |
+| `593e2260` | Import: passwords for the browser's own sign-in box fill it (#2492) | CraCore `SavedLoginScheme`. See History deletion and saved login schemes. |
+| `791babe5` | Docs: Arc's site search did list and complete past searches, from a reporter's recording (#2478) | Documentation or resources (`arc-reverse-engineering.md`). |
+| `d87e9f00` | Live folder plugins test: a script that answers gets time to start when every suite runs at once | Mac tests, fixtures or promise locks. |
+| `5a1b0471` | Window buttons: a click on the part below AppKit's title bar counts, so the red button closes the window (#2507) | CraCore `TrafficLightLayout`. |
+| `fd0194c4` | Site search: an earlier search on the site completes what is typed and comes first, as in Arc, on by default (#2478) | CraCore `SettingsSync`, `Sharing`, `SidebarModel` and others. See New search engines and site search history. |
+| `bfe23806` | Picture in Picture subtitles: a video that replaces another tab's keeps its own (#2485) | Mac shell in `PictureInPictureChrome.swift`. |
+| `462b4c61` | App icons: Arcade and Landscape, two scenes of Cra's own (#2511) | CraCore `MobileOnboarding`. |
+| `c1386c12` | l10n(zh): complete zh-Hans, sync zh-Hans/zh-Hant, and localize hardcoded UI strings | CraCore `L10n`. See Language selection and translated app text. |
+| `b6f11ed0` | Sidebar: New Folder puts the picked tabs in the new folder (#2516) | Mac shell in `AppDelegate.swift`. |
+| `7e3c7b1d` | iPhone: what opens over Settings closes back to Settings (#2513) | iPhone shell. |
+| `aad68d3e` | l10n(zh): localize ShareCra share message in zh-Hans and zh-Hant | CraCore `MemberCard`. |
+| `e5c25a79` | Translate selected text: a long translation fills its popover, scrolls, and has its Copy button (#2514) | Mac shell. See Translation and one-time codes. |
+| `28f7db79` | Tidy Tabs: new groups are named from their own tabs, "Linear Algebra" and not "Mathematics" (#2167) | CraCore `LinkGroupNames`, `TidyTabs+Names`, `TidyTabs`. See Today section headings. |
+| `cc9242ae` | l10n(zh): localize Shortcuts action names and bundled live folder commands | CraCore `ChatGPTCommandBar`, `TabsMenu`. |
+| `80d352b4` | l10n(zh): use native macOS shortcut symbols (⌘F, ⇧↩, ⌘E) in zh-Hans and zh-Hant | Catalog resources. See Language selection and translated app text. |
+| `6408c448` | Reload: a middle click on ↻ duplicates the tab, as a ⌘-click does and as in Chrome | CraCore `ReloadClick`. |
+| `d6fd6613` | Scenarios: widevine-in-a-frame waits for the page in Safari's engine (#588) | Mac tests, fixtures or promise locks. |
+| `ce0a7fde` | Site search: every earlier search that begins with what is typed is above it, as in Arc (#2478) | CraCore `SiteSearchHistory`. See New search engines and site search history. |
+| `7a92da05` | Localization: the live folder plugins' commands are read from their manifests (#240) | Mac shell in `LiveFolderPluginStore.swift`. |
+| `ecab5fa6` | Picture in Picture subtitles: in a tall window the controls don't bring the line down (#2485) | CraCore `PictureInPictureCaptions`. See Picture in Picture subtitles and edge tuck. |
+| `3cad19f8` | Picture in Picture subtitles: the page script, the retry and the layout under test (#2485) | Shared tests. Covered by the CraCore jobs where supported. |
+| `102c2cfa` | test(l10n): cover FolderSymbol.title in FolderGlyphTests | Mac tests, fixtures or promise locks. |
+| `8668423a` | l10n: catch CraCore constants, plugin manifests, and non-native keycaps; speed up l10n tests | CraCore `ChatGPTCommandBar`, `InstantLinks`, `MemberCard` and others. |
+| `96c01837` | MCP CLI: add opt-in --schema flag to cra tools for live tool schemas | CraCore `MCPCommandLine`. |
+| `bb1d4a7b` | Tests: two suites that keep CraCore's library at once don't write to the same file | Build or CI tooling. Keep Windows packaging and fork workflow boundaries. |
+| `772f7ba4` | Selected tab glow: the first tab's glow goes on behind the space's name (#2102) | CraCore `ClearGlass`. See Sidebar swipe completion and floating edge. |
+| `f1706784` | Settings search finds Chinese words anywhere in a title; download ages follow Cra's language (#240) | CraCore `DownloadRow`, `SettingsSearch`. |
+| `709a08ea` | Translate selected text from a language the Mac has to download first: the popover waits for macOS's question (#2524) | Mac shell. See Translation and one-time codes. |
+| `f083697d` | MCP: report unclosed and closed tabs in browser_repl safety summary | CraCore `MCPRepl`. See MCP command-line transport, downloads and REPL. |
+| `d5eece3d` | MCP: add ownedOnly filter and document owned marker on tabs_list | CraCore `MCPCommandLineCompact`, `MCPProtocol`. |
+| `0f73d4f5` | Scenario: developer-bar-redirect-back-engine reads its states with until-log | Mac tests, fixtures or promise locks. |
+| `c5ddef8e` | Share uBlock Origin across profiles, with engine -17 (#2521) | CraCore `ExtensionSource`, `SharedExtensions`. See Extension health checks and source identity, 1Password hints and uBlock Origin setup. |
+| `0127f9df` | ⌘&#96; goes between browser windows while a video plays in Picture in Picture; closing the window over a video brings it home (#2530) | CraCore `KeysAfterClose`, `NextWindowKey`. See Window focus, page keys and window ordering. |
+| `f29cf5f7` | A drop on the icon of the space an item is in leaves it where it is | CraCore `SpaceDock`. |
+| `f68d7d13` | Sidebar: a colored group's name changes only where it reads under 3 : 1 on its card, so each of Dia's dark names stays Dia's on every dark space Dia draws (#1268) | CraCore `GroupColor`. |
+| `a9d1a3ca` | Fit more in a narrow sidebar: a wide sidebar keeps its normal spacing | CraCore `FavoritesLayout`, `PinnedExtensionGrid`. |
+| `a801baee` | Sidebar: on Open folders on cards, a tab group an extension makes shows that extension's icon (#2096) | CraCore `EngineTabGroup`, `GroupEmoji`, `GroupIcon` and others. See Sidebar labels, favorites and favicons. |
+| `fc248b5c` | re-read video roots when a hidden page shows again | Mac shell in `PageScript.swift`. |
+| `659826aa` | Scenarios see page dialogs when another app is in full screen | Mac shell in `AppDelegate+DebugURL3.swift`, `AppDelegate+DebugURL4.swift`. |
+| `4ef2a77b` | fit ask on page to the model context | CraCore `AskOnPagePrompt`. |
+| `1c20f50c` | compare sync values before encoding | Mac shell in `SettingsSyncService.swift`. |
+| `76319d66` | Sidebar: the icon on an extension's tab group follows the one picked for its toolbar button (#2096) | CraCore `GroupEmoji`. |
+| `707ceda8` | History: a page deleted on chrome://history leaves ⌘T and history_search too | CraCore `DeletedHistoryPages`. See History deletion and saved login schemes. |
+| `f88bb0ec` | Performance recorder: a freeze's stack gets 45 s, not 20, so an overloaded runner still answers | Mac shell in `PerfRecorder.swift`. |
+| `94f3e168` | Test: a language chosen for Cra in System Settings wins over the Mac's list (#2539) | Mac tests, fixtures or promise locks. |
+| `9aaa6da1` | read macos 27 model errors | Mac shell. See On-device model failure and pictures. |
+| `4b908935` | edit built-in site shortcuts | CraCore `ChatGPTCommandBar`, `CustomSearchEngine`, `SettingsIndex+Entries` and others. See New search engines and site search history. |
+| `2b0b02b6` | let the settings window be made taller | CraCore `SettingsWindowFrame`, `WindowManagers`. See Settings presentation and login preferences. |
+| `09ec8b9b` | ignore frame loads in hidden tabs | Mac shell in `BrowserManager.swift`. |
+| `b9394885` | rest ui timers when nothing changes | CraCore `MCPAgentPresence`, `NowPlayingIsland`, `ToolbarAutoHide`. |
+| `fa105c68` | decide idle cloud rounds from the manifest | CraCore `CloudSync`. |
+| `1b7b87c2` | make sidebar repair linear | Mac shell in `SidebarStore.swift`. |
+| `47d0bc4b` | hide a parked peek page | Mac shell in `LittleWindowController+Peek.swift`. |
+| `c840ff70` | count recent tabs over all windows | CraCore `TabSleepPolicy`. |
+| `036ccf79` | Sidebar: a drag that rests on a closed folder, a group or a tab opens it, as in the Finder (#2320) | CraCore `SidebarSpring`. See Sidebar swipe completion and floating edge. |
+| `1e014b65` | Fit sidebar menu titles and shortcuts without overlap | CraCore `SidebarHeaderLayout`. |
+| `d86a304d` | Translate the remaining 42 Mac strings into Russian | Catalog resources. See Language selection and translated app text. |
+| `3e3c860d` | More menu: the English rows stay in Arc's 200 pt, Force Reload's included | CraCore `SidebarHeaderLayout`. |
+| `6c2cd78d` | CI: a change to the narrow sidebar's More menu runs its scenarios | Mac tests, fixtures or promise locks. |
+| `4ab9620d` | ⇧⌘T brings back the last closed tab, not a Little Window closed after it (#2320) | CraCore `SidebarModel`. |
+| `4c8ad598` | Peek: a right-click on the page behind it leaves it open (#2320) | Mac shell in `AppDelegate+DebugURL4.swift`, `PeekDimPanel.swift`. |
+| `4afe096b` | View History from an incognito window goes to the History tab that is open (#2320) | CraCore `HistoryPage`. |
+| `77326175` | A URL typed in the command bar follows a route to a Little Window (#2320) | CraCore `LinkRouting`. |
+| `91b8433a` | Library ▸ Media: the introduction's × closes the card and leaves Media open (#2320) | CraCore `MediaLibrary`. |
+| `627b8e5c` | Tab switcher: the keys go on from their own card after the pointer (#2320) | CraCore `TabSwitcherKeys`. |
+| `cacd40ff` | Tests: Boost's Case button and font grid are locked, with these Arc points (#2320) | Shared tests. Covered by the CraCore jobs where supported. |
+| `9bd4f7a2` | Extension side panel: its requests have no tab, so Claude's dictation connects (#2534) | Mac engine. Windows stays on stock CEF. |
+| `1f06e443` | Dark websites: see-through frames on a dark page stay see-through (#2541) | Mac engine. Windows stays on stock CEF. |
+| `5b471169` | hold the settings width with constraints | Mac shell in `AppDelegate+DebugURL2.swift`, `AppDelegate+DebugURL3.swift`. |
+| `801e214b` | measure a parked peek page in the devtools readout | Mac shell in `LittleWindowController+Toolbar.swift`. |
+| `77395b7a` | Command bar: a black space's selected row stands out on Liquid Glass over any page (#2433) | CraCore `CommandBarTones`. |
+| `f5fca6e3` | Change Space Icon… stays open after a pick, so several can be tried (#2320) | Mac shell in `AppDelegate+DebugURL4.swift`, `SpaceIconPicker.swift`. |
+| `4a589a51` | Language: only the Mac's first language counts, and Cra is in English without it (#2539) | CraCore `L10nLanguage`, `L10nLaunch`. See Language selection and translated app text. |
+| `e08b6440` | Fade tabs that aren't loaded: a split's panes fade too (#2549) | CraCore `UnloadedTabFade`. |
+| `0c09e5a3` | room for the new settings window steps | Mac tests, fixtures or promise locks. |
+| `63f45c21` | CI: a change to a Peek runs the scenarios that leave it for another tab and come back | Mac tests, fixtures or promise locks. |
+| `2686c6e7` | Split View: a double-click on a divider evens only the two panes beside it, as in Arc (#2320) | CraCore `SplitGridLayout`, `SplitPaneLayout`, `SplitStackLayout`. |
+| `04f573c4` | CI runs the agent glow, toolbar auto-hide and split scenarios when their code changes | Mac tests, fixtures or promise locks. |
+| `0a27b29b` | perf(sidebar): skip responsive tab titles work when off | Mac shell. See Responsive page titles. |
+| `77aceaf5` | CI: a change to the responsive tab titles runs their two scenarios | Mac tests, fixtures or promise locks. |
+| `22949b57` | perf(persistence): read archive.json once during ArchiveFile.load | Mac shell in `Persistence.swift`, `SidebarStore.swift`. |
+| `80d97ec3` | perf(sidebar): skip prefs observation when old tabs card is off | CraCore `OldTabsCard`. See Archive access, old tabs and auto-archive choices. |
+| `bf2021b2` | CI: a change to the card for old tabs runs its scenario | Mac tests, fixtures or promise locks. |
+| `0d9a8529` | fix: throttle floating toolbar pointer move sampling while shown | CraCore `ToolbarAutoHide`. |
+| `9cf70d37` | chore(lint): add performance regression guards and review checks | Mac tests, fixtures or promise locks. |
+| `e2e67654` | iPhone and iPad: Cra opens even when a service it asks as it starts never answers (#2479) | CraCore `MobileLateAnswer`, `MobileShareInbox`. See iPhone cloud and page behavior. |
+| `938dd2a6` | iPhone: send a Space row's tab to the Mac once it leaves the row's site | CraCore `MobileSpaceTabs`. |
+| `0e3c65d2` | history-delete-page: the group step asks for the groups as the page does | Mac tests, fixtures or promise locks. |
+| `24cefed3` | Test taller favorite tiles and the pinned extensions' change to one row | Shared tests. Covered by the CraCore jobs where supported. |
+| `2ba7e7cd` | History: a page only reloaded since stays, and a History that can't be read takes no archived tab | CraCore `DeletedHistoryPages`, `SuggestionDeletion`. See History deletion and saved login schemes. |
+| `50af65b8` | Links from other apps: the window server says which Cra windows are on your desktop (#1930) | CraCore `LinkWindow`. |
+| `339203a3` | Sidebar: a folder a drag opened closes again with the tabs it kept in sight, and only in the drag's window (#2320) | CraCore `SidebarSpring`, `WindowFolders`. See Sidebar swipe completion and floating edge. |
+| `77fd1e86` | Sidebar: a row a drag comes back to waits and blinks again, and Reduce Motion takes the blink away (#2320) | CraCore `SidebarSpring`. See Sidebar swipe completion and floating edge. |
+| `c41f7a42` | Tests: the resting drag's scenario goes through the light, the blink and a release in the middle of it (#2320) | Mac shell in `AppDelegate+DebugURL5.swift`, `SpaceListView.swift`. |
+| `c5b5bad1` | Sidebar: a colored group's name reads against the part of the gradient its sidebar lies on, and only dark spaces move it (#1268) | CraCore `GroupColor`, `SpaceGradient`. |
+| `a3dfe5fa` | Sidebar: a colored group's name under 3 : 1 on a light space gets darker in its own hue, only until it reads (#1268) | CraCore `GroupColor`, `SidebarBackdrop`. |
+| `a045d1c1` | history-delete-page: the group step no longer searches the groups for its page | Mac tests, fixtures or promise locks. |
+| `179b211a` | Site Control Center: what brightens under the pointer eases, and a boost's name makes room for its chevron (#1815) | CraCore `SiteRowTitle`. See Site Control Center and Boost titles. |
+| `9d218063` | perf(engine): cap kept hidden compositors to two alongside 30 s drop | Mac engine. Windows stays on stock CEF. |
+| `5874b354` | Sidebar: a swipe under a drag stays between the spaces | CraCore `SidebarSwipeEnds`. See Sidebar swipe completion and floating edge. |
+| `3f655c45` | Site Control Center: switching tabs closes it (#2565) | CraCore `SiteControlCenterOrigin`. See Site Control Center and Boost titles. |
+| `9823908b` | Settings: "/" opens the search, as ⌘F does (#2568) | CraCore `SettingsSearch`. |
+| `e8f6c1b9` | Picture in Picture: a video whose page opted out floats from another site's frame and from the View menu too, as in Arc (#2320) | Mac engine. Windows stays on stock CEF. |
+| `cff578ce` | Agents keep Cra's tools when Cra restarts: the bridge outlives it (#2567) | CraCore `MCPAgentLaunch`, `MCPOnDemand`. |
+| `a9faf37a` | giladgd's follow-ups: hovered shapes outlined on a capture, key caps that sink, rings round a recording chip (#2154, #2156) | CraCore `EaselHover`, `ShortcutChipRipple`, `ShortcutKeyCapColors` and others. See Easel capture controls and page images, Command aliases, shortcuts and pinned destinations. |
+| `ef6b7ad7` | Sidebar: a drag from another window keeps the swipe between the spaces too | CraCore `SidebarSwipeEnds`. See Sidebar swipe completion and floating edge. |
+| `48ad9368` | Command bar: a pick that shows a tab closes the Library over the sidebar | CraCore `LibraryCommandBarPick`. See Library search, dates and Spaces drag gaps. |
+| `1aa81175` | Task Manager: ⌘W closes the Task Manager, not the tab behind it (#2571) | CraCore `ChromiumDialog`. |
+| `d704d094` | Little Window: closing one opened from an app that restarted itself goes back to that app (#2570) | CraCore `LittleWindowReturn`. |
+| `87155eb4` | Command bar: any pick that puts another tab or space in front closes the Library | CraCore `LibraryCommandBarPick`. See Library search, dates and Spaces drag gaps. |
+| `88d5fb08` | CI: a change to the way back from a Little Window runs its scenarios | Mac tests, fixtures or promise locks. |
+| `68623806` | Tab switcher: the cards after a closed one slide into place, as in Arc (#2473) | CraCore `TabSwitcherKeys`. |
+| `40904099` | A minimized browser window is still a standard window to other programs, as Arc's is (#2576) | CraCore `WindowManagers`. |
+| `048d7fad` | ⌃Tab: a duplicated tab is next in the switcher, as in Arc (#2575) | Mac shell in `SidebarStore.swift`. |
+| `fb37f400` | little-window-close-restarted-app needs macOS 27: on 26.7.5 the restarted helper keeps its process id (#2570) | Mac tests, fixtures or promise locks. |
+| `ad1257b2` | perf(engine): native document-start scripts and 1-RTT isolated-world eval without Page.enable | Mac engine. Windows stays on stock CEF. |
+| `718ffb72` | show not signed in when google asks to sign in | CraCore `CalendarPreview`. |
+| `528d5ffc` | pause live calendar while cra windows are covered | CraCore `CalendarPreview`. |
+| `9d5d221b` | Live Calendar: a calendar never read is read once a window shows, even while the Mac is idle | Mac shell in `LiveCalendarClient.swift`. |
+| `ea6086e2` | little-window-close-restarted-app: the helper brings Cra forward first | Mac tests, fixtures or promise locks. |
+| `79dc3ceb` | A window kept windowed behind the lock screen goes back to full screen at the unlock (#2587) | CraCore `FullScreenEntry`. |
+| `01475531` | Test: a local video's player gets no stray events, and ⋮ ▸ Playback speed works (#2591) | Mac tests, fixtures or promise locks. |
+| `e4f422ca` | Sharing a screen with its sound: macOS can ask to record the Mac's audio (#2586) | CraCore `MacUsageDescriptions`. See macOS launchers, folder monitors and resource limits. |
+| `acfba882` | Actions in the command bar: every command, and Arc's other words for them (#2588, #2590) | CraCore `ActionAliases`, `ActionSearchScope`. See Command aliases, shortcuts and pinned destinations. |
+| `45a911a6` | Search, summaries, dates and the last English texts follow the language (#240) | CraCore `AskOnPage`, `CalendarPreview`, `FolderMoveTarget` and others. See Language selection and translated app text, Responsive page titles. |
+| `8c694462` | command-bar-pick-closes-library: a typed address of an open page is a row of its own, not a tab row | Mac tests, fixtures or promise locks. |
+| `09e855d4` | Sidebar: a PDF that rests on a closed folder opens it, also on the icon of its Move to Folder badge (#2320) | Mac shell in `SidebarRowViews.swift`. |
+| `44808abd` | Full screen after Picture in Picture: the page's window has the keyboard again (#2585) | CraCore `KeyWindowMismatch`. See Window focus, page keys and window ordering. |
+| `5d637bdb` | Live folders, permission prompts and the last names follow the language (#240) | CraCore `Boost`, `GroupColor`, `LiveFolderModel` and others. |
+| `260b82b1` | Sidebar: in the floating panel a colored group's name reads against the panel's own gradient, not the window's (#1268) | CraCore `SpaceGradient`. |
+| `23d9b22b` | Give Reader labeled theme swatches and preserve the visible passage during reflow | CraCore `Reader`. |
+| `f64a7bfc` | Reader: wide tables keep scrolling sideways, and the Aa menu has a test (#2595) | CraCore `Reader`. |
+| `8b1c0ffd` | Test: reader-mode waits until Reader is open instead of one second (#1202, #1253) | Mac tests, fixtures or promise locks. |
+| `af54ca52` | perf(engine): disable unused profiler, component downloads, and dead subsystems | Mac engine. Windows stays on stock CEF. |
+| `7dc9fd86` | Peek: with the sidebar hidden, a click in the sidebar over it is the sidebar's again (#2594) | CraCore `InWindowOrder`. See Window focus, page keys and window ordering. |
+| `d07323e3` | A window picked in Mission Control stays in front (#2596) | CraCore `LittleWindowRaise`. |
+| `7df142f7` | Test: the find bar's slide is waited for, not given 0.2 seconds | Mac tests, fixtures or promise locks. |
+| `aa9e79ef` | Perf tests: the helper whose arguments are read is bash itself, not the sh that turns into it | Mac tests, fixtures or promise locks. |
+| `2b85d849` | Engine: the app can change an extension's tab group, so the extension hears of it (#2096) | Mac engine. Windows stays on stock CEF. |
+| `52e7441d` | Localization: Japanese, first part: the menu bar, dialogs and sidebar menus (#240) | Catalog resources. See Language selection and translated app text. |
+| `ef7249aa` | Perf tests: the main thread hangs until the parked watchdog looks, not for a fixed 0.7 s | Mac tests, fixtures or promise locks. |
+| `f3c6b2c0` | Localization: Japanese, second part: the first half of Settings (#240) | Catalog resources. See Language selection and translated app text. |
+| `f158738e` | Add French translations for macOS menus and commands | Catalog resources. See Language selection and translated app text. |
+| `1f0c1e2d` | Docs: Arc's list of tabs under a closed folder survives quitting (#2601) | Documentation or resources (`arc-reverse-engineering.md`). |
+| `9d6a5320` | French: Remove Pin also archives, and Paste and Go opens an address | Catalog resources. See Language selection and translated app text. |
+| `7e4b6e87` | Use Cra’s language for Tidy names | CraCore `L10n`, `LinkGroupNames`, `TidyTabs`. See Language selection and translated app text. |
+| `fa9ddb27` | Localize memory and disk sizes in the Performance pane | CraCore `PerfInsights`. |
+| `2cdab0b1` | Fit translated Library filter actions | CraCore `LibraryFilter`. |
+| `15e6d279` | Tidy names: French wording on a French Mac, every other language as before | CraCore `L10n`, `TidyTabs`. See Language selection and translated app text. |
+| `3bf26bff` | feat(sidebar): Added manual Today headers for a single tab. | Mac shell in `SidebarMenus.swift`. |
+| `f8c78144` | Keep the pull request's screenshots out of the docs folder | Documentation or resources (`single-tab-header-before.png`). |
+| `d312f528` | Complete French translations for Mac and iPhone | Catalog resources. See Language selection and translated app text. |
+| `467dd3d5` | French: Clear says Effacer where it deletes, and 30 other lines that said something else | Catalog resources. See Language selection and translated app text. |
+| `159944b9` | iPhone 0.1.9: the next version, 0.1.8 is live in the App Store | iPhone shell. |
+| `36b0a80e` | CI: a pull request that changes the Library runs its scenarios (#2604) | Mac tests, fixtures or promise locks. |
+| `9f922ac6` | Tooltips: a button's tip points at its button with a nearly square corner, as Arc's does (#1815) | CraCore `TooltipCorner`. See Overlay material, tooltips and frame pacing. |
+| `4177b29f` | Tab switcher: ⌃W closes the highlighted tab, as in Arc (#2473) | CraCore `TabSwitcherKeys`. |
+| `a8815d0f` | Image editor: a circle or rectangle can be an outline, without its fill (#2154) | CraCore `Easel`, `EaselObjects`, `EaselShareLink`. |
+| `cef25ae4` | No ripple over the page as Mission Control closes on macOS 15 (#2495) | CraCore `WindowOutline`. |
+| `67f0cecd` | Translate the latest settings, Easel and report strings | Catalog resources. See Language selection and translated app text. |
+| `045053a1` | iPhone: the permission prompts can be translated (Discussion #240) | iPhone shell. |
+| `7ad3940f` | Localization: Japanese, third part: the first tab, AI and Shortcuts (#240) | Catalog resources. See Language selection and translated app text. |
+| `cc4ccb3f` | Translate the iPhone permission prompts in French | Catalog resources. See Language selection and translated app text. |
+| `311cf5c2` | Fit translated labels in the folder icon picker | Mac shell in `FolderIconPicker.swift`, `SpaceIconPicker.swift`. |
+| `65db06bb` | Translate contextual labels across Cra | CraCore `CloudSync`, `DownloadMenu`, `L10n` and others. See Language selection and translated app text. |
+| `65bb8419` | Keep the localized timestamp visible in media previews | Mac shell in `MediaPreviewWindow.swift`. |
+| `aa27eed1` | Show the full help text when creating a Space | Mac shell in `ArcTooltip.swift`, `SpaceCreationView.swift`. |
+| `b518ff97` | Use French wording for Page Watch summaries | CraCore `PageWatchJudging`, `PageWatchPrompt`. |
+| `da33531b` | Recognize French format requests in Instant Links | CraCore `InstantLinks`. |
+| `c2274fd3` | Use French instructions for Tidy Downloads on a French Mac | CraCore `TidyDownloads`. |
+| `aa466af9` | Distinguish event rescheduling from clock updates in French | CraCore `PageWatchPrompt`. |
+| `74d84089` | Make the Boost title’s full hover area clickable | Mac shell in `BoostEditor.swift`. |
+| `1dd338be` | Wrap the empty Favorites description for longer translations | Mac shell in `SpaceColumnView.swift`. |
+| `607ecdf3` | Fit translated action labels in Boost Zap | CraCore `BoostZap`. |
+| `aef47491` | Translate the folder title without changing its searches | CraCore `InstantLinks`. |
+| `2340539d` | Tidy Downloads in French: Arc's own examples stay, the French ones and the request come after them | CraCore `TidyDownloads`. |
+| `18bc5438` | Notify Me in French: only the summary paragraph is French, the rules stay one text | CraCore `PageWatchPrompt`. |
+| `de174428` | Boost title: the larger click area takes no room from the name | Mac shell in `BoostEditor.swift`. |
+| `17ffc640` | Folder icon picker: it grows only for labels that don't fit, as Arc's in English | CraCore `FolderIconLook`. |
+| `df754741` | Labels under keys of their own use L10n.lookup, and whole sentences fall back to the old ones | CraCore `AskOnPagePrompt`, `DownloadMenu`, `L10n` and others. See Language selection and translated app text. |
+| `6b3407c1` | The preview's header widths are a rule in CraCore, with a test | CraCore `MediaPreview`. |
+| `bcce03f0` | Site Search: Arc's sites go into each profile's keywords once, so a removed one stops taking Tab (#2563) | CraCore `ChatGPTCommandBar`, `SiteSearch`, `SiteSearchSeed`. See New search engines and site search history. |
+| `30d1d54c` | The empty Favorites text keeps Arc's 150 pt unless a language needs a third line | CraCore `FavoritesEmptyCardDrop`. |
+| `e105d7ee` | Tidy Downloads: no more "Image from Nate via Slack" for someone else's picture | CraCore `TidyDownloads`. |
+| `57a07b11` | Site Search: an address changed under Site shortcuts holds once Arc's sites are in the profile (#2563) | CraCore `ChatGPTCommandBar`, `SiteSearch`, `SiteSearchSeed`. See New search engines and site search history. |
+| `000b3747` | Command bar: deleting a visited page keeps the Space's folder row | Mac shell in `CommandBarController.swift`. |
+| `b9f249d0` | Zap: the confirmation keeps whole points, so it stays inside the window (#2349) | CraCore `BoostZap`. |
+| `7c0e2778` | CI: a pull request on Zap runs the tall element scenario, one on the icon pickers runs theirs | Mac tests, fixtures or promise locks. |
+| `86522cbb` | Localize Cra’s Chromium menu and shared extension labels (#2608) | CraCore `PageMenuLabels`, `SharedExtensions`. |
+| `cbb14176` | A scenario for the Create a Space tips: all their lines show in a long language (#2613) | Mac tests, fixtures or promise locks. |
+| `af11eefd` | Engine: chrome://extensions' TypeScript knows the removal hint (#2608) | Mac engine. Windows stays on stock CEF. |
+| `db1c5dd9` | Localization: a language in two scripts shows the one the Mac asks for (Discussion #240) | CraCore `L10nLanguage`. See Language selection and translated app text. |
+| `362e12ae` | Icon picker: in Russian the tabs no longer run under the trash button | CraCore `FolderIconLook`. |
+| `9fa06e2c` | Folder preview: Archive in a row's menu is a verb in every language (#2607) | CraCore `FolderPreviewEntry`. See Folder search and previews. |
+| `da621744` | A link opened in a Peek, a Little Window or Split View turns the visited colour (#2609) | Mac engine. Windows stays on stock CEF. |
+| `0651e2b9` | Tests: two link preview scenarios wait for the preview to go | Mac tests, fixtures or promise locks. |
+| `f1fc52a2` | Translate the remaining 23 Mac strings into French | Catalog resources. See Language selection and translated app text. |
+| `e7783cb8` | Localization: Japanese, fourth part: System, Privacy and Extensions (#240) | Catalog resources. See Language selection and translated app text. |
+| `b9905bc2` | perf(engine): tune ARM64 memory flags, BFCache, cross-process trim, and host leaks | Mac engine. Windows stays on stock CEF. |
+| `95b10e40` | perf(engine): optimize blocker, badges, dark mode, tint, and sampling | Mac engine. Windows stays on stock CEF. |
+| `a3e1a0f7` | Sidebar: a change to an extension's tab group reaches the extension (#2622) | CraCore `EngineTabGroup`, `GroupColor`. See Close a group and undo. |
+| `2355447b` | Engine: keep the weak password data, web reports and the engine log's warnings (#2635) | Mac engine. Windows stays on stock CEF. |
+| `6889f17c` | Engine: text typed on an extension's page still keeps its tab awake (#2636) | Mac engine. Windows stays on stock CEF. |
+| `74b32b24` | Test: a sign-in over three hosts finds both notes in the Peek (#2322) | Mac tests, fixtures or promise locks. |
+| `c8c495e7` | Localization: Japanese, fifth part: the sidebar, Library, site controls and page prompts (#240) | Catalog resources. See Language selection and translated app text. |
+| `f3540810` | Sidebar: only the person's own changes go to an extension's tab group (#2622) | CraCore `EngineTabGroup`, `GroupAutoColor`. |
+| `211a5d2a` | perf(engine): scope trim to app hide and pressure, drop Finch flags, add tests | Mac engine. Windows stays on stock CEF. |
+| `540bde43` | chore(engine): scope PR to blocker, fingerprinting, toolbar, and tests | Mac engine. Windows stays on stock CEF. |
+| `0f705f90` | import arc boosts | CraCore `ArcBoostsImport`, `LevelDBFolder`. See Import Arc Boosts and preview imported data. |
+| `cb2d09f9` | pause live easel cards out of view | Mac shell in `EaselCanvasView.swift`. |
+| `4ebb3e86` | downsample link preview pictures | Mac shell in `LinkSummaryImageFetch.swift`, `LinkSummaryService.swift`. |
+| `8b75fbd6` | edit a boost from its library menu | Mac shell in `LibraryBoostRow.swift`, `LibraryView.swift`. |
+| `6c87722a` | Engine: the app hears when graphics fall back to the CPU (#2637) | Mac engine. Windows stays on stock CEF. |
+| `5e4c652c` | Localization: Turkish catches up, 262 new texts on the Mac and the iPhone (#240) | Catalog resources. See Language selection and translated app text. |
+| `8c2d5868` | Easel: the test checks when a live card takes pictures, not only where it is | Mac shell in `EaselCanvasView.swift`. |
+| `d3774aa4` | 5-Second Previews: a very wide picture still fills the card's strip at 2x | Mac shell in `LinkSummaryImageFetch.swift`. |
+| `cd2f4335` | Library: a scenario picks Edit Boost… from the Boost's menu | Mac shell in `AppDelegate+DebugURL1.swift`, `TestGesture.swift`. |
+| `5bf6a9f9` | read a copy of arc boosts | Mac shell in `Importers.swift`. |
+| `d46b68fe` | Tests: the two sidebar group scenarios wait for their pages before they look at the log | Mac tests, fixtures or promise locks. |
+| `71b57619` | Settings ▸ General ▸ Language: Cra in another of its languages than the Mac's (#2539) | CraCore `L10nLanguage`, `L10nLaunch`, `SettingsIndex+Entries` and others. See Language selection and translated app text. |
+| `f7763697` | Setting: show Favorites in dragged-out windows (#2589) | CraCore `BlankWindow`, `SettingsIndex+Entries`, `Sharing` and others. |
+| `626928f3` | Library: the menu scenario passes on a narrow screen, its readout in a file of its own | Mac shell. See Instrumentation and Mac gesture tests. |
+| `33e634b2` | Air Traffic Control: drag a route to change the order (#258, #2529) | CraCore `LinkRouteList`. See Air Traffic Control rule order. |
+| `aeb37a86` | Notes: where Arc keeps its Boosts (#1858) | Documentation or resources (`arc-reverse-engineering.md`). |
+| `6057dedb` | An extension popup with no icon to point at opens at the window's top left (#2434) | CraCore `ExtensionPopover`, `ExtensionPopupCorner`. |
+| `2330fad2` | Settings: the questions behind Clear… and Rebuild from Arc… take clicks (#2650) | Mac shell in `AppDelegate+DebugURL2.swift`, `AppDelegate.swift`. |
+| `ef8741f5` | Engine 159.0.8154.113-21: Arc's site searches as keywords, menu texts in the app's language, tab groups from the sidebar (#2563, #2608, #2622) | Build or CI tooling. Keep Windows packaging and fork workflow boundaries. |
+| `70dbb291` | Arc's site searches go in at launch also while Chromium is still creating the profile's keywords (#2563) | Mac shell in `SearchEngines.swift`. |
+| `bf83ab0d` | Snapshots: the player's call card with its fill clipped to the corners (#2218) | Mac tests, fixtures or promise locks. |
+| `9715419a` | Localization: Japanese, sixth part: first launch, importing, the Home Page, Boosts and Easels (#240) | Catalog resources. See Language selection and translated app text. |
+| `616c1f26` | Engine 159.0.8154.113-22: fewer hidden compositors, no unused downloads, native page scripts, a word when graphics fall back (#2231, #2635, #2636, #2637) | Mac tests, fixtures or promise locks. |
+| `79a99e05` | Settings: pages open faster, and a change redraws only what it shows in | CraCore `SettingsRowStaging`. See Settings presentation and login preferences. |
+| `55148de3` | perf(engine): optimize dark mode checks, Boost tint, and action badges | Mac engine. Windows stays on stock CEF. |
+| `a099fa74` | fix(windows): match Little Window frames to their opening appearance | Mac shell in `LittleFindBar.swift`, `LittleWindowController+Toolbar.swift`. |
+| `778d89b4` | Localization: Ukrainian for the Mac and the iPhone (#240) | Catalog resources. See Language selection and translated app text. |
+| `78c787c2` | Localization: Japanese, seventh part: the iPhone (#240) | Catalog resources. See Language selection and translated app text. |
+| `825da7bc` | Localization: Japanese ships on the Mac and the iPhone (#240) | Catalog resources. See Language selection and translated app text. |
+| `73eed3dd` | Test: the Language menu's scenario accepts languages that ship later (#2539) | Mac tests, fixtures or promise locks. |
+| `a2f0efd0` | Localization: Ukrainian for the 236 newest texts (#240) | Catalog resources. See Language selection and translated app text. |
+| `05147668` | Localization: Ukrainian calls passkeys what macOS does (#240) | Catalog resources. See Language selection and translated app text. |
+| `633c8101` | Test: a changed setting's menu and slider are checked by what they show, as macOS 27 has no native control to ask | Mac tests, fixtures or promise locks. |
+| `0ec13e65` | Test: the sidebar blur is compared with macOS's dark material on a Mac in Light too | Mac shell. See Overlay material, tooltips and frame pacing. |
+| `1be14819` | Toolbar sampling: each comment sits on its own function | Mac shell in `PageCapture.swift`. |
+| `c4682678` | fix(windows): match the main window’s cached shadow to its appearance | CraCore `WindowShadow`. |
+| `1c5e72db` | Hiding Cra leaves the back/forward cache alone: the pressure signal only goes out under real pressure | Mac engine. Windows stays on stock CEF. |
+| `55049e1c` | docs: engine -23, the faster paths and the memory given back when Cra hides (#2639, #2638) | Documentation or resources (`chromium-engine.md`). |
+| `1b770a4f` | Toolbar sampling converts colours as macOS does: #0D1117 read as #0D1116 on a P3 screen | Mac engine. Windows stays on stock CEF. |
+| `d72a10da` | Test: two Little Windows on two displays, one picked in Mission Control (#2596) | Shared tests. Covered by the CraCore jobs where supported. |
+| `ba70ef14` | Engine 159.0.8154.113-23: faster content blocking, fingerprinting and toolbar reading, memory back when Cra hides (#2639, #2638) | Build or CI tooling. Keep Windows packaging and fork workflow boundaries. |
+| `cb5a1a61` | iPhone: a Space row's tab goes to the Mac only with Send Tabs on, and a redirect hasn't left its site | CraCore `MobileSpaceTabs`. |
+| `bd25a9b3` | MCP CLI: allow opening local files and URLs directly with cra | CraCore `MCPCommandLine`. |
+| `87be24f1` | fix(windows): keep the active dark shadow even at 1× corners | CraCore `WindowShadow`. |
+| `d1860c74` | Ad blocking: YouTube's check for an ad blocker finds the page's own fetch (#2667) | CraCore `Scriptlets`. |
+| `2b6875aa` | Release checklist: pick Cra's window in Mission Control with Stage Manager on (#2596) | Documentation or resources (`release-checklist.md`). |
+| `0737db9c` | fix(windows): match the active outline to the native edge at both scales | CraCore `WindowShadow`. |
+| `89b48132` | Engine 159.0.8154.113-24: cheaper checks for dark websites, Boost colours and extension buttons (#2665) | Build or CI tooling. Keep Windows packaging and fork workflow boundaries. |
+| `c31f551e` | Test: the drawn shadow follows a switch between Light and Dark | Mac shell in `AppDelegate+DebugURL4.swift`, `DrawnWindowShadow.swift`. |
+| `c319deae` | Test: window-rim reads the window's light line over its whole side, as the theme's grain moved the one pixel it compared (#1881) | Mac shell in `WindowRimLayer.swift`. |
+| `79117355` | CI: a change to the favorites' or pinned extensions' layout runs the narrow sidebar's scenarios | Mac tests, fixtures or promise locks. |
+| `51b2fdf4` | The engine that notes a group's extension is -11, not -10 | Mac shell in `EngineTabGroups.swift`. |
+| `5a6a3702` | arc-parity: a folder name under 3 : 1 gets lighter or darker until it reads (#1268) | Documentation or resources (`arc-parity.md`). |
+| `9dc02886` | Release checklist: a drag that rests with a real pointer (#2320) | Documentation or resources (`release-checklist.md`). |
+| `907ba2c0` | Sidebar: a tab the engine did not take joins the extension's group with its next page (#2622) | CraCore `EngineTabGroup`. |
+| `362a91ae` | Tests: tab-group-edits-seen has a real extension read the whole sidebar group (#2622) | Mac tests, fixtures or promise locks. |
+| `4eafe56f` | Tests: tab-group-edits-seen waits for its extension, not three seconds (#2622) | Mac tests, fixtures or promise locks. |
+| `adb6e90c` | Ad blocking: Prime Video's ads are jumped over on Safari's engine | CraCore `PrimeVideoRules`, `Scriptlets`. See Player controls and site video behavior. |
+| `00301387` | hls-skip shows the video again when its playlist never answers | Mac tests, fixtures or promise locks. |
+| `a111d3ac` | iPhone: added block lists run their scriptlets and text rules (#2641) | CraCore `BlocklistRules`, `FilterList`, `ListPageRules` and others. See Standard and strict filtering and custom rules, iPhone cloud and page behavior. |
+| `49dbd902` | Window shadow: it comes out of the Dock with the window, not before it (#2673) | CraCore `WindowShadow`. |
+| `bc61792d` | Engine 159.0.8154.113-25: a page Chromium has frozen answers Cra again, so hidden tabs go to sleep together (#2674) | Mac engine. Windows stays on stock CEF. |
+| `304c5f6b` | Keep the tab row's Peek badge anchored when hover controls appear | CraCore `TabRowTrailing`. |
+| `31a646c0` | Dark websites: Gmail keeps its look as a mail scrolls, whatever the mail's colours, engine 159.0.8154.113-26 (#2326) | Mac engine. Windows stays on stock CEF. |
+| `682c5bc0` | Sidebar: a tab's Peek icon stays at the row's end on hover, the close button comes in before it, as in Arc (#944) | CraCore `TabRowTrailing`. |
+| `982ca042` | Test: tab-hover-card no longer closes the new window's command bar by hand, as it closes itself (#1262) | Mac tests, fixtures or promise locks. |
+| `8bfdaaa1` | Mission Control on macOS 27: Cra sees it again, so a picked window comes up at once (#2596) | CraCore `WindowCoverage`. |
+| `34bdbe2e` | Test: Stage Manager on macOS 27 isn't taken for Mission Control (#607, #2596) | Shared tests. Covered by the CraCore jobs where supported. |
+| `922edd2f` | Keep agent tab title stable while its Peek badge remains visible | CraCore `TabRowTrailing`. |
+| `3f752d60` | offer to relaunch when graphics fall back to the cpu | Mac shell. See Startup, window placement and recovery. |
+| `66be4687` | Test: Relaunch in the slow graphics question asks about a running download first (#2637) | Mac shell in `AppDelegate+DebugURL6.swift`. |
+| `077039cd` | Window edge: the light line is macOS 27's on macOS 27, so it no longer brightens a second after the Dock (#2673) | CraCore `WindowShadow`. |
+| `b5402b1d` | Extensions: every tab index leaves out Cra's own blank page, in onMoved and in the calls that take one (#2678) | Mac engine. Windows stays on stock CEF. |
+| `4609ac96` | Localization: Simplified Chinese catches up with 222 missing texts (#240) | Catalog resources. See Language selection and translated app text. |
+| `d465d96a` | Stage Manager: a click on Cra in the strip brings its window out once, not twice (#2596) | CraCore `LittleWindowRaise`. |
+| `a6701b0d` | Localization: Traditional Chinese catches up with 222 missing texts (#240) | Catalog resources. See Language selection and translated app text. |
+| `e875a44a` | fix(little-window): let the ⌥⌘N card follow browser appearance | CraCore `LittleCard`. |
+| `2a136ee5` | Localization: Japanese catches up with 4 missing texts (#240) | Catalog resources. See Language selection and translated app text. |
+| `b1732c58` | Test: a see-through window has no black line round it in Light (#2688) | Shared tests. Covered by the CraCore jobs where supported. |
+| `40620363` | CredentialImport: cache table schema and reuse prepared INSERT statements | Mac shell in `CredentialImport.swift`. |
+| `2e93f0dd` | Reuse persistent sandboxed CraPluginHost worker for plugins and quick actions | CraCore `LiveFolderPluginProcess`. |
+| `cbd9cbbf` | Easel: encode and write added pictures off the main thread via ImageIO | Mac shell in `EaselBrowser.swift`, `EaselCanvasView.swift`. |
+| `9cfd61ab` | Optimize CommandBarDedupe, ChromePageAddress, and SearchSuggestions resilience | CraCore `ChromePageAddress`, `CommandBarDedupe`. |
+| `f53566c2` | Avoid scanning every Today list in SidebarStore.pruneEmptyGroups() | CraCore `ItemTable`. |
+| `e4e8065e` | Easel: a picture goes on the easel once its file is written | Mac shell in `EaselCanvasView.swift`. |
+| `f1e0549d` | Test: emptyTabGroupsPrunedByTrackedIDs opens a tab to tidy the tree, as a page's title never does (#2690) | Mac tests, fixtures or promise locks. |
+| `6b070a4d` | Ad blocking: Blue Billywig's videos play again, as AdAway took them off its list (#2694) | Mac tests, fixtures or promise locks. |
+| `ba066a00` | Test: bundled-filter-selection reloads the page after Ad Blocking goes off or on, as the site menu says | Mac tests, fixtures or promise locks. |
+| `372b454c` | Test: the site menu's rows follow the language, locked for #2695 | Shared tests. Covered by the CraCore jobs where supported. |
+| `28af8801` | DesktopHidingRules: precompute global stylesheet and splice host deltas | CraCore `DesktopFilterLists`. |
+| `1c07b616` | fix(command-bar): let the scope bounce finish on rapid Tab and Esc | Mac shell in `CommandBarView.swift`, `LittleWindowController+Toolbar.swift`. |
+| `cf899b26` | Settings: open without focusing search button and fit its focus ring (#2522) | CraCore `SettingsWindowFrame`. See Settings presentation and login preferences. |
+| `50a230af` | Restrict host reuse to Quick Actions and retire idle or unsafe workers | CraCore `LiveFolderPluginProcess`, `QuickActionScript`. See Quick Actions with scripts. |
+| `4f877cbd` | Respect --headless, --no-first-run, and external --user-data-dir at launch | CraCore `HeadlessLaunch`, `LaunchStart`, `MCPAgentLaunch`. See Local debugging approval and launch switches. |
+| `9e2e2d03` | Lock #2658 promise tests for HeadlessLaunchTests | Shared tests. Covered by the CraCore jobs where supported. |
+| `baed1364` | Extract typed test case tables in HeadlessLaunchTests | Shared tests. Covered by the CraCore jobs where supported. |
+| `cbc9d0d4` | Keep headless windows offscreen on CDP activation, incognito contexts, and launch replacement | CraCore `HeadlessLaunch`, `TabActivationRaise`. See Local debugging approval and launch switches. |
+| `967ee4ab` | Exercise Quick Action worker reuse, recovery, timeout and concurrency through resolve | Mac tests, fixtures or promise locks. |
+| `a93f903f` | Test: little-card-bounce waits for each key before it moves the clock, as on GitHub's machine a key landed a step late (#2698) | Mac tests, fixtures or promise locks. |
+| `7c6ca049` | MCP CLI: accept slashless cra-boost: and cra-easel: install links | CraCore `MCPCommandLine`. |
+| `9f9d440d` | Use explicit --user-data-dir directly for Chromium and add headless wiring scenarios (#2658) | CraCore `DataFolderPath`, `HeadlessLaunch`. See Local debugging approval and launch switches. |
+| `f2a23ef4` | hls-skip: a late playlist answer or an earlier jump's reveal no longer shows the video (review on #2676) | Mac tests, fixtures or promise locks. |
+| `30381e8d` | Test: a click on Cra in Stage Manager's strip counts beside a window that fills the stage (#2701) | Shared tests. Covered by the CraCore jobs where supported. |
+| `0eee099e` | Favicons: a page opened from disk keeps its own icon (#2700) | CraCore `FaviconKey`. |
+| `39f06fdd` | Monochrome tint on glass stays on the open Favorite while the New Tab row has the glass (#2704) | CraCore `FavoriteGlass`. See Sidebar labels, favorites and favicons. |
+| `32ce2f2b` | hls-skip: Amazon's shop videos are left alone, and a pause or mute made during a jump stays (#2676) | CraCore `PrimeVideoRules`. See Player controls and site video behavior. |
+| `62fefe8a` | CI: jobs no runner took are also started again when only docs came after their commit | Mac tests, fixtures or promise locks. |
+| `b7b1948e` | Test: custom-blocklist-live asks until the engine's filter follows a changed list (#507) | Mac tests, fixtures or promise locks. |
+| `f9bfacce` | Tests: Easel canvas and Floating sidebar read colours that hold on macOS 27.3's displays too (#2686) | Mac tests, fixtures or promise locks. |
+| `a65a4842` | Discord: a release post whose role tag pings nobody fails the run | Mac tests, fixtures or promise locks. |
+| `0977c312` | Headless only runs on a data folder of its own, never on the user's logins (#2658) | CraCore `HeadlessLaunch`. See Local debugging approval and launch switches. |
+| `54839874` | Engine -28: Cra can leave switches out of Chromium's command line, and a given "--" no longer turns Cra's own off (#2658) | Mac engine. Windows stays on stock CEF. |
+| `a4a6bab2` | Dark websites: LinkedIn and other pages coloured with light-dark() no longer flash without end | Mac engine. Windows stays on stock CEF. |
+| `7ebe8c86` | Clip long command bar addresses without copying the entire URL | CraCore `ChromePageAddress`. |
+| `211dc9a5` | Onboarding: the privacy step asks Standard or Strict ad blocking, not two list names (#2694) | CraCore `DesktopFilterLists`. |
+| `f3d733d9` | Test: dark-websites-light-dark reads the page's count again | Mac tests, fixtures or promise locks. |
+| `d9f6d756` | Setting: tuck Picture in Picture away at the screen's edge (#2680) | CraCore `PictureInPictureGesture`, `PictureInPictureTuck`, `SettingsIndex+Entries` and others. See Picture in Picture subtitles and edge tuck. |
+| `226ce206` | Localization: Japanese for onboarding's Standard and Strict ad blocking (#240) | Catalog resources. See Language selection and translated app text. |
+| `5d5db26b` | Localization: Japanese for Close Group and tucking Picture in Picture away (#240) | Catalog resources. See Language selection and translated app text. |
+| `dae70e16` | Test: dark-websites-light-dark counts colour changes once the page has loaded | Mac tests, fixtures or promise locks. |
+| `7dd2f7d9` | iPhone: a pinch opens the tab row with Pinch to Summarize off, pinches always register, and the bar is whole on Home button screens (#2652, #2706) | CraCore `MobileChrome`, `MobilePagePinch`. See iPhone cloud and page behavior. |
+| `2e6a14fc` | cra &lt;file-or-url&gt; goes through /usr/bin/open, to the copy on its own data folder (#2668) | CraCore `MCPAgentLaunch`, `MCPCommandLine`. |
+| `46e8a3e0` | UI test: a tab from a Space's row goes to the Mac once it leaves the row's site (#2666) | iPhone shell. |
+| `b35a8ae8` | Image editor: keep the colour picker inside the card near its edges (#2710) | CraCore `EaselColorPicker`. See Easel capture controls and page images. |
+| `af545908` | MCP: timeouts, cancelled requests and slow clients follow the spec | CraCore `MCPOnDemand`, `MCPProtocol`, `MCPWriteBacklog`. See MCP command-line transport, downloads and REPL. |
+| `9029c1e1` | Split View: exclude split pane toolbars from the title-bar window drag region (#2711) | CraCore `PaneBar`. |
+| `11ba7fe6` | fix(live-folders): show RSS and Atom post titles as written | Mac tests, fixtures or promise locks. |
+| `24267b37` | test(live-folders): name the issue the RSS title tests cover | Mac tests, fixtures or promise locks. |
+| `f63e0ba6` | fix(live-folders): keep feed links and dates intact when reading titles | Mac tests, fixtures or promise locks. |
+| `f5db3713` | Locks: Arc keeps the Peek icon still and brings the close button in to its left (#944, Victor 25 Dec); the gradient scenario fits a GitHub runner's screen (#1268) | Mac tests, fixtures or promise locks. |
+| `93911cda` | A folder's name reads on both ends of a page's color fading into the glass (#1268) | CraCore `SpaceGradient`. |
+| `0ba052e3` | A second Cra on the same data folder hands its address over and ends, without "Cra could not start Chromium" | CraCore `DataFolderOwner`. |
+| `cf9a6cb6` | Test: filter-hls-skip waits for its own list before the page opens | Mac tests, fixtures or promise locks. |
+| `f27d8577` | The everyday profile ignores --remote-debugging-port and --remote-debugging-pipe (#2658) | CraCore `ChromiumArguments`, `HeadlessLaunch`. See Local debugging approval and launch switches. |
+| `beeac628` | Keep Cra in background when agent tabs open pop-ups or new-tab links | CraCore `TabActivationRaise`. |
+| `a9b35e04` | Pin #2714 regression tests in promises lock | Shared tests. Covered by the CraCore jobs where supported. |
+| `01388510` | Keep agent pop-up focus behind across opener chain and default showsWork=off | CraCore `MCPOpenInView`. |
+| `b1627255` | A tab a page or an extension opens in front still brings Cra forward, asked for by Cra itself (#2714) | CraCore `TabActivationRaise`. |
+| `a70ceb1a` | Test: the agent suite waits for its new window before a link from another app picks one (#2714) | Mac tests, fixtures or promise locks. |
+| `7d9aa412` | Lock the tests for a tab opened in front bringing Cra forward (#2714) | Mac tests, fixtures or promise locks. |
+| `16ef4b7e` | Perf tests: turning recording on waits for the session's marker, not a fixed 0.6 s (#91) | Mac tests, fixtures or promise locks. |
+| `2a9799cf` | A new tab never brings Cra forward in headless mode; notes for engine -29 (#2714, #2658) | CraCore `TabActivationRaise`. |
+| `4fcff125` | The window decides whether a page's new tab brings Cra forward, so the browser manager's tests reach it (#2714) | Mac shell in `BrowserManager.swift`, `MainWindowController.swift`. |
+| `687dc93c` | iPhone: a pinch opens the tab row on phones that can't summarize too (#2652) | CraCore `MobilePagePinch`. See iPhone cloud and page behavior. |
+| `4b8d2863` | Test: exception-diagnostics waits for a crash report macOS writes late | Mac tests, fixtures or promise locks. |
+| `66f347a4` | Test: new-tab-brings-cra-forward starts with Cra behind, whoever macOS gave the front to (#2714) | Mac tests, fixtures or promise locks. |
+| `37ef61e7` | MCP CLI: accept -h and --help on all built-in subcommands | CraCore `MCPCommandLine`. |
+| `b5b42f67` | MCP: validate page_mock set inputs before clearing rules on origin switch | CraCore `MCPMock`. |
+| `92b89ae0` | Picture in Picture: a video no longer pops out when a menu bar item or a launcher is opened under another app's clear overlay | CraCore `WindowCoverage`. |
+| `a44edab2` | MCP CLI: fix compact snapshot continuation offset and UTF-16 read limit | CraCore `MCPCommandLineCompact`. |
+| `a9626f4c` | iPhone: Download Linked File when holding a link (#2670) | CraCore `MobileLinkMenu`. |
+| `f0dff941` | Agents can upload files up to 2 GiB, 8 GiB a tab (#2660) | CraCore `MCPInputPlan`, `MCPProtocol`, `MCPUploadCopy`. See MCP command-line transport, downloads and REPL. |
+| `dfc0e7b6` | perf(blocklist): speed up cosmetic and procedural filter parsing | CraCore `DesktopFilterLists`, `FilterList`, `ProceduralHiding`. |
+| `722b3fab` | MCP docs: document exited-parent and launchd call refusal | Documentation or resources (`mcp.md`). |
+| `86eae1bb` | MCP: skip line breaks and blank static text before snapshot budget | CraCore `MCPSnapshot`. |
+| `53aa2223` | Crash: moving the engine's page window to another Cra window no longer runs Cra out of stack (crash-page-host-no-window) | CraCore `ScreenshotPick`. |
+| `0fc99c1f` | Crash: the pointer over the low part of the window's buttons in the Library no longer quits Cra (crash-window-button-cursor-loop) | Mac shell in `AppDelegate+DebugURL1.swift`, `LibraryView.swift`. |
+| `ea7e53e0` | Crash: a right-click on a picked tab whose folder was closed over the other picks no longer quits Cra (crash-picked-row-not-listed) | CraCore `SidebarRowPicks`. |
+| `9c0de3ee` | Crash: closing a new window while it slides into full screen no longer quits Cra on macOS 27 (crash-close-entering-full-screen) | CraCore `FullScreenEntry`. |
+| `402e0b9f` | MCP: preserve failing tool name and code on uncaught browser_repl subcall errors | CraCore `MCPRepl`. See MCP command-line transport, downloads and REPL. |
+| `6b677327` | fix(mcp): release the actual held mouse button in MCPInput.cleanup | CraCore `MCPInputPlan`. |
+| `266fcfa1` | Engine 159.0.8154.113-29: an agent's hidden tab no longer brings Cra in front of the app in use (#2714) | Build or CI tooling. Keep Windows packaging and fork workflow boundaries. |
+| `4d7ae32e` | Option-click on a favorite opens it in Split View | CraCore `FavoriteClick`. |
+| `bb9bf5fd` | Test: an uncaught call failure names its tool, and a script can't make one up (#2729) | Mac tests, fixtures or promise locks. |
+| `debb5663` | MCP: raise browser_headers DNR apply confirmation timeout to 10s | CraCore `BrowserHeaders`. |
+| `d0654fdd` | Speed up scriptlet parsing, table building, and block list rule counting | CraCore `BlockListCounts`, `Scriptlets`. |
+| `475e3187` | Ad blocking: a full-page ad's script no longer takes a ⌘-click on a link (#2724) | CraCore `StandardNetworkRules`. See Standard and strict filtering and custom rules. |
+| `eb80b036` | Test Option-click on a favorite | Shared tests. Covered by the CraCore jobs where supported. |
+| `e27bf40a` | Favorite tile: Option-click opens the split | Mac shell in `SpaceColumnView.swift`. |
+| `dbd7d221` | Test: the MCP suite's native screenshot is as wide as its page, not 800 px, which CI's window never is | Mac tests, fixtures or promise locks. |
+| `fc4a4dfd` | Split View: the favorite's new pane has the focus when the open tab was opened from it (#922) | Mac shell in `SidebarStore.swift`. |
+| `79db1a67` | perf(blocklist): skip non-popup lines before parsing in PopupFilters | CraCore `PopupFilters`, `StandardPopupRules`. |
+| `786117a8` | fix(mcp): hold a batch-level busy lease across page_batch steps | Mac shell in `MCPServer.swift`. |
+| `76de1f41` | fix(mcp): clear stale pending navigation on commit, detach, pause, and beforeunload dismiss | CraCore `MCPPendingNavigation`. See MCP command-line transport, downloads and REPL. |
+| `61d6f85b` | MCP: accept case-insensitive HTTP method in page_mock protocol validation | CraCore `MCPProtocol`. |
+| `45224d7b` | perf(blocklist): speed up DesktopNetworkRules compilation | CraCore `DesktopNetworkRules`. |
+| `6cc50f08` | Print CLI/MCP usage and exit 0 on bare Cra --help / -h | CraCore `AppLaunchHelp`. See Local debugging approval and launch switches. |
+| `7646bbe3` | fix(mcp): also clear pending navigation on same-document commits and closed beforeunload dialogs | CraCore `MCPPendingNavigation`. See MCP command-line transport, downloads and REPL. |
+| `518edf24` | fix(mcp): await header rule sync before tab_handoff window mount | Mac shell in `MCPServer+Handoff.swift`. |
+| `5328f3c2` | Handoff also waits while a header change is on its way to Chromium | CraCore `BrowserHeaders`. |
+| `2238663c` | fix(mcp): guard context-menu suppression reset timer with generation token | CraCore `MCPInputPlan`. |
+| `c5118f8f` | perf(webkit): write WebKit content rules JSON directly in convert | CraCore `WebKitContentRules`. |
+| `50abd0d4` | Test: after a crash the agent's bridge stays, as it has since #2567 | Mac tests, fixtures or promise locks. |
+| `4ab4f8af` | fix(mcp): remove handoff registration on windowless tab open rollback | Mac shell in `MCPServer.swift`. |
+| `a8b39d39` | Handle CRLF line endings in Codex config.toml MCP setup | CraCore `MCPAgentSetup`. |
+| `7e555324` | fix(mcp): align URL query-key redaction with network secret keys | CraCore `MCPAgentAids`. |
+| `c9f35f1c` | Fix PopupFilters deduplication and $badfilter for @@ exception rules | CraCore `PopupFilters`. |
+| `b4acecad` | Test: the agent suites no longer stop on a second answer or at midnight | Mac tests, fixtures or promise locks. |
+| `64896c32` | Command bar: it stays open and keeps its shadow while the window is resized (#2747) | Mac shell in `AppDelegate+DebugURL3.swift`, `AppDelegate+DebugURL4.swift`. |
+| `5a860431` | Updater window: open centred over the browser window | CraCore `DialogPlacement`. See Startup, window placement and recovery. |
+| `fb3fa802` | fix(cli): drive cra --json page_batch step splitting from structuredContent.steps | CraCore `MCPCommandLine`. |
+| `773f7a26` | Updater window: its own controller places it, and a growing window isn't a drag | Mac shell in `AppDelegate+DebugURL5.swift`, `SoftwareUpdater.swift`. |
+| `26b5be5b` | fix(mcp): stage page_upload paths before clicking chooser button | Mac shell in `MCPInput.swift`. |
+| `1c049d09` | fix(mcp): guard tab sleep against busy tabs and active transfers | CraCore `MCPTabSleepGuard`. See MCP command-line transport, downloads and REPL. |
+| `84928b51` | MCP: a shown agent tab downloads after a sleep, and its download always reports its end | Mac shell in `MCPServer.swift`. |
+| `a5a5626b` | fix(mcp): check capture readiness in page_pdf and bound empty IO.read chunks | CraCore `MCPStreamReader`. See MCP command-line transport, downloads and REPL. |
+| `c1310220` | Test: page_pdf of a tab that never showed a page is refused, not exported empty | Mac tests, fixtures or promise locks. |
+| `57aec1f7` | test(mcp): replace escaping UnsafeMutablePointer with recordEvent closure | Mac tests, fixtures or promise locks. |
+| `39aed417` | Updater window: the middle it keeps is decided in CraCore, and a drag counts without a browser window too | CraCore `DialogPlacement`. See Startup, window placement and recovery. |
+| `268ca5fb` | MCP: reject non-finite and hex float values for range inputs | CraCore `MCPAgentAids`. |
+| `e4244b75` | Review the French translation for Mac and iPhone and translate 23 new strings | Catalog resources. See Language selection and translated app text. |
+| `264d2a5c` | Change Icon: play.tv.fill keeps its play triangle on a favorite | Mac shell in `FolderIconPickImages.swift`, `TabIconPicker.swift`. |
+| `ebc4f24c` | Use Glissez for the French window drag hint | Catalog resources. See Language selection and translated app text. |
+| `c6c6c17c` | Localization: the fade menu's button and the share guide's Apps have texts of their own (#240) | CraCore `MobileSyncIntro`, `SettingsGate`. |
+| `4f4b45cf` | Localization: French ships on the Mac and the iPhone (#240) | Catalog resources. See Language selection and translated app text. |
+| `f0eb3279` | Localization: Japanese for the artwork gradient and Download Linked File (#240) | Catalog resources. See Language selection and translated app text. |
+| `a0492c6d` | Accept IPv4 URLs with query or fragment and reject out-of-range octets in TypedURL | CraCore `TypedURL`. |
+| `55b766c7` | Give the iPhone Today tab group a separate label from archive dates | CraCore `MobileSpaces`. |
+| `c97bb4a5` | fix(mcp): preserve browser_repl console logs on invalid state or result | CraCore `MCPReplProcess`. See MCP command-line transport, downloads and REPL. |
+| `dc881454` | Settings: a page's name fits its list in every language (#240) | Mac shell in `SettingsWindowController.swift`. |
+| `4d7fcb2a` | Let dialogs grow to keep the button row margins in longer translations | Mac shell in `AppDialog.swift`. |
+| `4914a044` | Dialogs: the card widens only when its buttons don't fit, so English Quit keeps Arc's 450 pt | Mac shell in `AppDialog.swift`. |
+| `7408982e` | Downloads tray: stop checking files once the visible rows are full | CraCore `DownloadList`. |
+| `f355c3f4` | Size the Settings page list for localized titles before scaling the text | Mac shell in `SettingsKit.swift`, `SettingsWindowController.swift`. |
+| `22cb573f` | Settings: the list of pages leaves the whole row its room, and the test measures that row | Mac shell in `SettingsKit.swift`, `SettingsWindowController.swift`. |
+| `0906762c` | CI: a change to the Settings window or its list of pages runs settings-window and settings-layout | Mac tests, fixtures or promise locks. |
+| `ef656fe2` | Sync: stop walking the folder after the first 999 entries | Mac shell in `SettingsSyncService.swift`. |
+| `2f23e4c6` | Localization: Japanese for the fade menu's pairs and the share guide's Apps (#240) | Catalog resources. See Language selection and translated app text. |
+| `4f6f937a` | Align the sidebar mini player controls and refine the folded card | Mac shell in `NowPlayingTray.swift`. |
+| `e5771267` | Fade the sidebar magnifier as it slides in and out between spaces | Mac shell in `SidebarView.swift`. |
+| `479cc405` | Sidebar: the magnifier's fade takes its numbers from CraCore, and a test and a scenario hold it (#1492) | CraCore `SidebarAddressField`. |
+| `e0b37f9c` | Keep the original card and glyph metrics and align the playback controls horizontally | Mac shell in `NowPlayingTray.swift`. |
+| `ec0d792f` | Sidebar player: the controls' places are worked out in CraCore, and a test holds them to Arc's | CraCore `PlayerControlsRow`. See Player controls and site video behavior. |
+| `598b3d71` | MCP: protect windowless tabs during active REPL runs and header overrides | CraCore `MCPAgentTabReclaim`. |
+| `fe9eedde` | MCP: include key-only byte breakdown in browser_repl overflow diagnostics | CraCore `MCPRepl`. See MCP command-line transport, downloads and REPL. |
+| `740d23f4` | MCP: add regression tests for browser_repl overflow byte breakdown | Shared tests. Covered by the CraCore jobs where supported. |
+| `84019eca` | browser_repl overflow: name keys only for objects up to 2,000 keys, and drop invisible characters from them | CraCore `MCPRepl`. See MCP command-line transport, downloads and REPL. |
+| `a522318e` | Test: mcp_cli says what tab_close answered when it fails | Mac tests, fixtures or promise locks. |
+| `6aab013f` | Fix custom blocklists dropping hosts lines with inline ## comments | CraCore `CustomBlocklists`. |
+| `7f23431a` | MCP: add console.info and console.debug to browser_repl sandbox | Documentation or resources (`main.swift`). |
+| `9fa2ad9d` | Test: cover console.info and console.debug in MCPReplHostTests | Mac tests, fixtures or promise locks. |
+| `e3a9cce1` | Shortcuts: match esc, escape and forward delete in ShortcutSearch | CraCore `ShortcutSearch`. |
+| `666dc344` | Tests: cover esc, escape and forward delete queries in ShortcutSearchTests | Shared tests. Covered by the CraCore jobs where supported. |
+| `a65fc65b` | refactor(ui): allocate SiteExtensionTile ring layer on demand | Mac shell in `SiteControlCenter.swift`. |
+| `31d55308` | chore(lint): remove SiteControlCenter lazy-view-is-hidden baseline | Mac tests, fixtures or promise locks. |
+| `1c1eee1e` | Blocklists: a tab or an earlier # before a hiding marker is a comment in every reader | CraCore `FilterList`. |
+| `4a80d3c6` | CleanURL: stop stripping query parameters inside URL fragments | CraCore `CleanURL`. |
+| `eeb86672` | Tests: cover tracking-like query parameters inside URL fragments | Shared tests. Covered by the CraCore jobs where supported. |
+| `a781a196` | Add bounded FIFO MCPRequestURLMap helper in CraCore | CraCore `MCPRequestURLMap`. See MCP command-line transport, downloads and REPL. |
+| `9bfc67e7` | Evict MCPPage networkRequestURLs FIFO and clear on stop/pause | Mac shell in `MCPPage.swift`. |
+| `cfa5d07a` | Add table-driven FIFO eviction and stress tests for MCPRequestURLMap | Shared tests. Covered by the CraCore jobs where supported. |
+| `b694f8ad` | feat(headers): add zero-tab warning helper and list scopedTabCount in CraCore | CraCore `BrowserHeaders`. |
+| `8a560182` | feat(headers): wire zero-tab set warning and list scopedTabCount in BrowserHeadersService | Mac shell in `BrowserHeadersService.swift`. |
+| `e498e6f3` | test(headers): cover zero-tab warning and list scopedTabCount contract | Shared tests. Covered by the CraCore jobs where supported. |
+| `bd47ae51` | Add CraCore MCP download failure and recovery state policy | CraCore `MCPDownloadState`. See MCP command-line transport, downloads and REPL. |
+| `397b4211` | Include error details on failed MCP downloads and fix owned helper timeout recovery | Mac shell in `MCPTransfers.swift`. |
+| `ecd16ace` | Add MCPTransfers execution-layer test harness | Mac tests, fixtures or promise locks. |
+| `2e97a17f` | fix(cli): trim JSON whitespace on single-arg JSON and classify stdin errors | CraCore `MCPCommandLine`. |
+| `41f7a3f4` | fix(cli): cap stdin reads at messageLimit + 1 in MCPConnection | Mac shell in `MCPConnection.swift`. |
+| `243b4d4f` | test(cli): cover padded CLI JSON and bounded stdin error handling | Shared tests. Covered by the CraCore jobs where supported. |
+| `b96f76c9` | Test: an oversized agent download fails and says why in the real app; the docs name the error | Mac tests, fixtures or promise locks. |
+| `ee0da7e9` | MCP: keep slashes unescaped in MCPOnDemand request ID keys | CraCore `MCPOnDemand`. |
+| `76353301` | Test: cover slash request IDs in MCPOnDemand | Shared tests. Covered by the CraCore jobs where supported. |
+| `ccbfe6be` | fix(live-folders): keep coalesced refresh alive for sibling waiters | Mac shell in `LiveFolderManager.swift`. |
+| `8a9913a4` | test(live-folders): cover coalesced refresh edit, delete, abort and force cases | Mac tests, fixtures or promise locks. |
+| `1332a5bf` | fix(core): bracket IPv6 hosts in SiteDataClearing.origin | CraCore `SiteDataClearing`. |
+| `eedfbe8b` | test(core): cover IPv6 origins in SiteDataClearingTests | Shared tests. Covered by the CraCore jobs where supported. |
+| `11b0e6c8` | Allow &gt; combinator, reject empty zap selectors, and cap zlib decompression in SharedBoost | CraCore `SharedBoost`. |
+| `533a8088` | Add SharedBoost tests for &gt; combinator, empty selectors, and bounded zlib decompression | Shared tests. Covered by the CraCore jobs where supported. |
+| `6fb8a685` | fix(import): decode &amp; last and hoist unclosed bookmarks bar in SafariImporter | Mac shell in `SafariImporter.swift`. |
+| `61809569` | test(import): cover single-pass HTML unescaping and unclosed bookmarks bar in SafariImporter | Mac tests, fixtures or promise locks. |
+| `fa300a34` | Fix LinkSummary HTML stripping order and meta attribute parsing | CraCore `LinkSummary`. |
+| `b315866c` | Add LinkSummary regression tests for meta attributes and script stripping | Shared tests. Covered by the CraCore jobs where supported. |
+| `4af71343` | Library: group archived tabs by day without copying tab trees | CraCore `LibraryDayGroups`. See Library search, dates and Spaces drag gaps. |
+| `c757b82a` | 5-Second Previews: a page of several articles keeps them all, and unclosed titles take one pass | CraCore `LinkSummary`. |
+| `e1c9de6e` | fix(core): reject www-only host in CustomSearchEngine.host | CraCore `CustomSearchEngine`. See New search engines and site search history. |
+| `48a1415b` | test(core): cover www-only host rejection in CustomSearchEngineTests | Shared tests. Covered by the CraCore jobs where supported. |
+| `faf5ec3d` | Zap: reject CSS comment openers in page selectors | CraCore `BoostZap`. |
+| `ad98ef35` | Tests: cover CSS comment rejection in BoostZap | Shared tests. Covered by the CraCore jobs where supported. |
+| `9677f99a` | Command bar: avoid duplicating scripted quick action row when showing notice | Mac shell in `CommandBarController.swift`. |
+| `166cebca` | Tests: add command-bar-notice-quick-action scenario | Mac tests, fixtures or promise locks. |
+| `652643f0` | fix(core): cap easel share link payload and stream-bound decompression | CraCore `EaselShareLink`. |
+| `eef86732` | test(core): cover easel share link payload cap and bounded decompression | Shared tests. Covered by the CraCore jobs where supported. |
+| `615e43b8` | fix(native-messaging): skip unreachable manifests and serialize recordImport | Mac shell in `NativeMessagingHosts.swift`. |
+| `d194739a` | test(native-messaging): add NativeMessagingHosts harness for dangling links and recordImport race | Mac tests, fixtures or promise locks. |
+| `4c135d8b` | Command bar: it stays open when a clipboard history or a launcher opens over it (#2793) | CraCore `CommandBarClosing`. |
+| `07fa1386` | Test: command-bar-waits-when-cra-leaves no longer reads the opened bar's panel level (#1676) | Mac tests, fixtures or promise locks. |
+| `9409b958` | Test: a click on Cra in Stage Manager's strip is pinned for the report on macOS 27.3 too (#2808) | Shared tests. Covered by the CraCore jobs where supported. |
+| `d56c96f5` | Command bar: "Pin to" finds a folder by any word of its name, and with a slip in it (#2798) | CraCore `FolderMoveTarget`, `FolderNameMatch`. See Folder search and previews. |
+| `4cbb83db` | Splits: ⇧⌘↑ and ⇧⌘↓ open a pane on pages that keep the arrow keys, such as YouTube Shorts (#2807) | CraCore `PasteAndGo`, `ShortcutPriority`. |
+| `5f8aaff9` | Command bar: a deleted Space's archived tabs stay on their profile (#2811) | CraCore `CommandBarProfileScope`, `SidebarModel`. |
+| `a8c3111b` | Fix: a key a Safari-engine page left alone ends without the Mac's alert sound (#2809) | CraCore `ReturnedPageKey`. See Window focus, page keys and window ordering. |
+| `e0e18088` | Home Page: the ✕ on a suggestion removes the page from history again (#2812) | Mac shell in `AppDelegate+DebugURL1.swift`, `HomeKit.swift`. |
+| `ebe3f590` | Test: the closed window's sidebar panels are checked with the sidebar drawn in the window, its default since 20 Dec (#1927) | Mac tests, fixtures or promise locks. |
+| `4decc2ae` | 5-Second Previews: a tag written in a title is text, and &lt;script/&gt; in an SVG ends there | CraCore `LinkSummary`. |
+| `f1a68559` | CI: a change to an agent's header rules runs the agent suites | Mac tests, fixtures or promise locks. |
+| `798e4786` | Test: mcp_integration reads replies that arrive together | Mac tests, fixtures or promise locks. |
+| `4f05e983` | iPhone: the Mac's Spaces come through CloudKit too, for a Mac whose iCloud Drive is off (#2814) | CraCore `CloudSync`, `MobileCloudSidebar`. See iPhone cloud and page behavior. |
+| `d3d5b2aa` | Command bar: "Pin to" lists the folders before pages with those words (#2798) | CraCore `FolderMoveTarget`. |
+| `141e6fe3` | iPhone 0.1.10: the next version, 0.1.9 is live in the App Store | iPhone shell. |
+| `60b0e14c` | The drawn shadow goes out as Mission Control opens on macOS 27.3 and later (#2810) | CraCore `WindowOutline`. |
+| `5d7a9cff` | CI: a change to Easel share links runs easel-share | Mac tests, fixtures or promise locks. |
+| `a9d3d5d4` | Engine 159.0.8154.113-30: a page that fades in shows as its fade starts, not 4 s later (#2818) | Mac engine. Windows stays on stock CEF. |
+| `4c79a363` | CI: changes to custom search engines and live folders run their scenarios | Mac tests, fixtures or promise locks. |
+| `5074f658` | Test: mcp_profiles waits for mcp.json before reading the selection | Mac tests, fixtures or promise locks. |
+| `a98ae734` | Live Calendar: an event that runs for days is no meeting that is on "Now" (#2819) | CraCore `CalendarPreview`. |
+| `401e4e0d` | 1Password's extension coming in says once that Cra has to be added in 1Password, with the steps (#2817) | CraCore `OnePasswordHint`, `SiteLinks`. See 1Password hints and uBlock Origin setup. |
+| `2ddca4d9` | Sidebar: the blur comes back after a swipe to an opaque space, so the window behind no longer shows sharp | Mac shell. See Overlay material, tooltips and frame pacing. |
+
+
 ## Keeping this current
 
 - **Each upstream sync** (CONTRIBUTING's merge before each new PR): run
@@ -4678,3 +5909,4 @@ Fork ports: CraCore `SuggestionEngine` is regenerated from upstream's engine wit
 [#297]: https://github.com/vishnu597/cra-windows/pull/297
 [#299]: https://github.com/vishnu597/cra-windows/pull/299
 [#301]: https://github.com/vishnu597/cra-windows/pull/301
+[#307]: https://github.com/vishnu597/cra-windows/pull/307

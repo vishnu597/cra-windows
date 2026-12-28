@@ -19,6 +19,13 @@ extension ArcImporter {
 
     static var isAvailable: Bool { isAvailable(in: supportDir) }
 
+    /// Arc's account cache, where its Boosts are (ArcBoostsImport): beside `supportDir`, not in it. Under CRA_ARC_DIR it
+    /// is the fixture's own.
+    static var accountCache: URL {
+        let root = ProcessInfo.processInfo.environment["CRA_ARC_DIR"] != nil ? supportDir : supportDir.deletingLastPathComponent()
+        return root.appendingPathComponent("firestore/Arc/bcny-arc-server/main", isDirectory: true)
+    }
+
     /// Arc's Chromium profiles: Default and "Profile <n>", one per profile a space can be on.
     static var userData: URL { userData(in: supportDir) }
 
@@ -74,8 +81,24 @@ extension ArcImporter {
     /// host's from the Favicons databases there. Rebuild from Arc reads only the spaces and skips them.
     static func plan(favicons userData: URL? = nil) throws -> ImportPlan {
         var plan = try plan(supportDir: supportDir, preferences: preferences, symbolExists: symbolExists)
-        if let userData { ImportFavicons.attach(to: &plan, folder: "cra-arc-favicons", from: ImportSource.Kind.arc.iconStores(dataDir: userData)) }
+        if let userData {
+            ImportFavicons.attach(to: &plan, folder: "cra-arc-favicons", from: ImportSource.Kind.arc.iconStores(dataDir: userData))
+            plan.boosts = boosts()
+        }
         return plan
+    }
+
+    /// Arc's Boosts, from a copy of its account cache: a running Arc holds the folder's lock and replaces files in it.
+    private static func boosts() -> [Boost] {
+        let files = FileManager.default
+        guard files.fileExists(atPath: accountCache.path) else { return [] }
+        let copy = files.temporaryDirectory.appendingPathComponent("cra-arc-boosts-\(UUID().uuidString)", isDirectory: true)
+        defer { try? files.removeItem(at: copy) }
+        do { try files.copyItem(at: accountCache, to: copy) } catch {
+            CraLog.note("import: Arc's boosts not read: \(error.localizedDescription)")
+            return []
+        }
+        return ArcBoostsImport.boosts(in: copy)
     }
 
     /// Whether macOS has an SF Symbol of this name, for Arc's `symbol` space icons.
@@ -122,7 +145,7 @@ enum DiaImporter {
         var plan = ImportPlan(source: "Dia")
         if let secret, hasEncryptedSidebar(userData: userData) {
             plan.spaces = DiaSidebar.spaces(userData: userData, rootKey: ChromiumCrypto.key(fromSecret: secret))
-            if plan.spaces.isEmpty { throw ImportError.unreadable("Dia's spaces and tabs") }
+            if plan.spaces.isEmpty { throw ImportError.unreadableSpacesAndTabs("Dia") }
         } else {
             addLegacySidebar(to: &plan, supportDir: dir, userData: userData)
         }
@@ -203,8 +226,8 @@ enum DiaImporter {
             kind = .tabs
             refused = []
             if let other = roots["other"] as? [String: Any], let kids = (other["children"] as? [[String: Any]])?.compactMap(convert), !kids.isEmpty {
-                plan.spaces.append(ImportedSpace(title: "Other Bookmarks", emoji: "🔖", theme: nil, pinned: kids))
-                file(refused, in: "Other Bookmarks")
+                plan.spaces.append(ImportedSpace(title: L10n.tr("Other Bookmarks"), emoji: "🔖", theme: nil, pinned: kids))
+                file(refused, in: L10n.tr("Other Bookmarks"))
             } else {
                 file(refused, in: nil)
             }
@@ -295,6 +318,8 @@ extension SidebarStore {
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
+                // Merged into Cra's own history, so that is read first.
+                self.waitForSecondaryLoad()
                 var changed = 0, visited = 0
                 for (source, rows) in rows {
                     let entries = ImportedTypedHistory.merging(rows.typed, into: self.history, profile: source.profile)

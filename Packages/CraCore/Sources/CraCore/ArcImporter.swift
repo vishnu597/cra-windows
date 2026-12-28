@@ -80,7 +80,7 @@ public enum ArcImporter {
                             symbolExists: (String) -> Bool = { _ in false }) throws -> ImportPlan {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let sidebar = root["sidebar"] as? [String: Any],
-              let containers = sidebar["containers"] as? [[String: Any]] else { throw ImportError.unreadable("Arc's sidebar") }
+              let containers = sidebar["containers"] as? [[String: Any]] else { throw ImportError.unreadableSidebar("Arc") }
         var plan = ImportPlan(source: "Arc")
         // ⌘T's picks (#1726), whatever the sidebar holds; a file that is missing or damaged brings none.
         plan.commandBarPicks = ranking.map(ImportedCommandBarPicks.picks(fromArcRanking:)) ?? []

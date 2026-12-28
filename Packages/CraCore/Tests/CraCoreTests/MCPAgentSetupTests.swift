@@ -279,6 +279,119 @@ struct MCPAgentSetupTests {
         #expect(MCPAgentSetup.state(of: cra, in: other, format: .codexTOML) == .absent)
     }
 
+    @Test func codexReadsUpdatesAndRemovesCRLFConfigKeepingCRLF() throws {
+        let crlf = { (text: String) in Data(text.replacingOccurrences(of: "\n", with: "\r\n").utf8) }
+        let old = crlf("""
+        [mcp_servers."cra"] # Cra's browser
+        command = "/Old/Cra.app/Contents/MacOS/Cra"
+        args = [
+          "--mcp", # ignore ] in comment
+          "/tmp/[old]/mcp.sock",
+        ]
+        startup_timeout_sec = 20
+
+        [mcp_servers."cra".env] # set by hand
+        A = "1"
+
+        [profiles.fast]
+        model = "x"
+        """)
+        #expect(MCPAgentSetup.state(of: cra, in: old, format: .codexTOML) == .outdated)
+
+        let updated = try MCPAgentSetup.adding(cra, to: old, format: .codexTOML)
+        let expected = crlf("""
+        [mcp_servers."cra"] # Cra's browser
+        command = "\(cra.command)"
+        args = ["--mcp", "\(cra.args[1])"]
+        startup_timeout_sec = 20
+
+        [mcp_servers."cra".env] # set by hand
+        A = "1"
+
+        [profiles.fast]
+        model = "x"
+
+        """)
+        #expect(updated == expected)
+        #expect(MCPAgentSetup.state(of: cra, in: updated, format: .codexTOML) == .current)
+        #expect(try MCPAgentSetup.adding(cra, to: updated, format: .codexTOML) == updated)
+
+        let removed = try MCPAgentSetup.removing("cra", from: updated, format: .codexTOML)
+        #expect(removed == crlf("""
+        [profiles.fast]
+        model = "x"
+
+        """))
+        #expect(MCPAgentSetup.state(of: cra, in: removed, format: .codexTOML) == .absent)
+        #expect(try MCPAgentSetup.removing("cra", from: removed, format: .codexTOML) == removed)
+    }
+
+    @Test func codexHandlesCRLFEdgeCases() throws {
+        let crlf = { (text: String) in Data(text.replacingOccurrences(of: "\n", with: "\r\n").utf8) }
+
+        // Blank CRLF file has no stray "\r" line after adding or removing.
+        let blankCRLF = Data("\r\n".utf8)
+        #expect(MCPAgentSetup.state(of: cra, in: blankCRLF, format: .codexTOML) == .absent)
+        let addedToBlank = try MCPAgentSetup.adding(cra, to: blankCRLF, format: .codexTOML)
+        #expect(addedToBlank == crlf("""
+        [mcp_servers.cra]
+        command = "\(cra.command)"
+        args = ["--mcp", "\(cra.args[1])"]
+
+        """))
+        #expect(MCPAgentSetup.state(of: cra, in: addedToBlank, format: .codexTOML) == .current)
+        let plainOutdatedCRLF = crlf("""
+        [mcp_servers.cra]
+        command = "/Old/Cra"
+        args = ["--mcp", "/old.sock"]
+        """)
+        #expect(MCPAgentSetup.state(of: cra, in: plainOutdatedCRLF, format: .codexTOML) == .outdated)
+        #expect(try MCPAgentSetup.adding(cra, to: plainOutdatedCRLF, format: .codexTOML) == addedToBlank)
+        #expect(try MCPAgentSetup.removing("cra", from: blankCRLF, format: .codexTOML).isEmpty)
+
+        // CRLF file without trailing newline preserves CRLF when appending Cra.
+        let noTrailingNewline = Data("[mcp_servers.other]\r\ncommand = \"npx\"".utf8)
+        #expect(try MCPAgentSetup.adding(cra, to: noTrailingNewline, format: .codexTOML) == crlf("""
+        [mcp_servers.other]
+        command = "npx"
+
+        [mcp_servers.cra]
+        command = "\(cra.command)"
+        args = ["--mcp", "\(cra.args[1])"]
+
+        """))
+
+        // CRLF inline definition under [mcp_servers] is unreadable and throws on add and remove.
+        let inlineCRLF = crlf("""
+        [mcp_servers]
+        cra = { command = "c", args = [] }
+        """)
+        #expect(MCPAgentSetup.state(of: cra, in: inlineCRLF, format: .codexTOML) == .unreadable)
+        #expect(throws: MCPAgentSetupError.definedInline) { try MCPAgentSetup.adding(cra, to: inlineCRLF, format: .codexTOML) }
+        #expect(throws: MCPAgentSetupError.definedInline) { try MCPAgentSetup.removing("cra", from: inlineCRLF, format: .codexTOML) }
+        let siblingCRLF = crlf("""
+        [mcp_servers]
+        crab = { command = "c" }
+        """)
+        #expect(MCPAgentSetup.state(of: cra, in: siblingCRLF, format: .codexTOML) == .absent)
+
+        // Leading LF keeps LF output (does not treat missing byte before LF as CRLF).
+        let leadingLF = Data("\n[mcp_servers.cra]\ncommand = \"/Old/Cra\"\n".utf8)
+        let updatedLF = try MCPAgentSetup.adding(cra, to: leadingLF, format: .codexTOML)
+        #expect(!String(decoding: updatedLF, as: UTF8.self).contains("\r\n"))
+        #expect(String(decoding: updatedLF, as: UTF8.self) == """
+
+        [mcp_servers.cra]
+        command = "\(cra.command)"
+        args = ["--mcp", "\(cra.args[1])"]
+
+        """)
+
+        // Bare CR is not a valid TOML newline and is not split as one.
+        let bareCR = Data("[mcp_servers.cra]\rcommand = \"\(cra.command)\"\rargs = [\"--mcp\", \"\(cra.args[1])\"]\r".utf8)
+        #expect(MCPAgentSetup.state(of: cra, in: bareCR, format: .codexTOML) == .absent)
+    }
+
     // MARK: Agents
 
     @Test func tilesAreTheSixMostUsedAgents() {
@@ -327,5 +440,85 @@ struct MCPAgentSetupTests {
         let devEntry = try #require(devServers["cra-dev"] as? [String: Any])
         #expect(devEntry["command"] as? String == dev.command)
         #expect(devEntry["args"] as? [String] == dev.args)
+    }
+
+    @Test func replOnlyFlagIsRecognizedAsCurrentAndPreservedOnUpdateInJSONAndTOML() throws {
+        let socket = cra.args[1]
+        for flagArgs in [["--mcp", "--repl-only", socket], ["--mcp", socket, "--repl-only"]] {
+            let jsonFile = try JSONSerialization.data(withJSONObject: [
+                "mcpServers": ["cra": ["type": "stdio", "command": cra.command, "args": flagArgs]]
+            ])
+            #expect(MCPAgentSetup.state(of: cra, in: jsonFile, format: claude) == .current)
+
+            let tomlFile = Data("""
+            [mcp_servers.cra]
+            command = "\(cra.command)"
+            args = [
+              "\(flagArgs[0])",
+              "\(flagArgs[1])",
+              "\(flagArgs[2])",
+            ]
+            """.utf8)
+            #expect(MCPAgentSetup.state(of: cra, in: tomlFile, format: .codexTOML) == .current)
+        }
+
+        let outdatedJSONBefore = Data("""
+        {"mcpServers": {"cra": {"command": "/Old/Cra.app/Contents/MacOS/Cra",
+          "args": ["--mcp", "--repl-only", "/old.sock"], "env": {"A": "1"}}}}
+        """.utf8)
+        let outdatedJSONAfter = Data("""
+        {"mcpServers": {"cra": {"command": "\(cra.command)",
+          "args": ["--mcp", "/old.sock", "--repl-only"]}}}
+        """.utf8)
+        for outdated in [outdatedJSONBefore, outdatedJSONAfter] {
+            #expect(MCPAgentSetup.state(of: cra, in: outdated, format: cursor) == .outdated)
+            let updated = try MCPAgentSetup.adding(cra, to: outdated, format: cursor)
+            #expect(MCPAgentSetup.state(of: cra, in: updated, format: cursor) == .current)
+            let server = try #require((try json(updated)["mcpServers"] as? [String: Any])?["cra"] as? [String: Any])
+            #expect(server["args"] as? [String] == ["--mcp", "--repl-only", socket])
+        }
+
+        let outdatedTOML = Data("""
+        [mcp_servers.cra]
+        command = '/Old/Cra.app/Contents/MacOS/Cra'
+        args = [
+          "--mcp",
+          '/old.sock',
+          "--repl-only",
+        ]
+        startup_timeout_sec = 20
+        """.utf8)
+        #expect(MCPAgentSetup.state(of: cra, in: outdatedTOML, format: .codexTOML) == .outdated)
+        let updatedTOML = try MCPAgentSetup.adding(cra, to: outdatedTOML, format: .codexTOML)
+        #expect(MCPAgentSetup.state(of: cra, in: updatedTOML, format: .codexTOML) == .current)
+        #expect(String(decoding: updatedTOML, as: UTF8.self) == """
+        [mcp_servers.cra]
+        command = "\(cra.command)"
+        args = ["--mcp", "--repl-only", "\(socket)"]
+        startup_timeout_sec = 20
+
+        """)
+
+        let malformedJSON = Data("""
+        {"mcpServers": {"cra": {"command": "\(cra.command)", "args": ["--mcp", "--repl-only", "--unknown", "\(socket)"]}}}
+        """.utf8)
+        #expect(MCPAgentSetup.state(of: cra, in: malformedJSON, format: cursor) == .outdated)
+        let repairedJSON = try MCPAgentSetup.adding(cra, to: malformedJSON, format: cursor)
+        let repairedServer = try #require((try json(repairedJSON)["mcpServers"] as? [String: Any])?["cra"] as? [String: Any])
+        #expect(repairedServer["args"] as? [String] == cra.args)
+
+        let duplicateFlagTOML = Data("""
+        [mcp_servers.cra]
+        command = "\(cra.command)"
+        args = ["--mcp", "--repl-only", "--repl-only", "\(socket)"]
+        """.utf8)
+        #expect(MCPAgentSetup.state(of: cra, in: duplicateFlagTOML, format: .codexTOML) == .outdated)
+
+        let replEntry = MCPServerEntry(name: "cra", command: cra.command, args: ["--mcp", "--repl-only", socket])
+        let plainFile = try MCPAgentSetup.adding(cra, to: nil, format: cursor)
+        #expect(MCPAgentSetup.state(of: replEntry, in: plainFile, format: cursor) == .outdated)
+        let upgraded = try MCPAgentSetup.adding(replEntry, to: plainFile, format: cursor)
+        let upgradedServer = try #require((try json(upgraded)["mcpServers"] as? [String: Any])?["cra"] as? [String: Any])
+        #expect(upgradedServer["args"] as? [String] == ["--mcp", "--repl-only", socket])
     }
 }

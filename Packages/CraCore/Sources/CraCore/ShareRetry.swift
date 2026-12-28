@@ -4,7 +4,7 @@ public enum ShareRetry {
     public enum Result { case opened, busy, failed }
     public enum Action: Equatable { case opened, retry(after: Double), failed }
 
-    public static let failureMessage = "Couldn't open Windows Share. Try again in a moment."
+    public static var failureMessage: String { L10n.tr("Couldn't open Windows Share. Try again in a moment.") }
 
     /// `attempt` includes the initial call: six calls, with five 200 ms waits, at most.
     public static func action(after result: Result, attempt: Int) -> Action {

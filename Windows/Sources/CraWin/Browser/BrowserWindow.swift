@@ -3329,7 +3329,7 @@ final class BrowserWindow {
             _ = ScreenToClient(host, &p)
             let area = window.contentFrame, scale = window.scale
             let point = CGPoint(x: Double(p.x - area.x) / scale, y: Double(p.y - area.y) / scale)
-            guard let target = SplitPaneSwap.dropTarget(at: point, dragged: id, frames: paneLayoutResult.frames) else { return }
+            guard let target = paneLayoutResult.frames.first(where: { $0.key != id && $0.value.contains(point) })?.key else { return }
             swapSplitPanes(id, target)
         case .ended:
             paneBarDragID = nil

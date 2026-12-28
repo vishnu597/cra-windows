@@ -30,6 +30,43 @@ import Testing
 
     // MARK: What the page says
 
+    #if canImport(JavaScriptCore)
+    @Test func compactArtworkReadsOnlyTheCover() throws {
+        let context = try #require(JSContext())
+        context.evaluateScript("""
+        var navigator = { mediaSession: { metadata: { title: 'Title', artwork: [{src:'cover.png', sizes:'112x112'}] } } };
+        var document = { querySelector: () => null };
+        """)
+        let json = try #require(context.evaluateScript(NowPlayingMedia.artworkScript)?.toString())
+        let read = try #require(NowPlayingMedia.parse(json))
+        #expect(read == NowPlayingMedia(artwork: [.init(src: "cover.png", sizes: "112x112")]))
+    }
+
+    @Test func compactArtworkBoundsTheReplyBeforeItLeavesThePage() throws {
+        let context = try #require(JSContext())
+        context.evaluateScript("""
+        var location = {href: 'https://example.org/'};
+        function URL(src) { this.href = src; }
+        var large = 'data:image/png;base64,' + 'A'.repeat(1024 * 1024);
+        var art = [{src: large}, {src: 'cover.png', sizes: '112x112 ' + '1'.repeat(65536)}];
+        var navigator = {mediaSession: {metadata: {artwork: art}}};
+        var document = {querySelector: () => ({content: large})};
+        """)
+        func read() throws -> NowPlayingMedia {
+            let json = try #require(context.evaluateScript(NowPlayingMedia.artworkScript)?.toString())
+            let bytes = json.utf8.count
+            #expect(bytes < 1024)
+            return try #require(NowPlayingMedia.parse(json))
+        }
+        #expect(try read().artworkURL(forPixels: 112) == "cover.png")
+        context.evaluateScript("art.length = 0")
+        #expect(try read().artwork.isEmpty)
+        context.evaluateScript("document.querySelector = () => ({content: 'https://example.org/cover.png'})")
+        #expect(try read().artworkURL(forPixels: 112) == "https://example.org/cover.png")
+    }
+
+    #endif
+
     @Test func readsTheMediaSessionAndTheElement() throws {
         let json = #"{"title":"  Slow Tides ","artist":"Harbour Lights","album":"Low Season","artwork":[{"src":"https://x.test/a96.png","sizes":"96x96"},{"src":"https://x.test/a512.png","sizes":"512x512"}],"position":72.5,"duration":234,"rate":1,"paused":false}"#
         let m = try #require(NowPlayingMedia.parse(json))
@@ -96,6 +133,38 @@ import Testing
         #expect(fast.fraction(at: 3) == nil)
         let paused = NowPlayingClock(position: 10, duration: 60, rate: 1, playing: false, readAt: 0)
         #expect(paused.position(at: 30) == 10)
+    }
+
+    /// The open cards' times move on only while one runs in sight. Before, an open island ticked four times a second
+    /// whatever it showed: 240 a minute for a paused card, a live one, a call or a covered window.
+    @Test func ticksOnlyWhileATimeRunsInSight() {
+        /// The ticks in a minute from `start`, asking after each as the tray does.
+        func ticks(open: Bool = true, visible: Bool = true, _ clocks: NowPlayingClock?..., from start: TimeInterval = 0) -> Int {
+            var now = start, count = 0
+            while let interval = NowPlayingIsland.tickInterval(open: open, visible: visible, clocks: clocks, at: now), count < 240 {
+                now += interval
+                count += 1
+            }
+            return count
+        }
+        func clock(at position: Double = 0, of duration: Double? = 120, rate: Double = 1, playing: Bool = true) -> NowPlayingClock {
+            NowPlayingClock(position: position, duration: duration, rate: rate, playing: playing, readAt: 0)
+        }
+        #expect(ticks(clock()) == 240)
+        #expect(ticks(open: false, clock()) == 0)
+        #expect(ticks(visible: false, clock()) == 0)
+        #expect(ticks(clock(playing: false)) == 0)
+        #expect(ticks(clock(rate: 0)) == 0)
+        #expect(ticks(clock(of: .infinity)) == 0)
+        #expect(ticks(clock(of: nil)) == 0)
+        // A call or an agent's card has no times.
+        #expect(ticks(nil) == 0)
+        #expect(ticks() == 0)
+        // One running card in the stack is enough.
+        #expect(ticks(nil, clock(playing: false), clock()) == 240)
+        // Two seconds from the end: the last tick is the one that shows the end.
+        #expect(ticks(clock(at: 118)) == 8)
+        #expect(ticks(clock(at: 118), from: 5) == 0)
     }
 
     /// A card's model as the app's holds it: the words, the artwork and the play state beside the read.
@@ -214,7 +283,7 @@ import Testing
     /// some music sites' do) gets no progress row, and the open card left the row's room empty between the title and
     /// the buttons. Without the row the card is that much shorter at every width, the buttons keep their place from
     /// the bottom, and they still clear the artwork and the title. With the row nothing changes.
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1666")) func openCardWithoutProgressHasNoGap() {
+    @Test(.bug("https://github.com/crabrowser/cra/issues/1666")) func openCardWithoutProgressHasNoGap() {
         #expect(NowPlayingIsland.openLayout(width: 252, progressRow: false).height == 110)
         for w in stride(from: 100.0, through: 400, by: 1) {
             let with = NowPlayingIsland.openLayout(width: w), without = NowPlayingIsland.openLayout(width: w, progressRow: false)
@@ -268,7 +337,7 @@ import Testing
     /// A click on the open island's artist went past it and selected the tab row behind the island; the title beside it
     /// went back to the playing tab. The artist goes back to the tab as the title does, and so does the resting line
     /// that holds both. A click on anything else of the card stays on it and does nothing; only a control takes its own.
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1657"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/1657"))
     func everyClickOnTheIslandStaysOnIt() {
         #expect(NowPlayingIsland.click(on: .artist) == .backToTab)
         #expect(NowPlayingIsland.click(on: .title) == .backToTab)
@@ -283,7 +352,7 @@ import Testing
 
     /// Open, the microphone and camera stand where the transport stood, half a pitch either side of its middle
     /// and inside the room between the tab's icon and the card's right edge at every width.
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1054"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/1054"))
     func callButtonsTakeTheTransportsPlace() {
         let wide = NowPlayingIsland.openLayout(width: 252)
         let c = NowPlayingIsland.callCentres(wide)
@@ -301,7 +370,7 @@ import Testing
     }
 
     /// At rest the camera takes the play button's place 6 pt in from the right, the microphone 24 pt left of it.
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1054"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/1054"))
     func restingCallButtonsTakeTheEndsPlace() {
         let c = NowPlayingIsland.restCallCentres(width: 236)
         #expect(c.camera == 236 - 17)
@@ -328,7 +397,7 @@ import Testing
     /// Spotify in Safari's engine: the page holds a muted 7 s clip that loops and plays, and the track plays from an
     /// element never added to the page. The player reads the one you hear, not the clip, whose clock went 0 to 7 s
     /// over and over (seen in Web Inspector on Cra 0.1.69).
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1448"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/1448"))
     func theElementYouHearComesBeforeAMutedOneThatPlays() throws {
         let clip = element(muted: true, at: 3), track = element(at: 61)
         #expect(try chosen([clip, track]) == 1)
@@ -338,7 +407,7 @@ import Testing
     /// Paused from the card, Spotify's track stays the one read. Its muted clip has played too: in sight it loops on,
     /// out of sight WebKit pauses it, and it comes first in the list. Either way the card showed the clip's 7 s clock
     /// again, and its bar moved the clip.
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1448"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/1448"))
     func aPausedTrackYouHeardComesBeforeAMutedClip() throws {
         let track = element(paused: true, at: 61)
         #expect(try chosen([element(muted: true, at: 3), track]) == 1, "the clip loops on in sight")
@@ -348,14 +417,14 @@ import Testing
 
     /// One video ended and another plays, muted: the one that plays is read, as before, not the ended one, whose
     /// clock is over and whose seeks would move it (Greptile, on #1450).
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1448"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/1448"))
     func anEndedElementYouHeardIsNotATrackHeard() throws {
         #expect(try chosen([element(ended: true, at: 120), element(muted: true, at: 4)]) == 1)
         #expect(try chosen([element(ended: true, at: 120), element(paused: true, at: 61)]) == 1, "a paused one still comes first")
     }
 
     /// With nothing to hear, the first that plays, else the first that played, else the first: as before.
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1448"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/1448"))
     func withNothingToHearTheRuleIsAsBefore() throws {
         #expect(try chosen([element(paused: true), element(muted: true), element(muted: true)]) == 1)
         #expect(try chosen([element(paused: true), element(paused: true, at: 12)]) == 1)
@@ -365,7 +434,7 @@ import Testing
 
     /// The whole script on a page like Spotify's in Safari's engine: the muted looping clip in the document, the track
     /// outside it as `window.__cra.outside()` gives it. The player reads the track's time and length, not the clip's.
-    @Test(.bug("https://github.com/VictorKildahl/cra/issues/1448"))
+    @Test(.bug("https://github.com/crabrowser/cra/issues/1448"))
     func theScriptReadsTheTrackPlayingOutsideTheDocument() throws {
         let context = try #require(JSContext())
         context.exceptionHandler = { _, error in Issue.record("script threw: \(error?.toString() ?? "?")") }

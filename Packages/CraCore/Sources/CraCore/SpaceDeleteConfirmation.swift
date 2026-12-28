@@ -16,7 +16,7 @@ public struct SpaceDeleteConfirmation: Equatable, Sendable {
 
     /// The dialog's buttons: Delete (red) and Cancel, or only OK for the last space.
     public var actions: [DialogAction] {
-        canDelete ? [DialogAction("Delete", role: .destructive), .cancel] : [DialogAction("OK")]
+        canDelete ? [DialogAction(L10n.tr("Delete"), role: .destructive), .cancel] : [DialogAction(L10n.tr("OK"))]
     }
 
     /// Whether the button picked (its index in `actions`, nil for none) deletes the space.

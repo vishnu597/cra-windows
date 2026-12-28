@@ -83,7 +83,19 @@ def block(text, start, end):
 def mac_actions():
     src = read(KEYS)
     mac = block(src, "public static let mac:", "public static let windows:")
-    ids = [normalize(m) for m in re.findall(r'KeyAction\(id: "([^"]+)"', mac)]
+    ids = []
+    for expr in re.findall(r'KeyAction\(id: ([^,]+),', mac):
+        if expr.startswith('"') and expr.endswith('"'):
+            value = expr[1:-1]
+        else:
+            # A shared action may keep its ID alongside its behavior, e.g. HistoryPage.action.
+            owner, prop = expr.split(".")
+            owner_src = read(os.path.join(CORE, owner + ".swift"))
+            match = re.search(r'static let ' + re.escape(prop) + r'\s*=\s*"([^"]+)"', owner_src)
+            if not match:
+                raise ValueError(f"Unknown Mac command ID {expr}")
+            value = match.group(1)
+        ids.append(normalize(value))
     return list(dict.fromkeys(ids))
 
 
@@ -92,6 +104,9 @@ def windows_actions():
     table = block(src, "public static let windowsShortcuts:", "return table")
     ids = re.findall(r'^\s*"([A-Za-z]+)":\s*\[', table, re.M)
     ids += [normalize(m) for m in re.findall(r'table\["([^"]+)"\]', table)]
+    # Mirror KeyBindingDefaults.windowsActionID(forMac:).
+    if "editSpace" in ids:
+        ids.append("editTheme")
     return set(ids)
 
 

@@ -19,11 +19,14 @@ enum CloudSyncMirrorTests {
         try await aDeletedEaselGoesAndConflictCopiesStay()
         try await theStateOutlivesTheMirror()
         try await aDamagedRecordIsNeverWritten()
+        try await onlyARoundThatMovesABundleReadsItsFiles()
+        try await theDocumentsCopyIsReadOnlyWhenSomethingChanged()
         aBuildWithoutTheEntitlementMakesNoContainer()
         try await aFirstUploadOfMoreThan400RecordsGoesInChunks()
         try await aFinalSaveOverTheLimitSendsNothing()
         try await recordsLeftByAFailedRoundAreDeletedByTheNextUpload()
         try aRecordsPathAndHashAreEncrypted()
+        try theIPhoneAndTheMacReadEachOthersRecords()
         print("CloudKit sync mirror: \(checks) checks passed")
     }
 
@@ -231,6 +234,58 @@ enum CloudSyncMirrorTests {
         check(!b.exists(SettingsSync.manifestName) && !b.exists("settings.json"), "and nothing is written into the mirror")
     }
 
+    /// Every round, idle ones too, read and hashed every file of the mirror (each easel's pictures as well) three times:
+    /// for the step, the progress line and the waiting count. The manifest alone answers those.
+    private static func onlyARoundThatMovesABundleReadsItsFiles() async throws {
+        let server = InMemoryCloudSyncTransport.Server()
+        let a = try Mac(server), b = try Mac(server)
+        try a.writeBundle(bundle)
+        check(a.mirror.waitingRecords == bundle.count + 1 && a.mirror.progress == .sending, "the whole bundle waits")
+        check(a.mirror.fullReads == 0, "counted from its manifest")
+        check(try await a.mirror.sync() == .uploaded && a.mirror.fullReads == 1, "an upload reads the files once")
+        check(try await b.mirror.sync() == .downloaded && b.mirror.fullReads == 1, "and so does a download")
+        for mac in [a, b] {
+            check(try await mac.mirror.sync() == .idle && mac.mirror.progress == .upToDate && mac.mirror.waitingRecords == 0, "in step")
+            check(mac.mirror.fullReads == 1, "a settled round reads none of them")
+        }
+
+        // A save that fails: one read for the round, and what waits is still counted right.
+        var next = bundle
+        next["sidebar.json"] = #"{"items":["waits"]}"#
+        next["Easels/\(easelID.uuidString)/Photo.png"] = nil
+        try a.writeBundle(next)
+        server.nextAtomicSaveError = .quotaExceeded
+        do {
+            _ = try await a.mirror.sync()
+            check(false, "the round fails at its save")
+        } catch {}
+        check(a.mirror.waitingRecords == 3 && a.mirror.progress == .sending, "the sidebar, the deleted picture and the manifest wait")
+        check(a.mirror.fullReads == 2, "one read for the failed round")
+
+        // The bytes are still checked before anything goes up.
+        let saves = server.saves, sidebar = a.mirror.bundle.appendingPathComponent("sidebar.json")
+        try Data("damaged".utf8).write(to: sidebar)
+        check(try await a.mirror.sync() == .waiting && server.saves == saves, "a file that isn't the one the manifest lists stays home")
+        try FileManager.default.removeItem(at: sidebar)
+        check(a.mirror.waitingRecords == 0, "half a bundle can't go, so nothing counts as waiting")
+    }
+
+    private static func theDocumentsCopyIsReadOnlyWhenSomethingChanged() async throws {
+        let server = InMemoryCloudSyncTransport.Server()
+        let a = try Mac(server)
+        let documents = a.folder.deletingLastPathComponent().appendingPathComponent("Documents/Cra", isDirectory: true)
+        try a.writeBundle(bundle)
+        _ = try await a.mirror.sync()
+        _ = await a.mirror.afterRound(documents: documents, downloaded: false)
+        for (path, text) in bundle {
+            check((try? Data(contentsOf: documents.appendingPathComponent(path))) == Data(text.utf8), "\(path) is copied to the Documents container")
+        }
+        let reads = a.mirror.fullReads
+        check(try await a.mirror.sync() == .idle, "in step")
+        check(await a.mirror.afterRound(documents: documents, downloaded: false) == false, "and nothing to take from there")
+        check(a.mirror.fullReads == reads, "a settled round reads neither folder's files")
+    }
+
     // promise: #1670
     /// CKContainer traps in a process signed without CloudKit for Cra's container. CRA_SYNC_CLOUDKIT=1 alone made one, so
     /// a build signed without the entitlement (a local build, a profile without CloudKit) crashed at launch. This harness
@@ -342,5 +397,27 @@ enum CloudSyncMirrorTests {
         check(record[CloudSync.payloadField] is CKAsset, "the bytes stay an asset, which CloudKit encrypts")
         let read = CloudKitSyncTransport.payload(record)
         check(read?.record.path == path && read?.record.kind == .file && read?.data == Data("PNG".utf8), "and it reads back")
+    }
+
+    // promise: #2814
+    /// The iPhone app has its own few lines for CloudKit (iOS/Cra/Spaces/CloudSidebarZone.swift). It reads the record a Mac
+    /// fills, and a Mac reads its own, under the name the Macs would give it.
+    private static func theIPhoneAndTheMacReadEachOthersRecords() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("cra-cloud-asset-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let data = Data("{}".utf8), hash = CloudSyncMirror.hash(Data("{}".utf8))
+        try data.write(to: file)
+        check(SidebarBundle.hash(data) == hash, "both hash alike")
+        let zone = CKRecordZone.ID(zoneName: CloudSync.zoneName, ownerName: CKCurrentUserDefaultName)
+        let macs = CKRecord(recordType: CloudSync.manifestRecordType, recordID: CKRecord.ID(recordName: CloudSync.manifestRecordName, zoneID: zone))
+        CloudKitSyncTransport.fill(macs, path: SettingsSync.manifestName, hash: hash, payload: file)
+        check(CloudKitSidebarZone.file(macs) == .init(path: SettingsSync.manifestName, hash: hash, data: data), "the phone reads the Mac's")
+        let pins = PhonePins.fileName(device: "phone")
+        let phones = CloudKitSidebarZone.record(.init(path: pins, hash: hash, data: data), name: CloudSync.recordName(path: pins, hash: SidebarBundle.hash),
+                                                zone: zone, payload: file)
+        check(phones[CloudSync.pathField] == nil && phones[CloudSync.hashField] == nil, "the phone's path and hash are encrypted too")
+        let read = CloudKitSyncTransport.payload(phones)
+        check(read?.record == CloudSyncRecord(kind: .file, path: pins, hash: hash, hashing: CloudSyncMirror.hash) && read?.data == data,
+              "the Mac reads the phone's")
     }
 }

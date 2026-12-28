@@ -21,10 +21,10 @@ public struct SpaceCreationDraft: Equatable {
     public var searchEngine: String?
 
     /// What the sheet said under the profile choice, in Arc's tip on the Profile row's (i).
-    public static let profileNote = "Profiles make your Spaces truly separate with their own logins, cookies and site data. Spaces with the same Profile share them."
+    public static var profileNote: String { L10n.tr("Profiles make your Spaces truly separate with their own logins, cookies and site data. Spaces with the same Profile share them.") }
 
     /// What the sheet says under the search engine choice, in the Search Engine row's (i).
-    public static let searchNote = "Searches from the command bar in this space go here. Default follows Settings."
+    public static var searchNote: String { L10n.tr("Searches from the command bar in this space go here. Default follows Settings.") }
 
     public init(theme: SpaceTheme, profile: UUID?) {
         self.theme = theme
@@ -124,8 +124,8 @@ public enum SpaceCreationLayout {
         public var stacksPills: Bool { self == .narrow }
         /// The wide layout breaks after "life,". In smaller sidebars the text wraps naturally.
         public var subtitle: String {
-            self == .wide ? "Separate your tabs for life,\nwork, projects, and more."
-                          : "Separate your tabs for life, work, projects, and more."
+            self == .wide ? L10n.tr("Separate your tabs for life,\nwork, projects, and more.")
+                          : L10n.tr("Separate your tabs for life, work, projects, and more.")
         }
     }
 
@@ -276,11 +276,11 @@ extension SpaceDock {
     public static let creationCellWidth: CGFloat = 28
 
     /// The cells' widths with the new space's item at the end: `count` spaces and one more, each
-    /// an even share of `room` and at most `creationCellWidth`.
+    /// an even share of `room`, at most `creationCellWidth` and at least `minCellWidth`.
     public static func widthsWhileCreating(count: Int, room: CGFloat) -> [CGFloat] {
         let n = count + 1
         let each = min(creationCellWidth, floor(max(0, room) / CGFloat(n) * 2) / 2)
-        return Array(repeating: max(4, each), count: n)
+        return Array(repeating: max(minCellWidth, each), count: n)
     }
 }
 

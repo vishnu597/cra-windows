@@ -132,8 +132,10 @@ public enum SidebarMerge {
             keepLocal(\.linkGroup)
             keepLocal(\.linkGroupSource)
             keepLocal(\.groupColor)
+            keepLocal(\.tabColor)
             keepLocal(\.groupIconKey)
             keepLocal(\.groupShowsFolder)
+            keepLocal(\.groupMaker)
             m.children = mergeList(base: b.children, local: l.children, remote: r.children)
             m.data = mergeData(base: b.data, local: l.data, remote: r.data)
             return m

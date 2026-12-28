@@ -109,12 +109,14 @@ enum PageEngines {
     /// its extensions don't run there and it signs in on its own.
     static func protectedMediaService(of browser: CraBrowser) -> String? {
         guard let page = browser as? WebKitBrowser else { return nil }
-        return page.serviceName.isEmpty ? "This site" : page.serviceName
+        return page.serviceName.isEmpty ? unnamedSite : page.serviceName
     }
 
     /// What the Site Control Center's card and the dimmed extension buttons call a page that moved
     /// to WebKit for one protected video of a mixed site (the rest of YouTube is Chromium's).
-    static let switchedVideoName = "This video"
+    nonisolated static let switchedVideoName = L10n.key("This video")
+    /// A WebKit page of a site Cra has no name for.
+    nonisolated static let unnamedSite = L10n.key("This site")
 
     /// The page is in WebKit's own fullscreen window, which covers Cra's (Chromium's fullscreen
     /// is Cra's window going fullscreen).
@@ -169,6 +171,23 @@ enum PageEngines {
     /// Whether `browser` is one of the engines' pages (not an easel): only those have a history to save.
     static func savesHistory(_ browser: CraBrowser) -> Bool { !(browser is NativePage) }
 
+    /// The page's back and forward list as it is now (PageHistory), for a new page to open with: Chromium's serialized
+    /// entries, a moment later, or WKWebView's interactionState, at once. nil when nothing committed, or for an easel.
+    static func readHistory(of browser: CraBrowser, at now: @escaping () -> Date, reply: @escaping (PageHistory?) -> Void) {
+        guard savesHistory(browser) else { return reply(nil) }
+        if let page = browser as? WebKitBrowser {
+            return reply(page.savedInteractionState.map { PageHistory(engine: .webKit, url: page.currentURL, state: $0, savedAt: now()) })
+        }
+        browser.sendDevToolsMethod("Cra.getHistory", params: "{}") { result, _ in
+            MainActor.assumeIsolated {
+                guard let result, let answer = try? JSONSerialization.jsonObject(with: Data(result.utf8)) as? [String: Any],
+                      let encoded = answer["history"] as? String, let state = Data(base64Encoded: encoded), !state.isEmpty,
+                      let url = answer["url"] as? String else { return reply(nil) }
+                reply(PageHistory(engine: .chromium, url: url, state: state, index: answer["index"] as? Int ?? 0, savedAt: now()))
+            }
+        }
+    }
+
     /// Whether a navigation `browser` is about to make has to happen in the other engine.
     /// Chromium asks for every main-frame request (CraEngine's OnBeforeBrowse); WebKit only for
     /// addresses Cra loads (-loadURL:), never for the page's own navigations.
@@ -192,6 +211,10 @@ enum PageEngines {
 extension ExtensionStore {
     /// The tooltip of an extension button dimmed on a WebKit page ("Extensions don’t run on Spotify").
     nonisolated static func offOnProtectedMedia(_ service: String) -> String {
-        "Extensions don’t run on \(service == "This site" || service == PageEngines.switchedVideoName ? service.lowercased() : service)"
+        switch service {
+        case PageEngines.unnamedSite: L10n.tr("Extensions don’t run on this site")
+        case PageEngines.switchedVideoName: L10n.tr("Extensions don’t run on this video")
+        default: L10n.tr("Extensions don’t run on \(service)")
+        }
     }
 }

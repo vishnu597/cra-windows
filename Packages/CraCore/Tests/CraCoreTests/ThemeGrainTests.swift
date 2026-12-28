@@ -68,7 +68,7 @@ struct ThemeGrainTests {
         #expect(ThemeGrain.onDialCentre(dx: 0, dy: 0))
         #expect(ThemeGrain.onDialCentre(dx: 20, dy: 0))
         #expect(!ThemeGrain.onDialCentre(dx: 21, dy: 0), "the ring of dots turns the dial")
-        #expect(ThemeOverlay.grain.next == .sand && ThemeOverlay.sand.next == .denim && ThemeOverlay.denim.next == .grain)
+        #expect(ThemeOverlay.grain.next == .sand && ThemeOverlay.sand.next == .denim && ThemeOverlay.denim.next == .tweed && ThemeOverlay.tweed.next == .grain)
         #expect(ThemeGrain.knobScale(.grain) == 0.5 && ThemeGrain.knobScale(.denim) == 2)
         let side = 82
         let grain = ThemeGrain.disc(.grain, side: side, scale: 2), denim = ThemeGrain.disc(.denim, side: side, scale: 2)

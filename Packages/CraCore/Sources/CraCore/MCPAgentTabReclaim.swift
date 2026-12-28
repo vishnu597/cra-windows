@@ -16,7 +16,7 @@ public enum MCPAgentTabReclaim {
             self.rawValue = rawValue
         }
 
-        /// Active tool call (`busyTabs`) or multi-step `page_batch` execution (`batchTabs`).
+        /// Active tool call (`busyTabs`), multi-step `page_batch` execution (`batchTabs`), or active `browser_repl` run.
         public static let busy = Protection(rawValue: 1 << 0)
         /// Non-terminal handoff (`waitingUser`/`returnedByUser`), live handoff window, or active waiter.
         public static let handoff = Protection(rawValue: 1 << 1)
@@ -24,8 +24,26 @@ public enum MCPAgentTabReclaim {
         public static let transfer = Protection(rawValue: 1 << 2)
         /// Session is shutting down (`stoppedSessions`).
         public static let sessionStopping = Protection(rawValue: 1 << 3)
-        /// Soft protection: active `page_mock` rules/Fetch interception, network capture, or console capture.
+        /// Soft protection: active `page_mock` rules/Fetch interception, network capture, console capture, or `browser_headers` rules.
         public static let observing = Protection(rawValue: 1 << 4)
+
+        public static func resolve(
+            isBusy: Bool = false,
+            hasActiveReplRun: Bool = false,
+            hasHandoff: Bool = false,
+            hasTransfer: Bool = false,
+            isSessionStopping: Bool = false,
+            isObserving: Bool = false,
+            hasHeaderRules: Bool = false
+        ) -> Protection {
+            var flags: Protection = []
+            if isBusy || hasActiveReplRun { flags.insert(.busy) }
+            if hasHandoff { flags.insert(.handoff) }
+            if hasTransfer { flags.insert(.transfer) }
+            if isSessionStopping { flags.insert(.sessionStopping) }
+            if isObserving || hasHeaderRules { flags.insert(.observing) }
+            return flags
+        }
 
         public var isHardProtected: Bool {
             !intersection([.busy, .handoff, .transfer, .sessionStopping]).isEmpty
@@ -115,6 +133,12 @@ public enum MCPAgentTabReclaim {
     public static func canReclaimRunaway(_ protection: Protection) -> Bool {
         !protection.isHardProtected
     }
+
+    /// Whether closing an agent's windowless tab takes the window's pill with it. A tab Cra reclaims (`reason`, idle,
+    /// memory or runaway) does, as nobody acts in it any more. The agent's own tab_close doesn't: the pill says "closing a
+    /// tab" and the agent's next step follows within moments, so a pill taken away there came straight back as a new one,
+    /// outside MCPAgentPresence.pillHold.
+    public static func closeTakesWindowPill(reason: MCPError.Reason?) -> Bool { reason != nil }
 
     public static func errorMessage(for reason: MCPError.Reason) -> String? {
         switch reason {

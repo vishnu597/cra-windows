@@ -22,6 +22,10 @@ public enum CalendarPreview {
         public init(title: String, start: Date, end: Date, allDay: Bool = false, meetingURL: String? = nil, link: String? = nil) {
             (self.title, self.start, self.end, self.allDay, self.meetingURL, self.link) = (title, start, end, allDay, meetingURL, link)
         }
+
+        /// An all-day event, or a timed one of 24 hours or more, which Google Calendar's own views put with them: a
+        /// reminder that runs for days, never a meeting that is on now (#2819).
+        var runsAllDay: Bool { allDay || end.timeIntervalSince(start) >= 86400 }
     }
 
     public enum Fetch: Equatable, Sendable {
@@ -53,12 +57,14 @@ public enum CalendarPreview {
     // MARK: Reading
 
     /// Run in the hidden embed page (awaits a promise, returns a JSON string): today and tomorrow
-    /// of the primary calendar, once the page's client is ready.
+    /// of the primary calendar, once the page's client is ready. A signed-out profile ends up on Google's
+    /// sign-in page, which never loads that client: it answers 401 instead of waiting 15 s for one.
     public static func fetchScript(from: Date, to: Date) -> String {
         let iso = ISO8601DateFormatter()
         return """
             new Promise(done => {
               const started = Date.now();
+              if (location.hostname === 'accounts.google.com') { done(JSON.stringify({error: 'status', status: 401})); return; }
               const ask = () => {
                 const c = window.gapi && gapi.client && gapi.client.request;
                 if (!c) { if (Date.now() - started > 15000) done(JSON.stringify({error: 'no client'})); else setTimeout(ask, 100); return; }
@@ -91,7 +97,7 @@ public enum CalendarPreview {
         guard let start = item["start"] as? [String: Any], let end = item["end"] as? [String: Any] else { return nil }
         let allDay = start["date"] != nil
         guard let s = time(start), let e = time(end) else { return nil }
-        return Event(title: (item["summary"] as? String) ?? "(No title)", start: s, end: max(e, s), allDay: allDay,
+        return Event(title: (item["summary"] as? String) ?? L10n.tr("(No title)"), start: s, end: max(e, s), allDay: allDay,
                      meetingURL: meetingURL(in: item), link: item["htmlLink"] as? String)
     }
 
@@ -204,11 +210,11 @@ public enum CalendarPreview {
 
         public var title: String {
             switch self {
-            case .never: return "Never"
-            case .onStart: return "On Start"
-            case .twoMinutes: return "Two Minutes Before"
-            case .fiveMinutes: return "Five Minutes Before"
-            case .tenMinutes: return "Ten Minutes Before"
+            case .never: return L10n.tr("Never")
+            case .onStart: return L10n.tr("On Start")
+            case .twoMinutes: return L10n.tr("Two Minutes Before")
+            case .fiveMinutes: return L10n.tr("Five Minutes Before")
+            case .tenMinutes: return L10n.tr("Ten Minutes Before")
             }
         }
 
@@ -227,14 +233,21 @@ public enum CalendarPreview {
     /// hasn't ended, skipping ones the person dismissed.
     public static func meetingToJoin(in events: [Event], now: Date, timing: LinkTiming, dismissed: Set<String> = []) -> Event? {
         guard let lead = timing.lead else { return nil }
-        return events.filter { $0.meetingURL != nil && !$0.allDay && !dismissed.contains(key($0)) }
+        return events.filter { $0.meetingURL != nil && !$0.runsAllDay && !dismissed.contains(key($0)) }
             .filter { now.isAtOrAfter($0.start.addingTimeInterval(-lead)) && now < $0.end }
             .min { $0.start < $1.start }
     }
 
-    /// For the Join command: the call that is on now, else the next one today.
+    /// For the Join command: the call that is on now, else the next one today. An event that runs for days gives its
+    /// call only when there is no other.
     public static func nextCall(in events: [Event], now: Date, calendar: Calendar = .current) -> Event? {
-        let calls = events.filter { $0.meetingURL != nil && !$0.allDay && $0.end > now }
+        let timed = events.filter { !$0.allDay }
+        return call(in: timed.filter { !$0.runsAllDay }, now: now, calendar: calendar)
+            ?? call(in: timed.filter(\.runsAllDay), now: now, calendar: calendar)
+    }
+
+    private static func call(in events: [Event], now: Date, calendar: Calendar) -> Event? {
+        let calls = events.filter { $0.meetingURL != nil && $0.end > now }
         if let current = calls.filter({ $0.start.isAtOrBefore(now) }).min(by: { $0.start < $1.start }) { return current }
         return calls.filter { calendar.isDate($0.start, inSameDayAs: now) }.min { $0.start < $1.start }
     }
@@ -242,8 +255,8 @@ public enum CalendarPreview {
     /// Show Time to Next Meeting: the tile's countdown to the next timed event within the hour
     /// ("12m", "Now" while it runs), nil when none is near.
     public static func timeToNext(in events: [Event], now: Date) -> String? {
-        let timed = events.filter { !$0.allDay && $0.end > now }
-        if timed.contains(where: { $0.start.isAtOrBefore(now) && $0.meetingURL != nil }) { return "Now" }
+        let timed = events.filter { !$0.runsAllDay && $0.end > now }
+        if timed.contains(where: { $0.start.isAtOrBefore(now) && $0.meetingURL != nil }) { return L10n.tr("Now") }
         guard let next = timed.filter({ $0.start > now }).min(by: { $0.start < $1.start }) else { return nil }
         let minutes = Int(ceil(next.start.timeIntervalSince(now) / 60))
         return minutes <= 60 ? "\(minutes)m" : nil
@@ -252,8 +265,8 @@ public enum CalendarPreview {
     /// Identifies an event for dismissal (title and start).
     public static func key(_ e: Event) -> String { "\(e.title)|\(e.start.timeIntervalSince1970)" }
 
-    /// "9:10 – 9:30" in the Mac's own clock style.
-    public static func timeRange(_ e: Event, locale: Locale = .current) -> String {
+    /// "9:10 – 9:30" on the Mac's own 12- or 24-hour clock.
+    public static func timeRange(_ e: Event, locale: Locale = L10n.dateLocale()) -> String {
         let f = DateFormatter()
         f.locale = locale
         f.timeStyle = .short
@@ -263,11 +276,11 @@ public enum CalendarPreview {
 
     /// The gear menu's "Last fetch: …" line ("Just now", "5 min ago").
     public static func lastFetch(_ date: Date?, now: Date) -> String {
-        guard let date else { return "Last fetch: Never" }
+        guard let date else { return L10n.tr("Last fetch: Never") }
         let s = Int(now.timeIntervalSince(date))
-        if s < 60 { return "Last fetch: Just now" }
-        if s < 3600 { return "Last fetch: \(s / 60) min ago" }
-        return "Last fetch: \(s / 3600) h ago"
+        if s < 60 { return L10n.tr("Last fetch: Just now") }
+        if s < 3600 { return L10n.tr("Last fetch: \(s / 60) min ago") }
+        return L10n.tr("Last fetch: \(s / 3600) h ago")
     }
 
     // MARK: Polling
@@ -278,11 +291,11 @@ public enum CalendarPreview {
     /// doesn't keep spawning hidden Chromium renderers while the Mac is unattended.
     public static let idleThreshold: TimeInterval = 5 * 60
 
-    /// Whether a background timer tick should poll the calendar now: skipped while the Mac is
-    /// idle, and otherwise once every `pollInterval` since the last attempt (so returning from
-    /// idle catches up on the next tick without hammering on failures).
-    public static func shouldPoll(secondsSinceInput: TimeInterval, lastAttempt: Date?, now: Date) -> Bool {
-        guard secondsSinceInput < idleThreshold else { return false }
+    /// Background polls wait for input and a main window on screen. On activation the window's
+    /// visibility can lag behind; catch up at once, but still space out attempts after failures.
+    public static func shouldPoll(secondsSinceInput: TimeInterval, lastAttempt: Date?, now: Date,
+                                  windowSeen: Bool = true, force: Bool = false) -> Bool {
+        guard force || (windowSeen && secondsSinceInput < idleThreshold) else { return false }
         guard let lastAttempt else { return true }
         return now.timeIntervalSince(lastAttempt) >= pollInterval
     }

@@ -16,12 +16,12 @@ public enum FavoriteTileColors {
 
     /// The menu's colours, in its order.
     public static let presets: [Preset] = [
-        Preset(name: "White", hex: "#FFFFFF"), Preset(name: "Light Gray", hex: "#D9D9DE"),
-        Preset(name: "Graphite", hex: "#48484A"), Preset(name: "Black", hex: "#000000"),
-        Preset(name: "Red", hex: "#FF453A"), Preset(name: "Orange", hex: "#FF9F0A"),
-        Preset(name: "Yellow", hex: "#FFD60A"), Preset(name: "Green", hex: "#30D158"),
-        Preset(name: "Teal", hex: "#40C8E0"), Preset(name: "Blue", hex: "#0A84FF"),
-        Preset(name: "Purple", hex: "#BF5AF2"), Preset(name: "Pink", hex: "#FF375F"),
+        Preset(name: L10n.key("White"), hex: "#FFFFFF"), Preset(name: L10n.key("Light Gray"), hex: "#D9D9DE"),
+        Preset(name: L10n.key("Graphite"), hex: "#48484A"), Preset(name: L10n.key("Black"), hex: "#000000"),
+        Preset(name: L10n.key("Red"), hex: "#FF453A"), Preset(name: L10n.key("Orange"), hex: "#FF9F0A"),
+        Preset(name: L10n.key("Yellow"), hex: "#FFD60A"), Preset(name: L10n.key("Green"), hex: "#30D158"),
+        Preset(name: L10n.key("Teal"), hex: "#40C8E0"), Preset(name: L10n.key("Blue"), hex: "#0A84FF"),
+        Preset(name: L10n.key("Purple"), hex: "#BF5AF2"), Preset(name: L10n.key("Pink"), hex: "#FF375F"),
     ]
 
     /// One line of the Tile Color menu before Other Color…: `hex` nil is Default.

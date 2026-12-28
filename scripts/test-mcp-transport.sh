@@ -16,7 +16,10 @@ xcrun swiftc -swift-version 5 -parse-as-library $CRA_TEST_SWIFTC_FLAGS \
   Packages/CraCore/Sources/CraCore/MCPSnapshotDiff.swift \
   Packages/CraCore/Sources/CraCore/MCPProtocol.swift \
   Packages/CraCore/Sources/CraCore/MCPHandoff.swift Packages/CraCore/Sources/CraCore/JSONNumber.swift \
+  Packages/CraCore/Sources/CraCore/MCPRepl.swift \
+  Packages/CraCore/Sources/CraCore/MCPReplProcess.swift \
   Packages/CraCore/Sources/CraCore/MCPLines.swift \
+  Packages/CraCore/Sources/CraCore/MCPWriteBacklog.swift \
   Packages/CraCore/Sources/CraCore/MCPCommandLine.swift \
   Packages/CraCore/Sources/CraCore/MCPCommandLineCompact.swift \
   Packages/CraCore/Sources/CraCore/MCPCommandLineInstall.swift \
@@ -31,7 +34,7 @@ xcrun swiftc -swift-version 5 -parse-as-library $CRA_TEST_SWIFTC_FLAGS \
   Packages/CraCore/Sources/CraCore/MCPAgents.swift \
   Packages/CraCore/Sources/CraCore/MCPAgentPresence.swift \
   Packages/CraCore/Sources/CraCore/MCPProfileAccess.swift \
-  Packages/CraCore/Sources/CraCore/AgentMarks.swift \
+  Packages/CraCore/Sources/CraCore/AgentMarks.swift Packages/CraCore/Sources/CraCore/L10n*.swift \
   Packages/CraCore/Sources/CraCore/MCPCleanProfile.swift \
   Packages/CraCore/Sources/CraCore/ProcessExit.swift \
   Sources/Cra/Services/MCPListener.swift Sources/Cra/Services/MCPConnection.swift Sources/Cra/Services/MCPClientChannel.swift Tests/MCPTransportTests.swift -o "$TEST_DIR/mcp-tests"

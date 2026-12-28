@@ -152,7 +152,8 @@ public enum MCPRedaction {
                 let plain = !name.isEmpty && name.allSatisfy { $0.isLetter || $0.isNumber || "_.-[]".contains($0) }
                 if !plain { return "…=…" }
                 if kv.count == 1 { return name }
-                return secretKeys.contains(where: name.lowercased().contains) ? name + "=…" : name + "=" + kv[1]
+                let isSecret = secretKeys.contains(where: name.lowercased().contains) || MCPNetworkLog.isSecretKey(name)
+                return isSecret ? name + "=…" : name + "=" + kv[1]
             }.joined(separator: "&")
         }
         return String(out.prefix(500))
@@ -187,7 +188,13 @@ public enum MCPFieldValue {
             if hex.count == 6 { return "#" + hex.lowercased() }
             if hex.count == 3 { return "#" + hex.lowercased().map { "\($0)\($0)" }.joined() }
             return nil
-        case "range": return Double(value).map { _ in value }
+        case "range":
+            // HTML valid floating-point number (ASCII digits, no leading '+', no trailing '.')
+            // and finite IEEE 754 double, matching Blink's ParseToDoubleForNumberType.
+            guard value.range(of: #"\A-?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\z"#,
+                              options: .regularExpression) != nil,
+                  let number = Double(value), number.isFinite else { return nil }
+            return value
         default: return nil
         }
     }
@@ -248,6 +255,15 @@ public enum MCPSiteNotes {
     }
 
     public static func fileName(_ site: String) -> String { site.replacingOccurrences(of: ":", with: "_") + ".md" }
+
+    public static func isWrite(_ action: String) -> Bool {
+        action == "set" || action == "append" || action == "delete"
+    }
+
+    public static func crossOriginWriteRefusal(action: String, requestedSite: String?, tabURL: String?) -> String? {
+        guard isWrite(action), let requestedSite, let tabURL, let tabSite = site(tabURL), tabSite != requestedSite else { return nil }
+        return "site_notes \(action) with tabId cannot target another host (\(requestedSite) vs \(tabSite)). Omit site to write notes for this tab, or pass a tab on \(requestedSite)."
+    }
 }
 
 /// The browsing history an agent searches (history_search), newest first.

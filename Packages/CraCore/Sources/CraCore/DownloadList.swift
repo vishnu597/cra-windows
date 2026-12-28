@@ -137,6 +137,12 @@ public enum DownloadList {
         case finished(Entry)
         case live(Live)
 
+        /// Only finished files age. Even the time left changes on Chromium's reports, not between them.
+        public var trayShowsAge: Bool {
+            if case .finished = self { return true }
+            return false
+        }
+
         public var id: String {
             switch self {
             case .finished(let e): return e.id.uuidString
@@ -147,6 +153,12 @@ public enum DownloadList {
             switch self {
             case .finished(let e): return e.date
             case .live(let l): return l.started
+            }
+        }
+        public var path: String {
+            switch self {
+            case .finished(let e): return e.path
+            case .live(let l): return l.path
             }
         }
         public var name: String {
@@ -181,9 +193,16 @@ public enum DownloadList {
         let taken = Set(entries.map(\.path) + live.map(\.path) + screenshots.map(\.path))
         let others = incognito ? [] : screenshots + folder.filter { !taken.contains($0.path) }
         let mine = newestPerPath(entries).filter { $0.incognito == incognito } + others
-        let finished = mine.filter { fileExists($0.path) }.map(Listed.finished)
+        guard limit > 0 else { return [] }
         let running = live.filter { $0.incognito == incognito }.map(Listed.live)
-        return Array((finished + running).sorted { $0.date < $1.date }.suffix(limit))
+        let candidates = (mine.map(Listed.finished) + running).sorted { $0.date < $1.date }
+        var rows: [Listed] = []
+        for row in candidates.reversed() {
+            if case .finished(let entry) = row, !fileExists(entry.path) { continue }
+            rows.append(row)
+            if rows.count == limit { break }
+        }
+        return rows.reversed()
     }
 
     /// Library ▸ Downloads, newest first, narrowed to names containing `query`: the same rows as the

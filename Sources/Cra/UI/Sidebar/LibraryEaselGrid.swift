@@ -91,7 +91,7 @@ final class EaselTile: NSView {
 
     func show(_ e: EaselEntry, ink: NSColor) {
         self.ink = ink
-        title.stringValue = e.title.isEmpty ? "Untitled Easel" : e.title
+        title.stringValue = e.title.isEmpty ? L10n.tr("Untitled Easel") : e.title
         setAccessibilityLabel(title.stringValue)
         if e != entry {
             entry = e
@@ -191,9 +191,9 @@ final class EaselTile: NSView {
         guard let entry else { return nil }
         let m = NSMenu()
         m.autoenablesItems = false
-        MenuItems.add(m, "Share Easel…") { [weak self] in self?.share(entry) }
+        MenuItems.add(m, L10n.tr("Share Easel…")) { [weak self] in self?.share(entry) }
         m.addItem(.separator())
-        MenuItems.add(m, "Delete") { [weak self] in self?.delete(entry) }
+        MenuItems.add(m, L10n.tr("Delete")) { [weak self] in self?.delete(entry) }
         return m
     }
 }
@@ -271,9 +271,9 @@ enum EaselThumbnail {
                 color.withAlphaComponent(Easel.shapeFillOpacity).setFill()
                 switch item.kind {
                 case .rectangle:
-                    let p = NSBezierPath(rect: r); p.fill(); p.lineWidth = 3 / scale; p.stroke()
+                    let p = NSBezierPath(rect: r); if item.outlined != true { p.fill() }; p.lineWidth = 3 / scale; p.stroke()
                 case .ellipse:
-                    let p = NSBezierPath(ovalIn: r); p.fill(); p.lineWidth = 3 / scale; p.stroke()
+                    let p = NSBezierPath(ovalIn: r); if item.outlined != true { p.fill() }; p.lineWidth = 3 / scale; p.stroke()
                 case .arrow(let a, let b):
                     let p = NSBezierPath(); p.move(to: NSPoint(x: a.x, y: a.y)); p.line(to: NSPoint(x: b.x, y: b.y))
                     p.lineWidth = 3 / scale; p.stroke()

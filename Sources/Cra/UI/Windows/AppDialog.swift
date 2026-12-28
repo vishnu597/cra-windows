@@ -42,6 +42,9 @@ final class AppDialog {
 
     let suppressionTitle: String?
 
+    /// A name in the title and the message that stands out in bold, as Arc's space names do (#2320).
+    let strong: String?
+
     var isSuppressed = false
 
     /// The default button is off, and Return does nothing, while this is set: the install sheet's first half second (#998).
@@ -53,6 +56,9 @@ final class AppDialog {
     /// Arc's sheet in the app's appearance, read when its window is made: dark in Dark mode, light in Light (#990).
     private(set) var palette = DialogPalette.dark
 
+    /// The card's width: `width`, or wider when a translation's buttons need more room than its margins leave them.
+    private(set) var cardWidth: CGFloat
+
     private var presentedWindow: DialogPanel?
 
     private var completion: ((NSApplication.ModalResponse) -> Void)?
@@ -61,17 +67,19 @@ final class AppDialog {
 
     private var result = NSApplication.ModalResponse.abort
 
-    init(title: String, message: String = "", actions: [DialogAction] = [DialogAction("OK")],
+    init(title: String, message: String = "", actions: [DialogAction] = [DialogAction(L10n.tr("OK"))],
          input: String? = nil, placeholder: String = "", requiresInput: Bool = false, suppressionTitle: String? = nil,
          icon: Icon = .mark, list: ListBox? = nil, messageSpacing: CGFloat? = nil, width: CGFloat = 450, buttonSpacing: CGFloat = 38,
-         buttonOutset: CGFloat = 10.5, older: Bool = false, top: CGFloat? = nil, inputSpacing: CGFloat = 18) {
+         buttonOutset: CGFloat = 10.5, older: Bool = false, top: CGFloat? = nil, inputSpacing: CGFloat = 18,
+         needsClick: Bool = false, strong: String? = nil) {
         self.title = title
         self.message = message
-        self.actions = DialogActions(actions)
+        self.actions = DialogActions(actions, needsClick: needsClick)
         self.icon = icon
         self.list = list
         self.messageSpacing = messageSpacing
         self.width = width
+        cardWidth = width
         self.buttonSpacing = buttonSpacing
         self.buttonOutset = buttonOutset
         self.older = older
@@ -81,6 +89,7 @@ final class AppDialog {
         self.placeholder = placeholder
         self.requiresInput = requiresInput
         self.suppressionTitle = suppressionTitle
+        self.strong = strong
     }
 
     /// A sheet from CraCore's words (`DialogPrompt`), shared with the Windows app.
@@ -104,6 +113,8 @@ extension AppDialog {
         case extensionInstall(NSImage?)
         /// Arc's save-password sheet (#1513): a white key on a 62 pt tile.
         case passwordKey
+        /// Arc's Clear Archive sheet (#2320): a white archive box on the same tile.
+        case archive
     }
 
     /// Lines in a box under the title, in Dia's style: the install sheet's "It can:" (#998).
@@ -114,27 +125,34 @@ extension AppDialog {
 
     var inset: CGFloat { older ? 48.5 : 38.5 }
 
+    /// Arc's question before Clear Archive, word for word (giladgd's capture in #2320): nothing brings a cleared archive back.
+    static func archiveClearing() -> AppDialog {
+        AppDialog(title: L10n.tr("Are you sure you’d like to Clear Archive?"),
+                  message: L10n.tr("This action is permanent."),
+                  actions: [DialogAction(L10n.tr("Clear Archive"), role: .destructive), .cancel], icon: .archive)
+    }
+
     static func easelDeletion() -> AppDialog {
-        AppDialog(title: "Are you sure you want to delete this Easel?",
-                  message: "Doing so will delete the Easel permanently.",
-                  actions: [DialogAction("Delete", role: .destructive), .cancel])
+        AppDialog(title: L10n.tr("Are you sure you want to delete this Easel?"),
+                  message: L10n.tr("Doing so will delete the Easel permanently."),
+                  actions: [DialogAction(L10n.tr("Delete"), role: .destructive), .cancel])
     }
 
     /// Arc's question before a capture on an easel shows the live website (easel.liveWebCardEduDialogSeen), word for word.
     static func easelLive() -> AppDialog {
-        AppDialog(title: "Replace this screenshot with the live website?",
-                  message: "See an up-to-date, interactive view of whatever you've captured. This does not work on all sites. You can always flip back to the screenshot from this menu.",
-                  actions: [DialogAction("Show Live Website"), .cancel])
+        AppDialog(title: L10n.tr("Replace this screenshot with the live website?"),
+                  message: L10n.tr("See an up-to-date, interactive view of whatever you've captured. This does not work on all sites. You can always flip back to the screenshot from this menu."),
+                  actions: [DialogAction(L10n.tr("Show Live Website")), .cancel])
     }
 
     /// Arc's privacy warning before a share link is made (Share Folder…, Share N Items…; #356,
     /// #357), word for word: Arc 1.17x's Dialogs.SheetWindow, captured at 2x on 11 Nov 2026 (560 pt
     /// card, the envelope 62 × 49.5 pt at 48.5, 44.5). Arc names the picked tabs a Folder too.
     /// Arc's warning before a share link, worded for what is shared: "Folder", or "Split View" (#600).
-    static func shareLink(kind: String = "Folder") -> AppDialog {
-        AppDialog(title: "Send this \(kind) to anyone, on any browser.",
-                  message: "Anyone with this link can view your \(kind). Viewers won’t receive future updates and this permalink cannot be deleted.",
-                  actions: [DialogAction("Copy Link to \(kind)"), .cancel], suppressionTitle: "Never show me this again.",
+    static func shareLink(kind: String = L10n.tr("Folder")) -> AppDialog {
+        AppDialog(title: L10n.tr("Send this \(kind) to anyone, on any browser."),
+                  message: L10n.tr("Anyone with this link can view your \(kind). Viewers won’t receive future updates and this permalink cannot be deleted."),
+                  actions: [DialogAction(L10n.tr("Copy Link to \(kind)")), .cancel], suppressionTitle: L10n.tr("Never show me this again."),
                   icon: .envelope, width: 560, buttonSpacing: 32, buttonOutset: 21, older: true)
     }
 
@@ -212,6 +230,9 @@ extension AppDialog {
         if let window = presentedWindow { return window }
         result = .abort
         palette = DialogPalette(dark: NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) != .aqua)
+        // Arc's own Quit row is a few points wider than its card's usual margins leave it, and its card stays 450 pt.
+        let row = NSHostingView(rootView: AppDialogButtonRow(dialog: self)).fittingSize.width + 2 * (inset - buttonOutset)
+        cardWidth = row > width + 6 ? row.rounded(.up) : width
         let window = DialogPanel(over: parent, content: AppDialogView(dialog: self))
         window.title = title
         window.onDismiss = { [self] in
@@ -261,14 +282,14 @@ private struct AppDialogView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            DialogScrollContent(width: dialog.width - 2 * dialog.inset, maximumHeight: max(140, (NSScreen.main?.visibleFrame.height ?? 800) - 250)) {
+            DialogScrollContent(width: dialog.cardWidth - 2 * dialog.inset, maximumHeight: max(140, (NSScreen.main?.visibleFrame.height ?? 800) - 250)) {
                 details
             }
             if dialog.input != nil {
                 DialogInputField(
                     text: Binding(get: { dialog.input ?? "" }, set: { dialog.input = $0 }),
                     placeholder: dialog.placeholder,
-                    width: dialog.width - 2 * dialog.inset,
+                    width: dialog.cardWidth - 2 * dialog.inset,
                     ink: NSColor(dialog.palette.fieldText)
                 )
                 .frame(height: 37)
@@ -276,23 +297,26 @@ private struct AppDialogView: View {
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(dialog.palette.fieldEdge), lineWidth: 1))
                 .padding(.top, dialog.inputSpacing)
             }
-            // Arc's extra choice ("Quit, and don’t ask again") sits at the card's left edge, the rest at its right.
-            HStack(spacing: 7) {
-                buttons(dialog.actions.leadingOrder)
-                Spacer(minLength: 0)
-                buttons(dialog.actions.trailingOrder)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, -dialog.buttonOutset)
-            .padding(.top, dialog.buttonSpacing)
+            AppDialogButtonRow(dialog: dialog)
+                .padding(.horizontal, -dialog.buttonOutset)
+                .padding(.top, dialog.buttonSpacing)
         }
         .padding(.horizontal, dialog.inset)
         .padding(.top, dialog.top)
         .padding(.bottom, 28)
-        .frame(width: dialog.width)
+        .frame(width: dialog.cardWidth)
         .fixedSize(horizontal: false, vertical: true)
         .modifier(DialogSurface(cornerRadius: 16))
         .environment(\.dialogPalette, dialog.palette)
+    }
+
+    /// `text` with the first `strong` in it heavier.
+    private static func marked(_ text: String, strong: String?, _ weight: Font.Weight) -> AttributedString {
+        var marked = AttributedString(text)
+        if let strong, !strong.isEmpty, let range = marked.range(of: strong) {
+            marked[range].font = .system(size: weight == .bold ? 17.5 : 14, weight: weight)
+        }
+        return marked
     }
 
     private var details: some View {
@@ -305,7 +329,10 @@ private struct AppDialogView: View {
                 ExtensionInstallIcons(extensionIcon: image)
                     .accessibilityHidden(true)
             } else if dialog.icon == .passwordKey {
-                PasswordKeyTile()
+                DialogIconTile(symbol: "key.fill", height: 38.2)
+                    .accessibilityHidden(true)
+            } else if dialog.icon == .archive {
+                DialogIconTile(symbol: "archivebox", height: 30)
                     .accessibilityHidden(true)
             } else if dialog.icon != .none {
                 ZStack {
@@ -323,13 +350,13 @@ private struct AppDialogView: View {
                 .padding(.top, dialog.icon == .application ? -1 : 0)
                 .accessibilityHidden(true)
             }
-            Text(dialog.title)
+            Text(Self.marked(dialog.title, strong: dialog.strong, .bold))
                 .font(.system(size: 17.5, weight: .semibold))
                 .foregroundStyle(Color(dialog.palette.title))
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, titleSpacing)
             if !dialog.message.isEmpty {
-                Text(dialog.message)
+                Text(Self.marked(dialog.message, strong: dialog.strong, .semibold))
                     .font(.system(size: 14))
                     .lineSpacing(0.7)
                     .foregroundStyle(Color(dialog.palette.body))
@@ -362,10 +389,24 @@ private struct AppDialogView: View {
         case .envelope: return 23.5
         // Arc 1.176.0's install sheet (2x capture, 30 Nov 2026): the title's caps 120 pt down, 20 pt under the icons' art.
         case .extensionInstall: return 16.5
-        case .passwordKey: return 17.5
+        case .passwordKey, .archive: return 17.5
         case .application: return 18
         case .mark: return 17.5
         }
+    }
+}
+
+/// Arc's extra choice ("Quit, and don’t ask again") sits at the card's left edge, the rest at its right.
+private struct AppDialogButtonRow: View {
+    let dialog: AppDialog
+
+    var body: some View {
+        HStack(spacing: 7) {
+            buttons(dialog.actions.leadingOrder)
+            Spacer(minLength: 0)
+            buttons(dialog.actions.trailingOrder)
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func buttons(_ order: [Int]) -> some View {
@@ -387,17 +428,21 @@ private struct AppDialogView: View {
 
 /// The tile on Arc's save-password sheet (#1513), to the reporter's 2x capture of Arc (issue 1513, 11 Dec 2026): 62 pt
 /// square in #2A2E47 on the card's #111525, a white upright key 33 pt tall in its middle (key.fill draws 38.2 pt high for that).
-struct PasswordKeyTile: View {
+/// Its Clear Archive sheet has the same tile with an archive box, 28 × 26 pt (#2320).
+struct DialogIconTile: View {
+    let symbol: String
+    let height: CGFloat
+
     var body: some View {
         RoundedRectangle(cornerRadius: 13, style: .continuous)
             .fill(Color(.sRGB, red: 42 / 255, green: 46 / 255, blue: 71 / 255))
             .frame(width: 62, height: 62)
-            .overlay(key.resizable().renderingMode(.template).scaledToFit().frame(height: 38.2).foregroundStyle(.white))
+            .overlay(glyph.resizable().renderingMode(.template).scaledToFit().frame(height: height).foregroundStyle(.white))
     }
 
     /// Through NSImage: SwiftUI's Image(systemName:) draws nothing in a view cached to a bitmap (the dialog snapshots).
-    private var key: Image {
-        Image(nsImage: NSImage(systemSymbolName: "key.fill", accessibilityDescription: nil) ?? NSImage())
+    private var glyph: Image {
+        Image(nsImage: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
     }
 }
 
