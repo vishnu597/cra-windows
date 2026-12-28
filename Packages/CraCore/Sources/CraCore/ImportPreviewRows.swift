@@ -14,6 +14,11 @@ public struct ImportPreviewRow<Item>: Identifiable {
 }
 
 public enum ImportPreviewRows {
+    /// A split's panes share its row. Only a nonempty folder opens in the preview.
+    public static func children(of item: ImportedItem) -> [ImportedItem]? {
+        item.isFolder && item.split == nil && !item.children.isEmpty ? item.children : nil
+    }
+
     /// `list` tells one list's rows from another's (pinned, Today). `children` is nil for an item that doesn't open.
     public static func rows<Item>(_ items: [Item], list: Int, open: Set<[Int]>, children: (Item) -> [Item]?) -> [ImportPreviewRow<Item>] {
         var out: [ImportPreviewRow<Item>] = []

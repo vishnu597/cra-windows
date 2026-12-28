@@ -3861,8 +3861,8 @@ final class BrowserWindow {
     // MARK: Import
 
     private func makeImportDialog() {
-        importDialog.onImport = { [weak self] source, credentials, extensions in
-            self?.runImport(source, credentials: credentials, extensions: extensions)
+        importDialog.onImport = { [weak self] source, plan, credentials, extensions in
+            self?.runImport(source, plan: plan, credentials: credentials, extensions: extensions)
         }
         importDialog.onBookmarksFile = { [weak self] in
             guard let self else { return }
@@ -3904,8 +3904,8 @@ final class BrowserWindow {
     /// `extensions` are copied into Cra's folder. The card stays up with Done to say what came
     /// over, as the Mac's progress step does. With nothing but the sidebar it used to close and
     /// leave a toast, which went unseen (PR #43's PC test saw no result at all).
-    private func runImport(_ source: WindowsImportSource, credentials: Bool, extensions: [ExtensionImport.Candidate] = []) {
-        showImportOutcome(importData(source, credentials: credentials, extensions: extensions))
+    private func runImport(_ source: WindowsImportSource, plan: ImportPlan, credentials: Bool, extensions: [ExtensionImport.Candidate] = []) {
+        showImportOutcome(importData(source, plan: plan, credentials: credentials, extensions: extensions))
     }
 
     private func showImportOutcome(_ outcome: OnboardingView.ImportOutcome) {
@@ -3925,22 +3925,16 @@ final class BrowserWindow {
     /// The import itself, for Import from Another Browser and the onboarding: the plan into the
     /// sidebar (its first space shown), with `credentials` the passwords and sign-ins staged, and
     /// `extensions` copied into Cra's Extensions folder (as Extensions/<id>, loaded from the next start).
-    private func importData(_ source: WindowsImportSource, credentials: Bool,
+    private func importData(_ source: WindowsImportSource, plan: ImportPlan, credentials: Bool,
                             extensions: [ExtensionImport.Candidate] = []) -> OnboardingView.ImportOutcome {
         guard let folders = WindowsImportSource.Folders(environment: ProcessInfo.processInfo.environment) else {
             return .failed("Could not import from \(source.name)")
         }
-        let summary: String
-        var profiles = ImportProfileMap()
-        do {
-            let plan = try source.plan(in: folders, sqlite: SQLiteSnapshot.reader())
-            let result = applyImportPlan(plan, includeArchive: true, includeSettings: source.kind == .arc)
-            store.importTypedHistory(from: source, in: folders, sources: result.historySources, dispatcher: dispatcher)
-            summary = result.summary(from: source.name)
-            profiles = result.profiles
-        } catch {
-            return .failed((error as? LocalizedError)?.errorDescription ?? "Could not import from \(source.name)")
-        }
+        let result = applyImportPlan(plan, includeArchive: true, includeSettings: source.kind == .arc)
+        store.importTypedHistory(from: source, in: folders, sources: result.historySources, dispatcher: dispatcher)
+        let summary = result.summary(from: source.name)
+        let profiles = result.profiles
+        let adopted = WinBoosts.shared.adopt(plan.boosts)
         var report = CredentialImportReport()
         if credentials, let userData = source.userData(in: folders) {
             let read = CredentialImport.read(userData: userData, profiles: source.profiles(in: folders))
@@ -3960,7 +3954,8 @@ final class BrowserWindow {
         if copied > 0 { ExtensionList.shared.needsRestart = true }
         // The source browser's toolbar pins, after the extensions are in (as on the Mac).
         if let userData = source.userData(in: folders) { ExtensionPins.shared.seedImport(userData: userData, map: profiles) }
-        let details = [report.summary(from: source.name), ExtensionImport.summary(imported: copied, failed: failed)].compactMap { $0 }
+        let boosts = adopted == 0 ? nil : "\(adopted) Boost\(adopted == 1 ? "" : "s") imported."
+        let details = [boosts, report.summary(from: source.name), ExtensionImport.summary(imported: copied, failed: failed)].compactMap { $0 }
         return .done(summary: summary, credentials: details.isEmpty ? nil : details.joined(separator: " "))
     }
 
@@ -4011,9 +4006,9 @@ final class BrowserWindow {
         let folders = WindowsImportSource.Folders(environment: ProcessInfo.processInfo.environment)
         let sources = folders.map { f in WindowsImportSource.available(in: f).map { OnboardingView.Source(source: $0, profiles: $0.profiles(in: f)) } } ?? []
         view.extensionsOf = { [weak self] source in self?.importableExtensions(source) ?? ([], []) }
-        view.importData = { [weak self] source, credentials, extensions in
+        view.importData = { [weak self] source, plan, credentials, extensions in
             guard let self else { return .failed("") }
-            let outcome = self.importData(source, credentials: credentials, extensions: extensions)
+            let outcome = self.importData(source, plan: plan, credentials: credentials, extensions: extensions)
             // Showing the imported space brings this window forward; the card takes the
             // keyboard back so Return still presses Continue (PR #38's PC test).
             _ = try? self.dispatcher.tryEnqueue { [weak self] in
@@ -4118,6 +4113,7 @@ final class BrowserWindow {
 
     private func hideImportDialog() {
         guard importWindow?.isVisible == true else { return }
+        importDialog.discardPreview()
         importWindow?.hide()
         if let window = HWND(bitPattern: hwnd) { _ = SetForegroundWindow(window) }
         focusContent()

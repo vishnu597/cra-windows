@@ -188,7 +188,17 @@ public struct WindowsImportSource: Identifiable, Hashable {
                      iconFolder: URL = FileManager.default.temporaryDirectory.appendingPathComponent("cra-import-favicons", isDirectory: true)) throws -> ImportPlan {
         guard let dir = folder(in: folders) else { throw ImportError.notFound(name) }
         switch kind {
-        case .arc: return try ArcImporter.plan(supportDir: dir, preferences: .init())
+        case .arc:
+            var plan = try ArcImporter.plan(supportDir: dir, preferences: .init())
+            // Packaged Arc data and self-contained profile copies keep the cache in different roots.
+            // Only inspect the selected package, never the account cache of another installation.
+            for root in [dir, dir.deletingLastPathComponent()] {
+                let cache = ArcBoostsImport.accountCache(in: root)
+                guard let imported = try? ArcBoostsImport.snapshot(in: cache), !imported.isEmpty else { continue }
+                plan.boosts = imported
+                break
+            }
+            return plan
         case .chromium: return try ChromiumImporter.plan(browser: name, userData: dir)
         case .firefox, .zen:
             guard let profile = FirefoxImport.defaultProfile(root: dir) else { throw ImportError.notFound(name) }

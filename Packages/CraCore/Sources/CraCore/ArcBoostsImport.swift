@@ -4,6 +4,30 @@ import Foundation
 /// `~/Library/Application Support/firestore/Arc/bcny-arc-server/main`, one document per Boost in `boosts`. Its
 /// StorableBoostsData.json only has ids. Read from the files of an Arc 1.175 with 15 of them, 24 Dec 2026.
 public enum ArcBoostsImport {
+    /// The cache can sit alongside Arc's support folder, or inside a copied profile.
+    public static func accountCache(in root: URL) -> URL {
+        root.appendingPathComponent("firestore/Arc/bcny-arc-server/main", isDirectory: true)
+    }
+
+    /// Read a snapshot. Arc can be replacing the current manifest during the import.
+    /// Its lock file isn't part of the data and can be exclusively open on Windows.
+    public static func snapshot(in cache: URL) throws -> [Boost] {
+        let files = FileManager.default
+        guard files.fileExists(atPath: cache.appendingPathComponent("CURRENT").path) else { return [] }
+        let copy = files.temporaryDirectory.appendingPathComponent("cra-arc-boosts-\(UUID().uuidString)", isDirectory: true)
+        try files.createDirectory(at: copy, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: copy) }
+        let names = try files.contentsOfDirectory(atPath: cache.path)
+        for name in names where name == "CURRENT" || name.hasPrefix("MANIFEST-") || name.hasSuffix(".log")
+            || name.hasSuffix(".ldb") || name.hasSuffix(".sst") {
+            let source = cache.appendingPathComponent(name)
+            let kind = try source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard kind.isRegularFile == true, kind.isSymbolicLink != true else { continue }
+            try files.copyItem(at: source, to: copy.appendingPathComponent(name))
+        }
+        return boosts(in: copy)
+    }
+
     /// Every Boost in the cache that changes something, the last edited first. Empty when there is no cache.
     public static func boosts(in cache: URL) -> [Boost] {
         // Firestore's key for a document: "remote_document", then the path's parts.

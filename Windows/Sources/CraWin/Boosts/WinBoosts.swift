@@ -31,6 +31,12 @@ final class WinBoosts {
     func setEnabled(_ id: UUID, _ on: Bool) { if library.setEnabled(id, on) != nil { save(id) } }
     func editorClosed(_ id: UUID) { if library.editorClosed(id) != nil { save(id) } }
     func update(_ boost: Boost) { if library.update(boost) != nil { save(boost.id) } }
+    func adopt(_ boosts: [Boost]) -> Int {
+        let count = library.adopt(boosts)
+        if count > 0 { file.save(library.saved) }
+        return count
+    }
+
     func add(_ boost: Boost) { _ = library.add(boost); save(boost.id) }
     func delete(_ id: UUID) { if library.delete(id) != nil { save(id) } }
 

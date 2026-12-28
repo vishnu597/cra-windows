@@ -17,7 +17,9 @@ final class ImportDialogView {
     static let width = 450.0
 
     /// The browser, whether its passwords and sign-ins come too, and the extensions picked.
-    var onImport: (WindowsImportSource, Bool, [ExtensionImport.Candidate]) -> Void = { _, _, _ in }
+    var onImport: (WindowsImportSource, ImportPlan, Bool, [ExtensionImport.Candidate]) -> Void = { _, _, _, _ in }
+    private var preview: WinImportPreview?
+    func discardPreview() { preview = nil }
     var onBookmarksFile: () -> Void = {}
     var onCancel: () -> Void = {}
     /// The browser's extensions, and the IDs Cra has already (left off the list).
@@ -65,6 +67,7 @@ final class ImportDialogView {
     /// The browsers to offer, each with its profiles. Returns the card's height.
     func show(_ sources: [(source: WindowsImportSource, profiles: [ChromiumProfile])]) -> Double {
         self.sources = sources
+        preview = nil
         content.children.clear()
         rows = []
         extensionBoxes = []
@@ -99,6 +102,7 @@ final class ImportDialogView {
     /// After an import: what came over (and, with passwords, sign-ins or extensions, what stayed),
     /// with Done. Returns the card's height.
     func showResult(title text: String, lines: [String]) -> Double {
+        preview = nil
         content.children.clear()
         rows = []
         extensionBoxes = []
@@ -124,8 +128,12 @@ final class ImportDialogView {
         let withCredentials = credentials.isChecked == true
         let browser = extensionsOf(source)
         let offer = ExtensionImport.offer(browser.candidates, installed: browser.installed)
-        guard !offer.fresh.isEmpty else {
-            onImport(source, withCredentials, [])
+        do {
+            preview = try WinImportPreview(source)
+        } catch {
+            let message = (error as? LocalizedError)?.errorDescription ?? "Could not read the selected browser."
+            onHeightChange(showResult(title: "Could not import", lines: [message]))
+            focus()
             return
         }
         onHeightChange(showExtensions(source, offer.fresh, alreadyIn: offer.alreadyIn, ticked: offer.ticked, credentials: withCredentials))
@@ -138,12 +146,13 @@ final class ImportDialogView {
         content.children.clear()
         rows = []
         extensionBoxes = []
-        content.children.append(title("Extensions from \(source.name)"))
-        content.children.append(paragraph(ExtensionImport.offerWords(alreadyIn: alreadyIn)))
+        content.children.append(title("Import from \(source.name)"))
         let list = StackPanel()
         list.orientation = .vertical
         list.spacing = 2
         list.margin = Thickness(left: 0, top: 14, right: 0, bottom: 0)
+        if let preview { list.children.append(preview.root) }
+        if !offered.isEmpty { list.children.append(paragraph(ExtensionImport.offerWords(alreadyIn: alreadyIn))) }
         for e in offered {
             let box = CheckBox()
             let name = e.version.isEmpty ? e.name : "\(e.name) \(e.version)"
@@ -183,7 +192,9 @@ final class ImportDialogView {
         go.click.addHandler { [weak self] _, _ in
             guard let self else { return }
             let picked = Set(self.extensionBoxes.filter { $0.box.isChecked == true }.map(\.id))
-            self.onImport(source, withCredentials, offered.filter { picked.contains($0.id) })
+            guard let plan = self.preview?.selected else { return }
+            self.preview = nil
+            self.onImport(source, plan, withCredentials, offered.filter { picked.contains($0.id) })
         }
         try? Grid.setColumn(go, 2)
         buttons.children.append(go)
@@ -243,5 +254,95 @@ final class ImportDialogView {
         button.click.addHandler { [weak self] _, _ in self?.onCancel() }
         cancel = button
         return button
+    }
+}
+
+/// The import window and first launch share one preview and the exact plan that produced it.
+/// Nothing touches the sidebar, login or extension stores until the person chooses Import.
+@MainActor
+final class WinImportPreview {
+    let root = StackPanel()
+    private let plan: ImportPlan
+    private let picker = ComboBox()
+    private let list = StackPanel()
+    private let boosts = CheckBox()
+    private var folders = Set<[Int]>()
+    private var rows: [Button] = []
+
+    init(_ source: WindowsImportSource) throws {
+        guard let folders = WindowsImportSource.Folders(environment: ProcessInfo.processInfo.environment) else {
+            throw ImportError.notFound(source.name)
+        }
+        plan = try source.plan(in: folders, sqlite: SQLiteSnapshot.reader())
+        root.spacing = 5
+        let count = UI.text("\(plan.spaces.count) Spaces  ·  \(plan.tabCount) tabs  ·  \(plan.archive.count) archived",
+                            size: 12, color: UI.brush("#B8B9C4"), trimmed: true)
+        root.children.append(count)
+        if !plan.boosts.isEmpty {
+            boosts.content = UI.text("Import \(plan.boosts.count) Boosts", trimmed: true)
+            boosts.isChecked = true
+            root.children.append(boosts)
+            let note = UI.text("Boosts with JavaScript arrive turned off.", size: 12, color: UI.brush("#B8B9C4"), trimmed: false)
+            note.textWrapping = .wrap
+            root.children.append(note)
+        }
+        if !plan.spaces.isEmpty {
+            for space in plan.spaces { picker.items.append("\(space.emoji) \(space.title)") }
+            picker.horizontalAlignment = .stretch
+            picker.selectedIndex = 0
+            try? AutomationProperties.setName(picker, "Preview Space")
+            picker.selectionChanged.addHandler { [weak self] _, _ in self?.render() }
+            root.children.append(picker)
+        }
+        root.children.append(list)
+        render()
+    }
+
+    var selected: ImportPlan {
+        var result = plan
+        if boosts.isChecked != true { result.boosts = [] }
+        return result
+    }
+
+    private func render() {
+        list.children.clear()
+        rows = []
+        let index = Int(picker.selectedIndex)
+        let space = plan.spaces.indices.contains(index) ? plan.spaces[index] : nil
+        let groups: [(String, [ImportedItem])] = [
+            ("Favorites", (space?.favorites ?? []) + plan.favorites),
+            ("Pinned Tabs", space?.pinned ?? []), ("Today", space?.today ?? [])
+        ]
+        for (number, group) in groups.enumerated() where !group.1.isEmpty {
+            let heading = UI.text(L10n.lookup(group.0), size: 12, color: UI.brush("#B8B9C4"))
+            heading.margin = Thickness(left: 0, top: 8, right: 0, bottom: 4)
+            list.children.append(heading)
+            let items = ImportPreviewRows.rows(group.1, list: max(0, index) * groups.count + number, open: folders,
+                                                children: ImportPreviewRows.children(of:))
+            for row in items {
+                let item = row.item
+                let name = [item.customTitle ?? "", item.pageTitle, item.url ?? ""].first { !$0.isEmpty }
+                    ?? (item.split == nil ? "Folder" : "Split View")
+                let indent = min(88, Double(row.depth) * 14)
+                if ImportPreviewRows.children(of: item) != nil {
+                    let id = row.id
+                    let button = UI.button(UI.text((row.isOpen ? "⌄  " : "›  ") + name, size: 13, trimmed: true),
+                                           padding: Thickness(left: indent, top: 3, right: 4, bottom: 3)) { [weak self] in
+                        guard let self else { return }
+                        if !self.folders.insert(id).inserted { self.folders.remove(id) }
+                        self.render()
+                    }
+                    button.horizontalAlignment = .stretch
+                    button.horizontalContentAlignment = .left
+                    try? AutomationProperties.setName(button, (row.isOpen ? "Collapse " : "Expand ") + name)
+                    rows.append(button)
+                    list.children.append(button)
+                } else {
+                    let line = UI.text(name, size: 13, trimmed: true)
+                    line.margin = Thickness(left: indent + 14, top: 2, right: 6, bottom: 2)
+                    list.children.append(line)
+                }
+            }
+        }
     }
 }

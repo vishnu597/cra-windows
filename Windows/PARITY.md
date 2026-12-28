@@ -39,10 +39,10 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | DevTools and Developer Mode | 3 | 0 | 0 | 1 | 3 |
 | Extensions | 1 | 10 | 0 | 1 | 1 |
 | Settings | 6 | 13 | 0 | 1 | 2 |
-| Import and onboarding | 1 | 8 | 0 | 1 | 2 |
+| Import and onboarding | 1 | 7 | 1 | 1 | 2 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 8 |
 | System integration and release | 7 | 9 | 0 | 4 | 19 |
-| **All** | 114 | 132 | 0 | 19 | 49 |
+| **All** | 114 | 131 | 1 | 19 | 49 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -381,7 +381,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | First launch: Cra's mark intro before the cover | ✅ [#278](https://github.com/vishnu597/cra-windows/pull/278) | `FirstLaunchIntroView.swift` | `FirstLaunchIntro`, `FirstDraw` | Windows [#278](https://github.com/vishnu597/cra-windows/pull/278): the same show on the onboarding card (`FirstLaunchIntro.Place.windowsCard`), once per PC, skipped with Escape and not played with Windows' animation effects off. XAML has no multiply blend, so the mark's picture takes over from the strokes once they have curled. The card stays out of sight until its first frame is drawn (`FirstDraw`), over a window in the card's own colour (`cra_window_set_fill`), as it opened white at first. |
 | Import brings the whole history into the profile's Chromium history (#1726, #1761, #2108) | ❌ | `Importers.swift` | `WholeHistoryImport` | Sync #48: the Mac hands the copy to its engine's history service. CEF exposes no history writer, so Windows keeps the newest pages in history.json only. |
 | Archive travels through CloudKit sync (#2166) | ➖ | `CloudSyncMirror.swift` | `ArchiveSync` | Sync #48: CloudKit is Mac only. |
-| Import Arc Boosts and preview imported data | 🟡 [#307] | `FileCopy.swift` | `ArcBoostsImport`, `ImportPreviewRows`, `LevelDBFolder` | Use shared parsing and row summaries. Keep imported scripts disabled. |
+| Import Arc Boosts and preview imported data | 🔜 [#316] | `FileCopy.swift` | `ArcBoostsImport`, `ImportPreviewRows`, `LevelDBFolder` | Preview each Space and expand its folders in onboarding or Import from Another Browser. Import Boosts from an available Arc account cache, once per ID. Existing Boosts stay untouched and newly imported scripts stay off. |
 
 
 ## Arc Max (on-device AI)
@@ -5918,3 +5918,4 @@ behavior until the new pane placement and preview are wired up.
 [#313]: https://github.com/vishnu597/cra-windows/pull/313
 [#314]: https://github.com/vishnu597/cra-windows/pull/314
 [#315]: https://github.com/vishnu597/cra-windows/pull/315
+[#316]: https://github.com/vishnu597/cra-windows/pull/316
