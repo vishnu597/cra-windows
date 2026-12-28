@@ -65,6 +65,18 @@ public enum SidebarDropPlan {
 
     /// What a release would do now, and how the list shows it.
     public struct Drop: Equatable, Sendable {
+        /// A folder opened during a drag stays open if this drop lands inside it or a descendant.
+        @MainActor public func springFolders(in store: SidebarStore) -> [UUID] {
+            let place: UUID? = switch target {
+            case .insert(let parent, _)?: parent
+            case .into(let id)?: id
+            case .split(let tab, _)?: tab
+            case nil: nil
+            }
+            guard let place else { return [] }
+            return store.folderChain(of: place) + [place]
+        }
+
         public var draggedID: UUID
         /// nil while the drop would leave the item where it is.
         public var target: Target?
@@ -99,7 +111,7 @@ public enum SidebarDropPlan {
     /// along with it (picked tabs); `[id]` when nothing else is picked.
     @MainActor
     public static func resolve(dragged id: UUID, group: [UUID]? = nil, at point: (x: Double, y: Double),
-                               layout: Layout, space spaceID: UUID, store: SidebarStore) -> Drop {
+                               layout: Layout, space spaceID: UUID, store: SidebarStore, window: UUID? = nil) -> Drop {
         guard let space = store.space(spaceID) else { return Drop(draggedID: id) }
         let group = group ?? [id]
         let items = layout.rows
@@ -122,7 +134,7 @@ public enum SidebarDropPlan {
                 if f < 0.25 {
                     target = before
                 } else if f >= 0.75 {
-                    target = store.isExpanded(rid) ? .insert(parent: rid, index: 0) : after
+                    target = store.isExpanded(rid, window: window) ? .insert(parent: rid, index: 0) : after
                 } else {
                     target = .into(rid)
                 }
