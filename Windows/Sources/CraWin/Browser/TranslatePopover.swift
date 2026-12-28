@@ -79,11 +79,11 @@ final class TranslatePopover {
         }
         menu.items.append(choose)
         menu.items.append(MenuFlyoutSeparator())
-        menu.items.append(UI.menuItem("Never Translate This Site") { [weak flyout] in
+        menu.items.append(UI.menuItem(L10n.tr("Never Translate This Site")) { [weak flyout] in
             try? flyout?.hide()
             actions.neverTranslateSite()
         })
-        let options = UI.button(UI.text("Options", size: 14, trimmed: false), padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) {}
+        let options = UI.button(UI.text(L10n.tr("Options"), size: 14, trimmed: false), padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) {}
         options.flyout = menu
         let primary = Button()
         primary.content = UI.text(state.translated ? "Show Original" : "Translate", size: 14, trimmed: false)

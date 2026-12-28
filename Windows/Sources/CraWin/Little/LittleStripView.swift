@@ -125,7 +125,7 @@ final class LittleStripView {
         pillButton.verticalContentAlignment = .stretch
         round(pillButton, Double(L.pillCornerRadius))
         hover(pillButton, fill: L.Palette.pillHover, ink: L.Palette.text)
-        try? AutomationProperties.setName(pillButton, "Address")
+        try? AutomationProperties.setName(pillButton, L10n.tr("Address"))
         pill.children.append(pillButton)
 
         let end = StackPanel()
@@ -174,8 +174,8 @@ final class LittleStripView {
         round(link, 6)
         hover(link, fill: L.Palette.iconHover, ink: L.Palette.iconHot)
         let copyKey = WinKeyBindings.shared.action("copyURL")?.primary.map { " (\($0.windowsDisplay))" } ?? ""
-        ArcTip.set(link, "Copy URL" + copyKey)
-        try? AutomationProperties.setName(link, "Copy URL")
+        ArcTip.set(link, L10n.tr("Copy URL") + copyKey)
+        try? AutomationProperties.setName(link, L10n.tr("Copy URL"))
         end.children.append(link)
 
         pill.children.append(end)
@@ -243,8 +243,8 @@ final class LittleStripView {
         chevron.verticalAlignment = .stretch
         chevron.cornerRadius = CornerRadius(topLeft: 0, topRight: r - 1, bottomRight: r - 1, bottomLeft: 0)
         hover(chevron, fill: L.Palette.buttonHover, ink: L.Palette.label)
-        ArcTip.set(chevron, "More Spaces")
-        try? AutomationProperties.setName(chevron, "More Spaces")
+        ArcTip.set(chevron, L10n.tr("More Spaces"))
+        try? AutomationProperties.setName(chevron, L10n.tr("More Spaces"))
         parts.children.append(chevron)
         try? Grid.setColumn(chevron, 2)
 

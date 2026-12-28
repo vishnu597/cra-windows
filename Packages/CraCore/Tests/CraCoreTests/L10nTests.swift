@@ -459,6 +459,24 @@ struct L10nTests {
 
     // MARK: Search
 
+    @Test func windowsShipsCommonAndWindowsLanguagesAndHonorsTheSavedChoice() throws {
+        let folder = try Self.folder([
+            "shipped.txt": "fr\nuk windows\nja mac\n",
+            "fr.lproj/Localizable.strings": "\"Language\" = \"Langue\";\n",
+            "uk.lproj/Localizable.strings": "\"Language\" = \"Мова\";\n"
+        ])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func load(_ settings: String?, _ preferred: String) -> L10nCatalog {
+            let data = settings.map { Data($0.utf8) }
+            return L10nLaunch.catalog(folder: folder, platform: "windows", preferred: [preferred], environment: [:],
+                                      previewDefault: nil, chosen: L10nLaunch.chosen(settings: data))
+        }
+        #expect(load(nil, "fr-FR").lookup("Language") == "Langue")
+        #expect(load(#"{"language":"uk"}"#, "fr-FR").lookup("Language") == "Мова")
+        #expect(load(#"{"language":"en"}"#, "fr-FR").lookup("Language") == "Language")
+        #expect(load(nil, "ja-JP").language == "en")
+    }
+
     @Test func anAppLoadsTheLanguageItsDeviceAsksForWhereItShips() throws {
         let root = try Self.folder([
             "shipped.txt": "# test\nru mac\n",

@@ -140,7 +140,7 @@ final class AirTrafficControlSheet {
         header.children.append(title)
 
         let add = Button()
-        add.content = UI.text("New Route", trimmed: false)
+        add.content = UI.text(L10n.tr("New Route"), trimmed: false)
         add.width = 94
         add.horizontalContentAlignment = .center
         add.verticalAlignment = .center
@@ -159,7 +159,7 @@ final class AirTrafficControlSheet {
         close.margin = Thickness(left: 24, top: 0, right: 0, bottom: 0)
         close.verticalAlignment = .center
         try? ToolTipService.setToolTip(close, "Close")
-        try? AutomationProperties.setName(close, "Close")
+        try? AutomationProperties.setName(close, L10n.tr("Close"))
         header.children.append(close)
         try? Grid.setColumn(close, 2)
         return header
@@ -175,7 +175,7 @@ final class AirTrafficControlSheet {
         for route in store.settings.linkRoutes { routes.children.append(routeRow(route)) }
         emptyNote.visibility = store.settings.linkRoutes.isEmpty ? .visible : .collapsed
 
-        let label = UI.text("Default", color: palette.text)
+        let label = UI.text(L10n.tr("Default"), color: palette.text)
         label.width = 104
         label.verticalAlignment = .center
         defaultRow.children.append(label)
@@ -207,7 +207,7 @@ final class AirTrafficControlSheet {
             guard let match, styles.indices.contains(Int(match.selectedIndex)) else { return }
             self?.update(id) { $0.match = styles[Int(match.selectedIndex)] }
         }
-        try? AutomationProperties.setName(match, "Match")
+        try? AutomationProperties.setName(match, L10n.tr("Match"))
         first.children.append(match)
 
         let field = TextBox()
@@ -220,7 +220,7 @@ final class AirTrafficControlSheet {
             let text = field.text
             self?.update(id) { $0.text = text }
         }
-        try? AutomationProperties.setName(field, "Link URL")
+        try? AutomationProperties.setName(field, L10n.tr("Link URL"))
         first.children.append(field)
 
         let minus = FontIcon()
@@ -229,7 +229,7 @@ final class AirTrafficControlSheet {
         minus.foreground = palette.secondaryText
         let remove = UI.button(minus, padding: Thickness(left: 4, top: 4, right: 4, bottom: 4)) { [weak self] in self?.removeRoute(id) }
         remove.verticalAlignment = .center
-        try? AutomationProperties.setName(remove, "Remove")
+        try? AutomationProperties.setName(remove, L10n.tr("Remove"))
         try? ToolTipService.setToolTip(remove, "Remove")
         first.children.append(remove)
         row.children.append(first)

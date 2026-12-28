@@ -305,7 +305,7 @@ final class HomePageView {
         chipMenu.shouldConstrainToRootBounds = false
         chip.flyout = chipMenu
         chipMenu.opening.addHandler { [weak self] _, _ in self?.fillChipMenu() }
-        try? AutomationProperties.setName(chip, "Open a tab or file")
+        try? AutomationProperties.setName(chip, L10n.tr("Open a tab or file"))
         barGrid.children.append(chip)
 
         goLabel.text = "Go"
@@ -330,8 +330,8 @@ final class HomePageView {
         mic.margin = Thickness(left: 0, top: 0, right: Double(RiseLayout.buttonInsets.right + RiseLayout.buttonGap) + go.minWidth,
                                bottom: Double(RiseLayout.dividerGap))
         mic.click.addHandler { [weak self] _, _ in self?.onDictate() }
-        ArcTip.set(mic, "Dictate")
-        try? AutomationProperties.setName(mic, "Dictate")
+        ArcTip.set(mic, L10n.tr("Dictate"))
+        try? AutomationProperties.setName(mic, L10n.tr("Dictate"))
         barGrid.children.append(mic)
 
         pageMenu.shouldConstrainToRootBounds = false
@@ -547,17 +547,17 @@ final class HomePageView {
     private func siteMenu(_ site: FrequentSites.Site, row: [String]) -> MenuFlyout {
         let menu = MenuFlyout()
         menu.shouldConstrainToRootBounds = false
-        menu.items.append(UI.menuItem("Open in New Tab") { [weak self] in self?.onOpen(site, true) })
-        menu.items.append(UI.menuItem("Copy Link") { _ = WinShell.copy(site.url) })
+        menu.items.append(UI.menuItem(L10n.tr("Open in New Tab")) { [weak self] in self?.onOpen(site, true) })
+        menu.items.append(UI.menuItem(L10n.tr("Copy Link")) { _ = WinShell.copy(site.url) })
         menu.items.append(MenuFlyoutSeparator())
-        menu.items.append(UI.menuItem("Edit…") { [weak self] in
+        menu.items.append(UI.menuItem(L10n.tr("Edit…")) { [weak self] in
             self?.askSite("Edit Website", "Save", site.url, site.title) { url, name in
                 self?.onAction(.editSite(site, url: url, name: name))
             }
         })
-        let left = UI.menuItem("Move Left") { [weak self] in self?.onAction(.moveSite(site.host, -1)) }
+        let left = UI.menuItem(L10n.tr("Move Left")) { [weak self] in self?.onAction(.moveSite(site.host, -1)) }
         left.isEnabled = HomeSites.move(site.host, by: -1, in: row) != nil
-        let right = UI.menuItem("Move Right") { [weak self] in self?.onAction(.moveSite(site.host, 1)) }
+        let right = UI.menuItem(L10n.tr("Move Right")) { [weak self] in self?.onAction(.moveSite(site.host, 1)) }
         right.isEnabled = HomeSites.move(site.host, by: 1, in: row) != nil
         menu.items.append(left)
         menu.items.append(right)
@@ -565,7 +565,7 @@ final class HomePageView {
         menu.items.append(UI.menuItem("Remove “\(site.title)”") { [weak self] in self?.onAction(.removeSite(site)) })
         if model.choices.pinnedSites.count < FrequentSites.limit {
             menu.items.append(MenuFlyoutSeparator())
-            menu.items.append(UI.menuItem("Add Website…") { [weak self] in self?.addWebsite() })
+            menu.items.append(UI.menuItem(L10n.tr("Add Website…")) { [weak self] in self?.addWebsite() })
         }
         kept.append(menu)
         return menu
@@ -594,7 +594,7 @@ final class HomePageView {
             menu.items.append(item)
             kept.append(item)
             if e == .sites {
-                let add = UI.menuItem("Add Website…") { [weak self] in self?.addWebsite() }
+                let add = UI.menuItem(L10n.tr("Add Website…")) { [weak self] in self?.addWebsite() }
                 add.isEnabled = model.choices.pinnedSites.count < FrequentSites.limit
                 add.margin = Thickness(left: 16, top: 0, right: 0, bottom: 0)
                 menu.items.append(add)
@@ -624,7 +624,7 @@ final class HomePageView {
             chipMenu.items.append(item)
         }
         if !tabs.isEmpty { chipMenu.items.append(MenuFlyoutSeparator()) }
-        let file = UI.menuItem("Open File…") { [weak self] in self?.onOpenFile() }
+        let file = UI.menuItem(L10n.tr("Open File…")) { [weak self] in self?.onOpenFile() }
         let doc = FontIcon()
         doc.glyph = "\u{E8A5}"
         file.icon = doc
@@ -728,8 +728,8 @@ extension HomePageView {
         cornerMenu.placement = .topEdgeAlignedRight
         cornerMenu.opening.addHandler { [weak self] _, _ in self?.fillCornerMenu() }
         cornerButton.flyout = cornerMenu
-        ArcTip.set(cornerButton, "Customize New Tab")
-        try? AutomationProperties.setName(cornerButton, "Customize New Tab")
+        ArcTip.set(cornerButton, L10n.tr("Customize New Tab"))
+        try? AutomationProperties.setName(cornerButton, L10n.tr("Customize New Tab"))
         root.children.append(cornerButton)
         kept.append(cornerMenu)
     }
@@ -739,13 +739,13 @@ extension HomePageView {
     private func fillCornerMenu() {
         cornerMenu.items.clear()
         if !model.isPrivate {
-            let theme = UI.menuItem("Edit Theme…") { [weak self] in self?.onAction(.editTheme) }
+            let theme = UI.menuItem(L10n.tr("Edit Theme…")) { [weak self] in self?.onAction(.editTheme) }
             let brush = FontIcon()
             brush.glyph = "\u{E790}"
             theme.icon = brush
             cornerMenu.items.append(theme)
             let sub = MenuFlyoutSubItem()
-            sub.text = "Background"
+            sub.text = L10n.tr("Background")
             let photo = FontIcon()
             photo.glyph = "\u{EB9F}"
             sub.icon = photo
@@ -774,7 +774,7 @@ extension HomePageView {
             kept.append(item)
         }
         sub.items.append(MenuFlyoutSeparator())
-        sub.items.append(UI.menuItem("Choose a Picture…") { [weak self] in self?.onAction(.chooseBackgroundPicture) })
+        sub.items.append(UI.menuItem(L10n.tr("Choose a Picture…")) { [weak self] in self?.onAction(.chooseBackgroundPicture) })
     }
 
     /// A button that is only its content until hovered: See What's New.
@@ -795,7 +795,7 @@ extension HomePageView {
         quiet(b, content: glyph, height: 20)
         b.width = 20
         b.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-        try? AutomationProperties.setName(b, "Close")
+        try? AutomationProperties.setName(b, L10n.tr("Close"))
     }
 
     /// The space's colour as text on the page (HomePage.readableAccent).

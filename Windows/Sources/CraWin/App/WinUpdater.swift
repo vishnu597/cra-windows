@@ -164,7 +164,7 @@ final class WinUpdater {
         guard let window = windows?.windowInUse else { return }
         let prompt = WindowsUpdate.prompt(installed: installed, available: release.version)
         let sheet = AppDialog(title: prompt.title, message: prompt.message,
-                              actions: [DialogAction("Install and Restart"), DialogAction("Later", role: .cancel)])
+                              actions: [DialogAction(L10n.tr("Install and Relaunch")), DialogAction("Later", role: .cancel)])
         sheet.present(over: window.window) { picked in
             if picked == 0 { install() }
         }
@@ -199,7 +199,7 @@ final class WinUpdater {
 
     private func tell(_ title: String, _ message: String) {
         guard let window = windows?.windowInUse else { return }
-        AppDialog(title: title, message: message, actions: [DialogAction("OK")]).present(over: window.window) { _ in }
+        AppDialog(title: title, message: message, actions: [DialogAction(L10n.tr("OK"))]).present(over: window.window) { _ in }
     }
 
     /// ShellExecuteW's "open": true when Windows started it (its result is above 32).

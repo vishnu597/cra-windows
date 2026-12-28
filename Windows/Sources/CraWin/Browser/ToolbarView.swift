@@ -300,7 +300,7 @@ final class ToolbarView {
                     "TextControlBorderBrushPointerOver", "TextControlBackground", "TextControlBorderBrush"] {
             _ = field.resources.insert(key, UI.clear)
         }
-        try? AutomationProperties.setName(field, "Edit Address")
+        try? AutomationProperties.setName(field, L10n.tr("Edit URL or search…"))
         field.gotFocus.addHandler { [weak self] _, _ in
             if self?.isEditing == true { self?.fieldHasKeys = true }
         }
@@ -365,7 +365,7 @@ final class ToolbarView {
         // Placed from the bar's left edge by placeAddress.
         address.horizontalAlignment = .left
         address.verticalAlignment = .center
-        try? AutomationProperties.setName(address, "Address")
+        try? AutomationProperties.setName(address, L10n.tr("Address"))
 
         hairline.height = 1
         hairline.verticalAlignment = .bottom

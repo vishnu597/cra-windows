@@ -49,7 +49,7 @@ extension SettingsPanes {
                 }
                 let dialog = AppDialog(title: "“\(blocker.name)” sets your search engine",
                                        message: "Turn it off in Extensions to search with \(engine.name).",
-                                       actions: [DialogAction("Open Extensions"), .cancel])
+                                       actions: [DialogAction(L10n.tr("Open Extensions")), .cancel])
                 presentDialog(dialog) { index in
                     guard index == 0 else { return }
                     engines.setDefaultOnceFree(engine, profileID: profileID, store: store)

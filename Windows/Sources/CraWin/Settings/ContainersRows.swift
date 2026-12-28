@@ -41,7 +41,7 @@ final class ContainersRows {
         kept = []
         drawn = shape
         var rows: [UIElement] = store.tabContainers.map(row)
-        let add = UI.button("Add Container") { [weak self] in
+        let add = UI.button(L10n.tr("Add Container")) { [weak self] in
             guard let self else { return }
             let used = Set(self.store.tabContainers.map(\.color))
             self.store.addContainer(name: "Container \(self.store.tabContainers.count + 1)",
@@ -71,7 +71,7 @@ final class ContainersRows {
         dot.foreground = UI.brush(c.color.hex)
         colour.content = dot
         colour.verticalAlignment = .center
-        try? AutomationProperties.setName(colour, "Colour")
+        try? AutomationProperties.setName(colour, L10n.tr("Colour"))
         let menu = MenuFlyout()
         for choice in TabContainer.Color.allCases {
             let item = ToggleMenuFlyoutItem()
@@ -94,7 +94,7 @@ final class ContainersRows {
 
         let name = TextBox()
         name.text = c.name
-        name.placeholderText = "Name"
+        name.placeholderText = L10n.tr("Name")
         name.verticalAlignment = .center
         try? AutomationProperties.setName(name, "Container name")
         name.textChanged.addHandler { [weak self] _, _ in
@@ -109,9 +109,9 @@ final class ContainersRows {
         buttons.orientation = .horizontal
         buttons.spacing = 8
         buttons.verticalAlignment = .center
-        let clear = UI.button("Clear Data…") { [weak self] in self?.clearData(id) }
+        let clear = UI.button(L10n.tr("Clear Data…")) { [weak self] in self?.clearData(id) }
         try? ToolTipService.setToolTip(clear, "Choose what to delete from this container, such as its cookies and cached files. The container and its tabs stay.")
-        let remove = UI.button("Remove") { [weak self] in
+        let remove = UI.button(L10n.tr("Remove")) { [weak self] in
             self?.store.removeContainer(id)
             self?.refresh()
         }

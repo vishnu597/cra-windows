@@ -444,7 +444,7 @@ final class WindowList: BrowserWindowHost {
             ?? "Another app asked to open \(parsed.url) in a new container named “\(parsed.name)”. Cra makes it for this page."
         print("Cra: container link offers \(site) in \(existing == nil ? "new" : "existing") container")
         AppDialog(title: "Open \(site) in “\(existing?.name ?? parsed.name)”?", message: message,
-                  actions: [DialogAction("Open"), .cancel]).present(over: window.window) { [weak self] picked in
+                  actions: [DialogAction(L10n.tr("Open")), .cancel]).present(over: window.window) { [weak self] picked in
             guard let self, picked == 0 else { return }
             // The list may have changed while the question was up.
             let container = parsed.existing(in: self.store.tabContainers)
@@ -471,7 +471,7 @@ final class WindowList: BrowserWindowHost {
             WinBoosts.shared.add(boost)
             self.store.settings.boostsEnabled = true
             print("Cra: boost added for \(boost.host)")
-            (browser ?? self.lastNormalWindow())?.showToast("Boost Added")
+            (browser ?? self.lastNormalWindow())?.showToast(L10n.tr("Boost Added"))
         }
     }
 

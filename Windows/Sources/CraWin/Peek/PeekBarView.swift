@@ -115,15 +115,15 @@ final class PeekBarView {
         label.children.append(path)
         address = UI.button(label, padding: Thickness(left: 8, top: 0, right: 8, bottom: 0)) { [weak self] in self?.onEditURL() }
         address.height = 28
-        try? AutomationProperties.setName(address, "Address")
+        try? AutomationProperties.setName(address, L10n.tr("Address"))
 
         copyGlyph.glyph = WinGlyph.code("link")
         copyGlyph.fontSize = 13
         copy = UI.button(copyGlyph, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) { [weak self] in self?.onCopy() }
         copy.width = 26
         copy.height = 26
-        ArcTip.set(copy, "Copy URL" + keyHint("copyURL"))
-        try? AutomationProperties.setName(copy, "Copy URL")
+        ArcTip.set(copy, L10n.tr("Copy URL") + keyHint("copyURL"))
+        try? AutomationProperties.setName(copy, L10n.tr("Copy URL"))
 
         let centre = StackPanel()
         centre.orientation = .horizontal

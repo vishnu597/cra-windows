@@ -172,7 +172,7 @@ final class LibraryBoostRow {
         f.horizontalAlignment = .stretch
         // Over the name, short of the switch.
         f.margin = Thickness(left: 6 + Self.tileSide + 2, top: 0, right: 54, bottom: 0)
-        try? AutomationProperties.setName(f, "Name")
+        try? AutomationProperties.setName(f, L10n.tr("Name"))
         f.previewKeyDown.addHandler { [weak self] _, args in
             guard let args else { return }
             switch Int32(truncatingIfNeeded: args.key.rawValue) {

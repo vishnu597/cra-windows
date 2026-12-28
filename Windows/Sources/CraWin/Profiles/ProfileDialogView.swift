@@ -56,10 +56,10 @@ final class ProfileDialogView {
         root.padding = Thickness(left: 37, top: 30, right: 37, bottom: 24)
         content.orientation = .vertical
         root.children.append(content)
-        nameField.placeholderText = "Personal"
+        nameField.placeholderText = L10n.tr("Personal")
         nameField.textChanged.addHandler { [weak self] _, _ in self?.updatePrimary() }
-        try? AutomationProperties.setName(nameField, "Profile name")
-        try? AutomationProperties.setName(picker, "Profile")
+        try? AutomationProperties.setName(nameField, L10n.tr("Profile name"))
+        try? AutomationProperties.setName(picker, L10n.tr("Profile"))
         root.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args else { return }
             switch Int32(truncatingIfNeeded: args.key.rawValue) {

@@ -125,6 +125,18 @@ Copy-Item (Join-Path $runtime '*.dll') $out
 $cef = Join-Path $root 'vendor\cef'
 Copy-Item (Join-Path $cef 'Release\*') $out -Recurse -Exclude '*.lib'
 Copy-Item (Join-Path $cef 'Resources\*') $out -Recurse
+# Ship the same reviewed catalogs with the portable build and installer. Website languages
+# are managed independently by Chromium in its locales folder.
+$catalogs = Join-Path (Split-Path -Parent $root) 'resources\l10n'
+Copy-Item $catalogs (Join-Path $out 'l10n') -Recurse
+foreach ($line in Get-Content -LiteralPath (Join-Path $catalogs 'shipped.txt')) {
+    $language = ($line -split '#', 2)[0].Trim() -split '\s+'
+    if ($language[0] -and ($language.Count -eq 1 -or $language -contains 'windows')) {
+        $table = Join-Path $out "l10n\$($language[0]).lproj\Localizable.strings"
+        if (-not (Test-Path -LiteralPath $table)) { throw "Missing language catalog $table" }
+    }
+}
+
 # The Mac's ad and tracker list and its notice (resources/blocklist), read at launch (CraApp).
 Copy-Item (Join-Path (Split-Path -Parent $root) 'resources\blocklist') (Join-Path $out 'blocklist') -Recurse
 # The Mac's alternate app icons (resources/app-icons), for Settings ▸ General ▸ App icon (WindowIcon).

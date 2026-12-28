@@ -32,17 +32,17 @@ final class EditPinnedURLDialog {
         content.orientation = .vertical
         root.children.append(content)
 
-        let title = UI.text("Edit Pinned URL", size: 17.5, color: Self.white, trimmed: false)
+        let title = UI.text(L10n.tr("Edit Pinned URL"), size: 17.5, color: Self.white, trimmed: false)
         title.fontWeight = UWP.FontWeight(weight: 600)
         content.children.append(title)
-        let body = UI.text("This is what opens first when you click this tab or its favicon.", size: 14, color: Self.body, trimmed: false)
+        let body = UI.text(L10n.tr("This is what opens first when you click this tab or its favicon."), size: 14, color: Self.body, trimmed: false)
         body.textWrapping = .wrap
         body.maxWidth = 304
         body.horizontalAlignment = .left
         body.margin = Thickness(left: 0, top: 16, right: 0, bottom: 0)
         content.children.append(body)
 
-        field.placeholderText = "Enter a URL…"
+        field.placeholderText = L10n.tr("Enter a URL…")
         field.width = 318
         field.horizontalAlignment = .left
         field.margin = Thickness(left: 0, top: 15.5, right: 0, bottom: 0)
@@ -56,11 +56,11 @@ final class EditPinnedURLDialog {
         buttons.horizontalAlignment = .right
         buttons.margin = Thickness(left: 0, top: 21, right: 0, bottom: 0)
         let cancel = Button()
-        cancel.content = UI.text("Cancel", trimmed: false)
+        cancel.content = UI.text(L10n.tr("Cancel"), trimmed: false)
         cancel.minWidth = 96
         cancel.clickMode = .press
         cancel.click.addHandler { [weak self] _, _ in self?.cancel() }
-        save.content = UI.text("Save", color: Self.white, trimmed: false)
+        save.content = UI.text(L10n.tr("Save"), color: Self.white, trimmed: false)
         save.minWidth = 96
         let accent = WinAppearance.accent
         save.background = UI.brush(accent.r, accent.g, accent.b)

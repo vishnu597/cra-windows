@@ -155,7 +155,7 @@ extension SidebarView {
         place(favoritesCard, x: 0, y: 0, width: root.actualWidth, height: 36)
         favoritesCard.borderBrush = palette.secondaryText
         favoritesCard.background = drag.target == .favorites(slot: 0) ? palette.selected : palette.tile
-        let label = UI.text("Add to Favorites", size: 12, color: palette.secondaryText)
+        let label = UI.text(L10n.tr("Add to Favorites"), size: 12, color: palette.secondaryText)
         label.horizontalAlignment = .center
         label.verticalAlignment = .center
         favoritesCard.child = label

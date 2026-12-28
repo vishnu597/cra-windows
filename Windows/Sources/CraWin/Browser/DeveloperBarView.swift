@@ -153,7 +153,7 @@ final class DeveloperBarView {
         field.isSpellCheckEnabled = false
         field.isTextPredictionEnabled = false
         field.isReadOnly = true  // until it takes the keyboard (editingChanged)
-        try? AutomationProperties.setName(field, "Address")
+        try? AutomationProperties.setName(field, L10n.tr("Address"))
         for key in ["TextControlBackgroundFocused", "TextControlBackgroundPointerOver", "TextControlBorderBrushFocused",
                     "TextControlBorderBrushPointerOver", "TextControlBackground", "TextControlBorderBrush"] {
             _ = field.resources.insert(key, UI.clear)

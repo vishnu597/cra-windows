@@ -232,7 +232,7 @@ final class BoostEditorWin {
 
     private func rename() {
         guard let hostWindow else { return }
-        let dialog = AppDialog(title: "Rename this Boost", actions: [DialogAction("Rename"), DialogAction("Cancel", role: .cancel)],
+        let dialog = AppDialog(title: "Rename this Boost", actions: [DialogAction(L10n.tr("Rename")), DialogAction(L10n.tr("Cancel"), role: .cancel)],
                                input: boost.name, requiresInput: true)
         dialog.present(over: hostWindow) { [weak self, dialog] index in
             guard let self, index == 0, let name = dialog.input?.trimmingCharacters(in: .whitespaces), !name.isEmpty else { return }
@@ -243,7 +243,7 @@ final class BoostEditorWin {
     private func delete() {
         guard let hostWindow else { return }
         let dialog = AppDialog(title: "Delete this Boost?", message: "Its changes to \(boost.host) go away.",
-                               actions: [DialogAction("Delete", role: .destructive), DialogAction("Cancel", role: .cancel)])
+                               actions: [DialogAction(L10n.tr("Delete"), role: .destructive), DialogAction(L10n.tr("Cancel"), role: .cancel)])
         let id = boost.id
         dialog.present(over: hostWindow) { [weak self] index in
             guard index == 0 else { return }
@@ -296,7 +296,7 @@ final class BoostEditorWin {
         // Arc 1.172.2: with something zapped the bolt gives way to the count.
         let zapping = tools.tool == .zap
         let zap = wide("Zap", trailing: "bolt.fill", count: boost.zapped.count, on: zapping, width: 147) { [weak self] in self?.toggle(.zap) }
-        ArcTip.set(zap, "Click things on the page to hide them")
+        ArcTip.set(zap, L10n.tr("Click things on the page to hide them"))
         try? AutomationProperties.setName(zap, boost.zapped.isEmpty ? "Zap" : "Zap, \(boost.zapped.count)")
         column.children.append(zap)
         column.children.append(wide("Code", trailing: "curlybraces", width: 147) { [weak self] in self?.setCode(true) })

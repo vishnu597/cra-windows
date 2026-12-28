@@ -107,7 +107,7 @@ final class KeepActiveSitesSheet {
         try? AutomationProperties.setName(field, "Site address")
         entry.children.append(field)
         let add = Button()
-        add.content = UI.text("Add Site", trimmed: false)
+        add.content = UI.text(L10n.tr("Add Site"), trimmed: false)
         add.margin = Thickness(left: 8, top: 0, right: 0, bottom: 0)
         add.verticalAlignment = .center
         add.click.addHandler { [weak self] _, _ in
@@ -188,7 +188,7 @@ final class KeepActiveSitesSheet {
         close.margin = Thickness(left: 24, top: 0, right: 0, bottom: 0)
         close.verticalAlignment = .center
         try? ToolTipService.setToolTip(close, "Close")
-        try? AutomationProperties.setName(close, "Close")
+        try? AutomationProperties.setName(close, L10n.tr("Close"))
         header.children.append(close)
         try? Grid.setColumn(close, 1)
         return header
@@ -248,7 +248,7 @@ final class KeepActiveSitesSheet {
         }
         remove.verticalAlignment = .center
         remove.margin = Thickness(left: 8, top: 0, right: 0, bottom: 0)
-        try? AutomationProperties.setName(remove, "Remove")
+        try? AutomationProperties.setName(remove, L10n.tr("Remove"))
         try? ToolTipService.setToolTip(remove, "Remove")
         row.children.append(remove)
         try? Grid.setColumn(remove, 2)

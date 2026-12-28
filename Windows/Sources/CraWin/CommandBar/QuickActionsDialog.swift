@@ -48,7 +48,7 @@ final class QuickActionsDialog {
         header.columnDefinitions.append(UI.column(UI.auto))
         let titles = StackPanel()
         titles.spacing = 2
-        let title = UI.text("Quick Actions", size: 13, color: Self.white, trimmed: false)
+        let title = UI.text(L10n.tr("Quick Actions"), size: 13, color: Self.white, trimmed: false)
         title.fontWeight = UWP.FontWeight(weight: 700)
         titles.children.append(title)
         titles.children.append(UI.text("Type an alias in the command bar and press Return to open its URL.", size: 11,
@@ -57,7 +57,7 @@ final class QuickActionsDialog {
         let close = UI.button(Self.icon("\u{E711}", size: 15), padding: Thickness(left: 8, top: 8, right: 8, bottom: 8)) { [weak self] in
             self?.close()
         }
-        try? AutomationProperties.setName(close, "Close")
+        try? AutomationProperties.setName(close, L10n.tr("Close"))
         try? ToolTipService.setToolTip(close, "Close")
         try? Grid.setColumn(close, 1)
         close.verticalAlignment = .top
@@ -67,14 +67,14 @@ final class QuickActionsDialog {
         // Alias, URL, [Cancel], Add or Save.
         let fields = Grid()
         for w in [UI.pixels(100), UI.star, UI.auto, UI.auto] { fields.columnDefinitions.append(UI.column(w)) }
-        alias.placeholderText = "Alias"
-        try? AutomationProperties.setName(alias, "Alias")
+        alias.placeholderText = L10n.tr("Alias")
+        try? AutomationProperties.setName(alias, L10n.tr("Alias"))
         url.placeholderText = "https://example.com/team"
         try? AutomationProperties.setName(url, "URL")
         for box in [alias, url] { box.textChanged.addHandler { [weak self] _, _ in self?.updateAdd() } }
         try? Grid.setColumn(url, 1)
         url.margin = Thickness(left: 8, top: 0, right: 0, bottom: 0)
-        cancelEdit.content = UI.text("Cancel", trimmed: false)
+        cancelEdit.content = UI.text(L10n.tr("Cancel"), trimmed: false)
         cancelEdit.clickMode = .press
         cancelEdit.click.addHandler { [weak self] _, _ in self?.edit(nil) }
         try? Grid.setColumn(cancelEdit, 2)

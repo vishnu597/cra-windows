@@ -579,9 +579,9 @@ final class LittleWindow {
         let url = CleanURL.withoutTrackers(currentURL), title = page?.currentTitle ?? self.title
         guard WinShell.copy(markdown ? "[\(title)](\(url))" : url) else { return }
         if markdown {
-            showToast("Copied URL as Markdown")
+            showToast(L10n.tr("Copied URL as Markdown"))
         } else {
-            showToast("Copied Current URL", action: ToastView.Action(title: "Share") { [weak self] in
+            showToast(L10n.tr("Copied Current URL"), action: ToastView.Action(title: "Share") { [weak self] in
                 self?.share(url: url, title: title)
             })
         }
@@ -714,7 +714,7 @@ final class LittleWindow {
     private func promoteToSplit() {
         guard let page, hasPage, !closing, let parent = peekParent, let source = store.selectedTabID(window: parent.windowID) else { return }
         guard store.canAddPane(to: source) else {
-            parent.showToast("Cannot Add New Pane")
+            parent.showToast(L10n.tr("Cannot Add New Pane"))
             return
         }
         commandBar.close()

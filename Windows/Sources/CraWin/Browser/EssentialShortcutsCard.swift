@@ -83,14 +83,14 @@ final class EssentialShortcutsCard {
 
         let header = Grid()
         for width in [UI.star, UI.auto] { header.columnDefinitions.append(UI.column(width)) }
-        let title = UI.text("Essential Keyboard Shortcuts", size: 20.5, color: UI.brush(255, 255, 255), trimmed: false)
+        let title = UI.text(L10n.tr("Essential Keyboard Shortcuts"), size: 20.5, color: UI.brush(255, 255, 255), trimmed: false)
         title.fontWeight = UWP.FontWeight(weight: 800)
         title.verticalAlignment = .center
         header.children.append(title)
         let viewAllLabel = StackPanel()
         viewAllLabel.orientation = .horizontal
         viewAllLabel.spacing = 8
-        viewAllLabel.children.append(UI.text("View All", size: 14, color: UI.brush(255, 255, 255, alpha: 235), trimmed: false))
+        viewAllLabel.children.append(UI.text(L10n.tr("View All"), size: 14, color: UI.brush(255, 255, 255, alpha: 235), trimmed: false))
         let arrow = FontIcon()
         arrow.glyph = "\u{E8A7}"  // OpenInNewWindow
         arrow.fontSize = 11

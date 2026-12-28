@@ -168,7 +168,7 @@ final class UpdateBannerView {
         close.horizontalAlignment = .right
         close.verticalAlignment = .top
         close.margin = Thickness(left: 0, top: 4, right: 4, bottom: 0)
-        try? AutomationProperties.setName(close, "Close")
+        try? AutomationProperties.setName(close, L10n.tr("Close"))
         return close
     }
 
@@ -217,7 +217,7 @@ final class UpdateBannerView {
         let stack = StackPanel()
         stack.orientation = .vertical
         stack.margin = Thickness(left: 10, top: 9, right: 10, bottom: 8)
-        let title = UI.text("Cra updated!", size: 14, color: titleBrush)
+        let title = UI.text(L10n.tr("Cra updated!"), size: 14, color: titleBrush)
         title.fontWeight = UWP.FontWeight(weight: 500)
         // 12 in, as on the Mac, with its sparkles just past it.
         title.margin = Thickness(left: 2, top: 0, right: 0, bottom: 6)

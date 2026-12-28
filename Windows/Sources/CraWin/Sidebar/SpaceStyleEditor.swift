@@ -264,8 +264,8 @@ final class SpaceStyleEditorView {
                     "TextControlBorderBrushPointerOver", "TextControlBackground", "TextControlBorderBrush"] {
             _ = hexField.resources.insert(key, UI.clear)
         }
-        ArcTip.set(hexField, "Type a hex code and press Return. Two or three codes make a gradient.")
-        try? AutomationProperties.setName(hexField, "Hex color")
+        ArcTip.set(hexField, L10n.tr("Type a hex code and press Return. Two or three codes make a gradient."))
+        try? AutomationProperties.setName(hexField, L10n.tr("Hex color"))
         hexField.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args else { return }
             switch Int32(truncatingIfNeeded: args.key.rawValue) {

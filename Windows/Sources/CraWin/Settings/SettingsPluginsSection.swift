@@ -23,15 +23,15 @@ extension SettingsPanes {
         buttons.columnDefinitions.append(UI.column(UI.star))
         buttons.columnDefinitions.append(UI.column(UI.auto))
         let add = Button()
-        add.content = UI.text("Add Plugin…", trimmed: false)
+        add.content = UI.text(L10n.tr("Add Plugin…"), trimmed: false)
         buttons.children.append(add)
         let reload = Button()
-        reload.content = UI.text("Reload Plugins", trimmed: false)
+        reload.content = UI.text(L10n.tr("Reload Plugins"), trimmed: false)
         buttons.children.append(reload)
         try? Grid.setColumn(reload, 2)
         stack.children.append(buttons)
 
-        let footnote = UI.text("Create folders from the sidebar’s Live Folders menu. Disabling or removing a plugin keeps its existing folders and tabs.",
+        let footnote = UI.text(L10n.tr("Create folders from the sidebar’s Live Folders menu. Disabling or removing a plugin keeps its existing folders and tabs."),
                                size: 11, color: palette.secondaryText, trimmed: false)
         footnote.textWrapping = .wrap
         footnote.margin = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 10, right: 0, bottom: 0)
@@ -72,13 +72,13 @@ extension SettingsPanes {
                 trailing.spacing = 12
                 if !registry.isBundled(package) {
                     let remove = Button()
-                    remove.content = UI.text("Remove…", trimmed: false)
+                    remove.content = UI.text(L10n.tr("Remove…"), trimmed: false)
                     remove.isEnabled = idle
                     try? AutomationProperties.setName(remove, "Remove \(name)…")
                     remove.click.addHandler { _, _ in
                         let dialog = AppDialog(title: "Remove “\(name)”?",
                             message: "The plugin will move to the Recycle Bin. Its existing folders and tabs will stay in the sidebar.",
-                            actions: [DialogAction("Remove Plugin", role: .destructive), .cancel])
+                            actions: [DialogAction(L10n.tr("Remove Plugin"), role: .destructive), .cancel])
                         presentDialog(dialog) { picked in
                             guard picked == 0 else { return }
                             run { try await registry.remove(package) }
@@ -147,7 +147,7 @@ extension SettingsPanes {
                     : "This plugin can load pages from these sites signed in as you, with the profile of the Space its folder is in, "
                         + "and can send what it reads to any of them:\n\n" + permissions.joined(separator: "\n")
                         + "\n\nOnly add plugins from people you trust."
-                let dialog = AppDialog(title: "Add “\(manifest.name)”?", message: message, actions: [DialogAction("Add Plugin"), .cancel])
+                let dialog = AppDialog(title: "Add “\(manifest.name)”?", message: message, actions: [DialogAction(L10n.tr("Add Plugin")), .cancel])
                 presentDialog(dialog) { picked in
                     guard picked == 0 else { return }
                     run { try await registry.install(archive.package.directory) }

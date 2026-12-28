@@ -94,7 +94,7 @@ final class ShortcutsPaneView {
             filter.items.append(item)
         }
         let more = MenuFlyout()
-        more.items.append(UI.menuItem("Reset All Shortcuts") { [weak self] in self?.bindings.resetOverrides() })
+        more.items.append(UI.menuItem(L10n.tr("Reset All Shortcuts")) { [weak self] in self?.bindings.resetOverrides() })
         for (i, (glyph, menu, name)) in [("\u{E71C}", filter, "Filter"), ("\u{E712}", more, "More")].enumerated() {
             let icon = FontIcon()
             icon.glyph = glyph
@@ -231,7 +231,7 @@ final class ShortcutsPaneView {
         let options = MenuFlyout()
         for p in ShortcutPriority.allCases {
             let item = ToggleMenuFlyoutItem()
-            item.text = p.title
+            item.text = L10n.lookup(p.title)
             item.click.addHandler { [weak self] _, _ in
                 guard let self, let id = self.selectedID else { return }
                 self.bindings.setPriority(p, for: id)
@@ -241,7 +241,7 @@ final class ShortcutsPaneView {
             priorityItems.append((p, item))
         }
         pop.flyout = options
-        try? AutomationProperties.setName(pop, "Priority")
+        try? AutomationProperties.setName(pop, L10n.tr("Priority"))
         priorityPanel.children.append(pop)
         prioritySubtitle.foreground = palette.secondaryText
         prioritySubtitle.textWrapping = .wrap
@@ -275,7 +275,7 @@ final class ShortcutsPaneView {
                                           conflictingOnly: conflictingItem.isChecked)
         rows.children.clear()
         for group in groups {
-            let title = UI.text(group.title, size: 11, color: palette.secondaryText)
+            let title = UI.text(L10n.lookup(group.title), size: 11, color: palette.secondaryText)
             title.fontWeight = UWP.FontWeight(weight: 600)
             title.verticalAlignment = .bottom
             title.margin = Thickness(left: 10, top: 0, right: 0, bottom: 4)
@@ -300,7 +300,7 @@ final class ShortcutsPaneView {
         content.columnSpacing = 8
         content.columnDefinitions.append(UI.column(UI.star))
         content.columnDefinitions.append(UI.column(UI.auto))
-        let name = UI.text(action.name, color: selected ? palette.onAccent : palette.text)
+        let name = UI.text(L10n.lookup(action.name), color: selected ? palette.onAccent : palette.text)
         name.verticalAlignment = .center
         content.children.append(name)
         // The key chip, dark in dark mode as Arc's (#2156, CraCore ShortcutChipStyle).
@@ -337,7 +337,7 @@ final class ShortcutsPaneView {
         button.horizontalAlignment = .stretch
         button.horizontalContentAlignment = .stretch
         button.cornerRadius = CornerRadius(topLeft: 0, topRight: 0, bottomRight: 0, bottomLeft: 0)
-        try? AutomationProperties.setName(button, action.name)
+        try? AutomationProperties.setName(button, L10n.lookup(action.name))
         return button
     }
 
@@ -353,7 +353,7 @@ final class ShortcutsPaneView {
         let caps = action.primary?.windowsCaps ?? []
         fill(bigKeys, keys: caps.isEmpty ? ["", ""] : caps)
         bigKeys.opacity = caps.isEmpty ? 0.4 : 1
-        titleText.text = action.name
+        titleText.text = L10n.lookup(action.name)
         descriptionText.text = ShortcutDescriptions.text(for: action)
         resetItem.isEnabled = bindings.isOverridden(action.id)
         removeItem.isEnabled = !action.shortcuts.isEmpty
@@ -366,8 +366,8 @@ final class ShortcutsPaneView {
         // Only an action with keys has keys to give anyone (Arc shows no pop-up without one).
         let priority = bindings.priority(of: action.id)
         priorityPanel.visibility = action.shortcuts.isEmpty ? .collapsed : .visible
-        priorityLabel.text = priority.title
-        prioritySubtitle.text = priority.subtitle
+        priorityLabel.text = L10n.lookup(priority.title)
+        prioritySubtitle.text = L10n.lookup(priority.subtitle)
         for (p, item) in priorityItems { item.isChecked = p == priority }
     }
 
