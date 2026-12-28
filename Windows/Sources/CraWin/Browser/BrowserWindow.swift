@@ -83,6 +83,7 @@ final class BrowserWindow {
     private var downloadOnlyPages: [ObjectIdentifier: WebPage] = [:]
     /// Delete Space…'s question while it is up.
     private var deleteSpaceSheet: AppDialog?
+    private var clearArchiveSheet: AppDialog?
     /// The share link's warning while it is up.
     private var shareLinkSheet: AppDialog?
     private var finishedDownloads: Set<UInt32> = []
@@ -1607,8 +1608,20 @@ final class BrowserWindow {
                             size: SizeInt32(width: Int32(width.rounded()), height: Int32((commandBarHeight * scale).rounded())))
     }
 
+    private var shownForLibraryPick: CommandBarClosing.Shown {
+        .init(space: store.focusedSpaceID(window: windowID), tab: store.selectedTabID(window: windowID))
+    }
+
+    private func closeLibraryAfterPick(_ before: CommandBarClosing.Shown, picked: UUID? = nil) {
+        guard libraryPage != nil, LibraryCommandBarPick.closesLibrary(shownBefore: before, now: shownForLibraryPick, picked: picked) else { return }
+        closeLibrary()
+    }
+
     /// What Return in the bar does (MainWindowController.handleCommit).
     private func handleCommit(_ s: Suggestion?, typed: String, mode: CommandBarMode) {
+        let before = libraryPage == nil ? nil : shownForLibraryPick
+        var picked: UUID?
+        defer { if let before { closeLibraryAfterPick(before, picked: picked) } }
         let query = commandBar.query
         /// `address`: an address the person entered (typed, or a history row), which counts for typed
         /// completion (#667) in the profile of the space it opens in (TypedDestination, #864).
@@ -1630,11 +1643,13 @@ final class BrowserWindow {
             if address { store.recordTyped(url: url, profile: store.profileID(space: target)) }
             if mode == .newTab, destination != .selectedTab,
                let existing = store.reusableTab(for: url, in: target, fresh: true, window: windowID) {
+                picked = existing
                 store.selectTab(existing, in: target, window: windowID)
                 return
             }
             switch destination {
             case .selectedTab:
+                if fillsEmptyPane { picked = selected }
                 // An address typed for the tab stays in it and its space (#868).
                 if let selected { redirectStates[selected] = nil }
                 loadInSelectedTab(url)
@@ -1658,10 +1673,14 @@ final class BrowserWindow {
         switch s.kind {
         case .switchToTab(let id):
             store.recordQuerySelection(query: query, url: s.url ?? "")
+            picked = id
             store.selectTab(id, window: windowID)
-            if libraryPage != nil { revealSelectedTab() }
+            if libraryPage != nil { store.revealInSidebar(store.splitContaining(id)?.id ?? id, window: windowID) }
         case .archived(let id):
-            _ = store.restoreArchived(id)
+            if let tab = store.restoreArchived(id, select: false) {
+                picked = tab.id
+                store.selectTab(tab.id, window: windowID)
+            }
         case .navigate:
             open(typed == query ? (s.url ?? SuggestionEngine.urlFromInput(typed)) : SuggestionEngine.urlFromInput(typed), address: true)
         case .search:
@@ -1871,7 +1890,7 @@ final class BrowserWindow {
         case "newSpace": if !isIncognito { sidebar.newSpace() }
         case "clearToday": store.clearToday(store.focusedSpaceID(window: windowID), playing: sidebar.audibleTabIDs)
         case "showArchive": showLibrary(.archive)
-        case "clearArchive": store.clearArchive()
+        case "clearArchive": confirmClearArchive()
         case "revealData": Shell.open(WinPaths.native(WinPaths.supportDir))
         case "copyAppInfo":
             let engine = EngineVersion.label(chromium: String(cString: cra_cef_chromium_version()), cef: String(cString: cra_cef_version()))
@@ -4966,7 +4985,7 @@ extension BrowserWindow: LibraryActions {
     func openBoostedSite(_ id: UUID) {
         guard let boost = WinBoosts.shared.boost(id) else { return }
         let open = boost.libraryOpen
-        guard let peek = host?.openPeek(url: open.url, over: self, fromTab: store.selectedTabID(window: windowID)),
+        guard let peek = host?.openPeek(url: open.url, over: self, fromTab: nil),
               open.editor, let panel = peek.window else { return }
         BoostEditorWin.shared.open(boost, over: peek, host: panel)
     }
@@ -5009,7 +5028,7 @@ extension BrowserWindow: LibraryActions {
         guard libraryPage != nil, !closing else { return }
         libraryPage = nil
         setLibraryShown(false)
-        focusContent()
+        if !commandBar.isOpen { focusContent() }
     }
 
     /// Escape a page didn't use leaves the Library, if the page has the keyboard while it is open.
@@ -5024,10 +5043,62 @@ extension BrowserWindow: LibraryActions {
         return true
     }
 
+    func confirmClearArchive() {
+        guard !closing, !store.archive.isEmpty, clearArchiveSheet == nil else { return }
+        let sheet = AppDialog(title: L10n.tr("Are you sure you’d like to Clear Archive?"),
+                              message: L10n.tr("This action is permanent."),
+                              actions: [DialogAction(L10n.tr("Clear Archive"), role: .destructive),
+                                        DialogAction(L10n.tr("Cancel"), role: .cancel)])
+        clearArchiveSheet = sheet
+        _ = try? dispatcher.tryEnqueue { [weak self] in
+            guard let self, !self.closing else { return }
+            sheet.present(over: self.window) { [weak self] answer in
+                guard let self else { return }
+                self.clearArchiveSheet = nil
+                guard !self.closing else { return }
+                if answer == 0 { self.store.clearArchive() }
+                self.focusContent()
+            }
+        }
+    }
+
+    func previewArchived(_ id: UUID) {
+        guard let archived = store.archive.first(where: { $0.id == id }) else { return }
+        guard let url = archived.previewURL else { return restoreArchived(id) }
+        // Stock CEF Peeks have a regular request context. Keep a private preview private.
+        if isIncognito {
+            store.createTab(url: url, window: windowID)
+            closeLibrary()
+        } else {
+            host?.openPeek(url: url, over: self, fromTab: nil)
+        }
+    }
+
     func restoreArchived(_ id: UUID) {
-        guard store.restoreArchived(id, select: false) != nil else { return }
-        store.selectTab(id, window: windowID)
-        closeLibrary()
+        guard let archived = store.archive.first(where: { $0.id == id }) else { return }
+        var routed: UUID?
+        if let url = archived.previewURL {
+            switch store.settings.destination(forRestoredURL: url) {
+            case .space(let space)?: routed = space
+            case .littleWindow(let space)?:
+                let target = space.flatMap { store.space($0) != nil && !store.isStandalone(space: $0) ? $0 : nil }
+                // Keep the archived copy if creation failed.
+                if host?.openLinkInLittleWindow(url, space: target, fromTab: nil) == true { store.removeFromArchive(id) }
+                return
+            case .mostRecentSpace?, nil: break
+            }
+        }
+        guard let tab = store.restoreArchived(id, select: false, into: routed) else { return }
+        let restored = tab.id
+        let title = store.spaceID(ofItem: restored).flatMap { store.space($0)?.title } ?? ""
+        showToast(TabRestoredToast.text(spaceTitle: title), action: ToastView.Action(title: L10n.tr("View")) { [weak self] in
+            guard let self, self.store.item(restored)?.isTab == true else { return }
+            self.closeLibrary()
+            let target = self.isStandalone ? self.host?.browserWindows.first(where: { !$0.isStandalone && !$0.closing }) : self
+            guard let target else { return }
+            self.store.selectTab(restored, window: target.windowID)
+            target.activate()
+        })
     }
 }
 
@@ -5043,15 +5114,17 @@ extension BrowserWindow: SidebarActions {
     }
 
     private func moveAndFollow(_ id: UUID, to space: UUID, folder: UUID? = nil) {
+        let before = libraryPage == nil ? nil : shownForLibraryPick
         let row = store.splitContaining(id)?.id ?? id
         confirmMove([row], toSpace: space) { [weak self] in
             guard let self, (self.store.splitContaining(id)?.id ?? id) == row else { return }
             if let folder {
                 guard self.store.spaceID(ofItem: folder) == space else { return }
-                self.store.moveTabToFolder(id, folder: folder, window: self.windowID)
+                guard self.store.moveTabToFolder(id, folder: folder, window: self.windowID) else { return }
             } else {
-                self.store.moveTabAndFollow(id, toSpace: space, window: self.windowID)
+                guard self.store.moveTabAndFollow(id, toSpace: space, window: self.windowID) else { return }
             }
+            if let before { self.closeLibraryAfterPick(before) }
         }
     }
 

@@ -32,17 +32,17 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Sidebar | 22 | 30 | 0 | 1 | 2 |
 | Command bar and shortcuts | 13 | 10 | 0 | 0 | 1 |
 | Split view | 6 | 4 | 0 | 0 | 0 |
-| Little Windows, Peek and the Library | 5 | 10 | 0 | 1 | 0 |
+| Little Windows, Peek and the Library | 5 | 9 | 1 | 1 | 0 |
 | Tabs and memory | 7 | 6 | 1 | 0 | 0 |
 | Media and capture | 3 | 5 | 0 | 3 | 2 |
 | Profiles, privacy and site data | 9 | 4 | 1 | 4 | 1 |
 | DevTools and Developer Mode | 3 | 0 | 0 | 1 | 3 |
 | Extensions | 1 | 10 | 0 | 1 | 1 |
 | Settings | 6 | 13 | 0 | 1 | 2 |
-| Import and onboarding | 1 | 7 | 1 | 1 | 2 |
+| Import and onboarding | 2 | 7 | 0 | 1 | 2 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 8 |
 | System integration and release | 7 | 9 | 0 | 4 | 19 |
-| **All** | 114 | 129 | 3 | 19 | 49 |
+| **All** | 115 | 128 | 3 | 19 | 49 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -236,7 +236,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Peek: a download-only link closes its blank Peek, ⌘ ⌥ ⇧ clicks in a Peek or Little Window (#1756, #1771) | ✅ [#245] | `LittleWindowController+Peek.swift`, `LittleWindowController.swift` | `PeekDownload`, `WindowLinkClick`, `LinkSplitClick`, `LittleWindowTrigger`, `DownloadOnlyTabs` | Sync #47. Windows [#245], with Ctrl as ⌘ and Alt as ⌥ (`WindowLinkClick+Windows`: `WindowLinkClick.modifiers(windowsKeys:)`): the bridge keeps each page's last left or middle press with its keys (`cra_browser_last_click`), and a Peek's or Little Window's new tab, new window, popup or Alt-click download asks what that click meant. Shift- and Alt+Shift-click open a new window on the window's space; in a Peek, Alt-click closes it into Split View with its tab ("Cannot Add New Pane" when full) and Ctrl+Alt-click opens a Little Window (Split View with the switch off); in a Little Window, Alt-click, Ctrl-click, a middle click and Ctrl+Shift-click load in it and Ctrl+Alt-click opens a second one (`WindowLinkClick.windowsNewTab`). The page menu's Open Link in New Tab still opens another Little Window. Settings ▸ Tabs ▸ Little Window gains "Open Little Window when clicking on links with Ctrl+Alt held" (on by default, `littleWindowOnOptionCommandClick`), which a tab's Ctrl+Alt-click follows too (`LittleWindowTrigger`), in place of Split View. A blank Peek whose link only downloads closes as the download starts (`PeekDownload`); its page waits out of sight in the window under it until the download ends (`DownloadOnlyTabs.hold`). Left: Alt+Return on a focused link, the link preview's words (link preview row). |
 | Little Window: download card, placement on its screen, green button into a full-screen window (#1928, #1849) | ✅ [#271] | `LittleDownloadCardPanel.swift`, `LittleWindowController.swift` | `LittleDownloadCard`, `LittleWindowPlacement`, `LittleWindowGreenButton` | Sync #48. Windows [#271]: `LittleDownloadCardView` is a window of its own over the page's bottom left corner, as the toast is, with the badge, the name, the progress line and the ✕ under the pointer; not in a Peek. A new window opens in the middle of the monitor under the pointer and cascades only off Little Windows on screen (`LittleWindowPlacement.cascade`, not Peeks or minimized ones). The title bar's maximize button (or a double-click on it) moves the page into the browser window "Open in" uses when that one is in full screen (F11), else maximizes. PC fix [#290]: the card had light lines on its edges and an outline under it in one frame; it is placed in one step and only when it moves (`FloatingPlacement`, every floating window), its first frame is drawn before it shows, and Windows draws its rim dark (`cra_window_paint_dark_frame`). |
 | Link preview fades in and out as Chrome's (#1810) | ✅ [#272](https://github.com/vishnu597/cra-windows/pull/272) | `Overlays.swift` | `LinkPreviewFade` | Sync #48. Windows [#272](https://github.com/vishnu597/cra-windows/pull/272): `LinkPreviewView` runs the shared `LinkPreviewFade` (80 ms on a link before it shows, 250 ms off the links before it goes, 120 ms and 200 ms fades) and the bridge blends the drawn capsule at each frame's opacity (`cra_link_preview_set_opacity`). Leaving the tab or opening a Peek still hides it at once. Not yet looked at on a PC. |
-| Library search, dates and Spaces drag gaps | 🟡 [#310] | `LibraryCaptures.swift` | `LibraryCommandBarPick`, `LibraryDayGroups`, `SpaceCardReorder` | Switching to a tab from the command bar dismisses the Library and reveals its sidebar entry. Day grouping and card drag gaps need a separate review. |
+| Library search, dates and Spaces drag gaps | 🔜 [#319] | `LibraryCaptures.swift` | `LibraryCommandBarPick`, `LibraryDayGroups`, `SpaceCardReorder` | The command bar reveals its pick. Day groups use the shared calendar. Space cards preview the drop and open theme editing. Archived pages preview in Peek, Restore follows routing and Clear Archive asks first. |
 | Little Window growth and permission prompts | 🟡 [#307] | `LittleWindowController+Permissions.swift`, `LittleWindowGrower.swift` | `LittleWindowGrowth` | Check resize limits and anchor permission prompts in the owning window. |
 | Download landing animation | 🟡 [#307] | `DownloadLandingPanel.swift` | `DownloadMotion` | Compare the native download flight with the shared landing rules. |
 
@@ -381,7 +381,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | First launch: Cra's mark intro before the cover | ✅ [#278](https://github.com/vishnu597/cra-windows/pull/278) | `FirstLaunchIntroView.swift` | `FirstLaunchIntro`, `FirstDraw` | Windows [#278](https://github.com/vishnu597/cra-windows/pull/278): the same show on the onboarding card (`FirstLaunchIntro.Place.windowsCard`), once per PC, skipped with Escape and not played with Windows' animation effects off. XAML has no multiply blend, so the mark's picture takes over from the strokes once they have curled. The card stays out of sight until its first frame is drawn (`FirstDraw`), over a window in the card's own colour (`cra_window_set_fill`), as it opened white at first. |
 | Import brings the whole history into the profile's Chromium history (#1726, #1761, #2108) | ❌ | `Importers.swift` | `WholeHistoryImport` | Sync #48: the Mac hands the copy to its engine's history service. CEF exposes no history writer, so Windows keeps the newest pages in history.json only. |
 | Archive travels through CloudKit sync (#2166) | ➖ | `CloudSyncMirror.swift` | `ArchiveSync` | Sync #48: CloudKit is Mac only. |
-| Import Arc Boosts and preview imported data | 🔜 [#316] | `FileCopy.swift` | `ArcBoostsImport`, `ImportPreviewRows`, `LevelDBFolder` | Preview each Space and expand its folders in onboarding or Import from Another Browser. Import Boosts from an available Arc account cache, once per ID. Existing Boosts stay untouched and newly imported scripts stay off. |
+| Import Arc Boosts and preview imported data | ✅ [#316] | `FileCopy.swift` | `ArcBoostsImport`, `ImportPreviewRows`, `LevelDBFolder` | Preview each Space and expand its folders in onboarding or Import from Another Browser. Import Boosts from an available Arc account cache, once per ID. Existing Boosts stay untouched and newly imported scripts stay off. |
 
 
 ## Arc Max (on-device AI)
@@ -5921,3 +5921,4 @@ behavior until the new pane placement and preview are wired up.
 [#316]: https://github.com/vishnu597/cra-windows/pull/316
 [#317]: https://github.com/vishnu597/cra-windows/pull/317
 [#318]: https://github.com/vishnu597/cra-windows/pull/318
+[#319]: https://github.com/vishnu597/cra-windows/pull/319

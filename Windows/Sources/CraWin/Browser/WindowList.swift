@@ -24,7 +24,7 @@ protocol BrowserWindowHost: AnyObject {
     /// Close Little Windows: each archives its page.
     func closeLittleWindows()
     /// A page's Open Link in Little Window: one for `url`, in front, its links going to `space`.
-    func openLinkInLittleWindow(_ url: String, space: UUID?, fromTab: UUID?)
+    @discardableResult func openLinkInLittleWindow(_ url: String, space: UUID?, fromTab: UUID?) -> Bool
     func windowDidClose(_ window: BrowserWindow)
     /// Arc's Peek over `window`, from its tab `fromTab`: one at a time over a window.
     @discardableResult func openPeek(url: String, over window: BrowserWindow, fromTab: UUID?) -> LittleWindow?
@@ -239,8 +239,8 @@ final class WindowList: BrowserWindowHost {
         openLittleWindow(url: "", opener: nil, activate: true)
     }
 
-    func openLinkInLittleWindow(_ url: String, space: UUID?, fromTab: UUID?) {
-        openLittleWindow(url: url, opener: nil, activate: true, space: space, fromTab: fromTab)
+    @discardableResult func openLinkInLittleWindow(_ url: String, space: UUID?, fromTab: UUID?) -> Bool {
+        openLittleWindow(url: url, opener: nil, activate: true, space: space, fromTab: fromTab) != nil
     }
 
     /// A Little Window on `url` ("" asks for an address; nil hosts `opener`'s window.open),
