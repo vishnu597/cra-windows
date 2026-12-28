@@ -14,6 +14,25 @@ struct BoostCodeTests {
         #expect(spans.filter { $0.kind == .hex }.count == 2)
     }
 
+    @Test func cssColorAtCaret() throws {
+        let source = "/* ✨🎨 #abc */ #abc { color: #1234; content: '#abc' }"
+        let hex = (source as NSString).range(of: "#1234")
+        for pos in hex.location...NSMaxRange(hex) {
+            #expect(BoostCode.css.colorRange(in: source, selection: NSRange(location: pos, length: 0)) == hex)
+        }
+        #expect(BoostCode.css.colorRange(in: source, selection: hex) == hex)
+        #expect(BoostCode.js.colorRange(in: source, selection: hex) == nil)
+        #expect(BoostCode.css.colorRange(in: source, selection: NSRange(location: hex.location, length: 6)) == nil)
+        #expect(BoostCode.css.colorRange(in: source, selection: NSRange(location: NSNotFound, length: 0)) == nil)
+        for range in ["#abc */", "#abc {", "#abc'"].map({ (source as NSString).range(of: $0) }) {
+            #expect(BoostCode.css.colorRange(in: source, selection: NSRange(location: range.location, length: 4)) == nil)
+        }
+        let old = try #require(BoostCode.CSSColor((source as NSString).substring(with: hex)))
+        var new = try #require(BoostCode.CSSColor(FavoriteTileColors.hex(rgb: 0x3366aa)))
+        new.opacity = old.opacity
+        #expect(new.literal == "#3366aa44")
+    }
+
     @Test func important() {
         let css = BoostCode.css
         for start in ["!", "!i", "!IMP", "imp"] {

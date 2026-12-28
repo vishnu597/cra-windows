@@ -16,13 +16,12 @@ final class BoostWheelView {
     static let side = 147.0
     private var c: Double { Self.side / 2 }
 
-    /// A drag picked (hue, strength) or a dark hue; `first`: the drag's first step.
-    var onPick: (Double, Double, Bool) -> Void = { _, _, _ in }
-    var onDarkHue: (Double, Bool) -> Void = { _, _ in }
+    var onEditing: (Bool) -> Void = { _ in }
+    var onPick: (Double, Double) -> Void = { _, _ in }
+    var onDarkHue: (Double) -> Void = { _ in }
 
     private var hue: Double, strength: Double, darkHue: Double
     private var dragging: BoostWheel.Handle?
-    private var firstStep = false
     private let ringLayer = Canvas()
     private let orbit = WinUI.Ellipse()
     private let connector = WinUI.Path()
@@ -63,7 +62,7 @@ final class BoostWheelView {
             let h = BoostWheel.handles(hue: self.hue, strength: self.strength, darkHue: self.darkHue)
             let at = CGPoint(x: Double(p.position.x) - self.c, y: Double(p.position.y) - self.c)
             self.dragging = BoostWheel.grabbedHandle(at: at, big: h.big, small: h.small)
-            self.firstStep = true
+            self.onEditing(true)
             self.drag(to: at)
         }
         root.pointerMoved.addHandler { [weak self] _, args in
@@ -73,9 +72,10 @@ final class BoostWheelView {
         }
         root.pointerReleased.addHandler { [weak self] _, args in
             args?.handled = true
-            self?.dragging = nil
+            self?.endDrag()
         }
-        root.pointerCaptureLost.addHandler { [weak self] _, _ in self?.dragging = nil }
+        root.pointerCaptureLost.addHandler { [weak self] _, _ in self?.endDrag() }
+        root.pointerCanceled.addHandler { [weak self] _, _ in self?.endDrag() }
         draw(ringChanged: true)
     }
 
@@ -85,15 +85,19 @@ final class BoostWheelView {
         draw(ringChanged: wasTinted != (strength > 0))
     }
 
+    private func endDrag() {
+        guard dragging != nil else { return }
+        dragging = nil
+        onEditing(false)
+    }
+
     private func drag(to offset: CGPoint) {
-        let first = firstStep
-        firstStep = false
         if dragging == .small {
             let dark = BoostWheel.darkHue(pickedAt: offset, hue: hue)
-            onDarkHue(dark, first)
+            onDarkHue(dark)
         } else {
             let picked = BoostWheel.pick(offset)
-            onPick(picked.hue, picked.strength, first)
+            onPick(picked.hue, picked.strength)
         }
     }
 

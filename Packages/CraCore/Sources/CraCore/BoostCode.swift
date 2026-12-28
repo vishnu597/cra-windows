@@ -59,6 +59,16 @@ public enum BoostCode: Sendable {
         }
     }
 
+    /// Find a colour at the UTF-16 caret or containing the selection. Only a CSS colour
+    /// token qualifies, even when an ID selector, a string or a comment has the same text.
+    public func colorRange(in source: String, selection: NSRange) -> NSRange? {
+        guard self == .css, selection.location >= 0, selection.length >= 0,
+              selection.location <= source.utf16.count, selection.length <= source.utf16.count - selection.location else { return nil }
+        return spans(source).first {
+            $0.kind == .hex && $0.range.location <= selection.location && NSMaxRange(selection) <= NSMaxRange($0.range)
+        }?.range
+    }
+
     private static let properties = """
     background-color background background-image background-position background-repeat background-size background-clip
     backface-visibility background-attachment background-origin background-position-x background-position-y background-blend-mode backdrop-filter

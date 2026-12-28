@@ -4,6 +4,38 @@ import Testing
 
 /// The Mac's BoostStore rules, kept where Windows' store reaches them too.
 @Suite struct BoostLibraryTests {
+    @Test func previewingADisabledBoostUsesSiteZoomAndNeverRunsItsCode() throws {
+        let url = "https://example.com/article"
+        var disabled = Boost(host: "example.com", name: "Preview")
+        disabled.textScale = 1.5
+        disabled.css = "main { color: teal }"
+        disabled.js = "document.title = 'private'"
+        disabled.enabled = false
+        let library = library([disabled])
+        #expect(library.pageStyle(for: url, zoomsSite: true) == nil)
+        let style = try #require(library.pageStyle(for: url, previewing: disabled.id, zoomsSite: true))
+        #expect(style.css.contains("teal"))
+        #expect(!style.css.contains("zoom:"))
+        #expect(style.js.isEmpty)
+        #expect(library.siteSize(for: url, previewing: disabled.id) == 1.5)
+        #expect(library.siteSize(for: url, previewing: nil) == nil)
+        #expect(library.boost(disabled.id)?.enabled == false)
+        var zooms = BoostZooms()
+        let change = zooms.change(to: 1.5, host: "example.com", profile: "Work", level: 0)
+        let given = try #require(change)
+        let reset = zooms.change(to: nil, host: "example.com", profile: "Work", level: given + 0.5)
+        #expect(reset == nil)
+    }
+
+    @Test func freshBoostMenuTracksChanges() throws {
+        var library = library()
+        let made = library.newBoost(for: "https://example.com")
+        var boost = try #require(made)
+        #expect(!library.menu(for: boost).rename && !library.menu(for: boost).delete)
+        boost.brightness = 66
+        #expect(library.menu(for: boost).reset && library.menu(for: boost).rename)
+    }
+
     private func library(_ saved: [Boost] = []) -> BoostLibrary { BoostLibrary(saved: saved, off: []) }
 
     /// New Boost adds "My Boost", then "My Boost 2" as the one on, turning the site's other Boost off (#1857).

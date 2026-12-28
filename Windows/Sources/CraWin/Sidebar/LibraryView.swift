@@ -20,8 +20,8 @@ protocol LibraryActions: AnyObject {
     func previewMedia(_ files: [MediaLibrary.File], at index: Int)
     /// Share Cra with a Friend over the window, the Library staying open (the rail's gift button).
     func shareCra()
-    /// A Boost's site in a new tab, and the Library closes.
-    func openBoostedSite(_ host: String)
+    /// A Boost's site in a Peek with its own editor. Built-ins are read-only.
+    func openBoostedSite(_ id: UUID)
     /// The keyboard into a name's field in the list, its text selected.
     func focusRenameField(_ field: TextBox)
     func showToast(_ text: String, action: ToastView.Action?)
@@ -686,11 +686,7 @@ final class LibraryView {
             guard let self, let row else { return }
             self.fillBoostMenu(menu, row: row)
         }
-        row.onOpen = { [weak self, weak row] in
-            guard let host = row?.boost.host else { return }
-            // A turn later: the Library goes, and this click's row with it.
-            _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue { self?.actions?.openBoostedSite(host) }
-        }
+        row.onOpen = { [weak self] in self?.openBoost(id) }
         row.onFlip = { if let now = WinBoosts.shared.boost(id) { WinBoosts.shared.setEnabled(id, !now.enabled) } }
         row.onRenamed = { [weak self] typed in
             let name = typed?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -705,8 +701,14 @@ final class LibraryView {
         rows.children.append(row.root)
     }
 
-    /// Arc's Rename and Delete with Cra's Share Boost… between; a Boost built into Cra keeps its name and stays, so it
-    /// only turns off and on.
+    private func openBoost(_ id: UUID) {
+        // Let the menu or row release the keyboard before activating the Peek.
+        _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue { [weak self] in
+            self?.actions?.openBoostedSite(id)
+        }
+    }
+
+    /// A built-in Boost only turns off and on.
     private func fillBoostMenu(_ menu: MenuFlyout, row: LibraryBoostRow) {
         menu.items.clear()
         let boost = row.boost
@@ -714,6 +716,7 @@ final class LibraryView {
             menu.items.append(UI.menuItem(boost.enabled ? "Turn Off" : "Turn On") { WinBoosts.shared.setEnabled(boost.id, !boost.enabled) })
             return
         }
+        menu.items.append(UI.menuItem(L10n.tr("Edit Boost…")) { [weak self] in self?.openBoost(boost.id) })
         menu.items.append(UI.menuItem(L10n.tr("Rename")) { [weak self, weak row] in
             // Once the menu has gone and given the keyboard back.
             _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue {

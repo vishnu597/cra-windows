@@ -213,12 +213,12 @@ public struct Boost: Codable, Equatable, Identifiable, Sendable {
     /// What a page gets from the Boosts on its site, nil for nothing: the look (`showing`) as a stylesheet and the
     /// engine's tint, and the JavaScript of the Boosts that are on. A Boost that is only previewed runs none of its own.
     public static func onPage(at url: String, from boosts: [Boost], previewing: UUID?,
-                              engineTints: Bool) -> (css: String, js: String, tint: String?)? {
+                              engineTints: Bool, zoomsSite: Bool? = nil) -> (css: String, js: String, tint: String?)? {
         let shown = showing(on: url, from: boosts, previewing: previewing), on = applying(to: url, from: boosts)
         guard !shown.isEmpty || !on.isEmpty else { return nil }
         // One tint, as the stylesheet's filters were: the last boost's wins.
-        // The engine that tints also zooms by site (BoostZooms); a WebKit page's zoom is its own, so its size stays CSS.
-        return (shown.map { $0.stylesheet(engineTints: engineTints, zoomsSite: engineTints) }.joined(separator: "\n"),
+        // Stock CEF zooms by site too, but it still needs the filters in CSS. WebKit keeps its size in CSS.
+        return (shown.map { $0.stylesheet(engineTints: engineTints, zoomsSite: zoomsSite ?? engineTints) }.joined(separator: "\n"),
                 on.map(\.js).filter { !$0.isEmpty }.joined(separator: ";\n"),
                 shown.compactMap(\.tint?.engineString).last)
     }

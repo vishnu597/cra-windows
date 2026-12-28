@@ -334,7 +334,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Site Control Center in Arc's look: the squircle glyph, a Boost's sparks, tile menus, site settings in a Peek (#1742, #1769, #1815) | 🟡 [#245] | `SiteControlCenter.swift` | `SiteControlsGlyph`, `BoostSparks`, `SiteSettingsPage` | Sync #47. Windows [#245]: the More menu's Site Settings opens the site's settings in a Peek over the page (`SiteSettingsPage`, `BrowserWindow.openSiteSettings(for:)`), a tab from a private window; the header's More and fades are still to do. Buildable on CEF. |
 | Extension health checks and source identity | 🟡 [#307] | `ExtensionPulseCheck.swift` | `ExtensionPulse`, `ExtensionSource` | Verify extension identity and disabled states through the Windows extension loader. |
 | 1Password hints and uBlock Origin setup | ➖ [#307] | `AppDelegate+OnePasswordHint.swift`, `UBlockOriginInstall.swift` | `OnePasswordHint`, `UBlockOrigin` | The Mac instructions and installer depend on platform-specific extension integration. |
-| Boost code, history, menus and zoom | 🟡 [#307] | `BoostZoomStore.swift`, `BoostCodeColorPicker.swift`, `BoostCodeEditor.swift`, `BoostPageTools.swift` | `BoostCode`, `BoostHistory`, `BoostMenu`, `BoostZooms` | Connect editor history, zoom and menu state to the Windows Boost editor. |
+| Boost code, history, menus and zoom | 🟡 [#317] | `BoostZoomStore.swift`, `BoostCodeColorPicker.swift`, `BoostCodeEditor.swift`, `BoostPageTools.swift` | `BoostCode`, `BoostHistory`, `BoostMenu`, `BoostZooms` | The editor groups drags for Undo, offers Ctrl+Space code suggestions, previews disabled styles without running disabled scripts, and respects per-profile manual zoom. Library opens a Peek with its own tools. The CSS color dialog preserves alpha. Syntax coloring remains Mac-only. |
 
 
 ## Settings
@@ -5919,3 +5919,4 @@ behavior until the new pane placement and preview are wired up.
 [#314]: https://github.com/vishnu597/cra-windows/pull/314
 [#315]: https://github.com/vishnu597/cra-windows/pull/315
 [#316]: https://github.com/vishnu597/cra-windows/pull/316
+[#317]: https://github.com/vishnu597/cra-windows/pull/317

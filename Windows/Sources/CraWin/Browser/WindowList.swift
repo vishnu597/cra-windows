@@ -27,7 +27,7 @@ protocol BrowserWindowHost: AnyObject {
     func openLinkInLittleWindow(_ url: String, space: UUID?, fromTab: UUID?)
     func windowDidClose(_ window: BrowserWindow)
     /// Arc's Peek over `window`, from its tab `fromTab`: one at a time over a window.
-    func openPeek(url: String, over window: BrowserWindow, fromTab: UUID?)
+    @discardableResult func openPeek(url: String, over window: BrowserWindow, fromTab: UUID?) -> LittleWindow?
     /// Pause All Media in every window, Little Window and Peek; `report` gets the toast's text
     /// and, when a page kept playing, its Show.
     func pauseAllMedia(report: @escaping (String, ToastView.Action?) -> Void)
@@ -203,7 +203,10 @@ final class WindowList: BrowserWindowHost {
         // session may still be kept in the store while Cra has no browser window open.
         if window.isStandalone { store.removeWindow(window.windowID) }
         guard !windows.isEmpty else {
-            if window.isIncognito { cra_cef_end_incognito_session() }
+            if window.isIncognito {
+                WinBoosts.shared.endPrivateSession()
+                cra_cef_end_incognito_session()
+            }
             // The last window: Cra quits and the session stays for the next launch, once no
             // Little Window is open either (a page moved out of one reopens the window).
             if littleWindows.isEmpty { noWindowsLeft() }
@@ -217,6 +220,7 @@ final class WindowList: BrowserWindowHost {
         }
         if window.isIncognito, !windows.contains(where: \.isIncognito) {
             // The last private window: its cookies and storage go too.
+            WinBoosts.shared.endPrivateSession()
             cra_cef_end_incognito_session()
         }
         if !windows.contains(where: { $0.windowID == store.activeWindowID }), let next = windows.last {
@@ -310,7 +314,7 @@ final class WindowList: BrowserWindowHost {
 
     /// AppDelegate.openPeek on the Mac: the Peek before it over that window closes first, and the
     /// tab it came from wears the peeked page's favicon.
-    func openPeek(url: String, over parent: BrowserWindow, fromTab: UUID?) {
+    @discardableResult func openPeek(url: String, over parent: BrowserWindow, fromTab: UUID?) -> LittleWindow? {
         closePeeks(over: parent)
         do {
             let w = try LittleWindow(store: store, url: url, opener: nil, index: 0, scale: parent.scale, dispatcher: dispatcher, list: self,
@@ -318,8 +322,10 @@ final class WindowList: BrowserWindowHost {
             littleWindows.append(w)
             parent.showPeekBadge(tab: fromTab, url: url)
             w.showPeek()
+            return w
         } catch {
             print("The Peek could not be made: \(error)")
+            return nil
         }
     }
 

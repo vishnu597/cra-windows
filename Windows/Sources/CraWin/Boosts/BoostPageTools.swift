@@ -3,6 +3,20 @@ import Foundation
 import WinAppSDK
 import WindowsFoundation
 
+/// The selected browser page or the dedicated Peek the Library just opened.
+/// Keep tools, refresh and the Zap shelf together even if a tab changes underneath.
+@MainActor
+protocol BoostToolHost: AnyObject {
+    var boostToolPage: WebPage? { get }
+    var boostToolWindow: UInt { get }
+    var zapShelfTones: ZapShelfTones { get }
+    var zapShelf: ZapShelfWin? { get }
+    func showZapShelf(_ shelf: ZapShelfWin?)
+    func reloadShownPage()
+}
+
+extension BrowserWindow: BoostToolHost {}
+
 /// The Boost editor's two tools on the page beside it, one at a time (the Mac's setZapping and setPicking): Zap
 /// (CraCore BoostZap: a highlight, a confirm popover, and the shelf under the page) and the code panel's selector
 /// picker (BoostPicker: outlines, and Arc's menu on a click). Each runs its script in the page and asks it every
@@ -20,13 +34,13 @@ final class BoostPageTools {
     /// The tool ended other than by its button: Done on the shelf, another page in front.
     var onEnded: () -> Void = {}
 
-    private weak var owner: BrowserWindow?
+    private weak var owner: BoostToolHost?
     private weak var page: WebPage?
     private var timer: WinAppSDK.DispatcherQueueTimer?
     /// A pick's menu is up (a modal loop, in which the timer still runs).
     private var asking = false
 
-    func start(_ tool: Tool, in owner: BrowserWindow, zapped: [String]) {
+    func start(_ tool: Tool, in owner: BoostToolHost, zapped: [String]) {
         stop()
         guard let page = owner.boostToolPage else { return }
         self.tool = tool

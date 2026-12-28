@@ -71,7 +71,10 @@ public final class CraApp: SwiftApplication {
             let clock = WinScheduler(queue: dispatcher)
             let deleted = DeletedProfiles(directory: WinPaths.supportDir, chromiumCache: WinPaths.chromiumCache)
             let store = SidebarStore(directory: WinPaths.supportDir, chromiumCache: WinPaths.chromiumCache, clock: clock,
-                                     onProfileDeleted: deleted.schedule)
+                                     onProfileDeleted: { name in
+                                         deleted.schedule(name)
+                                         WinBoosts.shared.removeProfile(name)
+                                     })
             let autoArchived = store.runAutoArchive()
             // Saved back and forward lists of tabs that are gone, other than the latest closed (#273).
             PageListStore.shared.prune(keeping: PageHistory.kept(sidebarTabs: Set(store.allTabs().map(\.id)),
