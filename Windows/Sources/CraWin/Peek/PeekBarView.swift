@@ -17,6 +17,9 @@ final class PeekBarView {
     /// The address: the command bar on it.
     var onEditURL: () -> Void = {}
     var onCopy: () -> Void = {}
+    let siteMenu = MenuFlyout()
+    private let siteGlyph = FontIcon()
+    private var siteButton: Button!
     /// A key the bar doesn't use itself (it has the keyboard after a click): Cra's shortcuts.
     var onKey: (KeyPress) -> Bool = { _ in false }
     var reloadMenu: MenuFlyout? { didSet { reload?.contextFlyout = reloadMenu } }
@@ -56,7 +59,7 @@ final class PeekBarView {
         let hot = colors.light ? UI.brush(0, 0, 0, alpha: 20) : hover
         root.background = fill
         root.requestedTheme = colors.light ? .light : .dark
-        for (button, glyph) in [(back!, backGlyph), (forward!, forwardGlyph), (copy!, copyGlyph)] {
+        for (button, glyph) in [(back!, backGlyph), (forward!, forwardGlyph), (copy!, copyGlyph), (siteButton!, siteGlyph)] {
             glyph.foreground = dim
             paintStates(button, hover: hot, ink: dim)
         }
@@ -77,6 +80,7 @@ final class PeekBarView {
         path.text = human.hasPrefix(site) ? String(human.dropFirst(site.count)) : ""
         path.foreground = dim
         address.visibility = url.isEmpty ? .collapsed : .visible
+        siteButton.visibility = AppSettings.filterHost(url) != nil ? .visible : .collapsed
         paintStates(address, hover: colors.light ? UI.brush(0, 0, 0, alpha: 14) : UI.brush(255, 255, 255, alpha: 20), ink: ink)
         ArcTip.set(address, url)
     }
@@ -135,6 +139,15 @@ final class PeekBarView {
         centre.children.append(address)
         centre.children.append(copy)
         root.children.append(centre)
+
+        // The card's menu belongs to this page, independent of the tab underneath it.
+        let controls = L10n.tr("Site Control Center")
+        siteButton = glyphButton(siteGlyph, symbol: "slider.horizontal.3", name: controls, tip: controls) {}
+        siteButton.horizontalAlignment = .right
+        siteButton.verticalAlignment = .center
+        siteButton.margin = Thickness(left: 0, top: 0, right: 3, bottom: 0)
+        siteButton.flyout = siteMenu
+        root.children.append(siteButton)
 
         // Cra's shortcuts while the bar has the keyboard (the page reports its own).
         root.keyDown.addHandler { [weak self] _, args in

@@ -81,7 +81,7 @@ extension SettingsPanes {
             footnote.text = list.needsRestart ? "Restart Cra to apply the change."
                 : "Extensions you add here load when Cra starts, in every profile. Ones from the Chrome Web Store work at once."
             let entries = installed(store: store)
-            let signature = entries.map { "\($0.id)|\($0.folder.path)|\($0.manifest.version)|\($0.isEnabled)" }.joined(separator: "\n")
+            let signature = entries.map { "\($0.id)|\($0.folder.path)|\($0.manifest.version)|\($0.isEnabled)|\($0.unsupported)|\($0.source == .webStore)|\($0.manifest.canHoldPages)" }.joined(separator: "\n")
             guard signature != shown else { return }
             shown = signature
             var parts: [AnyObject] = []
@@ -165,7 +165,17 @@ extension SettingsPanes {
         labels.verticalAlignment = .center
         labels.margin = Thickness(left: 0, top: 0, right: 12, bottom: 0)
         let version = e.manifest.version.isEmpty ? "" : " \(e.manifest.version)"
-        labels.children.append(UI.text(e.name + version + (e.isEnabled ? "" : " (turned off)"), color: palette.text))
+        let status = e.unsupported ? " (unsupported manifest)" : (e.isEnabled ? "" : " (turned off)")
+        labels.children.append(UI.text(e.name + version + status, color: palette.text))
+        let source = e.source == .webStore ? "Chrome Web Store" : (e.inCraFolder ? "Cra extension folder" : "Local install")
+        let line = UI.text(source + " · " + e.id, size: 11, color: palette.secondaryText)
+        ArcTip.set(line, e.id)
+        labels.children.append(line)
+        if e.isEnabled && e.manifest.canHoldPages {
+            let detail = UI.text("Can hold page requests until it responds.", size: 11, color: palette.secondaryText, trimmed: false)
+            detail.textWrapping = .wrap
+            labels.children.append(detail)
+        }
         if !e.manifest.description.isEmpty {
             let description = UI.text(e.manifest.description, size: 11, color: palette.secondaryText, trimmed: false)
             description.textWrapping = .wrap
