@@ -99,4 +99,40 @@ struct QuickActionsTests {
         #expect(older == urls)
         #expect(reloaded == actions)
     }
+
+    @Test func pluginArgumentsAreDataAndOnlyBoundedWebAddressesAreAccepted() throws {
+        let actions = QuickActions(scripts: ["go": "return currentURL;"])
+        let url = "https://current.example/"
+        let call = try #require(actions.invocation(for: "GO one \"two\"", currentURL: url))
+        let data = try #require(call.input)
+        let input = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(input["args"] as? [String] == ["one", "\"two\""])
+        #expect(input["currentURL"] as? String == url)
+        #expect(!call.hostScript.contains(url))
+        #expect(!call.hostScript.contains("two"))
+        #expect(QuickActionInvocation.resultURL(try JSONEncoder().encode(url)) == url)
+        for rejected in ["file:///example", "javascript:void(0)", "https://me:pass@site.example", url + String(repeating: "a", count: 8192)] {
+            #expect(QuickActionInvocation.resultURL(try JSONEncoder().encode(rejected)) == nil)
+        }
+        #expect(QuickActionInvocation.resultURL(Data("null".utf8)) == nil)
+        #expect(QuickActionInvocation.resultURL(Data("{}".utf8)) == nil)
+    }
+
+    @Test func aDeclinedActionSearchesTheWholeQueryAndSuccessReplacesTheDefault() throws {
+        let query = "go work"
+        let call = try #require(QuickActions(scripts: ["go": "return null;"]).invocation(for: query, currentURL: nil))
+        let engine = ChromiumSearchEngine(name: "Test", keyword: "test", url: "https://search.example/?q={searchTerms}")
+        var result = SuggestionResult(query: query)
+        result.inlineCompletion = "go work later"
+        result.scopeAcceptsSpace = true
+        result.resolveQuickAction(call, query: query, url: nil, engine: engine, limit: 4)
+        result.resolveQuickAction(call, query: query, url: nil, engine: engine, limit: 4)
+        #expect(result.items.map(\.id) == ["typed"])
+        #expect(result.items.first?.url == engine.searchURL(query))
+        #expect(result.inlineCompletion == nil)
+        #expect(!result.scopeAcceptsSpace)
+        result.resolveQuickAction(call, query: query, url: "https://example.org/", engine: engine, limit: 1)
+        #expect(result.items.map(\.id) == ["scriptedQuickAction:go"])
+        #expect(result.items.first?.url == "https://example.org/")
+    }
 }

@@ -93,6 +93,33 @@ public struct SuggestionResult {
     public var query: String = ""
 
     public init(query: String = "") { self.query = query }
+
+    /// A script that declines or times out searches the entire original query. Never commit a partial match.
+    public mutating func resolveQuickAction(_ action: QuickActionInvocation, query: String, url: String?,
+                                            engine: ChromiumSearchEngine, limit: Int) {
+        let row: Suggestion
+        if let url {
+            row = action.suggestion(query: query, url: url)
+            scope = nil
+        } else {
+            let caption = L10n.tr("Search \(engine.name)")
+            row = Suggestion(id: "typed", kind: .search, title: query, subtitle: caption, url: engine.searchURL(query),
+                             symbol: "magnifyingglass", trailing: caption, score: 1000)
+        }
+        items.removeAll { $0.id == row.id }
+        items.insert(row, at: 0)
+        items = Array(items.prefix(limit))
+        inlineCompletion = nil
+        completionRowID = nil
+        scopeAcceptsSpace = false
+    }
+}
+
+extension QuickActionInvocation {
+    public func suggestion(query: String, url: String) -> Suggestion {
+        Suggestion(id: "scriptedQuickAction:\(alias)", kind: .navigate, title: query, subtitle: url,
+                   url: url, symbol: "bolt.fill", trailing: L10n.tr("Quick Action"), score: 1000)
+    }
 }
 
 extension Suggestion {
@@ -194,6 +221,7 @@ public final class SuggestionEngine {
         // A typed chrome:// finds Chromium's pages, which show as cra:// (#944).
         let q = ChromePageAddress.query(query.lowercased())
         var result = SuggestionResult(query: query)
+        barSpace = spaceShown
         barProfile = profile(spaceShown: spaceShown)
         let settings = store.settings
         if q.isEmpty {
@@ -377,6 +405,7 @@ public final class SuggestionEngine {
     /// (#2478) the searches made there before that it starts, from the bar's profile's history. While the field may
     /// complete (`completing`), those that begin with it are above it and the newest completes it, as in Arc.
     public func suggestions(for rawQuery: String, in site: SiteSearch, completing: Bool = true, spaceShown: UUID? = nil) -> SuggestionResult {
+        barSpace = spaceShown
         barProfile = profile(spaceShown: spaceShown)
         let query = rawQuery.trimmingCharacters(in: .whitespaces)
         var result = SuggestionResult(query: query)
@@ -605,12 +634,15 @@ public final class SuggestionEngine {
     public private(set) var localScoreCount = 0
     /// The profile of the space the bar is in: its archive and history rows are that profile's (#609).
     private var barProfile: UUID?
+    private var barSpace: UUID?
+    /// The native pop-up can own focus independently of its browser window.
+    public var windowID: UUID?
 
     private func profile(spaceShown: UUID?) -> UUID? { store.profileID(space: spaceShown ?? store.focusedSpaceID) }
 
     private func currentStamps(profile: UUID?) -> (tab: TabStamp, archive: ArchiveStamp, history: HistoryStamp) {
         let currentOnly = store.settings.commandBarCurrentSpaceOnly
-        let win = store.window()
+        let win = store.window(windowID)
         let tab = TabStamp(profile: profile, revision: store.revision, itemChanges: store.items.changeCount,
                            currentSpaceOnly: currentOnly, spaceScope: currentOnly ? store.focusedSpaceID : nil,
                            incognitoWindowID: win.isIncognito ? win.id : nil)
@@ -683,6 +715,7 @@ public final class SuggestionEngine {
     /// Starts a command bar opening, reusing still-valid slices and warming keywords off-thread.
     public func beginSession(spaceShown: UUID? = nil, prepareAsync: Bool = true, onEnginesRefresh: (@MainActor () -> Void)? = nil) {
         inBarSession = true
+        barSpace = spaceShown
         self.onEnginesRefresh = onEnginesRefresh
         folderRows = nil
         enginesRead = nil
@@ -690,7 +723,7 @@ public final class SuggestionEngine {
         localResultCache = nil
         remote.reset()
         chromium?.reset()
-        let profilePath = store.profilePath(space: store.focusedSpaceID)
+        let profilePath = store.profilePath(space: spaceShown ?? store.focusedSpaceID)
         warmKeywords(profilePath) { [weak self] in
             guard let self else { return }
             self.enginesRead = nil
@@ -702,6 +735,7 @@ public final class SuggestionEngine {
     /// Ends a command bar opening without discarding the persistent SearchIndex slices.
     public func endSession() {
         inBarSession = false
+        barSpace = nil
         onEnginesRefresh = nil
         folderRows = nil
         enginesRead = nil
@@ -875,6 +909,10 @@ public final class SuggestionEngine {
     private var enginesRead: (default: ChromiumSearchEngine, keywords: [ChromiumSearchEngine], sites: [SiteSearch])?
     /// The changed site addresses `enginesRead` was made with: another set reads it again.
     private var enginesReadAddresses: [String: String] = [:]
+    private var enginesReadCustom: [CustomSearchEngine] = []
+    private var enginesReadDisabled: Set<String> = []
+    private var enginesReadSpace: UUID?
+    private var enginesReadKeyword: String?
 
     /// Forgets the engines read while the bar is open; true when Chromium's list now differs (the
     /// Mac's `watchSearchEngines` calls it when the profile's Web Data changes).
@@ -888,9 +926,13 @@ public final class SuggestionEngine {
     /// cached while the bar is open. The default is the space's own engine where it has one (#306).
     private var engines: (default: ChromiumSearchEngine, keywords: [ChromiumSearchEngine], sites: [SiteSearch]) {
         // A site's address changed in Settings ▸ Profiles ▸ Site shortcuts holds in the profile's row for it too.
-        let addresses = store.settings.siteSearchAddresses
-        if let enginesRead, enginesReadAddresses == addresses { return enginesRead }
-        let space = store.focusedSpaceID
+        let disabled = store.settings.disabledSiteSearches
+        let addresses = store.settings.siteSearchAddresses.filter { !disabled.contains($0.key) }
+        let space = barSpace ?? store.focusedSpaceID
+        let keyword = store.space(space)?.searchEngine
+        let custom = store.settings.customSearchEngines
+        if let enginesRead, enginesReadSpace == space, enginesReadKeyword == keyword,
+           enginesReadAddresses == addresses, enginesReadCustom == custom, enginesReadDisabled == disabled { return enginesRead }
         let profile = store.profilePath(space: space)
         let rowsDecide = seedSiteSearches(profile)
         let engines = readEngines(profile, store.settings.searchEngine)
@@ -905,21 +947,28 @@ public final class SuggestionEngine {
         // Settings ▸ Profiles' engines are in every profile, and take Tab as the profile's own keywords do; so do Cra's own
         // engines (Kagi, Ecosia…) where the profile's list lacks them, as its Search engine menu offers them.
         let keywords = ChromiumSearchEngine.withCrasOwnKeywords(
-            CustomSearchEngine.joined(SiteSearchSeed.keywords(rows, addresses: addresses), store.settings.customSearchEngines))
+            CustomSearchEngine.joined(SiteSearchSeed.keywords(rows, addresses: addresses), custom))
         // A profile that never picked how keyword shortcuts start takes Arc's Tab alone as the bar opens (#944).
         _ = readSpaceTriggers(profile)
         let fallback = engines.default
-        let own = ChromiumSearchEngine.forSpace(keyword: store.space(space)?.searchEngine, default: fallback, among: keywords)
+        let own = ChromiumSearchEngine.forSpace(keyword: keyword, default: fallback, among: keywords)
         // Arc's sites by the typed text's start: the profile's rows for them once it's seeded, else Arc's list.
-        let sites = SiteSearchSeed.sites(seeded: rowsDecide, keywords: keywords, addresses: addresses)
-        let read = (finishEngine(own, profile), keywords, sites)
+        // Hiding a Tab shortcut must not change the search engine assigned to this space.
+        let offered = keywords.filter { !disabled.contains($0.keyword.lowercased()) }
+        let sites = SiteSearchSeed.sites(seeded: rowsDecide, keywords: offered, addresses: addresses)
+            .filter { !disabled.contains($0.host) }
+        let read = (finishEngine(own, profile), offered, sites)
         enginesRead = read
         enginesReadAddresses = addresses
+        enginesReadSpace = space
+        enginesReadKeyword = keyword
+        enginesReadCustom = custom
+        enginesReadDisabled = disabled
         return read
     }
 
     private var spaceTriggersEnabled: Bool {
-        readSpaceTriggers(store.profilePath(space: store.focusedSpaceID))
+        readSpaceTriggers(store.profilePath(space: barSpace ?? store.focusedSpaceID))
     }
 
     /// The engine whose keyword `before` is, when Space typed after it should scope the bar to it (#944): Chromium's
@@ -1005,7 +1054,7 @@ public final class SuggestionEngine {
     // MARK: Sources
 
     /// The command bar is open in an incognito window (it acts on the window in use).
-    private var incognito: Bool { store.window().isIncognito }
+    private var incognito: Bool { store.window(windowID).isIncognito }
 
     /// The "New …" command the bar offers: the focused space's profile's choice (#375).
     public var newDocumentApp: NewDocumentApp? {

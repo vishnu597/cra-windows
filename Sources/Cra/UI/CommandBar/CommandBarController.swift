@@ -576,23 +576,8 @@ extension CommandBarController {
         hoverGate.listChanged(pointerAt: NSEvent.mouseLocation)
         var r = r
         if scope == nil, let request = quickActionRequest, request.query == query, quickActionTask == nil {
-            let row: Suggestion
-            if let action = scriptedQuickActionRow {
-                r.items.removeAll { $0.id == action.id }
-                row = action
-                r.scope = nil
-            } else {
-                // A declined action searches the whole original query, and names the default engine in the visible row.
-                r.items.removeAll { $0.id == "typed" }
-                let caption = L10n.tr("Search \(engine.searchEngine.name)")
-                row = Suggestion(id: "typed", kind: .search, title: query, subtitle: caption, url: engine.searchURL(query),
-                                 faviconKey: nil, symbol: "magnifyingglass", trailing: caption, score: 1000)
-            }
-            r.items.insert(row, at: 0)
-            r.items = Array(r.items.prefix(CommandBarRowWindow.rows(store.settings)))
-            r.inlineCompletion = nil
-            r.completionRowID = nil
-            r.scopeAcceptsSpace = false
+            r.resolveQuickAction(request.invocation, query: query, url: quickActionURL, engine: engine.searchEngine,
+                                 limit: CommandBarRowWindow.rows(store.settings))
         }
         if quiet {
             r.items = []
@@ -653,8 +638,7 @@ extension CommandBarController {
 
     private var scriptedQuickActionRow: Suggestion? {
         guard let request = quickActionRequest, request.query == query, let url = quickActionURL else { return nil }
-        return Suggestion(id: "scriptedQuickAction:\(request.invocation.alias)", kind: .navigate, title: query, subtitle: url,
-                          url: url, faviconKey: nil, symbol: "bolt.fill", trailing: L10n.tr("Quick Action"), score: 1000)
+        return request.invocation.suggestion(query: query, url: url)
     }
 
     /// Enter pressed before the local worker replies waits for that reply, rather than accidentally searching the command.
