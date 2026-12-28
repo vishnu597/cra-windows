@@ -30,7 +30,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 |---|--:|--:|--:|--:|--:|
 | Window, pages and toolbar | 31 | 20 | 0 | 2 | 8 |
 | Sidebar | 19 | 30 | 3 | 1 | 2 |
-| Command bar and shortcuts | 9 | 11 | 3 | 0 | 1 |
+| Command bar and shortcuts | 9 | 10 | 4 | 0 | 1 |
 | Split view | 5 | 4 | 1 | 0 | 0 |
 | Little Windows, Peek and the Library | 5 | 10 | 0 | 1 | 0 |
 | Tabs and memory | 6 | 7 | 1 | 0 | 0 |
@@ -42,7 +42,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Import and onboarding | 1 | 8 | 0 | 1 | 2 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 8 |
 | System integration and release | 7 | 9 | 0 | 4 | 19 |
-| **All** | 103 | 133 | 8 | 21 | 49 |
+| **All** | 103 | 132 | 9 | 21 | 49 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -198,7 +198,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | ⌘. over a page stays a shortcut (#1990) | ➖ | `AppDelegate.swift` | `CommandPeriodKey` | Sync #48: ⌘. is the Mac's Esc chord. |
 | Settings ▸ Shortcuts: big keys in the accent colour, dark key chips (#2156) | ✅ | `ShortcutsPane.swift` | `ShortcutKeyCapColors` | Sync #48. Windows (`ShortcutsPaneView`): the action's keys as big caps over its name in Windows' accent colour, one per key by its Windows name (`KeyChord.windowsCaps`), smaller when there are more than three; each row's keys on `ShortcutChipStyle`'s chip. |
 | New search engines and site search history | 🔜 [#310] | `SiteSearchSeeding.swift`, `CustomSearchEngineRows.swift`, `SpaceEngineRows.swift` | `CustomSearchEngine`, `SiteSearchHistory`, `SiteSearchSeed` | Profiles can add and edit custom engines, edit or disable site shortcuts and reset Space overrides. The bar scopes completions to its window and omits history in private windows. Stock CEF uses local overrides for the built-in sites. |
-| Command aliases, shortcuts and pinned destinations | 🟡 [#310] | `ShortcutRecorder.swift` | `ActionAliases`, `PinnedTabShortcut`, `SharedShortcut`, `ShortcutChipRipple`, `ShortcutDetailCaps`, `ShortcutRecording`, `ShortcutsSmiley` | The full list of actions is reachable with the mouse wheel and arrows. The shared ranking finds aliases. Check shortcut recording and pinned destinations separately. |
+| Command aliases, shortcuts and pinned destinations | 🔜 [#313] | `ShortcutRecorder.swift` | `ActionAliases`, `PinnedTabShortcut`, `SharedShortcut`, `ShortcutChipRipple`, `ShortcutDetailCaps`, `ShortcutRecording`, `ShortcutsSmiley` | Shared aliases and search terms from #310. Search Favorites and Pinned Tabs by title, host or Space. Assign, change and remove shortcuts, including missing targets. Honor website priority, AltGr, typing and command conflicts. |
 | Quick Actions with scripts | 🔜 [#310] | — | `QuickActionScript` | Use the local Quick Actions editor for a URL or a JavaScript function body. The isolated QuickJS plugin host receives arguments and the current address, with no session access and a 250 ms limit. Declining searches the original query. |
 | Open an existing tab in a Little Window | 🔜 [#308] | `openTabInLittleWindow` | `OpenTabInLittleWindow` | A command with no default shortcut opens the same address. The original tab stays open. An incognito tab contributes no profile or space. |
 
@@ -5915,3 +5915,4 @@ behavior until the new pane placement and preview are wired up.
 [#310]: https://github.com/vishnu597/cra-windows/pull/310
 [#311]: https://github.com/vishnu597/cra-windows/pull/311
 [#312]: https://github.com/vishnu597/cra-windows/pull/312
+[#313]: https://github.com/vishnu597/cra-windows/pull/313
