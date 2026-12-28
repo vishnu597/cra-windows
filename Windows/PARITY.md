@@ -33,16 +33,16 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Command bar and shortcuts | 13 | 10 | 0 | 0 | 1 |
 | Split view | 6 | 4 | 0 | 0 | 0 |
 | Little Windows, Peek and the Library | 5 | 10 | 0 | 1 | 0 |
-| Tabs and memory | 7 | 7 | 0 | 0 | 0 |
+| Tabs and memory | 7 | 6 | 1 | 0 | 0 |
 | Media and capture | 3 | 5 | 0 | 3 | 2 |
-| Profiles, privacy and site data | 9 | 5 | 0 | 4 | 1 |
+| Profiles, privacy and site data | 9 | 4 | 1 | 4 | 1 |
 | DevTools and Developer Mode | 3 | 0 | 0 | 1 | 3 |
 | Extensions | 1 | 10 | 0 | 1 | 1 |
 | Settings | 6 | 13 | 0 | 1 | 2 |
 | Import and onboarding | 1 | 7 | 1 | 1 | 2 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 8 |
 | System integration and release | 7 | 9 | 0 | 4 | 19 |
-| **All** | 114 | 131 | 1 | 19 | 49 |
+| **All** | 114 | 129 | 3 | 19 | 49 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -258,7 +258,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Tab containers: tabs whose cookies and site data are kept apart within a space (Firefox's four to start), Settings ▸ Containers, `ext+container:` links, a space's default container (#1535, #1716, #1749) | 🟡 [#243](https://github.com/vishnu597/cra-windows/pull/243) | `ContainersPage.swift`, `ContainerLinkOpen.swift`, `ExtensionStore+Containers.swift`, `MainWindowController+SpaceContainers.swift` | `TabContainer`, `ContainerLink`, `ContainerExtensions`, `SpaceContainerRule` | Sync #47: the store keeps `tabContainers` and each tab's `containerID` (CraCore). Windows: a container is its own CEF request context with its own cache folder (`SidebarStore.containerPath`), as profiles already are. Buildable on CEF. Windows [#243](https://github.com/vishnu597/cra-windows/pull/243): a container's tab loads in its own CEF request context (`SidebarStore.profilePath(item:)` gives the container's folder, `ProfileContext` makes one context per folder, and the window's refresh remakes a page left in the wrong one); the tab menu's Move to Container ▸ (No Container, each with its colour's dot, New Container) and a colour bar at the row's leading edge; the space menu's Default Container ▸ in spaces on Default, used by Ctrl+T, the command bar, Paste and Go, links from other apps and cra://open (`fresh:`); a profile space holding container tabs asks once (`SpaceContainerRule.question`, the Mac's `MainWindowController+SpaceContainers`); Settings ▸ Tabs ▸ Containers (`ContainersRows`: colour menu, name, Clear Data… opening Chrome's Delete browsing data in a tab in that container, which leaves Cra's history alone, Remove, Add Container); a removed container's folder goes at the next launch (`DeletedProfiles` takes `Container …` folders); `ext+container:` links registered for this user and from the command line, asked about first (`WindowList.offerContainerLink`). Left: the spaces' extensions in containers (`ContainerExtensions`, needs Windows' shared-extension plumbing), a Peek's or Little Window's page keeping its container when it becomes a tab, and an extension's new tab staying in the container (`TabContainerRule.forExtensionTab`). |
 | Renamed pinned tabs show the page you're on (#1560) | ✅ [#252] | `TabsLinksPages.swift` | `RenamedTabTitle` | Sync #47, off by default as in Arc. Windows [#252]: Settings ▸ Tabs has the switch; with it on, a renamed pinned tab's row away from its pinned page shows the page's title (`SidebarItem.pageTitle`), and its name again back there (`RenamedTabTitle.showsPage`). |
 | Archive access, old tabs and auto-archive choices | ✅ [#312] | — | `ArchiveRecent`, `AutoArchiveTimes`, `OldTabsCard` | Profiles with long archive intervals can choose a daily or weekly reminder. A Space with enough idle tabs offers to archive them in one undoable batch. The default remains Never for reminders. |
-| Tab reuse and memory pressure | 🟡 [#308] | — | `TabReuse`, `TabSleepMemoryLevel` | Opt into matching new addresses and links in their destination Space and profile. Address edits and explicit duplication keep their own behavior. Check memory pressure thresholds separately. |
+| Tab reuse and memory pressure | 🔜 [#318] | — | `TabReuse`, `TabSleepMemoryLevel` | Address matching in the destination Space and profile landed in #308. Windows now supports separate timer and pressure settings, bounded sweeps and checks for recent sound, recording, PiP and late page changes. |
 
 
 ## Media and capture
@@ -301,7 +301,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Ad blocking on Standard takes YouTube's ads out with uBlock Origin's YouTube rules | ✅ [#214] | `ContentBlocking` services | `StandardYouTubeRules`, `StandardYouTubePageScripts` | Upstream da7a55b1 (sync #43). Windows [#214] (`WinYouTubeRules`): with ad and tracker blocking on, both uBO lists are fetched a day apart at most (kept in Blocklists), and only YouTube's rules run: the scriptlets in the script each new page runs before its own, element and procedural hiding as each page commits, on YouTube's own hosts. CEF hands the start script to each page as it is made, so on the first run a tab opened before the lists arrive gets the scriptlets once it is reopened (the Mac reinstalls them in open pages); later launches start with the kept rules. Added lists' page rules still don't run on Windows, so a subscribed uBO list doesn't replace these. |
 | Move open tabs between profiles | ✅ [#314] | `ProfileMoveDialog.swift` | `ProfileMove` | Ask once before moving tabs, folders or splits to another profile. Respect Cancel and the per-user preference. Reopen pages with the destination profile and retain containers. |
 | Standard and strict filtering and custom rules | 🟡 [#315] | `BlockListsSheet.swift`, `editAdBlockFilters` | `AdBlockFilters`, `AdBlocker`, `FilterSnapshotPublish`, `ListPageRules`, `StandardNetworkRules` | Onboarding and Privacy offer Standard or Strict. Edit My filters, keep personal rules and subscriptions independent, and pause a single host. Stock CEF uses domains, validated hiding rules, scriptlets and popup rules. Full Chromium network filters still need a transport. |
-| History deletion and saved login schemes | 🟡 [#307] | — | `DeletedHistoryPages`, `SavedLoginScheme` | Check clearing typed history and rejecting unsupported schemes on import. |
+| History deletion and saved login schemes | 🔜 [#318] | — | `DeletedHistoryPages`, `SavedLoginScheme` | The command bar follows Chromium History deletions in regular tabs, Peeks and Little Windows. Import keeps the source sign-in type and can correct a reimported prompt without changing its saved value. |
 | Translation and one-time codes | ➖ [#307] | `SelectionTranslator.swift`, `OneTimeCodeAutoFillAnchor.swift` | `SelectionTranslation` | Apple Translation and AuthenticationServices require Windows alternatives. |
 
 
@@ -5920,3 +5920,4 @@ behavior until the new pane placement and preview are wired up.
 [#315]: https://github.com/vishnu597/cra-windows/pull/315
 [#316]: https://github.com/vishnu597/cra-windows/pull/316
 [#317]: https://github.com/vishnu597/cra-windows/pull/317
+[#318]: https://github.com/vishnu597/cra-windows/pull/318

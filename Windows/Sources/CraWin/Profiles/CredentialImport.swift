@@ -25,7 +25,8 @@ enum CredentialImport {
         let now = ChromiumTime.now
         for profile in profiles {
             if let db = SQLiteSnapshot(copying: profile.dir.appendingPathComponent("Login Data")) {
-                for row in db.rows(ChromiumCredentialRows.loginsQuery) {
+                let hasScheme = db.rows(ChromiumCredentialRows.columnsQuery(table: "logins")).contains { $0["name"] as? String == "scheme" }
+                for row in db.rows(ChromiumCredentialRows.loginsQuery(hasScheme: hasScheme)) {
                     let login = ChromiumCredentialRows.login(row) { sealed in
                         switch ChromiumOSCrypt.open(sealed, key: key, unprotect: unprotect) {
                         case .plain(let plain): return plain
@@ -197,9 +198,15 @@ enum CredentialImport {
         guard FileManager.default.fileExists(atPath: url.path), let db = SQLiteDatabase(url: url) else { return false }
         return db.transaction {
             for p in logins {
-                // A login already saved in Cra for the same site and user wins.
-                let exists = db.rows("SELECT 1 FROM logins WHERE signon_realm = ? AND username_value = ? LIMIT 1", [p.l.signonRealm, p.l.username])
-                if !exists.isEmpty { continue }
+                // Keep the saved value. Correct only a sign-in box misclassified by an older import.
+                let query = "SELECT rowid AS id, scheme FROM logins WHERE signon_realm = ? AND username_value = ? LIMIT 1"
+                guard let existing = db.completeRows(query, [p.l.signonRealm, p.l.username]) else { return false }
+                if let saved = existing.first {
+                    if let id = saved["id"] as? Int64, let kind = p.l.scheme,
+                       SavedLoginScheme.corrects(saved: saved["scheme"] as? Int64, source: kind, realm: p.l.signonRealm),
+                       !db.exec("UPDATE logins SET scheme = \(kind) WHERE rowid = \(id)") { return false }
+                    continue
+                }
                 if !db.insert(into: "logins", ChromiumCredentialRows.loginColumns(p.l, sealed: p.encrypted), orIgnore: true) { return false }
             }
             return true
@@ -240,8 +247,8 @@ final class SQLiteDatabase {
     func rows(_ sql: String, _ values: [Any?] = []) -> [[String: Any]] { read(sql, values).rows }
 
     /// The rows, or nil when the query failed before its end (a page being written).
-    func completeRows(_ sql: String) -> [[String: Any]]? {
-        let result = read(sql, [])
+    func completeRows(_ sql: String, _ values: [Any?] = []) -> [[String: Any]]? {
+        let result = read(sql, values)
         return result.complete ? result.rows : nil
     }
 
@@ -347,6 +354,7 @@ final class SQLiteSnapshot {
     }
 
     func rows(_ sql: String) -> [[String: Any]] { database.rows(sql) }
+    func completeRows(_ sql: String) -> [[String: Any]]? { database.completeRows(sql) }
 
     /// A plan's reader: each file copied once, however many queries ask it (Zen's favicons.sqlite
     /// is asked once per site).
