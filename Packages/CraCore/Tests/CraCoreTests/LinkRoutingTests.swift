@@ -27,6 +27,20 @@ struct LinkRoutingTests {
         #expect(LinkRoute(match: style, text: text).matches(url) == matches)
     }
 
+    @Test func movingARouteChangesTheWinnerButNotTheDefault() {
+        let work = UUID()
+        var settings = AppSettings()
+        let broad = LinkRoute(match: .contains, text: "example.com", destination: .space(work))
+        let call = LinkRoute(match: .contains, text: "example.com/call", destination: .mostRecentSpace)
+        settings.linkRoutes = [broad, call]
+        #expect(settings.destination(forExternalURL: "https://example.com/call") == .space(work))
+        let index = LinkRouteList.dropIndex(from: 1, translation: -110, heights: [94, 100])
+        settings.linkRoutes = LinkRouteList.moved(settings.linkRoutes, id: call.id, to: index)
+        #expect(settings.destination(forExternalURL: "https://example.com/call") == .mostRecentSpace)
+        #expect(settings.destination(forExternalURL: "https://example.com/other") == .space(work))
+        #expect(settings.destination(forExternalURL: "https://other.test/") == .littleWindowInUse)
+    }
+
     @Test func firstMatchWinsElseTheDefault() {
         let work = UUID()
         var settings = AppSettings()

@@ -626,14 +626,28 @@ extension SidebarView {
     private func land(_ source: SidebarDragSource, on target: SidebarDragTarget, group: [UUID]) {
         switch (source, target) {
         case (.item, .list(let drop)):
-            let ends = SidebarDropPlan.endsPicks(drop, store: store)
-            store.withPinningWindow(windowID) { _ = SidebarDropPlan.apply(drop, group: group, store: store, window: windowID) }
-            if ends { picks.clear() }
+            guard drop.target != nil else { return }
+            let space = store.focusedSpaceID(window: windowID)
+            actions?.confirmMove(group, toSpace: space) { [weak self] in
+                guard let self, self.store.focusedSpaceID(window: self.windowID) == space else { return }
+                let ends = SidebarDropPlan.endsPicks(drop, store: self.store)
+                self.store.withPinningWindow(self.windowID) {
+                    _ = SidebarDropPlan.apply(drop, group: group, store: self.store, window: self.windowID)
+                }
+                if ends { self.picks.clear() }
+            }
         case (.item(let id), .favorites(let slot)):
-            SidebarDropPlan.dropOnFavorites(id, slot: slot, space: store.focusedSpaceID(window: windowID), store: store)
+            let space = store.focusedSpaceID(window: windowID)
+            actions?.confirmMove([id], toSpace: space) { [weak self] in
+                guard let self else { return }
+                SidebarDropPlan.dropOnFavorites(id, slot: slot, space: space, store: self.store)
+            }
         case (.item(let id), .space(let space)):
-            SidebarDropPlan.dropOnSpace(id, group: group, space: space, store: store)
-            if store.focusedSpaceID(window: windowID) != space { picks.clear() }
+            actions?.confirmMove(group, toSpace: space) { [weak self] in
+                guard let self else { return }
+                SidebarDropPlan.dropOnSpace(id, group: group, space: space, store: self.store)
+                if self.store.focusedSpaceID(window: self.windowID) != space { self.picks.clear() }
+            }
         case (.item(let id), .page):
             actions?.splitDragEnded(tab: id, drop: true)
         case (.space(let id), .spaceCell(let cell)):

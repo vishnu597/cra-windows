@@ -57,6 +57,8 @@ protocol SidebarActions: AnyObject {
     func showLibrary(_ page: LibraryPage)
     /// Delete Space…: Arc asks first.
     func confirmDeleteSpace(_ id: UUID)
+    /// A move that would reload pages in another profile needs the person's agreement first.
+    func confirmMove(_ ids: [UUID], toSpace space: UUID, move: @escaping @MainActor () -> Void)
     /// A command by its id (KeyBindingDefaults), as the command bar runs it.
     func runCommand(_ id: String)
     /// A Blank Window's "Move to…": its tabs into that space, the window closing.
@@ -2245,8 +2247,11 @@ final class SidebarView {
         let own = store.spaceID(ofItem: first)
         let go: @MainActor (UUID) -> Void = { [weak self] space in
             guard let self else { return }
-            for id in ids { self.store.moveTab(id, toSpace: space, window: self.windowID) }
-            self.picks.clear()
+            self.actions?.confirmMove(ids, toSpace: space) { [weak self] in
+                guard let self else { return }
+                for id in ids { self.store.moveTab(id, toSpace: space, window: self.windowID) }
+                self.picks.clear()
+            }
         }
         for space in store.orderedSpaces where !store.isIncognito(space: space.id) {
             let entry = ToggleMenuFlyoutItem()
@@ -2335,12 +2340,14 @@ final class SidebarView {
             }
         }
         // An incognito window's tabs stay in it.
-        let others = store.isIncognito(item: id) ? [] : store.orderedSpaces.filter { $0.id != store.spaceID(ofItem: id) }
+        let others = store.isIncognito(item: id) ? [] : store.orderedSpaces.filter {
+            $0.id != store.spaceID(ofItem: id) && !store.isStandalone(space: $0.id)
+        }
         if !others.isEmpty {
             let move = MenuFlyoutSubItem()
             move.text = "Move to Space"
             for space in others {
-                move.items.append(UI.menuItem("\(space.emoji) \(space.title)") { [weak self] in self?.store.moveTab(id, toSpace: space.id) })
+                move.items.append(UI.menuItem("\(space.emoji) \(space.title)") { [weak self] in self?.moveRow(id, to: space.id) })
             }
             menu.items.append(move)
         }
@@ -2486,6 +2493,14 @@ final class SidebarView {
 
     /// Arc's Move to ▸ (upstream #662) for a folder or a split: every space, its own ticked, then
     /// New Space…, which moves it once the space is made. None from a private window.
+    private func moveRow(_ id: UUID, to space: UUID) {
+        let moving = store.splitContaining(id)?.id ?? id
+        actions?.confirmMove([moving], toSpace: space) { [weak self] in
+            guard let self else { return }
+            self.store.moveTab(id, toSpace: space, window: self.windowID)
+        }
+    }
+
     private func moveToMenu(_ id: UUID) -> MenuFlyoutSubItem? {
         guard !store.isIncognito(item: id) else { return nil }
         let move = MenuFlyoutSubItem()
@@ -2497,7 +2512,7 @@ final class SidebarView {
             entry.isChecked = space.id == own
             entry.click.addHandler { [weak self] _, _ in
                 guard let self, space.id != own else { return }
-                self.store.moveTab(id, toSpace: space.id, window: self.windowID)
+                self.moveRow(id, to: space.id)
             }
             move.items.append(entry)
         }
@@ -2505,7 +2520,7 @@ final class SidebarView {
         move.items.append(UI.menuItem(L10n.tr("New Space…")) { [weak self] in
             self?.beginSpaceCreation { [weak self] made in
                 guard let self else { return }
-                self.store.moveTab(id, toSpace: made, window: self.windowID)
+                self.moveRow(id, to: made)
             }
         })
         return move

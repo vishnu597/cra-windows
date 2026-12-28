@@ -1679,9 +1679,11 @@ final class BrowserWindow {
         case .switchSpace(let id):
             store.focusSpace(id, window: windowID)
         case .moveToSpace(let id):
-            if let t = store.selectedTabID(window: windowID) { _ = store.moveTabAndFollow(t, toSpace: id, window: windowID) }
+            if let t = store.selectedTabID(window: windowID) { moveAndFollow(t, to: id) }
         case .moveToFolder(let id):
-            if let t = store.selectedTabID(window: windowID) { store.moveItem(t, to: id, index: nil) }
+            if let t = store.selectedTabID(window: windowID), let space = store.spaceID(ofItem: id) {
+                moveAndFollow(t, to: space, folder: id)
+            }
         case .revealFolder(let id):
             guard store.spaceID(ofItem: id) == store.focusedSpaceID(window: windowID) else { return }
             closeLibrary()
@@ -1961,7 +1963,7 @@ final class BrowserWindow {
             // An incognito window's tabs stay in it, as its tab menu has no Move to Space.
             if id.hasPrefix("moveTabToSpace"), let n = Int(id.dropFirst(14)), (1...9).contains(n) {
                 if let t = store.selectedTabID(window: windowID), !store.isIncognito(item: t), n <= store.spaceOrder.count {
-                    _ = store.moveTabAndFollow(t, toSpace: store.spaceOrder[n - 1], window: windowID)
+                    moveAndFollow(t, to: store.spaceOrder[n - 1])
                 }
                 return true
             }
@@ -5002,7 +5004,49 @@ extension BrowserWindow: LibraryActions {
 
 extension BrowserWindow: SidebarActions {
     func addSplitView() { addSplitPane() }
-    func moveBlankWindow(toSpace id: UUID) { host?.moveBlankWindow(self, toSpace: id) }
+    func moveBlankWindow(toSpace id: UUID) {
+        let root = store.focusedSpace(window: windowID).todayContainerID
+        let rows = store.children(of: root).map(\.id)
+        confirmMove(rows, toSpace: id) { [weak self] in
+            guard let self, self.store.children(of: root).map(\.id) == rows else { return }
+            self.host?.moveBlankWindow(self, toSpace: id)
+        }
+    }
+
+    private func moveAndFollow(_ id: UUID, to space: UUID, folder: UUID? = nil) {
+        let row = store.splitContaining(id)?.id ?? id
+        confirmMove([row], toSpace: space) { [weak self] in
+            guard let self, (self.store.splitContaining(id)?.id ?? id) == row else { return }
+            if let folder {
+                guard self.store.spaceID(ofItem: folder) == space else { return }
+                self.store.moveTabToFolder(id, folder: folder, window: self.windowID)
+            } else {
+                self.store.moveTabAndFollow(id, toSpace: space, window: self.windowID)
+            }
+        }
+    }
+
+    /// Ask only for user-initiated moves. An automatic redirect has no one to answer it.
+    func confirmMove(_ ids: [UUID], toSpace space: UUID, move: @escaping @MainActor () -> Void) {
+        guard !closing, store.space(space) != nil,
+              ids.allSatisfy({ store.item($0) != nil && store.isIncognito(item: $0) == store.isIncognito(space: space) }) else { return }
+        let key = #"Software\Cra"#
+        let bypass = "shouldBypassConfirmInterProfileMoveDialog"
+        guard let question = store.profileMove(ids, toSpace: space), WinRegistry.string(key, bypass) != "1" else { return move() }
+        let destination = store.profilePath(space: space)
+        let dialog = AppDialog(title: question.title, message: question.message, actions: [DialogAction(question.confirm), .cancel],
+                               suppressionTitle: L10n.tr("Don’t ask again"))
+        _ = try? dispatcher.tryEnqueue { [weak self] in
+            guard let self, !self.closing, let window = self.window else { return }
+            dialog.present(over: window) { [weak self] picked in
+                guard let self, !self.closing, picked == 0,
+                      self.store.profilePath(space: space) == destination,
+                      self.store.profileMove(ids, toSpace: space) == question else { return }
+                if dialog.isSuppressed { _ = WinRegistry.setString(key, bypass, "1") }
+                move()
+            }
+        }
+    }
     func tearOffTab(_ id: UUID, atScreenX x: Int, y: Int) { host?.tearOffTab(id, atScreenX: x, y: y, from: self) }
     /// Set Profile ▸ New Profile… on a space's menu: the space starts ticked.
     func newProfile(forSpace id: UUID) { showNewProfile(ticked: [id]) }
@@ -6153,12 +6197,17 @@ extension BrowserWindow {
         let target = splitDropTarget
         if drop, let target, store.item(id) != nil {
             splitDropTarget = nil
+            let space = store.focusedSpaceID(window: windowID)
+            let panes = paneIDs, orientation = paneOrientation
             splitDropSwap = nil
             removeSplitDropOverlay()
-            if SplitDrop.drop(.tab(id), at: target, panes: paneIDs, splitOrientation: paneOrientation, store: store, window: windowID) != nil {
-                refresh()
-                return
+            confirmMove([id], toSpace: space) { [weak self] in
+                guard let self, self.store.focusedSpaceID(window: self.windowID) == space, self.paneIDs == panes,
+                      self.paneOrientation == orientation else { return }
+                if SplitDrop.drop(.tab(id), at: target, panes: panes, splitOrientation: orientation,
+                                  store: self.store, window: self.windowID) != nil { self.refresh() }
             }
+            return
         }
         clearSplitDrop()
     }
