@@ -397,6 +397,7 @@ public enum KeyBindingDefaults {
             "exit": [KeyChord(KeyChord.escape, [] as KeyChord.Modifiers)],
             // Quick Actions… from the command bar, as on the Mac (no key there either).
             "quickActions": [],
+            "editAdBlockFilters": [],
             // Settings' Dark websites switch and the Site Control Center's Dark Website row, by name, as on the Mac.
             "toggleDarkWebsites": [],
             "toggleDarkWebsiteForSite": [],

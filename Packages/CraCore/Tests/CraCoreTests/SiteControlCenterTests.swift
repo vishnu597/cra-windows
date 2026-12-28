@@ -21,6 +21,20 @@ struct SiteControlCenterTests {
         #expect(rows.map(\.symbol) == ["hammer.fill", "shield.fill", "gearshape.fill"])
     }
 
+    @Test func blockingPausesOnlyForTheExactHost() {
+        var settings = AppSettings()
+        settings.adBlockingChoice = .strict
+        let url = "https://chat.example.org/inbox"
+        SiteControlCenter.toggle(.blockAdsAndTrackers, in: &settings, url: url)
+        #expect(settings.adBlockingChoice == .strict)
+        #expect(settings.pausedFilterHosts == ["chat.example.org"])
+        #expect(SiteControlCenter.settingRows(settings, url: url, available: [.blockAdsAndTrackers]).first?.isOn == false)
+        #expect(SiteControlCenter.settingRows(settings, url: "https://example.org", available: [.blockAdsAndTrackers]).first?.isOn == true)
+        #expect(SiteControlCenter.settingRows(settings, url: "cra://settings", available: [.blockAdsAndTrackers]).isEmpty)
+        SiteControlCenter.toggle(.blockAdsAndTrackers, in: &settings, url: url)
+        #expect(settings.pausedFilterHosts == nil)
+    }
+
     @Test func togglingFlipsTheRow() {
         var s = AppSettings()
         s.darkenWebsites = true  // Dark Website shows only with Dark websites on

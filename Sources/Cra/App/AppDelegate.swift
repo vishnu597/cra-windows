@@ -1156,7 +1156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             WebKitContentBlocking.shared.enabled = $0
         }
         observeChanges(of: { [store] in
-            (store.settings.adAwayEnabled ? ["adaway"] : []) + (store.settings.anudeepEnabled ? ["anudeep"] : [])
+            store.settings.bundledFilterSources
         }) {
             BlockLists.shared.setBundledSources($0)
         }
