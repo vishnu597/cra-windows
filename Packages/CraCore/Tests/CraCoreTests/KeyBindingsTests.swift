@@ -4,6 +4,54 @@ import Testing
 
 @MainActor
 struct KeyBindingsTests {
+    @Test func windowsTabShortcutMatchesThePinAcrossSpacesAndLeavesOtherWindowsAlone() throws {
+        let dir = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let registry = Self.registry(KeyBindingDefaults.windows, in: dir)
+        let f = StoreFixture()
+        let normal = f.store.activeWindowID
+        let pin = f.store.createTab(url: "https://desk.example", title: "Work")
+        f.store.pinTab(pin.id)
+        let id = PinnedTabShortcut.actionID(for: pin.id)
+        _ = f.store.createSpace(title: "Personal", emoji: "P", focus: true)
+        let chord = KeyChord("j", [.control, .option, .shift])
+        #expect(registry.tabConflict(chord, for: id) == nil)
+        registry.setShortcuts([chord], for: id)
+        #expect(registry.action(matching: chord) == nil)
+        #expect(registry.action(matching: chord, in: f.store, window: normal)?.id == id)
+        #expect(registry.tabTargets(in: f.store).contains { $0.id == id && $0.kind == .pinned })
+        let privateWindow = f.store.addIncognitoWindow(frame: nil)
+        #expect(registry.action(matching: chord, in: f.store, window: privateWindow.id) == nil)
+        f.store.togglePinned(pin.id)
+        #expect(registry.action(matching: chord, in: f.store, window: normal) == nil)
+        #expect(registry.tabTargets(in: f.store).contains { $0.id == id && $0.kind == .unavailable })
+        registry.setShortcuts([], for: id)
+        #expect(!registry.isOverridden(id))
+    }
+
+    @Test func tabAndCommandConflictsAreSymmetricAndEditorsKeepCtrlLetters() throws {
+        let dir = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let registry = Self.registry(KeyBindingDefaults.windows, in: dir)
+        let f = StoreFixture()
+        let tab = f.store.createTab(url: "https://example.org")
+        f.store.addToFavorites(tab.id)
+        let id = PinnedTabShortcut.actionID(for: tab.id)
+        let existing = try #require(registry.action("newTab")?.primary)
+        #expect(registry.tabConflict(existing, for: id)?.id == "newTab")
+        let chord = KeyChord("j", [.control, .shift])
+        #expect(registry.tabConflict(chord, for: id)?.id == "jsConsole")
+        registry.setShortcuts([], for: "jsConsole")
+        registry.setShortcuts([chord], for: id)
+        #expect(registry.action(matching: chord, in: f.store, window: f.store.activeWindowID)?.id == id)
+        #expect(registry.tabConflict(chord, for: "newTab")?.id == id)
+        #expect(registry.action(matching: chord, in: f.store, window: f.store.activeWindowID, editingText: true) == nil)
+        registry.setShortcuts([existing], for: id)
+        #expect(registry.action(matching: existing, in: f.store, window: f.store.activeWindowID)?.id == "newTab")
+        let command = try #require(registry.action("newTab"))
+        #expect(registry.conflicts(of: command).contains { $0.id == id })
+    }
+
     private static func folder() throws -> URL {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cra-keybindings-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

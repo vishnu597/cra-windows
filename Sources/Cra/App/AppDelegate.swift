@@ -219,11 +219,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return window === self.main?.openCommandPanel || self.textFieldHasKey(in: window)
         }
         bindings.canSwitchToTab = { [weak self] id in
-            guard let self, let main = self.main, !main.isStandalone, self.keyLittleWindow == nil,
-                  let item = self.store.item(id), PinnedTabShortcut.accepts(item), self.store.isPinned(id),
-                  let space = self.store.spaceID(ofItem: id, window: main.windowID),
-                  self.store.space(space) != nil, !self.store.isStandalone(space: space) else { return false }
-            return true
+            guard let self, let main = self.main, !main.isStandalone, self.keyLittleWindow == nil else { return false }
+            return PinnedTabShortcut.destination(PinnedTabShortcut.actionID(for: id), in: self.store, window: main.windowID) != nil
         }
         bindings.shortcutContext = { [unowned self] event in self.sharedShortcutContext(for: event) }
         // On the next turn: the incognito window's own caller may still bring itself forward (#412).
