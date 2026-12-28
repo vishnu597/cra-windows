@@ -2069,7 +2069,7 @@ final class BrowserWindow {
         guard settings.tabSleepForMemory else { return }
         var memory = MEMORYSTATUSEX()
         memory.dwLength = DWORD(MemoryLayout<MEMORYSTATUSEX>.size)
-        guard GlobalMemoryStatusEx(&memory) != 0 else { return }
+        guard GlobalMemoryStatusEx(&memory) else { return }
         let pressure = TabSleepPolicy.windowsPressure(total: memory.ullTotalPhys, available: memory.ullAvailPhys)
         guard TabSleepPolicy.sweepsForPressure(pressure, enabled: settings.tabsSleep(under: pressure),
                                               lastSweep: lastPressureSweep, lastLevel: lastSweepLevel, now: now) else { return }
