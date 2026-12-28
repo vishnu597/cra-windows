@@ -3,6 +3,28 @@ import Testing
 
 /// Arc asks before a tab moves to a space on another profile (#2320, item 02).
 struct ProfileMoveTests {
+    @Test @MainActor func askingLeavesASplitAloneAndMovingReopensItInTheFolderProfile() throws {
+        let f = StoreFixture()
+        let window = f.store.activeWindowID
+        let work = f.store.createSpace(title: "Work", emoji: "W", focus: false)
+        _ = f.store.createProfile(name: "Office", forSpaces: [work.id])
+        let folder = f.store.createFolder(named: "Design", in: work.pinnedContainerID)
+        let first = f.store.createTab(url: "https://one.example")
+        let second = f.store.createTab(url: "https://two.example")
+        let split = try #require(f.store.createSplit(with: [first.id, second.id]))
+        #expect(f.store.profileMove([split.id, first.id], toSpace: work.id) == ProfileMove(space: "Work", several: true))
+        #expect(f.store.spaceID(ofItem: split.id) == f.space.id)
+        #expect(f.store.profilePath(item: first.id) == nil)
+        let moved = f.store.moveTabToFolder(first.id, folder: folder.id, window: window)
+        #expect(moved)
+        #expect(f.store.item(split.id)?.parentID == folder.id)
+        #expect(f.store.selectedTabID(window: window) == first.id)
+        let destination = try #require(f.store.profilePath(space: work.id))
+        #expect(f.store.profilePath(item: first.id) == destination)
+        #expect(f.store.profilePath(item: second.id) == destination)
+        #expect(f.store.profileMove([split.id], toSpace: work.id) == nil)
+    }
+
     private func tab(_ profile: String?, container: Bool = false) -> ProfileMove.Tab { .init(profile: profile, inContainer: container) }
 
     @Test(.bug("https://github.com/crabrowser/cra/issues/2320"))
