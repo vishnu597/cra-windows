@@ -122,13 +122,9 @@ public enum LibraryList {
 
     /// In the items' order, a section per day as each day first appears.
     private static func grouped<T>(_ items: [T], date: (T) -> Date, now: Date, calendar: Calendar, locale: Locale) -> [Section<T>] {
-        var order: [String] = []
-        var groups: [String: [T]] = [:]
-        for item in items {
-            let title = dayTitle(date(item), now: now, calendar: calendar, locale: locale)
-            if groups[title] == nil { order.append(title) }
-            groups[title, default: []].append(item)
+        let groups = LibraryDayGroups.group(items, dateFor: date, calendar: calendar) {
+            dayTitle($0, now: now, calendar: calendar, locale: locale)
         }
-        return order.map { Section(title: $0, items: groups[$0] ?? []) }
+        return groups.map { title, indices in Section(title: title, items: indices.map { items[$0] }) }
     }
 }

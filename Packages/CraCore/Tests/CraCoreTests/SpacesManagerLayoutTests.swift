@@ -21,6 +21,23 @@ struct SpacesManagerLayoutTests {
         #expect(SpacesManagerLayout.spaces(order: [a, b, c], standalone: { $0 == b }) == [a, c])
     }
 
+    @Test func previewAndCommitUseTheSameHandleSlot() {
+        let a = UUID(), b = UUID(), c = UUID(), hidden = UUID()
+        let shown = [a, b, c], order = [a, hidden, b, c]
+        let held = SpacesManagerLayout.preview(a, dx: 210, grab: 22, shown: shown)
+        #expect(held == shown)
+        let next = SpacesManagerLayout.preview(a, dx: 270, grab: 22, shown: shown)
+        #expect(next == [b, a, c])
+        #expect(SpacesManagerLayout.previewDrop(a, preview: next, shown: shown, spaceOrder: order) == 2)
+        #expect(SpacesManagerLayout.previewDrop(a, preview: next, shown: shown, spaceOrder: [b, a, c]) == nil)
+        #expect(SpacesManagerLayout.previewDrop(a, preview: next, shown: shown, spaceOrder: [a, c]) == nil)
+        let first = SpacesManagerLayout.preview(c, dx: -528, grab: 22, shown: shown)
+        #expect(first == [c, a, b])
+        #expect(SpacesManagerLayout.previewDrop(c, preview: first, shown: shown, spaceOrder: order) == 0)
+        #expect(SpacesManagerLayout.previewDrop(c, preview: shown, shown: shown, spaceOrder: order) == nil)
+        #expect(SpacesManagerLayout.preview(a, dx: .nan, grab: 22, shown: shown) == shown)
+    }
+
     /// A card let go lands where its centre is: under half a card and gap stays put.
     @Test func dropLandsWhereTheCentreIs() {
         let a = UUID(), b = UUID(), c = UUID()
