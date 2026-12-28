@@ -143,8 +143,10 @@ final class BrowserWindow {
     /// split's arrangement then (a row, a grid or stacks, `SplitArrangement`). `current` follows the
     /// pointer and is saved to the split on release.
     private var paneDrag: (divider: Int, x: Int32, y: Int32, start: SplitArrangement, current: SplitArrangement)?
-    /// The pane being dragged by its bar to trade places with another (#1417).
-    private var paneBarDragID: UUID?
+    /// The drag's starting geometry never follows the preview. Only the final release writes the split.
+    private var paneMove: (split: UUID, move: SplitPaneMove, geometry: SplitArrangement.Geometry, data: SplitData)?
+    private var paneSlide: SplitPaneSlide?
+    private var paneSlideTimer: WinAppSDK.DispatcherQueueTimer?
     /// Ctrl+T, Ctrl+L: ranked by CraCore's SuggestionEngine, drawn in a window of its own over the page.
     private var engine: SuggestionEngine!
     private var commandBar: CommandBarView!
@@ -675,6 +677,14 @@ final class BrowserWindow {
             shown[id] = pages[id] ?? makePage(for: id, url: tab.url)
         }
         elsewhereTabs = standIns
+        if panes != paneIDs {
+            if SplitPaneSlide.applies(from: paneIDs, to: panes) { startPaneSlide() } else { stopPaneSlide() }
+            if paneMove != nil {
+                paneMove = nil
+                removeSplitDropOverlay()
+            }
+            paneDrag = nil
+        }
         paneIDs = panes
         layoutPanes()
         for (id, page) in pages where shown[id] == nil { page.isVisible = false }
@@ -918,6 +928,9 @@ final class BrowserWindow {
         shownPage = nil
         paneIDs = []
         paneDrag = nil
+        paneMove = nil
+        stopPaneSlide()
+        removeSplitDropOverlay()
         for page in open { page.close() }
         // A Peek's card is owned by this window: its page closes before the window goes.
         host?.closePeeks(over: self)
@@ -2896,7 +2909,7 @@ final class BrowserWindow {
     /// F11 and Esc in the window's full screen come first (WindowFullscreenKey): a key Cra's own XAML had reached the
     /// window (`.window`), unless `editingText`.
     private func handleShortcut(_ key: KeyPress, editingText: Bool = false) -> Bool {
-        if sidebar.takeDragEscape(key) { return true }
+        if cancelPaneMove(key) || sidebar.takeDragEscape(key) { return true }
         if case .move = commandBar.routeSelectionKey(key, visible: commandBarHasFront) { return true }
         if !editingText, dropPicks(key) { return true }
         if fullscreenKey(key) || fullscreenEscape(key, origin: .window, editingText: editingText) { return true }
@@ -3151,7 +3164,16 @@ final class BrowserWindow {
         let area = window.contentFrame, scale = window.scale
         let split = paneIDs.first.flatMap { store.splitContaining($0) }
         paneOrientation = split?.split?.orientation ?? .horizontal
-        let result = (paneDrag?.current ?? paneArrangement()).layout(paneGeometry())
+        let geometry = paneGeometry()
+        if let drag = paneMove, drag.split != split?.id || drag.geometry != geometry || drag.move.children != split?.children {
+            paneMove = nil
+            removeSplitDropOverlay()
+        }
+        let preview = paneMove.flatMap { $0.move.preview(from: $0.data, in: geometry) }
+        var result = preview ?? (paneDrag?.current ?? paneArrangement()).layout(geometry)
+        if let slide = paneSlide {
+            for (id, frame) in result.frames { result.frames[id] = slide.frame(of: id, to: frame) }
+        }
         paneLayoutResult = result
         func pixels(_ r: CGRect) -> PixelRect {
             func px(_ v: CGFloat) -> Int32 { Int32((Double(v) * scale).rounded()) }
@@ -3175,6 +3197,9 @@ final class BrowserWindow {
         for (id, frame) in paneFrames { pages[id]?.frame = frame }
         placeZapShelf()
         placePaneBars()
+        if let drag = paneMove, let i = paneIDs.firstIndex(of: drag.move.pane) {
+            if preview != nil { showSplitDropRegion(.replace(index: i)) } else { removeSplitDropOverlay() }
+        }
         window.pill = paneDrag.flatMap { drag in
             paneGaps.indices.contains(drag.divider) && result.dividers.indices.contains(drag.divider)
                 ? pill(in: paneGaps[drag.divider], axis: result.dividers[drag.divider].axis) : nil
@@ -3381,30 +3406,91 @@ final class BrowserWindow {
         refresh()
     }
 
-    /// A split pane dragged by its bar (#1417): past SplitPaneSwap.dragThreshold the pane takes the
-    /// focus, and over another pane the two trade places, so the dragged one stays under the pointer.
+    private func panePoint() -> CGPoint? {
+        guard let window, let host = HWND(bitPattern: hwnd) else { return nil }
+        var p = POINT()
+        guard GetCursorPos(&p), ScreenToClient(host, &p) else { return nil }
+        let area = window.contentFrame
+        return CGPoint(x: Double(p.x - area.x) / window.scale, y: Double(p.y - area.y) / window.scale)
+    }
+
     private func paneBarDrag(_ phase: ToolbarView.PaneDrag, index: Int) {
         switch phase {
         case .began:
-            guard paneIDs.count >= 2, paneIDs.indices.contains(index) else { return }
+            guard paneIDs.count >= 2, paneIDs.indices.contains(index), let point = panePoint() else { return }
             let id = paneIDs[index]
-            paneBarDragID = id
             if store.selectedTabID(window: windowID) != id {
                 store.selectTab(id, window: windowID)
                 refresh()
             }
+            guard let split = store.splitContaining(id), split.children == paneIDs, let data = split.split else { return }
+            stopPaneSlide()
+            let geometry = paneGeometry()
+            guard let move = SplitPaneMove(pane: id, data: data, geometry: geometry, stacking: store.settings.splitStacks,
+                                           grid: store.settings.splitGrid, start: point) else { return }
+            paneMove = (split.id, move, geometry, data)
         case .moved:
-            guard let window, let id = paneBarDragID, let host = HWND(bitPattern: hwnd) else { return }
-            var p = POINT()
-            guard GetCursorPos(&p) else { return }
-            _ = ScreenToClient(host, &p)
-            let area = window.contentFrame, scale = window.scale
-            let point = CGPoint(x: Double(p.x - area.x) / scale, y: Double(p.y - area.y) / scale)
-            guard let target = paneLayoutResult.frames.first(where: { $0.key != id && $0.value.contains(point) })?.key else { return }
-            swapSplitPanes(id, target)
+            guard var drag = paneMove, let point = panePoint() else { return }
+            let changed = drag.move.move(to: point, in: drag.geometry)
+            paneMove = drag
+            if changed {
+                startPaneSlide()
+                layoutPanes()
+            }
         case .ended:
-            paneBarDragID = nil
+            finishPaneMove(commit: true)
+        case .cancelled:
+            finishPaneMove(commit: false)
         }
+    }
+
+    private func finishPaneMove(commit: Bool) {
+        guard var drag = paneMove else { return }
+        paneMove = nil
+        removeSplitDropOverlay()
+        if commit, let point = panePoint(), drag.geometry == paneGeometry(),
+           let split = store.item(drag.split), split.children == drag.move.children, let data = split.split,
+           data.orientation == drag.data.orientation, data.stacks == drag.data.stacks,
+           data.widthFactors == drag.data.widthFactors, data.grid == drag.data.grid {
+            _ = drag.move.move(to: point, in: drag.geometry)
+            if let drop = drag.move.result(from: data),
+               store.rearrangeSplit(split.id, children: drop.children, layout: drop.data) {
+                refresh()
+                return
+            }
+        }
+        startPaneSlide()
+        layoutPanes()
+    }
+
+    private func cancelPaneMove(_ key: KeyPress) -> Bool {
+        guard paneMove != nil, key.keyCode == 0x1B else { return false }
+        finishPaneMove(commit: false)
+        return true
+    }
+
+    private func startPaneSlide() {
+        guard !WinAppearance.reduceMotion, !paneLayoutResult.frames.isEmpty else { return stopPaneSlide() }
+        if paneSlideTimer == nil {
+            guard let timer = try? dispatcher.createTimer() else { return }
+            timer.interval = TimeSpan(duration: 160_000)
+            timer.isRepeating = true
+            timer.tick.addHandler { [weak self] _, _ in
+                guard let self else { return }
+                if self.paneSlide?.advance(toFrame: ProcessInfo.processInfo.systemUptime, interval: 0.016) != true {
+                    self.stopPaneSlide()
+                }
+                self.layoutPanes()
+            }
+            paneSlideTimer = timer
+        }
+        paneSlide = SplitPaneSlide(from: paneLayoutResult.frames, started: ProcessInfo.processInfo.systemUptime)
+        try? paneSlideTimer?.start()
+    }
+
+    private func stopPaneSlide() {
+        try? paneSlideTimer?.stop()
+        paneSlide = nil
     }
 
     /// The split on screen as it shows (CraCore's SplitArrangement: a row, Links ▸ "Show four panes as
@@ -3451,9 +3537,14 @@ final class BrowserWindow {
                 let arrangement = paneArrangement()
                 if clicks == 2 {
                     paneDrag = nil
-                    store.saveSplitArrangement(split.id, arrangement.evened(ids: paneIDs))
+                    if let reset = arrangement.dragging(divider: index, by: nil, in: paneGeometry()) {
+                        startPaneSlide()
+                        store.saveSplitArrangement(split.id, reset.arrangement)
+                        layoutPanes()
+                    }
                     return
                 }
+                stopPaneSlide()
                 paneDrag = (divider: index, x: x, y: y, start: arrangement, current: arrangement)
                 layoutPanes()
             } else if let id = paneIDs.first(where: { paneFrames[$0].map { Self.contains($0, x: x, y: y) } == true }), pages[id] == nil {
@@ -3467,7 +3558,12 @@ final class BrowserWindow {
             guard let moved = drag.start.dragging(divider: drag.divider, by: CGFloat(delta / window.scale), in: paneGeometry()) else { return }
             paneDrag?.current = moved.arrangement
             layoutPanes()
-        case .up, .cancelled:
+        case .cancelled:
+            if paneDrag != nil {
+                paneDrag = nil
+                layoutPanes()
+            }
+        case .up:
             guard let drag = paneDrag else { return }
             paneDrag = nil
             if let split = paneIDs.first.flatMap({ store.splitContaining($0) }) {
@@ -5687,7 +5783,7 @@ extension BrowserWindow: WebPageDelegate {
     /// handleUnhandledKey if it leaves them alone (the Mac's handleReservedKey).
     func page(_ page: WebPage, handleKey key: KeyPress) -> Bool {
         if tabSwitcher?.isOpen == true { return switcherKey(key) }
-        if sidebar.takeDragEscape(key) || fullscreenKey(key, page: page) || dropPicks(key) { return true }
+        if cancelPaneMove(key) || sidebar.takeDragEscape(key) || fullscreenKey(key, page: page) || dropPicks(key) { return true }
         // Only noted: the page has it first, and hands it back (handleUnhandledKey) if it doesn't use it.
         _ = fullscreenEscape(key, origin: .reachingPage)
         switch commandBar.routeSelectionKey(key, visible: commandBarHasFront) {

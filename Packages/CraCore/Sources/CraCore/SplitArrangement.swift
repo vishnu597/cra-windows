@@ -93,8 +93,9 @@ public enum SplitArrangement: Equatable {
     }
 
     /// The arrangement after divider `index` (of `layout(g).dividers`) moved `delta` points from this one, with
-    /// whether it snapped its two sides equal; nil when there is no such divider.
-    public func dragging(divider index: Int, by delta: CGFloat, in g: Geometry) -> (arrangement: SplitArrangement, snapped: Bool)? {
+    /// whether it snapped its two sides equal. A nil delta shares just the room on either side of
+    /// this divider equally (double-click). A missing divider produces no change.
+    public func dragging(divider index: Int, by delta: CGFloat?, in g: Geometry) -> (arrangement: SplitArrangement, snapped: Bool)? {
         switch self {
         case .row(let f):
             let layout = rowLayout(g, factors: f)
@@ -116,7 +117,7 @@ public enum SplitArrangement: Equatable {
         }
     }
 
-    /// Every pane and line with an equal share (a double-click on a divider).
+    /// Every pane and line with an equal share for a full reset.
     public func evened(ids: [UUID]) -> SplitArrangement {
         switch self {
         case .row: return .row(SplitPaneLayout.normalizedFactors(ids: ids, stored: [:]))

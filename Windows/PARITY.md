@@ -31,7 +31,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Window, pages and toolbar | 31 | 20 | 0 | 2 | 8 |
 | Sidebar | 19 | 30 | 2 | 2 | 2 |
 | Command bar and shortcuts | 9 | 11 | 3 | 0 | 1 |
-| Split view | 5 | 4 | 0 | 1 | 0 |
+| Split view | 5 | 4 | 1 | 0 | 0 |
 | Little Windows, Peek and the Library | 5 | 10 | 0 | 1 | 0 |
 | Tabs and memory | 6 | 8 | 0 | 0 | 0 |
 | Media and capture | 3 | 5 | 0 | 3 | 2 |
@@ -42,7 +42,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Import and onboarding | 1 | 8 | 0 | 1 | 2 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 8 |
 | System integration and release | 7 | 9 | 0 | 4 | 19 |
-| **All** | 103 | 134 | 5 | 23 | 49 |
+| **All** | 103 | 134 | 6 | 22 | 49 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -216,7 +216,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Stack panes in a split (Links ▸ Stack panes in a split, on by default): layouts with pictures in a pane's split menu and labels on the drop region | 🟡 [#202](https://github.com/vishnu597/cra-windows/pull/202) | `SplitLayoutMenu.swift` | `SplitStackLayout`, `SplitLayoutPreset`, `SidebarStore.setSplitStacks`, `SplitArrangement` (`previewing`, `SidebarStore.applySplitLayout`) | Upstream 92025db5, 2aa6f9c3, b6f695ce, c1046ed4 (sync #44). Windows [#202](https://github.com/vishnu597/cra-windows/pull/202): the switch in Settings ▸ Links ▸ Split View; a stacked split lays out from `SplitStackLayout` (through `SplitArrangement`), each stack's dividers drag on their own axis, a tab dropped on a pane's top or bottom fifth stacks with it (`SplitDropProposal` with `stacking`/`lines`, the region previewed by `SplitArrangement.previewing`, `SplitDrop` stores it), and a pane's Split View Options menu opens with a Layout section (each `SplitLayoutPreset` for the split's size, the current one ticked; a click runs the shared `applySplitLayout`, which the Mac's could call too). Left: the menu rows' pictures (WinUI menu rows show the names only) and the region's label (Windows' tinted overlay has no text). |
 | Swap Panes in a pane's menu, a pane dragged by its bar swaps, the divider ticks at 50/50 (#1417) | ✅ [#202](https://github.com/vishnu597/cra-windows/pull/202) | `SplitView` | `SplitPaneSwap`, `SidebarStore.swapSplitPanes` | Upstream 4843be07 (sync #45). Windows [#202](https://github.com/vishnu597/cra-windows/pull/202): a pane's Split View Options menu has Swap Panes (two panes) or Swap With ▸ the other panes by name after Separate Tab from Split, and pressing a pane bar's ground and dragging it past `SplitPaneSwap.dragThreshold` moves the pane: it takes the focus, and over another pane (`SplitPaneSwap.dropTarget` on the laid-out frames) the two trade places. The 50/50 tick is the Mac's haptic; Windows has none (➖). |
 | Add Right Split (`addRightSplit`), Add Bottom Split (`addBottomSplit`), focus a pane by direction (`focusPaneLeft`, `focusPaneRight`, `focusPaneUp`, `focusPaneDown`), panes' 32 pt bars | 🟡 [#250] | `MainWindowController.swift`, `KeyBindings.swift` | `SplitPaneFocus`, `PaneBar` | Sync #47. Windows [#250]: Add Right Split (Ctrl+Shift+Up) and Add Bottom Split (Ctrl+Shift+Down) put an empty pane on that side through `SplitDropProposal.beside` + `SplitDrop.drop` and open the bar for it; Focus Pane Left/Right/Up/Down are Ctrl+Alt+Shift and an arrow (Ctrl+Alt+Left/Right step through spaces here), by `SplitPaneFocus.neighbor` over the panes as shown. Left: the panes' 32 pt bars (`PaneBar`). |
-| Reorder split panes | ❌ [#307] | `PaneMoveDrag.swift` | `SplitPaneMove`, `SplitPaneSlide` | Wire the pointer gesture, live preview and commit to the shared pane ordering. |
+| Reorder split panes | 🔜 [#311] | `PaneMoveDrag.swift` | `SplitPaneMove`, `SplitPaneSlide` | Drag a pane by its bar to reorder, stack or turn the split. Preview positions use the original frames. Release commits, Escape or capture loss cancels. Double-click a divider to share just the adjacent panes’ space. Reduced motion skips slides. |
 
 
 ## Little Windows, Peek and the Library
@@ -5913,3 +5913,4 @@ behavior until the new pane placement and preview are wired up.
 [#308]: https://github.com/vishnu597/cra-windows/pull/308
 [#309]: https://github.com/vishnu597/cra-windows/pull/309
 [#310]: https://github.com/vishnu597/cra-windows/pull/310
+[#311]: https://github.com/vishnu597/cra-windows/pull/311

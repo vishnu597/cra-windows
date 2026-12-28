@@ -95,6 +95,67 @@ struct SplitArrangementTests {
         #expect(grid.dragging(divider: 9, by: 10, in: g) == nil)
     }
 
+    @Test func doubleClickKeepsTheThirdPaneAndTheOtherGridAxis() throws {
+        let g = geometry([a, b, c])
+        let row = SplitArrangement.row([a: 0.2, b: 0.4, c: 0.4])
+        let equal = try #require(row.dragging(divider: 0, by: nil, in: g))
+        let before = row.layout(g).frames, after = equal.arrangement.layout(g).frames
+        #expect(after[a]?.width == after[b]?.width)
+        #expect(after[c] == before[c])
+        #expect(row.dragging(divider: 3, by: nil, in: g) == nil)
+
+        let four = geometry([a, b, c, d])
+        var factors = SplitGridFactors()
+        factors.rows = [0.4, 0.6]
+        factors.columns = [0.7, 0.3]
+        let grid = SplitArrangement.grid(factors)
+        let divider = try #require(grid.layout(four).dividers.firstIndex { $0.axis == .horizontal })
+        let reset = try #require(grid.dragging(divider: divider, by: nil, in: four))
+        guard case .grid(let changed) = reset.arrangement else { Issue.record("expected a grid"); return }
+        #expect(changed.columns == [0.5, 0.5])
+        #expect(changed.rows == factors.rows)
+    }
+
+    @Test func topLeftCoordinatesPreviewTheSameDropThatTheSplitSaves() throws {
+        let g = geometry([a, b])
+        let data = SplitData()
+        var move = try #require(SplitPaneMove(pane: a, data: data, geometry: g, stacking: true, grid: false,
+                                              start: CGPoint(x: 220, y: 12)))
+        #expect(move.preview(from: data, in: g) == nil)
+        let crossed = move.move(to: CGPoint(x: 980, y: 400), in: g)
+        #expect(crossed)
+        #expect(move.target == .place(b))
+        let flipped = move.move(to: CGPoint(x: 980, y: 796), in: g)
+        #expect(flipped)
+        let preview = try #require(move.preview(from: data, in: g))
+        let drop = try #require(move.result(from: data))
+        #expect(drop.data.orientation == .vertical)
+        #expect(drop.children == [b, a])
+        #expect(preview.frames == SplitArrangement.of(ids: drop.children, split: drop.data, grid: false, stacks: true)
+            .layout(geometry(drop.children, .vertical)).frames)
+        #expect(move.preview(from: data, in: geometry([a, b, c])) == nil)
+        let outside = move.move(to: CGPoint(x: -80, y: 400), in: g)
+        #expect(outside)
+        #expect(move.result(from: data) == nil)
+    }
+
+    @Test func draggingAcrossThreePanesShiftsThemAndCanStackAtTheTop() throws {
+        let g = geometry([a, b, c])
+        let data = SplitData()
+        var move = try #require(SplitPaneMove(pane: a, data: data, geometry: g, stacking: true, grid: false,
+                                              start: CGPoint(x: 100, y: 15)))
+        let crossed = move.move(to: CGPoint(x: 1050, y: 400), in: g)
+        #expect(crossed)
+        #expect(move.result(from: data)?.children == [b, c, a])
+        let stacked = move.move(to: CGPoint(x: 1050, y: 20), in: g)
+        #expect(stacked)
+        let preview = try #require(move.preview(from: data, in: g))
+        let first = try #require(preview.frames[a]), below = try #require(preview.frames[c])
+        #expect(first.minX == below.minX)
+        #expect(first.maxY < below.minY)
+        #expect(data.stacks == nil)
+    }
+
     @Test func aRowDragSnapsAtTheMiddle() throws {
         let g = geometry([a, b])
         let row = SplitArrangement.row([a: 0.3, b: 0.7])
