@@ -1586,6 +1586,7 @@ public:
         if (CraBrowser *o = Live()) {  // the crash page never draws a page's paint
             o->Uncover();
             o->EndCanvas();
+            if (o->callbacks.renderer_terminated) o->callbacks.renderer_terminated(o->callbacks.context, error_code);
         }
     }
 

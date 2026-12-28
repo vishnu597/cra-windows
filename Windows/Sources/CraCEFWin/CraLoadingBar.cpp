@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 
 namespace {
 
@@ -122,4 +123,74 @@ extern "C" void cra_loading_bar_hide(uintptr_t bar) {
 
 extern "C" void cra_loading_bar_destroy(uintptr_t bar) {
     if (HWND hwnd = reinterpret_cast<HWND>(bar)) DestroyWindow(hwnd);
+}
+
+namespace {
+
+/// Hold the bitmap for the 400 ms animation. Pixel rows are written just once.
+struct LaunchBand {
+    HWND owner = nullptr;
+    HWND window = nullptr;
+    HDC dc = nullptr;
+    HBITMAP bitmap = nullptr;
+    HGDIOBJ previous = nullptr;
+    int width = 0;
+    int height = 0;
+
+    ~LaunchBand() {
+        if (window && GetWindow(window, GW_OWNER) == owner) DestroyWindow(window);
+        if (previous && previous != HGDI_ERROR) SelectObject(dc, previous);
+        if (bitmap) DeleteObject(bitmap);
+        if (dc) DeleteDC(dc);
+    }
+};
+
+}  // namespace
+
+extern "C" uintptr_t cra_shimmer_create(uintptr_t owner, int width, int height, const uint8_t *rows) {
+    if (!owner || !rows || width <= 0 || height <= 0 || static_cast<uint64_t>(width) * height > 16 * 1024 * 1024) return 0;
+    auto band = std::make_unique<LaunchBand>();
+    band->owner = reinterpret_cast<HWND>(owner);
+    band->width = width;
+    band->height = height;
+    band->window = reinterpret_cast<HWND>(cra_loading_bar_create(owner));
+    if (!band->window) return 0;
+    band->dc = CreateCompatibleDC(nullptr);
+    if (!band->dc) return 0;
+    BITMAPINFO image{};
+    image.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    image.bmiHeader.biWidth = width;
+    image.bmiHeader.biHeight = -height;
+    image.bmiHeader.biPlanes = 1;
+    image.bmiHeader.biBitCount = 32;
+    image.bmiHeader.biCompression = BI_RGB;
+    void *bits = nullptr;
+    band->bitmap = CreateDIBSection(band->dc, &image, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!band->bitmap || !bits) return 0;
+    band->previous = SelectObject(band->dc, band->bitmap);
+    if (!band->previous || band->previous == HGDI_ERROR) return 0;
+    // Premultiplied white has the same byte in all four channels.
+    const size_t stride = static_cast<size_t>(width) * 4;
+    for (int y = 0; y < height; ++y) std::memset(static_cast<uint8_t *>(bits) + y * stride, rows[y], stride);
+    return reinterpret_cast<uintptr_t>(band.release());
+}
+
+extern "C" int cra_shimmer_draw(uintptr_t handle, int source, int top, int count) {
+    auto *band = reinterpret_cast<LaunchBand *>(handle);
+    if (!band || source < 0 || top < 0 || count <= 0 || count > band->height
+        || source > band->height - count || top > band->height - count) return 0;
+    RECT rect{};
+    POINT dst{0, top}, src{0, source};
+    if (GetWindow(band->window, GW_OWNER) != band->owner || !IsWindowVisible(band->owner) || IsIconic(band->owner)
+        || !GetClientRect(band->owner, &rect) || rect.right != band->width || rect.bottom != band->height
+        || !ClientToScreen(band->owner, &dst)) return 0;
+    SIZE size{band->width, count};
+    BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    if (!UpdateLayeredWindow(band->window, nullptr, &dst, &size, band->dc, &src, 0, &blend, ULW_ALPHA)) return 0;
+    if (!IsWindowVisible(band->window)) ShowWindow(band->window, SW_SHOWNOACTIVATE);
+    return 1;
+}
+
+extern "C" void cra_shimmer_destroy(uintptr_t handle) {
+    delete reinterpret_cast<LaunchBand *>(handle);
 }

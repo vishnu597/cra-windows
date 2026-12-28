@@ -112,7 +112,7 @@ public final class CraApp: SwiftApplication {
                                             withLinks: !ExternalLink.links(inArguments: Self.launchArguments()).isEmpty)
             let startOnNewTab = LaunchStart.startsOnNewTab(enabled: store.settings.startOnNewTab, launch: launch)
             if startOnNewTab { store.selectTab(nil, window: store.activeWindowID) }
-            windows.restore()
+            windows.restore(onboarding: firstRun)
             // A fresh install: the onboarding on a card over the first window (the Mac shows its
             // own window first). Seen once it ends, so quitting halfway brings it back.
             if firstRun {

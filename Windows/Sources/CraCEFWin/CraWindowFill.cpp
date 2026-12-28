@@ -61,3 +61,12 @@ extern "C" void cra_window_set_fill(uintptr_t window, uint32_t rgb) {
     // Now, not when the message loop next gets to it.
     RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ERASENOW | RDW_ALLCHILDREN);
 }
+
+extern "C" void cra_window_drag_from_sidebar(uintptr_t owner) {
+    HWND hwnd = reinterpret_cast<HWND>(owner);
+    POINT p{};
+    if (!IsWindow(hwnd) || GetForegroundWindow() != hwnd || !GetCursorPos(&p)) return;
+    if (GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) >= 0) return;
+    ReleaseCapture();
+    PostMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(p.x, p.y));
+}

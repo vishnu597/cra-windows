@@ -297,6 +297,15 @@ void cra_loading_bar_draw(uintptr_t bar, int x, int y, int width, int height, do
 void cra_loading_bar_hide(uintptr_t bar);
 void cra_loading_bar_destroy(uintptr_t bar);
 
+/// The startup band shares the loading bar's click-through window class. One alpha per
+/// client row. Draw returns zero if the owner has gone away, resized or minimized.
+uintptr_t cra_shimmer_create(uintptr_t owner, int width, int height, const uint8_t *rows);
+int cra_shimmer_draw(uintptr_t band, int source, int top, int count);
+void cra_shimmer_destroy(uintptr_t band);
+
+/// A drag on unused sidebar space passes to Windows' normal title-bar move loop.
+void cra_window_drag_from_sidebar(uintptr_t owner);
+
 // MARK: - Link preview
 
 /// Arc's link preview at a page's bottom left (CraLinkPreview.cpp): a borderless layered window
@@ -544,6 +553,7 @@ typedef struct CraBrowserCallbacks {
     void (*title_changed)(void *context, const char *title);
     void (*address_changed)(void *context, const char *url);
     void (*loading_changed)(void *context, int loading, int can_go_back, int can_go_forward);
+    void (*renderer_terminated)(void *context, int code);
     void (*progress_changed)(void *context, double progress);
     void (*load_finished)(void *context, const char *url, int status_code);
     /// The page's favicon as PNG bytes (up to 64 px, at 2x when the site has it).

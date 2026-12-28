@@ -958,6 +958,14 @@ final class LittleWindow {
 // MARK: - Chromium → Little Window
 
 extension LittleWindow: WebPageDelegate {
+    func rendererEnded(_ page: WebPage) {
+        _ = try? dispatcher.tryEnqueue { [weak self, weak page] in
+            guard let self, !self.closing, let page, page === self.page,
+                  let (text, action) = page.crashNotice() else { return }
+            self.showToast(text, action: action)
+        }
+    }
+
     func page(_ page: WebPage, didChangeTitle title: String) {
         guard page === self.page else { return }
         self.title = title

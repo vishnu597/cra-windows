@@ -230,6 +230,8 @@ final class BrowserWindow {
     private var closeTimer: WinAppSDK.DispatcherQueueTimer?
     /// Arc's loading bar at the window's top middle, for the page in front.
     private var loadingBar: LoadingBar?
+    private var launchBand: UInt = 0
+    private var launchTick: ScheduledWork?
     /// The panes whose tab another window shows (PageElsewhere, #1499), and the card over them.
     private var elsewhereTabs: [UUID] = []
     private var elsewhereCard: ElsewhereCard?
@@ -488,6 +490,8 @@ final class BrowserWindow {
         }
         window.onClose = { [weak self] in
             guard let self else { return }
+            self.stopLaunchShimmer()
+            self.sidebar.drag.windowPress?.cancel()
             self.host?.windowDidClose(self)
         }
         store.activeWindowID = windowID
@@ -504,6 +508,40 @@ final class BrowserWindow {
         // the page changes. The window took the front before onFocus was set (HostWindow shows
         // itself), so the sidebar takes the keys here; else Ctrl+T did nothing until a click.
         if shownPage == nil { focusContent() }
+    }
+
+    /// Only WindowList.restore calls this. The transparent owned window never takes focus,
+    /// and a resize or minimization ends it immediately.
+    func playLaunchShimmer(onboarding: Bool) {
+        guard !closing, launchBand == 0, !window.isMinimized,
+              LaunchShimmer.plays(launching: true, onboarding: onboarding, enteringFullScreen: window.isFullscreen,
+                                  reduceMotion: WinAppearance.reduceMotion, showLaunchAnimation: store.settings.showLaunchAnimation) else { return }
+        let size = window.appWindow.clientSize
+        let height = Int(size.height)
+        guard height > 0, height <= 16384, size.width > 0 else { return }
+        let rows = LaunchShimmer.whiteRows(height: height)
+        launchBand = rows.withUnsafeBufferPointer { UInt(cra_shimmer_create(hwnd, size.width, size.height, $0.baseAddress)) }
+        guard launchBand != 0 else { return }
+        let start = ProcessInfo.processInfo.systemUptime
+        launchTick = clock.every(1.0 / 60) { [weak self] in
+            guard let self, self.launchBand != 0 else { return }
+            let elapsed = ProcessInfo.processInfo.systemUptime - start
+            guard !self.closing, !self.window.isFullscreen, !self.window.isMinimized, elapsed < LaunchShimmer.duration,
+                  let slice = LaunchShimmer.slice(height: height, time: elapsed),
+                  cra_shimmer_draw(self.launchBand, Int32(slice.source), Int32(slice.top), Int32(slice.count)) != 0 else {
+                self.stopLaunchShimmer()
+                return
+            }
+        }
+    }
+
+    private func stopLaunchShimmer() {
+        launchTick?.cancel()
+        launchTick = nil
+        guard launchBand != 0 else { return }
+        let band = launchBand
+        launchBand = 0
+        cra_shimmer_destroy(band)
     }
 
     /// "Cra", or the tab's title before it; a private window says so, as Chrome's do.
@@ -862,6 +900,7 @@ final class BrowserWindow {
         }
         if shownPage !== page {
             shownPage = page
+            if let page, page.rendererExit != nil { rendererEnded(page) }
             if libraryPage != nil {
                 // The Library keeps the keyboard: a space changed under it (Alt+1–9).
                 focusContent()
@@ -910,6 +949,7 @@ final class BrowserWindow {
         for reader in readers.values { reader.close() }
         readers.removeAll()
         portraitPopover?.close()
+        stopLaunchShimmer()
         loadingBar?.close()
         loadingBar = nil
         linkPreview?.close()
@@ -5103,6 +5143,12 @@ extension BrowserWindow: LibraryActions {
 }
 
 extension BrowserWindow: SidebarActions {
+    func dragFromEmptySidebar() {
+        guard !closing, libraryPage == nil, !window.isFullscreen,
+              SidebarWindowDrag.movesWindow(in: .emptySpace, disableEmptySpaceDrag: store.settings.disableSidebarEmptyWindowDrag) else { return }
+        cra_window_drag_from_sidebar(hwnd)
+    }
+
     func addSplitView() { addSplitPane() }
     func moveBlankWindow(toSpace id: UUID) {
         let root = store.focusedSpace(window: windowID).todayContainerID
@@ -5439,6 +5485,14 @@ extension BrowserWindow: WebPageDelegate {
     /// A page went into or out of its own full screen (a video): Esc and F11 are its meanwhile.
     func page(_ page: WebPage, didChangeFullscreen fullscreen: Bool) {
         if fullscreen { fullscreenPages.insert(ObjectIdentifier(page)) } else { fullscreenPages.remove(ObjectIdentifier(page)) }
+    }
+
+    func rendererEnded(_ page: WebPage) {
+        _ = try? dispatcher.tryEnqueue { [weak self, weak page] in
+            guard let self, !self.closing, let page, page === self.shownPage,
+                  let (text, action) = page.crashNotice() else { return }
+            self.showToast(text, action: action)
+        }
     }
 
     func page(_ page: WebPage, didChangeTitle title: String) {
