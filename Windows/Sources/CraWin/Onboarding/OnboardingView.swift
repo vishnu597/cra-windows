@@ -32,7 +32,8 @@ final class OnboardingView {
 
     // Wired by the browser window.
     /// The import: the browser, whether its passwords and sign-ins come, and the extensions picked.
-    var importData: (WindowsImportSource, Bool, [ExtensionImport.Candidate]) -> ImportOutcome = { _, _, _ in .failed("") }
+    var importData: (WindowsImportSource, ImportPlan, Bool, [ExtensionImport.Candidate]) -> ImportOutcome = { _, _, _, _ in .failed("") }
+    private var preview: WinImportPreview?
     var importBookmarksFile: () -> ImportOutcome = { .cancelled }
     /// The browser's extensions, and the IDs Cra has already (left off the list).
     var extensionsOf: (WindowsImportSource) -> (candidates: [ExtensionImport.Candidate], installed: Set<String>) = { _ in ([], []) }
@@ -341,7 +342,12 @@ final class OnboardingView {
     private func pick(_ source: WindowsImportSource) {
         let browser = extensionsOf(source)
         let offer = ExtensionImport.offer(browser.candidates, installed: browser.installed)
-        guard !offer.fresh.isEmpty else { return runImport(source, extensions: []) }
+        do {
+            preview = try WinImportPreview(source)
+        } catch {
+            showImportOutcome(.failed((error as? LocalizedError)?.errorDescription ?? "Could not read the selected browser."))
+            return
+        }
         extensionChoice = (source, offer)
         show(.importData)
     }
@@ -349,11 +355,12 @@ final class OnboardingView {
     /// The extensions page: one box per extension, the ones on in the browser ticked; Back goes
     /// to the browsers again.
     private func showExtensions(_ choice: (source: WindowsImportSource, offer: ExtensionImport.Offer)) {
-        body.children.append(title("Extensions from \(choice.source.name)", size: 16, top: 10))
-        body.children.append(paragraph(ExtensionImport.offerWords(alreadyIn: choice.offer.alreadyIn)))
+        body.children.append(title("Import from \(choice.source.name)", size: 16, top: 10))
         let list = StackPanel()
         list.orientation = .vertical
         list.spacing = 2
+        if let preview { list.children.append(preview.root) }
+        if !choice.offer.fresh.isEmpty { list.children.append(paragraph(ExtensionImport.offerWords(alreadyIn: choice.offer.alreadyIn))) }
         for e in choice.offer.fresh {
             let name = e.version.isEmpty ? e.name : "\(e.name) \(e.version)"
             let box = checkbox(e.isEnabled ? name : "\(name) (turned off)", on: choice.offer.ticked.contains(e.id)) { _ in }
@@ -368,6 +375,7 @@ final class OnboardingView {
         body.children.append(scroll)
         setButtons(primary: "Import", back: true, backAction: { [weak self] in
             self?.extensionChoice = nil
+            self?.preview = nil
             self?.show(.importData)
         }) { [weak self] in
             guard let self else { return }
@@ -378,7 +386,9 @@ final class OnboardingView {
     }
 
     private func runImport(_ source: WindowsImportSource, extensions: [ExtensionImport.Candidate]) {
-        let outcome = importData(source, wantsCredentials, extensions)
+        guard let plan = preview?.selected else { return }
+        preview = nil
+        let outcome = importData(source, plan, wantsCredentials, extensions)
         if case .done = outcome { imported = source }
         showImportOutcome(outcome)
     }
