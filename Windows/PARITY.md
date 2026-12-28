@@ -29,11 +29,11 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Area | ✅ | 🟡 | 🔜 | ❌ | ➖ |
 |---|--:|--:|--:|--:|--:|
 | Window, pages and toolbar | 31 | 20 | 0 | 2 | 8 |
-| Sidebar | 19 | 30 | 2 | 2 | 2 |
+| Sidebar | 19 | 30 | 3 | 1 | 2 |
 | Command bar and shortcuts | 9 | 11 | 3 | 0 | 1 |
 | Split view | 5 | 4 | 1 | 0 | 0 |
 | Little Windows, Peek and the Library | 5 | 10 | 0 | 1 | 0 |
-| Tabs and memory | 6 | 8 | 0 | 0 | 0 |
+| Tabs and memory | 6 | 7 | 1 | 0 | 0 |
 | Media and capture | 3 | 5 | 0 | 3 | 2 |
 | Profiles, privacy and site data | 8 | 5 | 0 | 5 | 1 |
 | DevTools and Developer Mode | 3 | 0 | 0 | 1 | 3 |
@@ -42,7 +42,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Import and onboarding | 1 | 8 | 0 | 1 | 2 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 8 |
 | System integration and release | 7 | 9 | 0 | 4 | 19 |
-| **All** | 103 | 134 | 6 | 22 | 49 |
+| **All** | 103 | 133 | 8 | 21 | 49 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -164,10 +164,10 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Sidebar player card opens under the pointer and folds back as Arc's (#1818) | ✅ [#268] | `NowPlayingTray.swift` | `PlayerCardMotion` | Sync #48. Windows opens and folds its cards over Arc's 0.2 s and curve, the title row riding the card's top edge from behind the controls; the cards behind grow and fade with it. |
 | Space pager mounts only nearby spaces | ➖ | `SpacePagerView.swift` | `SpacePagerWindow` | Sync #48: a Mac drawing optimisation; Windows' sidebar shows one space column at a time. |
 | Delete Space: an empty space goes without asking, the window moves to the space on its left (#1944) | ✅ [#268] | `AppDelegate.swift` | `SpaceDeletion`, `SpaceDeleteConfirmation` | Sync #48. Windows asks through `SpaceDeleteConfirmation.prompt(deleting:in:)`, nil for an empty space. |
-| Sidebar swipe completion and floating edge | 🟡 [#307] | `GlowSpillView.swift` | `SidebarSpring`, `SidebarSwipeEnds`, `SidebarWindowDrag` | The Mac blur fix in 1.0.6 concerns the material after a swipe. Check the native Windows transition and repaint on completion. |
-| Sidebar labels, favorites and favicons | 🟡 [#307] | `SidebarLabel.swift` | `LabelPixels`, `SidebarFaviconMatch`, `SidebarRowLook`, `FavoriteGlass`, `SidebarCreationMenuLayout` | Use shared row sizing and matching where the Win32 sidebar draws its own labels and icons. |
-| Folder search and previews | 🟡 [#310] | — | `FolderNameMatch`, `FolderPreviewEntry` | The command bar finds folders by name and expands them in the sidebar. The preview window and drag interactions still need a separate comparison. |
-| Today section headings | ❌ [#307] | — | `TidyTabs+ManualHeaders`, `TidyTabs+Names` | Expose manual header creation and naming in the sidebar. |
+| Sidebar swipe completion and floating edge | 🟡 [#312] | `GlowSpillView.swift` | `SidebarSpring`, `SidebarSwipeEnds`, `SidebarWindowDrag` | A drag can open a closed group or folder and restores unused branches. Windows paints the Space gradient after the last slide frame. The AppKit background blur reset in v1.0.6 does not apply to this opaque surface. |
+| Sidebar labels, favorites and favicons | 🟡 [#312] | `SidebarLabel.swift` | `LabelPixels`, `SidebarFaviconMatch`, `SidebarRowLook`, `FavoriteGlass`, `SidebarCreationMenuLayout` | The Tab colors setting enables per-tab swatches and custom color selection. Multi-selection retains its own contrast. Split row names use the shared loaded-tab fade rule. Windows still uses its own font rendering. |
+| Folder search and previews | 🟡 [#312] | — | `FolderNameMatch`, `FolderPreviewEntry` | Folder search and reveal landed in #310. Dragging over closed folders opens them in the receiving window and restores peeks after cancellation. Native preview entry dragging needs separate review. |
+| Today section headings | 🔜 [#312] | — | `TidyTabs+ManualHeaders`, `TidyTabs+Names` | Turn on Create Today headers manually. Right-click one or more loose Today tabs to name a group. The header can be renamed or removed without archiving its tabs. Automatic model-generated names remain Mac-specific. |
 | Close a group and undo | 🔜 [#308] | `EngineTabGroupStandIn.swift`, `closeGroup` | — | Run Close Group for a Today group. Ctrl+Shift+T restores it. Pinned groups stay in place. |
 | Opening pinned tabs in Today | 🔜 [#308] | — | `PinnedTabOpening`, `SeparatedPinnedPage` | The optional setting opens a saved address in Today. Open All in New Tabs keeps folder order and sign-in containers. |
 | Responsive page titles | ❌ [#307] | `ResponsiveTitles.swift` | `ResponsiveTitle` | Connect the shared title handling to CEF page updates. |
@@ -257,7 +257,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Unload Tab (`unloadTab`), Fade pinned or Today tabs that aren't loaded, Reset pinned tabs when Cra opens | ✅ [#226](https://github.com/vishnu597/cra-windows/pull/226) [#308] | `SidebarRowViews.swift`, `GeneralPane.swift` | `TabUnload`, `UnloadedTabFade`, `PinnedLaunchReset`, `PinnedLaunchLoad` | Upstream 4367958d (sync #40), aa9c8ccf and eb9d286c (sync #41), all Cra's own and off by default. Windows [#226](https://github.com/vishnu597/cra-windows/pull/226): Unload Tab on a tab's menu (dimmed without a live page, `TabUnload.isEnabled`) and in the command bar closes the tab's page in every window holding it (a split's panes together), the open tab first handing over to `SidebarStore.unloadSuccessor`; opened again it loads its page with its saved list. Settings ▸ Tabs ▸ General has the two fade switches (rows of tabs with no live page in any window draw their icon and name at `UnloadedTabFade.opacity`, from `LoadedPages`, which each window keeps current) and Reset pinned tabs when Cra opens (the shared `SidebarStore` load runs `PinnedLaunchReset`). Split rows don't fade. Windows [#306](https://github.com/vishnu597/cra-windows/pull/306): Settings ▸ Tabs ▸ "Load pinned tabs when Cra opens" (#1283, off by default) loads every Favorite and pinned tab behind the open tab, one every 0.2 s from a second after launch. [#308] Favorites can fade independently of the other two sections. |
 | Tab containers: tabs whose cookies and site data are kept apart within a space (Firefox's four to start), Settings ▸ Containers, `ext+container:` links, a space's default container (#1535, #1716, #1749) | 🟡 [#243](https://github.com/vishnu597/cra-windows/pull/243) | `ContainersPage.swift`, `ContainerLinkOpen.swift`, `ExtensionStore+Containers.swift`, `MainWindowController+SpaceContainers.swift` | `TabContainer`, `ContainerLink`, `ContainerExtensions`, `SpaceContainerRule` | Sync #47: the store keeps `tabContainers` and each tab's `containerID` (CraCore). Windows: a container is its own CEF request context with its own cache folder (`SidebarStore.containerPath`), as profiles already are. Buildable on CEF. Windows [#243](https://github.com/vishnu597/cra-windows/pull/243): a container's tab loads in its own CEF request context (`SidebarStore.profilePath(item:)` gives the container's folder, `ProfileContext` makes one context per folder, and the window's refresh remakes a page left in the wrong one); the tab menu's Move to Container ▸ (No Container, each with its colour's dot, New Container) and a colour bar at the row's leading edge; the space menu's Default Container ▸ in spaces on Default, used by Ctrl+T, the command bar, Paste and Go, links from other apps and cra://open (`fresh:`); a profile space holding container tabs asks once (`SpaceContainerRule.question`, the Mac's `MainWindowController+SpaceContainers`); Settings ▸ Tabs ▸ Containers (`ContainersRows`: colour menu, name, Clear Data… opening Chrome's Delete browsing data in a tab in that container, which leaves Cra's history alone, Remove, Add Container); a removed container's folder goes at the next launch (`DeletedProfiles` takes `Container …` folders); `ext+container:` links registered for this user and from the command line, asked about first (`WindowList.offerContainerLink`). Left: the spaces' extensions in containers (`ContainerExtensions`, needs Windows' shared-extension plumbing), a Peek's or Little Window's page keeping its container when it becomes a tab, and an extension's new tab staying in the container (`TabContainerRule.forExtensionTab`). |
 | Renamed pinned tabs show the page you're on (#1560) | ✅ [#252] | `TabsLinksPages.swift` | `RenamedTabTitle` | Sync #47, off by default as in Arc. Windows [#252]: Settings ▸ Tabs has the switch; with it on, a renamed pinned tab's row away from its pinned page shows the page's title (`SidebarItem.pageTitle`), and its name again back there (`RenamedTabTitle.showsPage`). |
-| Archive access, old tabs and auto-archive choices | 🟡 [#307] | — | `ArchiveRecent`, `AutoArchiveTimes`, `OldTabsCard` | Recent archive lookup is shared. Check the profile time picker and the cleanup prompt. |
+| Archive access, old tabs and auto-archive choices | 🔜 [#312] | — | `ArchiveRecent`, `AutoArchiveTimes`, `OldTabsCard` | Profiles with long archive intervals can choose a daily or weekly reminder. A Space with enough idle tabs offers to archive them in one undoable batch. The default remains Never for reminders. |
 | Tab reuse and memory pressure | 🟡 [#308] | — | `TabReuse`, `TabSleepMemoryLevel` | Opt into matching new addresses and links in their destination Space and profile. Address edits and explicit duplication keep their own behavior. Check memory pressure thresholds separately. |
 
 
@@ -5914,3 +5914,4 @@ behavior until the new pane placement and preview are wired up.
 [#309]: https://github.com/vishnu597/cra-windows/pull/309
 [#310]: https://github.com/vishnu597/cra-windows/pull/310
 [#311]: https://github.com/vishnu597/cra-windows/pull/311
+[#312]: https://github.com/vishnu597/cra-windows/pull/312

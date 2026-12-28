@@ -5042,6 +5042,22 @@ extension BrowserWindow: SidebarActions {
     /// Arc's Rename Tab… card (TabRenameDialog, #1372) with the name selected in its field: Rename
     /// (Return) keeps the typed name as the tab's own, an emptied field gives the page's title back,
     /// Cancel (Escape) changes nothing. The name shows on the row once the tab leaves Favorites.
+    func nameTodayHeader(_ ids: [UUID]) {
+        guard !closing, store.tabsForNewHeader(ids) != nil else { return }
+        let dialog = AppDialog(title: L10n.tr("New Tab Header"), actions: [DialogAction(L10n.tr("Create")), .cancel],
+                               input: "", placeholder: L10n.tr("Header name"), requiresInput: true)
+        _ = try? dispatcher.tryEnqueue { [weak self] in
+            guard let self, !self.closing else { return }
+            dialog.present(over: self.window) { [weak self, dialog] picked in
+                guard let self, !self.closing else { return }
+                self.focusContent()
+                guard picked == 0, let header = self.store.createTabHeader(named: dialog.input ?? "", with: ids) else { return }
+                self.sidebar.picks.clear()
+                self.store.setExpanded(header, true, window: self.windowID)
+            }
+        }
+    }
+
     func renameFavorite(_ id: UUID) {
         guard !closing, let item = store.item(id) else { return }
         let shown = item.displayTitle

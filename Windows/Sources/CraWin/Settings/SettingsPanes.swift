@@ -558,6 +558,10 @@ enum SettingsPanes {
             checkbox("Open pinned tabs in Today", \.openPinnedTabsInToday),
             note("Click a pin to open its saved address in a new Today tab. The original pin stays in place.", palette: palette),
             checkbox("Reuse existing tabs", \.reuseExistingTabs),
+            checkbox("Create Today headers manually", \.manualTabHeaders),
+            note("Right-click selected Today tabs ▸ New Header names a group.", palette: palette),
+            checkbox("Tab colors", \.tabColors),
+            note("Right-click a tab ▸ Tab Color tints its row.", palette: palette),
             checkbox("Show the New Tab button above tabs", \.newTabButtonAtTop),
             // The Mac's switch: the open favorite's rim in its logo's colours, not a plain one.
             checkbox("Colorful favorite outline", \.favoriteLogoOutline),
@@ -964,11 +968,13 @@ enum SettingsPanes {
             let rows: [(String, BrowserProfile?, [Space])] = [(store.profileName(nil), nil, store.spaces(usingProfile: nil))]
                 + store.profiles.map { ($0.name, $0, store.spaces(usingProfile: $0.id)) }
             let archiveChoices = rows.map { String(describing: store.settings.autoArchive(profileID: $0.1?.id)) }.joined(separator: "|")
+            let askChoices = rows.map { store.settings.askToCleanUpTabs(profileID: $0.1?.id).rawValue }.joined(separator: "|")
             let signature = rows.map { "\($0.1?.id.uuidString ?? "-")|\($0.0)|" + $0.2.map { "\($0.emoji)\($0.title)" }.joined(separator: ",") }
                 .joined(separator: "\n") + "\n" + DownloadLocation.bridgeLines(store.settings.downloadLocations, profiles: store.profiles)
                 // Chromium's language page changes them while the pane is away.
                 + "\n" + rows.map { websiteLanguages(profileID: $0.1?.id, store: store).joined(separator: ",") }.joined(separator: "|")
                 + "\n" + archiveChoices
+                + "\n" + askChoices
                 // Chromium's own page can change it too, and so can an extension.
                 + "\n" + rows.map { searchEngine(profileID: $0.1?.id, store: store).keyword }.joined(separator: "|")
             let engines = store.settings.customSearchEngines.map { "\($0.id):\($0.keyword):\($0.name)" }.joined(separator: "|")
@@ -1072,6 +1078,22 @@ enum SettingsPanes {
         archive.children.append(archiveLabel)
         archive.children.append(autoArchiveButton(name: name, profileID: profile?.id, store: store, keep: keep))
         pickers.children.append(archive)
+        if OldTabsCard.applies(to: store.settings.autoArchive(profileID: profile?.id)) {
+            let profileID = profile?.id
+            let ask = ComboBox()
+            let choices = CleanUpTabsAsk.allCases
+            for choice in choices { ask.items.append(choice.label) }
+            ask.selectedIndex = Int32(choices.firstIndex(of: store.settings.askToCleanUpTabs(profileID: profileID)) ?? 0)
+            try? AutomationProperties.setName(ask, L10n.tr("Ask to clean up tabs"))
+            ask.selectionChanged.addHandler { [weak ask] _, _ in
+                guard let ask else { return }
+                let index = Int(ask.selectedIndex)
+                guard choices.indices.contains(index), choices[index] != store.settings.askToCleanUpTabs(profileID: profileID) else { return }
+                store.settings.setAskToCleanUpTabs(choices[index], profileID: profileID)
+            }
+            keep(ask)
+            pickers.children.append(cardRow("Ask to clean up tabs", trailing: ask, palette: palette))
+        }
         row.rowDefinitions.append(UI.row(UI.auto))
         row.rowDefinitions.append(UI.row(UI.auto))
         row.children.append(labels)

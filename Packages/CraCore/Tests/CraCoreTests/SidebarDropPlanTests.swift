@@ -83,6 +83,31 @@ struct SidebarDropPlanTests {
         #expect(f.sound)
     }
 
+    @Test func aSpringLoadedFolderAcceptsTheDropInItsOwnWindowOnly() {
+        let f = StoreFixture()
+        let t = todayTabs(f, 2)
+        let first = f.store.activeWindowID
+        let sid = f.space.id
+        let folder = f.store.createFolder(named: "Work", in: f.space.pinnedContainerID)
+        let second = f.store.addWindow(spaceID: sid, frame: nil).id
+        f.store.setExpanded(folder.id, true, window: first)
+        f.store.setExpanded(folder.id, false, window: second)
+        func bottom(_ window: UUID) -> SidebarDropPlan.Drop {
+            SidebarDropPlan.resolve(dragged: t[1], at: (50, 28), layout: layout(f), space: sid, store: f.store, window: window)
+        }
+        #expect(bottom(first).target == .insert(parent: folder.id, index: 0))
+        #expect(bottom(second).target == .insert(parent: f.space.pinnedContainerID, index: 1))
+        var spring = SidebarSpring()
+        spring.didOpen(folder.id, inSight: [])
+        spring.dropped(in: bottom(first).springFolders(in: f.store))
+        let closed = spring.ended()
+        #expect(closed.isEmpty)
+        spring.didOpen(folder.id, inSight: [])
+        spring.dropped(in: bottom(second).springFolders(in: f.store))
+        let cancelled = spring.ended()
+        #expect(cancelled.map { $0.folder } == [folder.id])
+    }
+
     @Test func anOpenFoldersBottomPutsTheItemFirstInside() {
         let f = StoreFixture()
         let t = todayTabs(f, 2)
