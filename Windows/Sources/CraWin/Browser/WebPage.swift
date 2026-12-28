@@ -764,6 +764,9 @@ final class WebPage: @unchecked Sendable {
                 $0.delegate?.page($0, didChangeLoading: loading != 0, canGoBack: back != 0, canGoForward: forward != 0)
             }
         }
+        cb.apply_page_rules = { ctx, url in
+            WebPage.with(ctx) { WinBlockLists.apply(to: $0, url: string(url)) }
+        }
         cb.committed_load_changed = { ctx, committed in
             WebPage.with(ctx) { $0.delegate?.page($0, didChangeCommittedLoad: committed != 0) }
         }

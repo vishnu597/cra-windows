@@ -10,8 +10,7 @@ import WinUI
 /// their order; the window it sits over does the work through the closures. It can't be
 /// cancelled, only finished: quitting halfway shows it again on the next launch.
 ///
-/// Not on Windows yet: the privacy step (Cra for Windows has no ad blocker or usage stats to
-/// switch on), the Mac's Dock option, and the address bar layout (Windows has no toolbar).
+/// The Privacy step sets the same Standard or Strict choice as Settings.
 @MainActor
 final class OnboardingView {
     static let width = 600.0
@@ -44,9 +43,9 @@ final class OnboardingView {
     }
     var pin: ([Onboarding.PinCandidate]) -> Void = { _ in }
     var chooseTheme: (Int) -> Void = { _ in }
-    /// The privacy step's box: Settings ▸ Privacy's "Block ads and trackers".
-    var blocksAds: () -> Bool = { true }
-    var setBlocksAds: (Bool) -> Void = { _ in }
+    var blocking: () -> AdBlockingLevel? = { .standard }
+    var setBlocking: (AdBlockingLevel?) -> Void = { _ in }
+    private var blockingPicker: ComboBox?
     /// Make it yours' layout choice: Settings ▸ Tabs ▸ Address bar.
     var addressBar: () -> AddressBarPlacement = { .sidebar }
     var setAddressBar: (AddressBarPlacement) -> Void = { _ in }
@@ -255,8 +254,22 @@ final class OnboardingView {
         list.orientation = .vertical
         list.spacing = 4
         list.margin = Thickness(left: 0, top: 26, right: 0, bottom: 0)
-        list.children.append(checkbox("Block third-party ads and trackers", on: blocksAds()) { [weak self] in self?.setBlocksAds($0) })
-        let caption = UI.text("You won’t see them. And they won’t see you.", size: 12, color: Self.muted, trimmed: false)
+        let levels: [AdBlockingLevel?] = [.standard, .strict, nil]
+        let picker = ComboBox()
+        blockingPicker = picker
+        for title in ["Standard", "Strict", "Off"] { picker.items.append(L10n.lookup(title)) }
+        picker.selectedIndex = Int32(levels.firstIndex(of: blocking()) ?? 0)
+        picker.minWidth = 180
+        try? AutomationProperties.setName(picker, L10n.tr("Block ads and trackers"))
+        picker.selectionChanged.addHandler { [weak self, weak picker] _, _ in
+            guard let self, let picker, levels.indices.contains(Int(picker.selectedIndex)) else { return }
+            self.setBlocking(levels[Int(picker.selectedIndex)])
+        }
+        list.children.append(UI.text(L10n.tr("Block ads and trackers"), trimmed: false))
+        list.children.append(picker)
+        let caption = UI.text("Standard uses built-in lists. Strict adds EasyList, EasyPrivacy and extra page rules.",
+                              size: 12, color: Self.muted, trimmed: false)
+        caption.textWrapping = .wrap
         caption.margin = Thickness(left: 28, top: 0, right: 0, bottom: 0)
         list.children.append(caption)
         body.children.append(list)

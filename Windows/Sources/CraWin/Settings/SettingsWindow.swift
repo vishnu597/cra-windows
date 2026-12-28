@@ -114,6 +114,10 @@ final class SettingsWindow {
         nav.show(pane)
     }
 
+    func showFilters() {
+        pick(WindowsSettingsEntry(pane: .privacy, section: "", title: "My filters", detail: ""))
+    }
+
     func hide() {
         airTrafficControl.hide()
         keepActiveSites.hide()
@@ -520,6 +524,7 @@ extension SettingsWindow {
         let offset = max(0, Double(o.y) - 24)
         if offset > scroll.scrollableHeight + 1, tries > 0 { return retry() }
         _ = try? scroll.changeView(nil, offset, nil, false)
+        if let field = element as? TextBox { _ = try? field.focus(.programmatic) }
         flash(element)
     }
 

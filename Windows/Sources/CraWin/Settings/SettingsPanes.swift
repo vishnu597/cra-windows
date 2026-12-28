@@ -216,8 +216,11 @@ enum SettingsPanes {
         }
         stack.children.append(card([
             switchRow("Block ads and trackers",
-                      detail: "Requests to known ad and tracker domains are cancelled, unless the domain belongs to the site you’re on.",
-                      \.blockAdsAndTrackers),
+                      detail: "Turn off the built-in and Strict lists. Added lists and My filters have their own switches.",
+                      \.blocksAdsAndTrackers),
+            blockingPicker(store: store, palette: palette, syncs: &syncs),
+            switchRow("My filters", detail: "Apply my own rules when pages load.", \.personalFiltersEnabled),
+            personalFilters(store: store, palette: palette, syncs: &syncs),
             blockLists(store: store, palette: palette, owner: owner, syncs: &syncs),
             // Arc: Settings ▸ General "Block Cookie Banners", off by default.
             switchRow("Block cookie banners",
@@ -246,6 +249,81 @@ enum SettingsPanes {
         ], palette: palette))
         // The Site Control Center's switch and the onboarding change them too.
         return SettingsPaneContent(element: stack) { syncs.forEach { $0() } }
+    }
+
+    private static func blockingPicker(store: SidebarStore, palette: SettingsPalette, syncs: inout [() -> Void]) -> Grid {
+        let box = ComboBox()
+        box.items.append(L10n.lookup("Standard"))
+        box.items.append(L10n.lookup("Strict"))
+        box.minWidth = 120
+        try? AutomationProperties.setName(box, L10n.tr("Blocking"))
+        func sync() {
+            box.isEnabled = store.settings.blocksAdsAndTrackers
+            let index: Int32 = store.settings.adBlockingLevel == .strict ? 1 : 0
+            if box.selectedIndex != index { box.selectedIndex = index }
+        }
+        sync()
+        syncs.append(sync)
+        box.selectionChanged.addHandler { [weak box] _, _ in
+            guard let box, box.isEnabled, box.selectedIndex >= 0 else { return }
+            let choice: AdBlockingLevel = box.selectedIndex == 1 ? .strict : .standard
+            if store.settings.adBlockingLevel != choice { store.settings.adBlockingLevel = choice }
+        }
+        return cardRow("Blocking", detail: "Strict adds EasyList, EasyPrivacy and extra page rules. Some sites may need a site exception.",
+                       trailing: box, palette: palette)
+    }
+
+    private static func personalFilters(store: SidebarStore, palette: SettingsPalette, syncs: inout [() -> Void]) -> UIElement {
+        let panel = StackPanel()
+        panel.spacing = 6
+        let inset = Double(DiaSettingsMetrics.cardRowInset)
+        panel.padding = Thickness(left: inset, top: 6, right: inset, bottom: 10)
+        let field = TextBox()
+        field.acceptsReturn = true
+        field.isSpellCheckEnabled = false
+        field.fontFamily = FontFamily("Cascadia Mono, Consolas")
+        field.height = 112
+        field.fontSize = 12
+        field.placeholderText = "||ads.example^\nnews.example##.sponsor"
+        var saved = store.settings.personalBlockFilters
+        field.text = AdBlockFilters.draft(of: saved)
+        try? AutomationProperties.setName(field, L10n.tr("My filters"))
+        SettingsIndexRecorder.row("My filters", detail: "Edit Ad Block Filters", element: field)
+        panel.children.append(field)
+        let buttons = StackPanel()
+        buttons.orientation = .horizontal
+        buttons.spacing = 8
+        buttons.horizontalAlignment = .right
+        let revert = UI.button(L10n.tr("Revert"), color: palette.text) { [weak field] in
+            field?.text = AdBlockFilters.draft(of: store.settings.personalBlockFilters)
+        }
+        let save = UI.button(L10n.tr("Save"), color: palette.text) { [weak field] in
+            guard let field else { return }
+            store.settings.personalBlockFilters = AdBlockFilters.saved(from: field.text)
+        }
+        buttons.children.append(revert)
+        buttons.children.append(save)
+        panel.children.append(buttons)
+        func sync() {
+            let latest = store.settings.personalBlockFilters
+            let edited = AdBlockFilters.isChanged(field.text, from: saved)
+            saved = latest
+            if !edited && AdBlockFilters.isChanged(field.text, from: latest) {
+                field.text = AdBlockFilters.draft(of: latest)
+            }
+            let changed = AdBlockFilters.isChanged(field.text, from: latest)
+            save.isEnabled = changed && field.text.utf8.count <= BlocklistStore.maxBytes
+            revert.isEnabled = changed
+        }
+        field.textChanged.addHandler { [weak field, weak revert, weak save] _, _ in
+            guard let field else { return }
+            let changed = AdBlockFilters.isChanged(field.text, from: store.settings.personalBlockFilters)
+            save?.isEnabled = changed && field.text.utf8.count <= BlocklistStore.maxBytes
+            revert?.isEnabled = changed
+        }
+        sync()
+        syncs.append(sync)
+        return panel
     }
 
     /// Block lists added on top of Cra's own (#507, the Mac's BlockListRows): Add List… asks for
@@ -280,7 +358,9 @@ enum SettingsPanes {
                 error.visibility = .visible
                 return
             case .added(let next):
-                store.settings.customBlocklists = next
+                if let address = next.first(where: { !store.settings.customBlocklists.contains($0) }) {
+                    store.settings.setFilterList(address, enabled: true)
+                }
             case .alreadyAdded:
                 break
             }
@@ -332,11 +412,9 @@ enum SettingsPanes {
         rows.padding = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 0, right: Double(DiaSettingsMetrics.cardRowInset), bottom: 10)
         section.children.append(rows)
         func render() {
-            let enabled = store.settings.blockAdsAndTrackers
-            add.isEnabled = enabled
-            rows.opacity = enabled ? 1 : 0.5
+            // User subscriptions keep working independently of Standard and Strict.
             rows.children.clear()
-            let addresses = store.settings.customBlocklists
+            let addresses = store.settings.customBlocklists + store.settings.disabledCustomBlocklists
             rows.visibility = addresses.isEmpty ? .collapsed : .visible
             for address in addresses {
                 let line = Grid()
@@ -346,7 +424,7 @@ enum SettingsPanes {
                 words.spacing = 1
                 words.margin = Thickness(left: 0, top: 0, right: 12, bottom: 0)
                 let cached = lists.cached[address]
-                let name = BlocklistRow.name(address, cached: cached)
+                let name = DesktopFilterList.catalog.first { $0.address == address }?.name ?? BlocklistRow.name(address, cached: cached)
                 words.children.append(UI.text(name, size: 12, color: palette.text, trimmed: true))
                 let actions = StackPanel()
                 actions.orientation = .horizontal
@@ -362,11 +440,17 @@ enum SettingsPanes {
                         actions.children.append(UI.button(L10n.tr("Try Again"), color: palette.text) { lists.fetch(address) })
                     }
                 }
-                let detail = UI.text(status, size: 11, color: palette.secondaryText, trimmed: false)
+                let enabled = store.settings.customBlocklists.contains(address)
+                let detail = UI.text(enabled ? status : L10n.lookup("Off"), size: 11, color: palette.secondaryText, trimmed: false)
                 detail.textWrapping = .wrap
                 words.children.append(detail)
+                if store.settings.customFilterAddresses.contains(address) {
+                    actions.children.append(UI.button(L10n.lookup(enabled ? "Disable" : "Enable"), color: palette.text) {
+                        store.settings.setFilterList(address, enabled: !enabled)
+                    })
+                }
                 let remove = UI.button(L10n.tr("Remove"), color: palette.text) {
-                    store.settings.customBlocklists.removeAll { $0 == address }
+                    store.settings.forgetFilterList(address)
                 }
                 try? AutomationProperties.setName(remove, "Remove \(name)")
                 actions.children.append(remove)

@@ -1926,6 +1926,9 @@ final class BrowserWindow {
         // The command bar's Replace Pin with Current Page (#1537), listed only while the tab in front has left its
         // pinned page: that page becomes its pinned one, as the sidebar menu's Replace Pinned URL with Current.
         case "quickActions": showQuickActions()
+        case "editAdBlockFilters":
+            openSettings(pane: .privacy)
+            Self.settingsWindow?.showFilters()
         case "toggleDarkWebsites": store.settings.darkenWebsites.toggle()
         // Stock CEF has only the light list: the site kept light, or dark again, while Dark websites is on.
         case "toggleDarkWebsiteForSite":
@@ -4044,8 +4047,8 @@ final class BrowserWindow {
             space.theme = SpaceTheme.presets[i]
             self.store.updateSpace(space)
         }
-        view.blocksAds = { [weak self] in self?.store.settings.blockAdsAndTrackers ?? true }
-        view.setBlocksAds = { [weak self] on in self?.store.settings.blockAdsAndTrackers = on }
+        view.blocking = { [weak self] in self?.store.settings.adBlockingChoice }
+        view.setBlocking = { [weak self] level in self?.store.settings.adBlockingChoice = level }
         view.addressBar = { [weak self] in self?.store.settings.addressBarPlacement ?? .sidebar }
         view.setAddressBar = { [weak self] placement in self?.store.settings.addressBarPlacement = placement }
         view.applySystemOptions = { makeDefault, launch in

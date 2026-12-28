@@ -28,7 +28,9 @@ enum WinPopupRules {
 
     /// Whether the page at `opener` may not open a tab at `url`.
     static func stops(url: String, opener: String) -> Bool {
-        guard ads, WindowsPopupRules.stops(url: url, opener: opener, filters: filters) else { return false }
+        guard WinBlockLists.enabled, let host = AppSettings.filterHost(opener), !WinBlockLists.paused.contains(host) else { return false }
+        let added = WinBlockLists.pages.map { WindowsPopupRules.stops(url: url, opener: opener, filters: $0.popups) } ?? false
+        guard added || (ads && WindowsPopupRules.stops(url: url, opener: opener, filters: filters)) else { return false }
         print("Cra: pop-up to \(URL(string: url)?.host ?? "?") stopped by a $popup rule")
         return true
     }

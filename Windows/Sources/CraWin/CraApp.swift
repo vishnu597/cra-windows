@@ -255,19 +255,22 @@ public final class CraApp: SwiftApplication {
         // Cra's own list with the ones added in Settings ▸ Privacy ▸ Block lists (#507), handed to
         // the engine once the kept copies are read, and again as lists are added, fetched or removed.
         func followBlockLists() {
-            let addresses = withObservationTracking { store.settings.customBlocklists } onChange: {
+            let selection = withObservationTracking { BlocklistStore.Selection(store.settings) } onChange: {
                 onMain { _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue { followBlockLists() } }
             }
-            WinBlockLists.shared.set(addresses: addresses, clock: clock)
+            WinBlockLists.shared.set(selection: selection, clock: clock)
         }
         followBlockLists()
         // For the log a PC test reads: 0 means the list is missing from the build.
         _ = clock.after(5) { print("Cra: ad and tracker list: \(cra_cef_blocked_domain_count()) domains") }
         func follow() {
-            let (ads, banners) = withObservationTracking { (store.settings.blockAdsAndTrackers, store.settings.blockCookieBanners) } onChange: {
+            let (enabled, ads, banners, paused) = withObservationTracking {
+                let s = store.settings
+                return (s.craBlocks(on: .chromium), s.blockAdsAndTrackers && s.adBlocker == .cra, s.blockCookieBanners, s.pausedFilterHosts ?? [])
+            } onChange: {
                 onMain { _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue { follow() } }
             }
-            cra_cef_set_content_blocking(ads ? 1 : 0)
+            WinBlockLists.apply(enabled: enabled, paused: paused)
             // Arc's Block Cookie Banners: the banners hidden by a stylesheet each page adopts as
             // it commits (BrowserManager's cookieBannerCSS on the Mac); with ad blocking on, Standard's
             // YouTube rules too (WinYouTubeRules sets both page scripts).
