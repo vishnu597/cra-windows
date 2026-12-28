@@ -387,7 +387,7 @@ final class SpaceCreationPageView {
     private var engineRows: SpaceSearchEngineMenu {
         SpaceSearchEngineMenu(defaultEngine: WinSearchEngines.shared.defaultEngine(profilePath: store.profilePath(profile: draft.profile),
                                                                                  legacy: store.settings.searchEngine),
-                              engines: WinSearchEngines.shared.keywords(profilePath: store.profilePath(profile: draft.profile)),
+                              engines: WinSearchEngines.shared.spaceEngines(profilePath: store.profilePath(profile: draft.profile), store: store),
                               spaceKeyword: draft.searchEngine)
     }
 

@@ -133,6 +133,8 @@ final class LittleWindow {
         }
         engine = SuggestionEngine(store: store) { WinKeyBindings.shared.barCommands(display: \.windowsDisplay) }
         commandBar = CommandBarView(engine: engine, store: store, windowID: parent?.windowID ?? store.lastNormalWindowID)
+        commandBar.littleWindowSpace = { [weak self] in self?.targetSpaceID }
+        commandBar.currentPageURL = { [weak self] in self?.currentURL }
 
         if let parent {
             let bar = PeekBarView()

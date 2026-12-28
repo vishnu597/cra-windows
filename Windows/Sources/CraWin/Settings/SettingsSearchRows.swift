@@ -11,6 +11,7 @@ extension SettingsPanes {
     /// Profiles: Include search engine suggestions. The command bar's search-suggestions notice opens this pane.
     static func searchCard(store: SidebarStore, palette: SettingsPalette, syncs: inout [() -> Void]) -> Border {
         card([
+            settingSwitch("Show past searches in site search", detail: nil, \.siteSearchHistory, store: store, palette: palette, syncs: &syncs),
             settingSwitch("Include search engine suggestions", detail: nil, \.searchSuggestions, store: store, palette: palette, syncs: &syncs),
         ], palette: palette)
     }
@@ -35,7 +36,7 @@ extension SettingsPanes {
         button.content = UI.text(current.name + "  ⌄", trimmed: false)
         try? AutomationProperties.setName(button, "Search engine for \(name)")
         let menu = MenuFlyout()
-        for engine in ChromiumSearchEngine.settingsChoices(builtIn: list, current: current) {
+        for engine in ChromiumSearchEngine.settingsChoices(builtIn: list, custom: store.settings.customSearchEngines, current: current) {
             let item = ToggleMenuFlyoutItem()
             item.text = engine.name
             item.isChecked = engine.keyword == current.keyword

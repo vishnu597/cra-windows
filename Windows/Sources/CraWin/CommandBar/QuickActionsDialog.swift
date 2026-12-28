@@ -4,11 +4,7 @@ import UWP
 import WindowsFoundation
 import WinUI
 
-/// Quick Actions (Discussion #1686, the Mac's QuickActionsView): aliases typed in the command bar that open a saved
-/// address. An Alias and a URL field with Add (Save while one is edited, Cancel beside it), the store's message when it
-/// refuses one, and the saved aliases in name order, each with Edit and Remove. The command bar already lists an alias's
-/// row (SuggestionEngine reads `SidebarStore.quickActions`). It floats in a window of its own over the browser window,
-/// as the Edit Pinned URL card does; the Mac shows it as a sheet over Settings.
+/// Local URL and JavaScript Quick Actions. Snippets run only in the isolated plugin host.
 @MainActor
 final class QuickActionsDialog {
     static let width = 508.0
@@ -16,7 +12,10 @@ final class QuickActionsDialog {
     let root = Grid()
     private let store: SidebarStore
     private let alias = TextBox()
+    private let kind = ComboBox()
     private let url = TextBox()
+    private let script = TextBox()
+    private var usesScript: Bool { kind.selectedIndex == 1 }
     private let add = Button()
     private let cancelEdit = Button()
     private let error: TextBlock
@@ -33,7 +32,7 @@ final class QuickActionsDialog {
     init(store: SidebarStore) {
         self.store = store
         error = UI.text("", size: 11, color: UI.brush(255, 99, 99), trimmed: false)
-        empty = UI.text("Add an alias and a URL above. Quick Actions stay on this PC.", size: 12, color: Self.secondary, trimmed: false)
+        empty = UI.text("Quick Actions stay on this PC.", size: 12, color: Self.secondary, trimmed: false)
         root.background = Self.card
         root.requestedTheme = .dark
         root.padding = Thickness(left: 24, top: 24, right: 24, bottom: 24)
@@ -64,16 +63,34 @@ final class QuickActionsDialog {
         header.children.append(close)
         content.children.append(header)
 
-        // Alias, URL, [Cancel], Add or Save.
+        // Keep the text for each action type separate while switching between the two.
+        kind.items.append(QuickAction.Kind.url.rawValue)
+        kind.items.append(QuickAction.Kind.javaScript.rawValue)
+        kind.selectedIndex = 0
+        try? AutomationProperties.setName(kind, "Action type")
+        kind.selectionChanged.addHandler { [weak self] _, _ in self?.updateAdd() }
+        script.acceptsReturn = true
+        script.isSpellCheckEnabled = false
+        script.fontFamily = FontFamily("Cascadia Mono, Consolas")
+        script.fontSize = 12
+        script.placeholderText = QuickActionInvocation.template
+        script.height = 96
+        try? AutomationProperties.setName(script, "JavaScript function body")
+        let editor = Grid()
+        editor.height = 96
+        url.verticalAlignment = .top
+        editor.children.append(url)
+        editor.children.append(script)
         let fields = Grid()
         for w in [UI.pixels(100), UI.star, UI.auto, UI.auto] { fields.columnDefinitions.append(UI.column(w)) }
         alias.placeholderText = L10n.tr("Alias")
         try? AutomationProperties.setName(alias, L10n.tr("Alias"))
         url.placeholderText = "https://example.com/team"
         try? AutomationProperties.setName(url, "URL")
-        for box in [alias, url] { box.textChanged.addHandler { [weak self] _, _ in self?.updateAdd() } }
-        try? Grid.setColumn(url, 1)
-        url.margin = Thickness(left: 8, top: 0, right: 0, bottom: 0)
+        for box in [alias, url, script] { box.textChanged.addHandler { [weak self] _, _ in self?.updateAdd() } }
+        try? Grid.setColumn(kind, 1)
+        kind.horizontalAlignment = .stretch
+        kind.margin = Thickness(left: 8, top: 0, right: 0, bottom: 0)
         cancelEdit.content = UI.text(L10n.tr("Cancel"), trimmed: false)
         cancelEdit.clickMode = .press
         cancelEdit.click.addHandler { [weak self] _, _ in self?.edit(nil) }
@@ -88,10 +105,12 @@ final class QuickActionsDialog {
         add.click.addHandler { [weak self] _, _ in self?.confirm() }
         try? Grid.setColumn(add, 3)
         add.margin = Thickness(left: 8, top: 0, right: 0, bottom: 0)
-        for e in [alias, url, cancelEdit, add] as [UIElement] { fields.children.append(e) }
+        for e in [alias, kind, cancelEdit, add] as [UIElement] { fields.children.append(e) }
         content.children.append(fields)
+        content.children.append(editor)
 
         error.textWrapping = .wrap
+        error.minHeight = 32
         content.children.append(error)
 
         let divider = Border()
@@ -116,7 +135,9 @@ final class QuickActionsDialog {
             guard let self, let args else { return }
             switch Int32(truncatingIfNeeded: args.key.rawValue) {
             case 0x1B: self.close()  // Escape
-            case 0x0D: self.confirm()  // Return
+            case 0x0D:
+                guard !self.usesScript else { return } // Return inserts a line in the editor.
+                self.confirm()
             default: return
             }
             args.handled = true
@@ -164,13 +185,14 @@ final class QuickActionsDialog {
     /// The rows for the store's aliases, in name order.
     private func reload() {
         list.children.clear()
-        let destinations = store.quickActions.destinations
-        for name in destinations.keys.sorted() {
+        let actions = store.quickActions
+        let destinations = actions.destinations
+        for name in actions.entries.keys.sorted() {
             let row = Grid()
             for w in [UI.pixels(100), UI.star, UI.auto, UI.auto] { row.columnDefinitions.append(UI.column(w)) }
             let label = UI.text(name, color: Self.white)
             label.verticalAlignment = .center
-            let address = UI.text(destinations[name] ?? "", color: Self.secondary)
+            let address = UI.text(destinations[name] ?? QuickAction.Kind.javaScript.rawValue, color: Self.secondary)
             address.verticalAlignment = .center
             try? Grid.setColumn(address, 1)
             address.margin = Thickness(left: 6, top: 0, right: 6, bottom: 0)
@@ -183,7 +205,7 @@ final class QuickActionsDialog {
             for e in [label, address, edit, remove] as [UIElement] { row.children.append(e) }
             list.children.append(row)
         }
-        empty.visibility = destinations.isEmpty ? .visible : .collapsed
+        empty.visibility = actions.entries.isEmpty ? .visible : .collapsed
     }
 
     /// Starts editing `name` (its alias and URL in the fields, Save in place of Add), or ends it (nil).
@@ -191,19 +213,26 @@ final class QuickActionsDialog {
         editing = name
         alias.text = name ?? ""
         url.text = name.flatMap { store.quickActions.destinations[$0] } ?? ""
+        let snippet = name.flatMap { store.quickActions.scripts[$0] }
+        script.text = snippet ?? ""
+        kind.selectedIndex = snippet == nil ? 0 : 1
         error.text = ""
-        error.visibility = .collapsed
         cancelEdit.visibility = name == nil ? .collapsed : .visible
         add.content = UI.text(name == nil ? "Add" : "Save", color: Self.white, trimmed: false)
         updateAdd()
         _ = try? alias.focus(.programmatic)
     }
 
-    private func updateAdd() { add.isEnabled = !alias.text.isEmpty && !url.text.isEmpty }
+    private func updateAdd() {
+        script.visibility = usesScript ? .visible : .collapsed
+        url.visibility = usesScript ? .collapsed : .visible
+        add.isEnabled = !alias.text.isEmpty && !(usesScript ? script.text : url.text).isEmpty
+    }
 
     private func confirm() {
-        guard window?.isVisible == true, !alias.text.isEmpty, !url.text.isEmpty else { return }
-        if let problem = store.saveQuickAction(alias: alias.text, url: url.text, replacing: editing) {
+        guard window?.isVisible == true, add.isEnabled else { return }
+        let action: QuickAction = usesScript ? .javaScript(script.text) : .url(url.text)
+        if let problem = store.saveQuickAction(alias: alias.text, action: action, replacing: editing) {
             error.text = problem
             error.visibility = .visible
             return

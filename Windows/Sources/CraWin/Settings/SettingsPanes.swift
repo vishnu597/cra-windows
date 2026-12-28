@@ -971,8 +971,11 @@ enum SettingsPanes {
                 + "\n" + archiveChoices
                 // Chromium's own page can change it too, and so can an extension.
                 + "\n" + rows.map { searchEngine(profileID: $0.1?.id, store: store).keyword }.joined(separator: "|")
-            guard signature != shown else { return }
-            shown = signature
+            let engines = store.settings.customSearchEngines.map { "\($0.id):\($0.keyword):\($0.name)" }.joined(separator: "|")
+            let choices = store.orderedSpaces.map { $0.searchEngine ?? "" }.joined(separator: "|")
+            let version = signature + "\n" + engines + "\n" + choices
+            guard version != shown else { return }
+            shown = version
             var parts: [AnyObject] = []
             holder.child = card(rows.map { name, profile, spaces in
                 profileRow(name: name, profile: profile, spaces: spaces, store: store, palette: palette, owner: owner,
@@ -987,6 +990,9 @@ enum SettingsPanes {
         search.margin = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 20, right: 0, bottom: 8)
         stack.children.append(search)
         stack.children.append(searchCard(store: store, palette: palette, syncs: &searchSyncs))
+        let editor = SearchEngineEditor(store: store, palette: palette, changed: rebuild)
+        stack.children.append(editor.root)
+        searchSyncs.append { editor.sync() }
         return SettingsPaneContent(element: stack) {
             rebuild()
             searchSyncs.forEach { $0() }
@@ -1044,6 +1050,19 @@ enum SettingsPanes {
         let pickers = StackPanel()
         pickers.orientation = .vertical
         pickers.children.append(search)
+        let rows = WinSearchEngines.shared.keywords(profilePath: store.profilePath(profile: profile?.id))
+        let custom = CustomSearchEngine.joined(rows, store.settings.customSearchEngines)
+        let current = searchEngine(profileID: profile?.id, store: store)
+        for choice in SpaceSearchElsewhere.list(spaces, default: current, among: custom) {
+            let reset = Button()
+            reset.content = UI.text(L10n.tr("Use Default"), trimmed: false)
+            reset.click.addHandler { _, _ in
+                store.setSearchEngine(nil, forSpace: choice.id)
+                changed()
+            }
+            keep(reset)
+            pickers.children.append(cardRow(choice.space, detail: choice.engine, trailing: reset, palette: palette))
+        }
         let archive = StackPanel()
         archive.orientation = .horizontal
         archive.spacing = 6
