@@ -33,6 +33,50 @@ struct SuggestionEngineTests {
         while !answered.up { await Task.yield() }
     }
 
+    @Test func engineAndSiteHistoryBelongToTheBarsWindow() throws {
+        let f = StoreFixture()
+        let e = engine(f)
+        let normal = f.store.window().id
+        let second = f.store.createSpace(title: "Work", emoji: "W", focus: false)
+        let engine = try f.store.settings.addSearchEngine("https://desk.example/search?q=%s").get()
+        f.store.setSearchEngine(engine.keyword, forSpace: second.id)
+        e.beginSession(spaceShown: second.id, prepareAsync: false)
+        defer { e.endSession() }
+        #expect(e.searchEngine.keyword == engine.keyword)
+        #expect(e.searchURL("work").contains("desk.example"))
+        #expect(f.store.settings.editSearchEngine(engine.id, name: "Team", keyword: "teamdesk") == nil)
+        f.store.setSearchEngine("teamdesk", forSpace: second.id)
+        #expect(e.searchEngine.name == "Team")
+        f.store.settings.removeSearchEngine(engine.id)
+        #expect(e.searchEngine.keyword != "teamdesk")
+        f.store.settings.siteSearchHistory = true
+        let incognito = f.store.addIncognitoWindow(frame: nil)
+        e.windowID = normal
+        #expect(e.listsPastSearches)
+        e.windowID = incognito.id
+        #expect(!e.listsPastSearches)
+    }
+
+    @Test func turningOffASiteShortcutRemovesItsEditedHostAndRestoringItKeepsTheAddress() throws {
+        let f = StoreFixture()
+        let e = engine(f)
+        let host = "amazon.com"
+        #expect(f.store.settings.setSiteSearchAddress("https://www.amazon.de/s?k=%s", forHost: host) == nil)
+        func scope(_ query: String) -> CommandBarScope? {
+            e.suggestions(for: query, mode: .newTab, currentTabID: nil).scope
+        }
+        #expect(scope("amazon.de") != nil)
+        f.store.settings.disabledSiteSearches.insert(host)
+        #expect(scope("amazon.de") == nil)
+        #expect(scope(host) == nil)
+        let saved = try JSONEncoder().encode(f.store.settings)
+        let settings = try JSONDecoder().decode(AppSettings.self, from: saved)
+        #expect(settings.disabledSiteSearches == [host])
+        f.store.settings.disabledSiteSearches.remove(host)
+        #expect(scope("amazon.de") != nil)
+        #expect(scope(host) != nil)
+    }
+
     // MARK: Sources
 
     @Test func nothingTypedListsRecentTabsAndTheArchive() {

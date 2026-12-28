@@ -30,7 +30,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 |---|--:|--:|--:|--:|--:|
 | Window, pages and toolbar | 31 | 20 | 0 | 2 | 8 |
 | Sidebar | 19 | 30 | 2 | 2 | 2 |
-| Command bar and shortcuts | 9 | 12 | 1 | 1 | 1 |
+| Command bar and shortcuts | 9 | 11 | 3 | 0 | 1 |
 | Split view | 5 | 4 | 0 | 1 | 0 |
 | Little Windows, Peek and the Library | 5 | 10 | 0 | 1 | 0 |
 | Tabs and memory | 6 | 8 | 0 | 0 | 0 |
@@ -42,7 +42,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Import and onboarding | 1 | 8 | 0 | 1 | 2 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 8 |
 | System integration and release | 7 | 9 | 0 | 4 | 19 |
-| **All** | 103 | 135 | 3 | 24 | 49 |
+| **All** | 103 | 134 | 5 | 23 | 49 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -166,7 +166,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Delete Space: an empty space goes without asking, the window moves to the space on its left (#1944) | ✅ [#268] | `AppDelegate.swift` | `SpaceDeletion`, `SpaceDeleteConfirmation` | Sync #48. Windows asks through `SpaceDeleteConfirmation.prompt(deleting:in:)`, nil for an empty space. |
 | Sidebar swipe completion and floating edge | 🟡 [#307] | `GlowSpillView.swift` | `SidebarSpring`, `SidebarSwipeEnds`, `SidebarWindowDrag` | The Mac blur fix in 1.0.6 concerns the material after a swipe. Check the native Windows transition and repaint on completion. |
 | Sidebar labels, favorites and favicons | 🟡 [#307] | `SidebarLabel.swift` | `LabelPixels`, `SidebarFaviconMatch`, `SidebarRowLook`, `FavoriteGlass`, `SidebarCreationMenuLayout` | Use shared row sizing and matching where the Win32 sidebar draws its own labels and icons. |
-| Folder search and previews | 🟡 [#307] | — | `FolderNameMatch`, `FolderPreviewEntry` | Compare matching, opening and dragging entries from the native preview. |
+| Folder search and previews | 🟡 [#310] | — | `FolderNameMatch`, `FolderPreviewEntry` | The command bar finds folders by name and expands them in the sidebar. The preview window and drag interactions still need a separate comparison. |
 | Today section headings | ❌ [#307] | — | `TidyTabs+ManualHeaders`, `TidyTabs+Names` | Expose manual header creation and naming in the sidebar. |
 | Close a group and undo | 🔜 [#308] | `EngineTabGroupStandIn.swift`, `closeGroup` | — | Run Close Group for a Today group. Ctrl+Shift+T restores it. Pinned groups stay in place. |
 | Opening pinned tabs in Today | 🔜 [#308] | — | `PinnedTabOpening`, `SeparatedPinnedPage` | The optional setting opens a saved address in Today. Open All in New Tabs keeps folder order and sign-in containers. |
@@ -197,9 +197,9 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | New tab opens ▸ Web Page (#2008) | 🟡 [#267] | `MainWindowController+Tabs.swift` | `NewTabPage` | Windows [#267]: Settings ▸ General ▸ New tab opens has Web Page and its address field; Ctrl+T, + New Tab, a new window and starting on a new tab open it as a tab. New ChatGPT Message still opens the bar. An extension's own new tab page is not checked on a PC yet. |
 | ⌘. over a page stays a shortcut (#1990) | ➖ | `AppDelegate.swift` | `CommandPeriodKey` | Sync #48: ⌘. is the Mac's Esc chord. |
 | Settings ▸ Shortcuts: big keys in the accent colour, dark key chips (#2156) | ✅ | `ShortcutsPane.swift` | `ShortcutKeyCapColors` | Sync #48. Windows (`ShortcutsPaneView`): the action's keys as big caps over its name in Windows' accent colour, one per key by its Windows name (`KeyChord.windowsCaps`), smaller when there are more than three; each row's keys on `ShortcutChipStyle`'s chip. |
-| New search engines and site search history | 🟡 [#307] | `SiteSearchSeeding.swift`, `CustomSearchEngineRows.swift`, `SpaceEngineRows.swift` | `CustomSearchEngine`, `SiteSearchHistory`, `SiteSearchSeed` | Built-in engines already work. Add editable engines, URL templates and seeding from history. |
-| Command aliases, shortcuts and pinned destinations | 🟡 [#307] | `ShortcutRecorder.swift` | `ActionAliases`, `PinnedTabShortcut`, `SharedShortcut`, `ShortcutChipRipple`, `ShortcutDetailCaps`, `ShortcutRecording`, `ShortcutsSmiley` | Shared ranking and shortcut rules are present. Wire alias editing, recorder conflicts and pinned destinations. |
-| Quick Actions with scripts | ❌ [#307] | — | `QuickActionScript` | Persist user-created scripts separately. Add explicit creation and page execution to the existing editor. |
+| New search engines and site search history | 🔜 [#310] | `SiteSearchSeeding.swift`, `CustomSearchEngineRows.swift`, `SpaceEngineRows.swift` | `CustomSearchEngine`, `SiteSearchHistory`, `SiteSearchSeed` | Profiles can add and edit custom engines, edit or disable site shortcuts and reset Space overrides. The bar scopes completions to its window and omits history in private windows. Stock CEF uses local overrides for the built-in sites. |
+| Command aliases, shortcuts and pinned destinations | 🟡 [#310] | `ShortcutRecorder.swift` | `ActionAliases`, `PinnedTabShortcut`, `SharedShortcut`, `ShortcutChipRipple`, `ShortcutDetailCaps`, `ShortcutRecording`, `ShortcutsSmiley` | The full list of actions is reachable with the mouse wheel and arrows. The shared ranking finds aliases. Check shortcut recording and pinned destinations separately. |
+| Quick Actions with scripts | 🔜 [#310] | — | `QuickActionScript` | Use the local Quick Actions editor for a URL or a JavaScript function body. The isolated QuickJS plugin host receives arguments and the current address, with no session access and a 250 ms limit. Declining searches the original query. |
 | Open an existing tab in a Little Window | 🔜 [#308] | `openTabInLittleWindow` | `OpenTabInLittleWindow` | A command with no default shortcut opens the same address. The original tab stays open. An incognito tab contributes no profile or space. |
 
 
@@ -236,7 +236,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Peek: a download-only link closes its blank Peek, ⌘ ⌥ ⇧ clicks in a Peek or Little Window (#1756, #1771) | ✅ [#245] | `LittleWindowController+Peek.swift`, `LittleWindowController.swift` | `PeekDownload`, `WindowLinkClick`, `LinkSplitClick`, `LittleWindowTrigger`, `DownloadOnlyTabs` | Sync #47. Windows [#245], with Ctrl as ⌘ and Alt as ⌥ (`WindowLinkClick+Windows`: `WindowLinkClick.modifiers(windowsKeys:)`): the bridge keeps each page's last left or middle press with its keys (`cra_browser_last_click`), and a Peek's or Little Window's new tab, new window, popup or Alt-click download asks what that click meant. Shift- and Alt+Shift-click open a new window on the window's space; in a Peek, Alt-click closes it into Split View with its tab ("Cannot Add New Pane" when full) and Ctrl+Alt-click opens a Little Window (Split View with the switch off); in a Little Window, Alt-click, Ctrl-click, a middle click and Ctrl+Shift-click load in it and Ctrl+Alt-click opens a second one (`WindowLinkClick.windowsNewTab`). The page menu's Open Link in New Tab still opens another Little Window. Settings ▸ Tabs ▸ Little Window gains "Open Little Window when clicking on links with Ctrl+Alt held" (on by default, `littleWindowOnOptionCommandClick`), which a tab's Ctrl+Alt-click follows too (`LittleWindowTrigger`), in place of Split View. A blank Peek whose link only downloads closes as the download starts (`PeekDownload`); its page waits out of sight in the window under it until the download ends (`DownloadOnlyTabs.hold`). Left: Alt+Return on a focused link, the link preview's words (link preview row). |
 | Little Window: download card, placement on its screen, green button into a full-screen window (#1928, #1849) | ✅ [#271] | `LittleDownloadCardPanel.swift`, `LittleWindowController.swift` | `LittleDownloadCard`, `LittleWindowPlacement`, `LittleWindowGreenButton` | Sync #48. Windows [#271]: `LittleDownloadCardView` is a window of its own over the page's bottom left corner, as the toast is, with the badge, the name, the progress line and the ✕ under the pointer; not in a Peek. A new window opens in the middle of the monitor under the pointer and cascades only off Little Windows on screen (`LittleWindowPlacement.cascade`, not Peeks or minimized ones). The title bar's maximize button (or a double-click on it) moves the page into the browser window "Open in" uses when that one is in full screen (F11), else maximizes. PC fix [#290]: the card had light lines on its edges and an outline under it in one frame; it is placed in one step and only when it moves (`FloatingPlacement`, every floating window), its first frame is drawn before it shows, and Windows draws its rim dark (`cra_window_paint_dark_frame`). |
 | Link preview fades in and out as Chrome's (#1810) | ✅ [#272](https://github.com/vishnu597/cra-windows/pull/272) | `Overlays.swift` | `LinkPreviewFade` | Sync #48. Windows [#272](https://github.com/vishnu597/cra-windows/pull/272): `LinkPreviewView` runs the shared `LinkPreviewFade` (80 ms on a link before it shows, 250 ms off the links before it goes, 120 ms and 200 ms fades) and the bridge blends the drawn capsule at each frame's opacity (`cra_link_preview_set_opacity`). Leaving the tab or opening a Peek still hides it at once. Not yet looked at on a PC. |
-| Library search, dates and Spaces drag gaps | 🟡 [#307] | `LibraryCaptures.swift` | `LibraryCommandBarPick`, `LibraryDayGroups`, `SpaceCardReorder` | Connect the Library and command bar. Keep day groups and card drag targets consistent. |
+| Library search, dates and Spaces drag gaps | 🟡 [#310] | `LibraryCaptures.swift` | `LibraryCommandBarPick`, `LibraryDayGroups`, `SpaceCardReorder` | Switching to a tab from the command bar dismisses the Library and reveals its sidebar entry. Day grouping and card drag gaps need a separate review. |
 | Little Window growth and permission prompts | 🟡 [#307] | `LittleWindowController+Permissions.swift`, `LittleWindowGrower.swift` | `LittleWindowGrowth` | Check resize limits and anchor permission prompts in the owning window. |
 | Download landing animation | 🟡 [#307] | `DownloadLandingPanel.swift` | `DownloadMotion` | Compare the native download flight with the shared landing rules. |
 
@@ -5912,3 +5912,4 @@ behavior until the new pane placement and preview are wired up.
 [#307]: https://github.com/vishnu597/cra-windows/pull/307
 [#308]: https://github.com/vishnu597/cra-windows/pull/308
 [#309]: https://github.com/vishnu597/cra-windows/pull/309
+[#310]: https://github.com/vishnu597/cra-windows/pull/310

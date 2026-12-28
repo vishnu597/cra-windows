@@ -355,6 +355,7 @@ final class BrowserWindow {
             WinKeyBindings.shared.barCommands(display: \.windowsDisplay, inPrivateWindow: incognito)
         }
         commandBar = CommandBarView(engine: engine, store: store, windowID: session.id)
+        commandBar.currentPageURL = { [weak self] in self?.shownPage?.currentURL }
         sidebar = SidebarView(store: store, windowID: session.id, actions: self)
         downloads = DownloadsTray(history: .shared, incognito: isIncognito, dispatcher: dispatcher)
         sidebar.attachNowPlaying(nowPlayingTray.root)
@@ -1645,6 +1646,7 @@ final class BrowserWindow {
         case .switchToTab(let id):
             store.recordQuerySelection(query: query, url: s.url ?? "")
             store.selectTab(id, window: windowID)
+            if libraryPage != nil { revealSelectedTab() }
         case .archived(let id):
             _ = store.restoreArchived(id)
         case .navigate:
@@ -1667,9 +1669,12 @@ final class BrowserWindow {
             if let t = store.selectedTabID(window: windowID) { _ = store.moveTabAndFollow(t, toSpace: id, window: windowID) }
         case .moveToFolder(let id):
             if let t = store.selectedTabID(window: windowID) { store.moveItem(t, to: id, index: nil) }
-        case .revealFolder:
-            // Listed only for a bar given `folderSpace` (the Mac's ⌘T, #777); Windows doesn't ask yet.
-            break
+        case .revealFolder(let id):
+            guard store.spaceID(ofItem: id) == store.focusedSpaceID(window: windowID) else { return }
+            closeLibrary()
+            store.revealInSidebar(id, window: windowID)
+            store.setExpanded(id, true, window: windowID)
+            if !store.window(windowID).sidebarVisible { toggleSidebar() }
         }
     }
 

@@ -51,7 +51,8 @@ final class WinSearchEngines {
     /// once it has. Cra's own setting follows Default's pick only.
     func setDefault(_ engine: ChromiumSearchEngine, profileID: UUID?, store: SidebarStore) {
         let path = store.profilePath(profile: profileID), key = path ?? ""
-        let own = ProfileSearchEngine.own(engine, among: keywords(profilePath: path))
+        let rows = CustomSearchEngine.joined(keywords(profilePath: path), store.settings.customSearchEngines)
+        let own = ProfileSearchEngine.own(engine, among: rows)
         held[key] = nil
         if Self.preference(ProfileSearchEngine.pickPref, path) != nil {
             pending[key] = nil
@@ -127,6 +128,28 @@ final class WinSearchEngines {
     }
 
     // MARK: Keywords
+
+    /// The same custom engines are available from the new space page and the space menu.
+    func spaceEngines(profilePath: String?, store: SidebarStore) -> [ChromiumSearchEngine] {
+        let rows = freshKeywords(profilePath: profilePath)
+        return CustomSearchEngine.joined(rows, store.settings.customSearchEngines)
+    }
+
+    /// A renamed engine keeps its GUID. Update the profiles that picked that GUID, leaving other defaults alone.
+    func refreshCustom(_ engine: CustomSearchEngine, previous: String, store: SidebarStore) {
+        let profiles: [UUID?] = [nil] + store.profiles.map { $0.id }
+        for id in profiles {
+            let path = store.profilePath(profile: id)
+            guard id == nil || path != nil else { continue }
+            let current = defaultEngine(profilePath: path, legacy: store.settings.searchEngine)
+            let rows = keywords(profilePath: path)
+            if engine.isSame(as: current) { setDefault(engine.chromium, profileID: id, store: store) }
+            if rows.contains(where: { $0.keyword.lowercased() == previous.lowercased() && !engine.isSame(as: $0) }) { continue }
+            for space in store.spaces(usingProfile: id) where space.searchEngine?.lowercased() == previous.lowercased() {
+                store.setSearchEngine(engine.keyword, forSpace: space.id)
+            }
+        }
+    }
 
     /// The keywords as last read, or read now the first time.
     func keywords(profilePath: String?) -> [ChromiumSearchEngine] {

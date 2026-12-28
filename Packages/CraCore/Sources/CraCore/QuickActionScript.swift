@@ -13,14 +13,16 @@ public struct QuickActionInvocation: Equatable, Sendable {
         return null;
         """
 
-    #if os(macOS)
-    /// The existing plugin host bounds execution and gives the snippet no page, file or network access.
-    public func resolve(executable: URL, timeout: TimeInterval = 0.25) -> String? {
+    /// Only arguments and the current address cross the process boundary. Never inject either into source.
+    public var input: Data? {
         var input: [String: Any] = ["args": args]
         if let currentURL { input["currentURL"] = currentURL }
-        guard let data = try? JSONSerialization.data(withJSONObject: input) else { return nil }
+        return try? JSONSerialization.data(withJSONObject: input)
+    }
+
+    public var hostScript: String {
         // Check the JavaScript type before JSON can turn boxed strings or objects with toJSON into strings.
-        let wrapped = """
+        """
             return {run({ args, currentURL = null }) {
                 const resolve = () => {
             \(script)
@@ -29,11 +31,19 @@ public struct QuickActionInvocation: Equatable, Sendable {
                 return typeof result === "string" ? result : null;
             }};
             """
-        // No session origins are granted. A failed invocation leaves the original command-bar query untouched.
-        guard let result = try? LiveFolderPluginProcess.invokeQuickAction(
-            executable: executable, script: wrapped, input: data, timeout: timeout),
-              let value = try? JSONDecoder().decode(String.self, from: result), value.utf8.count <= 8192 else { return nil }
+    }
+
+    public static func resultURL(_ result: Data) -> String? {
+        guard let value = try? JSONDecoder().decode(String.self, from: result), value.utf8.count <= 8192 else { return nil }
         return QuickActions.validURL(value)
+    }
+
+    #if os(macOS)
+    /// The existing plugin host bounds execution and gives the snippet no page, file or network access.
+    public func resolve(executable: URL, timeout: TimeInterval = 0.25) -> String? {
+        guard let data = input, let result = try? LiveFolderPluginProcess.invokeQuickAction(
+            executable: executable, script: hostScript, input: data, timeout: timeout) else { return nil }
+        return Self.resultURL(result)
     }
     #endif
 }

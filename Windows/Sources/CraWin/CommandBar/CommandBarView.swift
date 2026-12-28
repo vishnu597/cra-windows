@@ -67,6 +67,23 @@ final class CommandBarView {
     private var arrowed = false
     private var allowCompletion = true
     private var scope: CommandBarScope?
+    private var actionRequest: QuickActionInvocation?
+    private var actionGeneration = 0
+    private var actionURL: String?
+    private var actionTimer: WinAppSDK.DispatcherQueueTimer?
+    private var actionPending = false
+    private var actionCommit: (() -> Void)?
+    var littleWindowSpace: (() -> UUID?)?
+    var currentPageURL: () -> String? = { nil }
+    private var spaceShown: UUID { littleWindowSpace?() ?? store.focusedSpaceID(window: windowID) }
+    private var firstVisible = 0
+    private var wheel = CommandBarRowWindow.Wheel()
+    private var visibleCount: Int { CommandBarRowWindow.shown(count: result.items.count, banner: showsNoticeBanner) }
+
+    private func suggestions() -> SuggestionResult {
+        listed(engine.suggestions(for: query, mode: mode, currentTabID: store.selectedTabID(window: windowID),
+                                  spaceShown: spaceShown, folderSpace: littleWindowSpace == nil ? spaceShown : nil))
+    }
     /// What was typed when Tab entered the scope; Backspace puts it back.
     private var scopeTyped = ""
     /// The URL Ctrl+L opened with (the page's), nil for Ctrl+T.
@@ -124,6 +141,7 @@ final class CommandBarView {
     init(engine: SuggestionEngine, store: SidebarStore, windowID: UUID, favicons: Favicons = .shared) {
         self.windowID = windowID
         self.engine = engine
+        engine.windowID = windowID
         self.store = store
         self.favicons = favicons
         build()
@@ -135,7 +153,8 @@ final class CommandBarView {
     func open(mode: CommandBarMode, prefill: String?, theme: SpaceTheme) {
         // A bar session: the index's slices still valid from the last opening are kept, and stale ones are built off the
         // main thread while the bar comes up (#617), as on the Mac.
-        engine.beginSession(prepareAsync: prefill == nil) { [weak self] in
+        clearQuickAction()
+        engine.beginSession(spaceShown: spaceShown, prepareAsync: prefill == nil) { [weak self] in
             // Chromium's keywords came in, changed since the last opening.
             guard let self, self.isOpen else { return }
             self.relist()
@@ -149,12 +168,15 @@ final class CommandBarView {
         query = prefill ?? ""
         allowCompletion = false
         selectedIndex = 0
+        firstVisible = 0
+        wheel = CommandBarRowWindow.Wheel()
         previewing = false
+        arrowed = false
         caretOnFocus = nil
         pendingCompletion = nil
         pendingSets = 0
         lastTyped = query
-        result = listed(engine.suggestions(for: query, mode: mode, currentTabID: store.selectedTabID(window: windowID)))
+        result = suggestions()
         isOpen = true
         applyCompact()
         applyTheme()
@@ -193,6 +215,7 @@ final class CommandBarView {
     func close() {
         guard isOpen else { return }
         isOpen = false
+        clearQuickAction()
         scope = nil
         shownScopeActive = false
         stopScopeMotion()
@@ -240,15 +263,19 @@ final class CommandBarView {
         query = newQuery
         self.allowCompletion = allowCompletion
         selectedIndex = 0
+        firstVisible = 0
+        wheel = CommandBarRowWindow.Wheel()
         previewing = false
         arrowed = false
+        refreshQuickAction()
         if let scope {
             switch scope {
-            case .site(let site): result = listed(engine.suggestions(for: newQuery, in: site))
-            case .tabs: result = listed(engine.suggestions(for: newQuery, inTabsOf: store.focusedSpaceID(window: windowID), currentTabID: store.selectedTabID(window: windowID)))
-            case .actions: result = listed(engine.suggestions(forActionsMatching: newQuery, currentTabID: store.selectedTabID(window: windowID)))
+            case .site(let site): result = listed(engine.suggestions(for: newQuery, in: site, completing: allowCompletion, spaceShown: spaceShown))
+            case .tabs: result = listed(engine.suggestions(for: newQuery, inTabsOf: spaceShown, currentTabID: store.selectedTabID(window: windowID)))
+            case .actions: result = listed(engine.suggestions(forActionsMatching: newQuery, currentTabID: store.selectedTabID(window: windowID), spaceShown: spaceShown))
             }
             render()
+            applyCompletion()
             return
         }
         // Asked first: while the answer loads, the previous one keeps its rows.
@@ -257,7 +284,7 @@ final class CommandBarView {
             guard let self, self.isOpen, self.query == typed else { return }
             self.relist()
         }
-        result = listed(engine.suggestions(for: newQuery, mode: mode, currentTabID: store.selectedTabID(window: windowID)))
+        result = suggestions()
         if !allowCompletion { result.inlineCompletion = nil }
         render()
         applyCompletion()
@@ -274,7 +301,7 @@ final class CommandBarView {
         }
         let shown = result.items.map(\.id)
         let selectedID = shown.indices.contains(selectedIndex) ? shown[selectedIndex] : nil
-        result = listed(engine.suggestions(for: query, mode: mode, currentTabID: store.selectedTabID(window: windowID)))
+        result = suggestions()
         if !allowCompletion { result.inlineCompletion = nil }
         selectedIndex = CommandBarRelist.rows(shown: shown, selected: selectedIndex, fresh: result.items.map(\.id), arrowed: false).selected
         let stillSelected = result.items.indices.contains(selectedIndex) && result.items[selectedIndex].id == selectedID
@@ -377,6 +404,19 @@ final class CommandBarView {
         switch vk {
         case 0x28: moveSelection(by: 1)  // Down
         case 0x26: moveSelection(by: -1)  // Up
+        case 0x2E where shift && !control && !alt: // Shift+Delete removes a history or archive suggestion.
+            guard scope == nil, let row = selectedRow, engine.delete(row) else { return }
+            let index = selectedIndex
+            if previewing || pendingCompletion != nil { showText(query, selected: false) }
+            pendingCompletion = nil
+            allowCompletion = false
+            result = suggestions()
+            result.inlineCompletion = nil
+            selectedIndex = SuggestionDeletion.selection(afterDeleting: index, count: result.items.count)
+            arrowed = true
+            keepSelectionVisible()
+            showPreview(selectedIndex > 0 ? selectedRow?.fieldText(typed: query) : nil)
+            render()
         case 0x0D:  // Return
             acceptSelectedCompletion()
             if control { commitInBackground() } else if alt { commitInSplit() } else { commit() }
@@ -413,11 +453,18 @@ final class CommandBarView {
         args.handled = true
     }
 
+    private func keepSelectionVisible() {
+        firstVisible = CommandBarRowWindow.first(selected: selectedIndex, count: result.items.count,
+                                                shown: visibleCount, previous: firstVisible)
+    }
+
     private func moveSelection(by delta: Int) {
         guard !result.items.isEmpty else { return }
         let n = result.items.count
         selectedIndex = ((selectedIndex + delta) % n + n) % n
         arrowed = true
+        actionCommit = nil
+        keepSelectionVisible()
         // The top row is what was typed (with its completion).
         showPreview(selectedIndex == 0 ? nil : result.items[selectedIndex].fieldText(typed: query))
         render()
@@ -469,15 +516,76 @@ final class CommandBarView {
         update(query: text, allowCompletion: false)
     }
 
+    // MARK: Scripted Quick Actions
+
+    private func clearQuickAction() {
+        actionGeneration &+= 1
+        try? actionTimer?.stop()
+        actionTimer = nil
+        actionRequest = nil
+        actionURL = nil
+        actionPending = false
+        actionCommit = nil
+    }
+
+    private func refreshQuickAction() {
+        clearQuickAction()
+        guard scope == nil, !composing,
+              let request = store.quickActions.invocation(for: query, currentURL: currentPageURL()),
+              let input = request.input else { return }
+        let generation = actionGeneration
+        actionRequest = request
+        actionPending = true
+
+        // A short pause avoids launching a process for every keystroke. Neither a profile nor a session
+        // origin is available to user code. Only a plain, validated web address is accepted in reply.
+        func start() {
+            guard isOpen, actionGeneration == generation else { return }
+            actionTimer = nil
+            LiveFolderPluginRunner.invoke(script: request.hostScript, method: "run", input: input, origins: [],
+                                          profilePath: nil, timeout: 0.25, isCurrent: { false }) { [weak self] result in
+                guard let self, self.isOpen, self.actionGeneration == generation else { return }
+                self.actionPending = false
+                self.actionURL = (try? result.get()).flatMap(QuickActionInvocation.resultURL)
+                let first = self.selectedIndex == 0 && !self.arrowed
+                self.relist()
+                if first {
+                    self.selectedIndex = 0
+                    self.render()
+                }
+                let commit = self.actionCommit
+                self.actionCommit = nil
+                if first { commit?() }
+            }
+        }
+        if let timer = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.createTimer() {
+            timer.interval = WindowsFoundation.TimeSpan(duration: 75 * 10_000)
+            timer.isRepeating = false
+            timer.tick.addHandler { _, _ in start() }
+            actionTimer = timer
+            try? timer.start()
+        } else {
+            start()
+        }
+    }
+
+    private func waitForQuickAction(_ commit: @escaping () -> Void) -> Bool {
+        guard actionPending, selectedIndex == 0, !arrowed else { return false }
+        actionCommit = commit
+        return true
+    }
+
     // MARK: Commit
 
     private func commit() {
+        if waitForQuickAction({ [weak self] in self?.commit() }) { return }
         guard let (row, typed) = result.commit(at: selectedIndex, typed: query, scope: scope) else { return }
         close()
         onCommit(row, typed, mode)
     }
 
     private func commitInBackground() {
+        if waitForQuickAction({ [weak self] in self?.commitInBackground() }) { return }
         guard let (row, typed) = result.commit(at: selectedIndex, typed: query, scope: scope) else { return }
         if onOpenInBackground(row, typed) { return }
         close()
@@ -487,6 +595,7 @@ final class CommandBarView {
     /// Alt+Return: the row opens in Split View with the current tab; rows that open no page, and
     /// no tab to split, take it as Return (CommandBarController.commitInSplit).
     private func commitInSplit() {
+        if waitForQuickAction({ [weak self] in self?.commitInSplit() }) { return }
         guard let (row, typed) = result.commit(at: selectedIndex, typed: query, scope: scope) else { return }
         close()
         if !onOpenInSplit(row, typed) { onCommit(row, typed, mode) }
@@ -494,6 +603,7 @@ final class CommandBarView {
 
     private func commit(row index: Int) {
         guard result.items.indices.contains(index) else { return }
+        if index == 0, waitForQuickAction({ [weak self] in self?.commit(row: 0) }) { return }
         let row = result.items[index]
         close()
         onCommit(row, query, mode)
@@ -514,17 +624,23 @@ final class CommandBarView {
         SearchSuggestionsNotice.showsBanner(suggestionsOn: suggestionsOn, dismissed: noticeDismissed, bannerShown: noticePressed)
     }
 
-    /// What the engine listed, less the last row while the banner has its place.
+    /// Keep every matched row. The banner reduces the visible area by one row.
     private func listed(_ r: SuggestionResult) -> SuggestionResult {
         var r = r
+        if let request = actionRequest {
+            r.inlineCompletion = nil
+            r.completionRowID = nil
+            if !actionPending {
+                r.resolveQuickAction(request, query: query, url: actionURL, engine: engine.searchEngine,
+                                     limit: CommandBarRowWindow.rows(store.settings))
+            }
+        }
         if quietUntilTyped, !HomePage.listsRows(query: query, scoped: scope != nil) {
             r.items = []
             r.inlineCompletion = nil
             r.completionRowID = nil
             return r
         }
-        let n = SearchSuggestionsNotice.rowsListed(r.items.count, maxRows: SuggestionEngine.maxRows, banner: showsNoticeBanner)
-        if n < r.items.count { r.items.removeLast(r.items.count - n) }
         return r
     }
 
@@ -679,21 +795,32 @@ final class CommandBarView {
         rowsPanel.spacing = CommandBarLayout.rowGap
         rowsPanel.padding = Thickness(left: CommandBarLayout.rowInset, top: CommandBarLayout.rowsTop,
                                       right: CommandBarLayout.rowInset, bottom: CommandBarLayout.rowsBottom)
+        rowsPanel.pointerWheelChanged.addHandler { [weak self] _, args in
+            guard let self, let args, let point = try? args.getCurrentPoint(nil), let properties = point.properties,
+                  !properties.isHorizontalMouseWheel else { return }
+            let count = self.wheel.rows(deltaY: Double(properties.mouseWheelDelta), precise: true, pitch: 120)
+            self.firstVisible = CommandBarRowWindow.scrolled(first: self.firstVisible, by: count,
+                                                             count: self.result.items.count, shown: self.visibleCount)
+            self.render()
+            args.handled = true
+        }
         for i in 0..<SuggestionEngine.maxRows {
             let row = Row()
             // On release, once XAML is done with the press: committing on the press left the
             // hidden bar's window in front, with the keyboard.
             row.root.pointerReleased.addHandler { [weak self] _, args in
                 args?.handled = true
-                self?.commit(row: i)
+                guard let self else { return }
+                self.commit(row: self.firstVisible + i)
             }
             row.root.pointerMoved.addHandler { [weak self] _, args in
                 guard let self, let args, let point = try? args.getCurrentPoint(nil) else { return }
                 let at = (x: Double(point.position.x), y: Double(point.position.y))
                 guard at != self.lastPointer else { return }
                 self.lastPointer = at
-                guard self.selectedIndex != i, self.result.items.indices.contains(i) else { return }
-                self.selectedIndex = i
+                let index = self.firstVisible + i
+                guard self.selectedIndex != index, self.result.items.indices.contains(index) else { return }
+                self.selectedIndex = index
                 self.render()
             }
             rows.append(row)
@@ -872,8 +999,11 @@ final class CommandBarView {
         divider.visibility = compact || (items.isEmpty && !showsBanner) ? .collapsed : .visible
         rowsPanel.visibility = items.isEmpty ? .collapsed : .visible
         let tint = highlight
-        for (i, row) in rows.enumerated() {
-            guard i < items.count else {
+        let count = visibleCount
+        firstVisible = CommandBarRowWindow.scrolled(first: firstVisible, by: 0, count: items.count, shown: count)
+        for (slot, row) in rows.enumerated() {
+            let i = firstVisible + slot
+            guard slot < count, i < items.count else {
                 row.root.visibility = .collapsed
                 continue
             }
@@ -887,7 +1017,7 @@ final class CommandBarView {
             row.show(items[i], favicon: icon, space: space, selected: i == selectedIndex, tint: tint, ink: ink, secondary: secondaryInk,
                      compact: compact)
         }
-        let rowsHeight = compact ? SidebarAddressPanel.height(rows: items.count) : Self.height(forRows: items.count)
+        let rowsHeight = compact ? SidebarAddressPanel.height(rows: count) : Self.height(forRows: count)
         onResize(rowsHeight + (showsBanner ? SearchSuggestionsNotice.bannerHeight + (items.isEmpty ? 1 : 0) : 0))
     }
 

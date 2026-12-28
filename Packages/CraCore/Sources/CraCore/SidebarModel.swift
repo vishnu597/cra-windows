@@ -644,6 +644,8 @@ public struct AppSettings: Codable, Equatable {
     /// Settings ▸ Profiles ▸ Site shortcuts (Discussion #2190): the built-in sites whose address was changed, by the
     /// site's host in `SiteSearch.all`, each with `%s` where the words go.
     public var siteSearchAddresses: [String: String] = [:]
+    /// Local opt-outs for built-in shortcuts when the browser cannot edit Chromium's keyword database.
+    public var disabledSiteSearches: Set<String> = []
     public var newTabsAtTop: Bool = true
     /// Settings ▸ Tabs & Links ▸ New tabs ▸ "New folders at the top", Cra's own (GitHub #1649), off by default: New Folder
     /// puts its folder first in Pinned (`TabGroupEdits.newFolderIndex`). Off is Arc's: at the end of Pinned.
@@ -1538,6 +1540,7 @@ extension AppSettings {
         searchEngine = (try? c.decodeIfPresent(SearchEngine.self, forKey: .searchEngine)) ?? .google
         customSearchEngines = (try? c.decodeIfPresent([CustomSearchEngine].self, forKey: .customSearchEngines)) ?? []
         siteSearchAddresses = (try? c.decodeIfPresent([String: String].self, forKey: .siteSearchAddresses)) ?? [:]
+        disabledSiteSearches = (try? c.decodeIfPresent(Set<String>.self, forKey: .disabledSiteSearches)) ?? []
         newTabsAtTop = try c.decodeIfPresent(Bool.self, forKey: .newTabsAtTop) ?? true
         newFoldersAtTop = try c.decodeIfPresent(Bool.self, forKey: .newFoldersAtTop) ?? false
         if try c.decodeIfPresent(Bool.self, forKey: .newTabButtonDefaultMigrated) == true {

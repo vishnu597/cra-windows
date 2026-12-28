@@ -228,7 +228,7 @@ private final class MediaPreviewOverlay: NSWindow {
     }
 
     /// ⌘C copies what the preview shows, as its menu's Copy Image does. It went to the page behind the preview.
-    private static let copyKey = Shortcut("c", .command)
+    private static let copyKey = Shortcut("c", NSEvent.ModifierFlags.command)
 
     private func copyFile() {
         FileCopy.put(URL(fileURLWithPath: files[index].path), on: AppDelegate.pasteboard)
