@@ -21,10 +21,13 @@ enum WinShortcutRouting {
     static var now: TimeInterval { Double(GetTickCount64()) / 1000 }
 
     /// The action a press is the shortcut of, unless it types a character on the layout (AltGr).
-    static func action(for key: KeyPress) -> KeyAction? {
-        guard !WinKeyboard.typesCharacter(key),
-              let chord = KeyChord(windowsVirtualKey: key.keyCode, control: key.control, shift: key.shift, alt: key.alt) else { return nil }
-        return WinKeyBindings.shared.action(matching: chord)
+    static func action(for key: KeyPress, browser: BrowserWindow? = nil, editingText: Bool = false) -> KeyAction? {
+        let windows = GetKeyState(0x5B) < 0 || GetKeyState(0x5C) < 0
+        guard let chord = KeyChord(windowsVirtualKey: key.keyCode, control: key.control, shift: key.shift, alt: key.alt,
+                                   windows: windows), !WinKeyboard.typesCharacter(chord) else { return nil }
+        let bindings = WinKeyBindings.shared
+        guard let browser else { return bindings.action(matching: chord) }
+        return bindings.action(matching: chord, in: browser.store, window: browser.windowID, editingText: editingText)
     }
 
     /// A press of Arc's Exit (#1512, CraCore ExitShortcut): Esc unless Settings ▸ Shortcuts gave it other keys or none.
@@ -43,8 +46,8 @@ enum WinShortcutRouting {
 
     /// Before the page: the action Cra runs now, nil when the page gets the press. `watch` runs for a
     /// Use Both first press, to be called back `UseBothPresses.answerTime` later.
-    static func beforePage(_ key: KeyPress, watch: (KeyAction, TimeInterval) -> Void) -> KeyAction? {
-        guard let action = action(for: key) else { return nil }
+    static func beforePage(_ key: KeyPress, browser: BrowserWindow? = nil, watch: (KeyAction, TimeInterval) -> Void) -> KeyAction? {
+        guard let action = action(for: key, browser: browser) else { return nil }
         let at = now
         switch router.beforePage(action.id, priority: WinKeyBindings.shared.priority(of: action.id), at: at, isRepeat: key.isRepeat) {
         case .take: return action
@@ -56,8 +59,8 @@ enum WinShortcutRouting {
     }
 
     /// The page handed the press back: its action, which Cra runs now.
-    static func pageLeft(_ key: KeyPress) -> KeyAction? {
-        guard let action = action(for: key) else { return nil }
+    static func pageLeft(_ key: KeyPress, browser: BrowserWindow? = nil) -> KeyAction? {
+        guard let action = action(for: key, browser: browser) else { return nil }
         router.pageLeft(action.id)
         return action
     }

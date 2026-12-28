@@ -126,6 +126,23 @@ public final class KeyBindingRegistry {
         }
     }
 
+    /// A browser window can also jump to a pin. Other windows keep command-only matching.
+    public func action(matching chord: KeyChord, in store: SidebarStore, window: UUID, editingText: Bool = false) -> KeyAction? {
+        if let command = action(matching: chord) { return command }
+        guard !tabActions.isEmpty, PinnedTabShortcut.accepts(chord),
+              !editingText || !PinnedTabShortcut.leavesKeyToEditor(chord.modifiers) else { return nil }
+        let held = chord.keys.intersection(.held)
+        return tabActions.first { action in
+            action.shortcuts.contains { $0.key == chord.key && $0.keys.intersection(.held) == held }
+                && PinnedTabShortcut.destination(action.id, in: store, window: window) != nil
+        }
+    }
+
+    public func tabTargets(in store: SidebarStore) -> [PinnedTabShortcut] {
+        let assigned = Dictionary(uniqueKeysWithValues: tabActions.map { ($0.id, $0.shortcuts) })
+        return PinnedTabShortcut.targets(in: store.orderedSpaces, assigned: assigned, tabs: store.tabs(under:))
+    }
+
     public func setShortcuts(_ shortcuts: [KeyChord], for id: String) {
         if shortcuts.isEmpty, PinnedTabShortcut.tabID(for: id) != nil {
             resetShortcuts(for: id)
@@ -171,7 +188,7 @@ public final class KeyBindingRegistry {
     /// The other actions sharing `action`'s first shortcut.
     public func conflicts(of action: KeyAction) -> [KeyAction] {
         guard let s = action.primary else { return [] }
-        return actions.filter { $0.id != action.id && $0.shortcuts.contains(s) }
+        return (actions + tabActions).filter { $0.id != action.id && $0.shortcuts.contains(s) }
     }
 
     /// What the command bar offers (SuggestionEngine), in menu order, with the user's shortcuts

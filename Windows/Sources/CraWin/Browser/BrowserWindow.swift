@@ -1740,6 +1740,14 @@ final class BrowserWindow {
     /// for an id the Windows app doesn't perform yet.
     @discardableResult
     func perform(_ id: String) -> Bool {
+        if PinnedTabShortcut.tabID(for: id) != nil {
+            guard WinKeyBindings.shared.action(id) != nil,
+                  let tab = PinnedTabShortcut.destination(id, in: store, window: windowID) else { return false }
+            if commandBar.isOpen { commandBar.close() }
+            closeLibrary()
+            store.selectTab(tab, window: windowID)
+            return true
+        }
         // A shortcut that moves the window to another tab closes the command bar over it, as Arc's does when the
         // focus moves (#1428): Ctrl+Y, Ctrl+1, Ctrl+Tab. One that works in the bar keeps it, and so do a space
         // switch, which the bar follows (#721), and a command that opens the bar itself (CommandBarShortcut).
@@ -2914,8 +2922,10 @@ final class BrowserWindow {
         if !editingText, dropPicks(key) { return true }
         if fullscreenKey(key) || fullscreenEscape(key, origin: .window, editingText: editingText) { return true }
         guard !WinKeyboard.typesCharacter(key) else { return false }
-        guard let chord = KeyChord(windowsVirtualKey: key.keyCode, control: key.control, shift: key.shift, alt: key.alt),
-              let action = WinKeyBindings.shared.action(matching: chord) else { return runExtensionShortcut(key) }
+        let editing = editingText || pageToolbar.isEditing || developerBar.isEditing || commandBar.isOpen
+        guard let action = WinShortcutRouting.action(for: key, browser: self, editingText: editing) else {
+            return runExtensionShortcut(key)
+        }
         return perform(action.id)
     }
 
@@ -4976,7 +4986,7 @@ extension BrowserWindow: LibraryActions {
     func page(_ page: WebPage, handleUnhandledKey key: KeyPress) -> Bool {
         if fullscreenEscape(key, origin: .pageLeftIt) { return true }
         guard libraryPage != nil, key.keyCode == 0x1B, !key.control, !key.shift, !key.alt, !key.isRepeat else {
-            guard !key.isRepeat || key.keyCode == 0x09, let action = WinShortcutRouting.pageLeft(key) else { return false }
+            guard !key.isRepeat || key.keyCode == 0x09, let action = WinShortcutRouting.pageLeft(key, browser: self) else { return false }
             return perform(action.id)
         }
         _ = try? dispatcher.tryEnqueue { [weak self] in self?.closeLibrary() }
@@ -5808,8 +5818,8 @@ extension BrowserWindow: WebPageDelegate {
         case .shortcuts: break
         }
         // An extension's shortcut on a key Cra has no command for comes before the page, as in Chrome (#744).
-        if WinShortcutRouting.action(for: key) == nil, runExtensionShortcut(key) { return true }
-        let action = WinShortcutRouting.beforePage(key) { [weak self] action, at in self?.watchUseBoth(action, pressedAt: at) }
+        if WinShortcutRouting.action(for: key, browser: self) == nil, runExtensionShortcut(key) { return true }
+        let action = WinShortcutRouting.beforePage(key, browser: self) { [weak self] action, at in self?.watchUseBoth(action, pressedAt: at) }
         guard let action else { return false }
         return perform(action.id)
     }

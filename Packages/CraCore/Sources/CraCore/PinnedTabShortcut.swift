@@ -36,6 +36,20 @@ public struct PinnedTabShortcut: Identifiable, Equatable {
         item.isTab && !item.isEmptyTab && item.tab?.liveItemURL == nil
     }
 
+    /// Resolve the stored ID at dispatch time. A removed or unpinned destination must never take
+    /// the page's keys, even if another tab has the same address.
+    @MainActor public static func destination(_ action: String, in store: SidebarStore, window: UUID) -> UUID? {
+        guard let id = tabID(for: action), !store.isStandalone(window: window),
+              let item = store.item(id), accepts(item), store.isPinned(id),
+              let space = store.spaceID(ofItem: id, window: window),
+              store.space(space) != nil, !store.isStandalone(space: space) else { return nil }
+        return id
+    }
+
+    public var action: KeyAction {
+        KeyAction(id: id, name: title, section: .none, shortcuts: shortcuts, inCommandBar: false)
+    }
+
     /// The sidebar receives Command and Control shortcuts. Leave typing, including
     /// Option characters, and plain arrow keys alone when a page has focus too.
     public static func accepts(_ chord: KeyChord) -> Bool {

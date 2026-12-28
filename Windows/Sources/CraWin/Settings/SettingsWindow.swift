@@ -345,7 +345,7 @@ final class SettingsWindow {
                 self.map { UInt($0.appWindow.id.value) } ?? 0
             })
         case .shortcuts:
-            let view = ShortcutsPaneView(bindings: WinKeyBindings.shared, palette: palette)
+            let view = ShortcutsPaneView(bindings: WinKeyBindings.shared, palette: palette, store: store)
             built = SettingsPaneContent(element: view.root) { view.render() }
         default:
             built = SettingsPanes.general(store: store, palette: palette, owner: { [weak self] in

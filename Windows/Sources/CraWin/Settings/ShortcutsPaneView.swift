@@ -15,6 +15,8 @@ final class ShortcutsPaneView {
     let root = Grid()
     private let bindings: KeyBindingRegistry
     private let palette: SettingsPalette
+    private let store: SidebarStore
+    private var tabs: [String: PinnedTabShortcut] = [:]
     private let search = TextBox()
     private let customizedItem = ToggleMenuFlyoutItem()
     private let conflictingItem = ToggleMenuFlyoutItem()
@@ -47,7 +49,8 @@ final class ShortcutsPaneView {
     private static let gap: Double = 14
     private static let bottom: Double = 20
 
-    init(bindings: KeyBindingRegistry, palette: SettingsPalette) {
+    init(bindings: KeyBindingRegistry, palette: SettingsPalette, store: SidebarStore) {
+        self.store = store
         self.bindings = bindings
         self.palette = palette
         let inset = Double(DiaSettingsMetrics.shortcutsInset)
@@ -271,8 +274,18 @@ final class ShortcutsPaneView {
     /// The list and the detail for the current bindings, search and selection. Called whenever
     /// the bindings change (SettingsWindow's refresh tracks what this reads).
     func render() {
-        let groups = ShortcutsList.groups(in: bindings, query: search.text, customizedOnly: customizedItem.isChecked,
+        var groups = ShortcutsList.groups(in: bindings, query: search.text, customizedOnly: customizedItem.isChecked,
                                           conflictingOnly: conflictingItem.isChecked)
+        let targets = bindings.tabTargets(in: store)
+        tabs = Dictionary(targets.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for kind in PinnedTabShortcut.Kind.allCases {
+            let matches = targets.filter { tab in
+                tab.kind == kind && tab.matches(search.text)
+                    && (!customizedItem.isChecked || bindings.isOverridden(tab.id))
+                    && (!conflictingItem.isChecked || !bindings.conflicts(of: tab.action).isEmpty)
+            }
+            if !matches.isEmpty { groups.append(ShortcutsList.Group(title: kind.title, actions: matches.map(\.action))) }
+        }
         rows.children.clear()
         for group in groups {
             let title = UI.text(L10n.lookup(group.title), size: 11, color: palette.secondaryText)
@@ -300,7 +313,7 @@ final class ShortcutsPaneView {
         content.columnSpacing = 8
         content.columnDefinitions.append(UI.column(UI.star))
         content.columnDefinitions.append(UI.column(UI.auto))
-        let name = UI.text(L10n.lookup(action.name), color: selected ? palette.onAccent : palette.text)
+        let name = UI.text(tabs[action.id]?.title ?? L10n.lookup(action.name), color: selected ? palette.onAccent : palette.text)
         name.verticalAlignment = .center
         content.children.append(name)
         // The key chip, dark in dark mode as Arc's (#2156, CraCore ShortcutChipStyle).
@@ -337,12 +350,12 @@ final class ShortcutsPaneView {
         button.horizontalAlignment = .stretch
         button.horizontalContentAlignment = .stretch
         button.cornerRadius = CornerRadius(topLeft: 0, topRight: 0, bottomRight: 0, bottomLeft: 0)
-        try? AutomationProperties.setName(button, L10n.lookup(action.name))
+        try? AutomationProperties.setName(button, tabs[action.id]?.title ?? L10n.lookup(action.name))
         return button
     }
 
     private func renderDetail() {
-        guard let action = selectedID.flatMap({ bindings.action($0) }) else {
+        guard let action = selectedID.flatMap({ tabs[$0]?.action ?? bindings.action($0) }) else {
             detail.visibility = .collapsed
             empty.visibility = .visible
             return
@@ -353,8 +366,10 @@ final class ShortcutsPaneView {
         let caps = action.primary?.windowsCaps ?? []
         fill(bigKeys, keys: caps.isEmpty ? ["", ""] : caps)
         bigKeys.opacity = caps.isEmpty ? 0.4 : 1
-        titleText.text = L10n.lookup(action.name)
-        descriptionText.text = ShortcutDescriptions.text(for: action)
+        titleText.text = tabs[action.id]?.title ?? L10n.lookup(action.name)
+        descriptionText.text = tabs[action.id]?.subtitle ?? ShortcutDescriptions.text(for: action)
+        recorder.isEnabled = tabs[action.id]?.kind != .unavailable
+        if !recorder.isEnabled { recording = false }
         resetItem.isEnabled = bindings.isOverridden(action.id)
         removeItem.isEnabled = !action.shortcuts.isEmpty
         recorderText.text = recording ? "Press keys…" : action.shortcuts.isEmpty ? "None" : action.shortcuts.map(\.windowsDisplay).joined(separator: "  ")
@@ -444,6 +459,11 @@ final class ShortcutsPaneView {
         renderDetail()
     }
 
+    private func warn(_ message: String) {
+        conflictText.text = message
+        conflictText.visibility = .visible
+    }
+
     /// A key while recording: Esc cancels, Backspace or Delete alone or with Shift removes the shortcut, a
     /// modifier on its own waits for the rest, anything else becomes the shortcut.
     private func record(_ vk: Int32) {
@@ -457,12 +477,25 @@ final class ShortcutsPaneView {
         case .clear:
             recording = false
             bindings.setShortcuts([], for: id)
-            renderDetail()
+            render()
         case .record:
             guard let chord = KeyChord.recorded(windowsVirtualKey: vk, control: control, shift: shift, alt: alt, windows: windows) else { return }
+            if WinKeyboard.typesCharacter(chord) {
+                warn("Those keys type a character on this keyboard.")
+                return
+            }
+            if PinnedTabShortcut.tabID(for: id) != nil && !PinnedTabShortcut.accepts(chord) {
+                warn("Use Ctrl or the Windows key with another key.")
+                return
+            }
+            if let conflict = bindings.tabConflict(chord, for: id) {
+                let name = tabs[conflict.id]?.title ?? L10n.lookup(conflict.name)
+                warn("Already assigned to \(name). Choose another shortcut.")
+                return
+            }
             recording = false
             bindings.setShortcuts([chord], for: id)
-            renderDetail()
+            render()
         }
     }
 
