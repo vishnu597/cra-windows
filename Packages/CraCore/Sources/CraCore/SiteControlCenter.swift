@@ -109,8 +109,10 @@ public enum SiteControlCenter {
                 let on = settings.isDeveloperMode(url: url)
                 return SettingRow(setting: s, title: "Developer Mode", subtitle: on ? "On" : "Off", isOn: on, symbol: "hammer.fill")
             case .blockAdsAndTrackers:
-                let on = settings.blockAdsAndTrackers
-                return SettingRow(setting: s, title: "Block Ads & Trackers", subtitle: on ? "On" : "Off", isOn: on, symbol: "shield.fill")
+                guard settings.adBlocker.blocker(on: .chromium) == .cra, let host = AppSettings.filterHost(url) else { return nil }
+                let on = settings.pausedFilterHosts?.contains(host) != true
+                return SettingRow(setting: s, title: "Block Ads & Trackers", subtitle: on ? "On" : "Off · Reload page",
+                                  isOn: on, symbol: "shield.fill")
             case .autoPictureInPicture:
                 let on = settings.allowsAutoPictureInPicture(url: url)
                 return SettingRow(setting: s, title: "Automatic Picture-In-Picture", subtitle: on ? "Allowed" : "Disabled", isOn: on,
@@ -127,7 +129,8 @@ public enum SiteControlCenter {
     public static func toggle(_ setting: Setting, in settings: inout AppSettings, url: String) {
         switch setting {
         case .developerMode: settings.toggleDeveloperMode(url: url)
-        case .blockAdsAndTrackers: settings.blockAdsAndTrackers.toggle()
+        case .blockAdsAndTrackers:
+            if let host = AppSettings.filterHost(url) { settings.toggleFilters(on: host) }
         case .autoPictureInPicture: settings.toggleAutoPictureInPicture(url: url)
         case .darkWebsite: settings.toggleDarkWebsite(url: url)
         }

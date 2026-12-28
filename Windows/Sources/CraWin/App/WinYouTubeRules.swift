@@ -6,8 +6,7 @@ import Foundation
 /// Cra fetches uBlock Origin's uBlock filters and Quick fixes, a day apart at most, and runs only their rules for
 /// YouTube's own sites. Windows' engine takes page rules as scripts (StandardYouTubePageScripts): the scriptlets go
 /// in the script every new page runs before its own (beside TabSleepProbe's), the element and procedural hiding in
-/// the one each page runs as it commits (beside Block Cookie Banners' stylesheet). Added lists' page rules don't run
-/// on Windows yet, so a subscribed uBlock list doesn't stand in for these. What the last run read is kept
+/// the one each page runs as it commits (beside Block Cookie Banners' stylesheet). What the last run read is kept
 /// (youtube-page-scripts.json), so pages restored at launch get the rules from their first load.
 @MainActor
 enum WinYouTubeRules {
@@ -25,7 +24,7 @@ enum WinYouTubeRules {
 
     /// Cra's scriptlets and procedural runner (resources/blocklist, beside Cra.exe).
     private static let scriptlets = bundled("scriptlets")
-    private static let procedural = bundled("procedural")
+    static let procedural = bundled("procedural")
 
     private static func bundled(_ name: String) -> String {
         let exe = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
@@ -48,10 +47,20 @@ enum WinYouTubeRules {
         update()
     }
 
-    private static func install() {
-        let youTubeStart = ads ? scripts.documentStartScript(scriptlets: scriptlets) : ""
-        cra_cef_set_document_start_script(TabSleepProbe.documentStartScript + (youTubeStart.isEmpty ? "" : "\n" + youTubeStart))
-        let commit = [banners ? CookieBanners.pageScript : "", ads ? scripts.commitScript(procedural: procedural) : ""]
+    static func install() {
+        let pages = WinBlockLists.pages
+        let standard = ads && pages?.coversYouTube != true
+        let youTubeStart = standard ? scripts.documentStartScript(scriptlets: scriptlets) : ""
+        let selected = StandardYouTubePageScripts(scriptletTable: pages?.table ?? "")
+        let added = WinBlockLists.enabled ? selected.documentStartScript(scriptlets: scriptlets) : ""
+        let paused = (try? JSONEncoder().encode(WinBlockLists.paused.sorted())).map { String(decoding: $0, as: UTF8.self) } ?? "[]"
+        func onActiveSites(_ code: String) -> String {
+            guard !code.isEmpty else { return "" }
+            return "(()=>{if(!/^https?:$/.test(location.protocol)||\(paused).includes(location.hostname.toLowerCase()))return;\n" + code + "\n})()"
+        }
+        let start = onActiveSites(youTubeStart + added)
+        cra_cef_set_document_start_script(TabSleepProbe.documentStartScript + (start.isEmpty ? "" : ";\n" + start))
+        let commit = [banners ? CookieBanners.pageScript : "", standard ? onActiveSites(scripts.commitScript(procedural: procedural)) : ""]
         cra_cef_set_page_start_script(commit.filter { !$0.isEmpty }.joined(separator: ";\n"))
         print("Cra: YouTube rules: \(ads ? "on" : "off"), scriptlets \(scripts.scriptletTable.utf8.count / 1024) KB, "
             + "hiding on \(scripts.css.count) hosts, procedural on \(scripts.procedural.count)")
@@ -59,7 +68,7 @@ enum WinYouTubeRules {
 
     /// Fetches the lists that are due (none while blocking is off), then reads both copies again.
     private static func update() {
-        guard ads, !fetching else { return }
+        guard ads, WinBlockLists.pages?.coversYouTube != true, !fetching else { return }
         let now = Date()
         let sources = StandardYouTubeRules.sources
         let due = sources.indices.filter { i in

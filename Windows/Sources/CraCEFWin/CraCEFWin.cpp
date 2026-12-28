@@ -1486,6 +1486,7 @@ public:
         // didChangeCommittedLoad.
         std::string script = PageStartScript();
         if (!script.empty()) frame->ExecuteJavaScript(script, frame->GetURL(), 0);
+        if (o->callbacks.apply_page_rules) o->callbacks.apply_page_rules(o->callbacks.context, frame->GetURL().ToString().c_str());
         if (o->audio_muted) CefPostTask(TID_UI, new KeepAudioMuted(o, o->serial));
         // The loading bar's and the slow-response notice's "waiting" ends at the commit.
         if (!o->committed) {
@@ -2542,9 +2543,21 @@ extern "C" void cra_cef_load_blocked_domains(const char *path) {
 extern "C" int cra_cef_blocked_domain_count(void) { return static_cast<int>(cra_blocker::Count()); }
 
 extern "C" void cra_cef_set_blocked_domains(const char *text) {
-    // The set before it stays alive, as on the Mac (CraContentBlocker.h never frees one): a page
-    // being checked on another thread may still hold it.
+    // The shared blocker holds the previous snapshot until readers have left it.
     cra_blocker::Publish(cra_blocker::ParseList(text ? std::string_view(text) : std::string_view()));
+}
+
+extern "C" void cra_cef_set_paused_hosts(const char *text) {
+    cra_blocker::DomainSet paused;
+    std::string_view lines(text ? text : "");
+    while (!lines.empty()) {
+        const auto end = lines.find('\n');
+        auto host = cra_blocker::NormalizeHost(lines.substr(0, end));
+        if (!host.empty()) paused.insert(std::move(host));
+        if (end == std::string_view::npos) break;
+        lines.remove_prefix(end + 1);
+    }
+    cra_blocker::SetPausedHosts(std::move(paused));
 }
 
 extern "C" void cra_cef_set_link_menu_background(int background) { g_linkMenuBackground.store(background != 0); }

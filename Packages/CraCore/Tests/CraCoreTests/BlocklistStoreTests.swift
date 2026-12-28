@@ -41,6 +41,65 @@ struct BlocklistStoreTests {
         try list.text.write(to: folder.appendingPathComponent(CustomBlocklist.cacheFileName(for: address)), atomically: true, encoding: .utf8)
     }
 
+    @Test func independentDesktopSourcesAndPersonalRulesSurviveTheMainSwitch() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let clock = ManualScheduler(), log = self.log
+        log.pages[a] = .success(Data("site.example##.promo\n||third.example^\n".utf8))
+        let pages = Log()
+        let lists = BlocklistStore(environment: .init(folder: folder, bundled: { nil },
+            download: { log.download($0) }, publish: { log.publish($0) },
+            source: { "\($0).example" }, pageRules: { _, subscriptions, personal in
+                pages.publish(subscriptions.flatMap(\.hidingRules) + personal.hidingRules)
+            }))
+        var settings = AppSettings()
+        settings.customBlocklists = [a]
+        settings.personalBlockFilters = "||mine.example^\nsite.example##.my-ad"
+        settings.adAwayEnabled = false
+        lists.set(selection: .init(settings), clock: clock)
+        await lists.settle()
+        #expect(log.published.last == ["anudeep.example", "third.example", "mine.example"])
+        #expect(pages.published.last == ["site.example##.promo", "site.example##.my-ad"])
+        settings.blocksAdsAndTrackers = false
+        lists.set(selection: .init(settings), clock: clock)
+        await lists.settle()
+        #expect(log.published.last == ["third.example", "mine.example"])
+        settings.personalFiltersEnabled = false
+        lists.set(selection: .init(settings), clock: clock)
+        await lists.settle()
+        #expect(log.published.last == ["third.example"])
+        #expect(pages.published.last == ["site.example##.promo"])
+        #expect(log.downloads == [a])
+        #expect(settings.personalBlockFilters?.contains("mine.example") == true)
+        let file = folder.appendingPathComponent(CustomBlocklist.cacheFileName(for: a))
+        let saved = try String(contentsOf: file, encoding: .utf8)
+        #expect(!saved.contains("mine.example"))
+    }
+
+    @Test func desktopAcceptsPageOnlyListsAndUsesPersonalExceptions() async {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let clock = ManualScheduler(), log = self.log
+        log.pages[b] = .success(Data("site.example##.sponsor\n".utf8))
+        let pages = Log()
+        let lists = BlocklistStore(environment: .init(folder: folder, bundled: { nil },
+            download: { log.download($0) }, publish: { log.publish($0) }, source: { _ in nil },
+            pageRules: { sources, lists, personal in
+                let rules = DesktopHidingRules(lines: DesktopHidingRules.adRegions(builtInSources: sources)
+                    + lists.flatMap(\.hidingRules) + personal.hidingRules)
+                pages.publish([rules.css(host: "site.example"), rules.css(host: "other.example")])
+            }))
+        var settings = AppSettings()
+        settings.customBlocklists = [b]
+        settings.personalBlockFilters = "site.example#@#.ad-container"
+        lists.set(selection: .init(settings), clock: clock)
+        await lists.settle()
+        #expect(lists.failures.isEmpty && lists.cached[b]?.domains == [])
+        let styles = pages.published.last ?? []
+        #expect(styles.first?.contains(".sponsor") == true)
+        #expect(styles.first?.contains(".ad-container") == false)
+        #expect(styles.last?.contains(".ad-container") == true)
+        #expect(styles.last?.contains(".sponsor") == false)
+    }
+
     @Test func launchReadsKeptCopiesAndFetchesWhatsMissing() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let clock = ManualScheduler()

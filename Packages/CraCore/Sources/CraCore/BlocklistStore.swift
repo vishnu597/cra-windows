@@ -9,6 +9,19 @@ import Observation
 @MainActor
 @Observable
 public final class BlocklistStore {
+    /// Select desktop lists independently. The text of personal filters never goes to a list server.
+    public struct Selection: Equatable, Sendable {
+        public let addresses: [String]
+        public let sources: [String]
+        public let personal: String
+
+        public init(_ settings: AppSettings) {
+            addresses = settings.customBlocklists
+            sources = settings.bundledFilterSources
+            personal = settings.activePersonalFilters ?? ""
+        }
+    }
+
     /// What each app supplies.
     public struct Environment: Sendable {
         /// Where the fetched copies are kept.
@@ -19,17 +32,24 @@ public final class BlocklistStore {
         public var download: @Sendable (URL) async -> Result<Data, BlockListError>
         /// Hands the engine every domain to block; called off the main thread.
         public var publish: @Sendable ([String]) -> Void
+        /// Desktop consumers can select each shipped source and use page rules as well as domains.
+        public var source: (@Sendable (String) -> String?)?
+        public var pageRules: (@Sendable ([String], [CachedBlocklist], CachedBlocklist) -> Void)?
         /// A line for the app's log (never a whole address: `logName`).
         public var log: @Sendable (String) -> Void
 
         public init(folder: URL, bundled: @escaping @Sendable () -> String?,
                     download: @escaping @Sendable (URL) async -> Result<Data, BlockListError>,
-                    publish: @escaping @Sendable ([String]) -> Void, log: @escaping @Sendable (String) -> Void = { _ in }) {
+                    publish: @escaping @Sendable ([String]) -> Void, log: @escaping @Sendable (String) -> Void = { _ in },
+                    source: (@Sendable (String) -> String?)? = nil,
+                    pageRules: (@Sendable ([String], [CachedBlocklist], CachedBlocklist) -> Void)? = nil) {
             self.folder = folder
             self.bundled = bundled
             self.download = download
             self.publish = publish
             self.log = log
+            self.source = source
+            self.pageRules = pageRules
         }
     }
 
@@ -45,6 +65,8 @@ public final class BlocklistStore {
     @ObservationIgnored private let env: Environment
     @ObservationIgnored private var addresses: [String] = []
     @ObservationIgnored private var started = false
+    @ObservationIgnored private var selection: Selection?
+    @ObservationIgnored private let sources = ["adaway": BundledCache(), "anudeep": BundledCache()]
     @ObservationIgnored private var refreshTimer: ScheduledWork?
     @ObservationIgnored private var clock: Scheduler?
     /// What the engine was last given: each address with its fetch date.
@@ -66,6 +88,13 @@ public final class BlocklistStore {
 
     private func cacheURL(_ address: String) -> URL {
         env.folder.appendingPathComponent(CustomBlocklist.cacheFileName(for: address))
+    }
+
+    /// Change any of the three inputs, even if no subscriptions changed.
+    public func set(selection new: Selection, clock: Scheduler) {
+        guard selection != new else { return }
+        selection = new
+        set(addresses: new.addresses, clock: clock)
     }
 
     /// `settings.customBlocklists` now. The first call (at launch) reads the kept copies, gives the
@@ -112,6 +141,7 @@ public final class BlocklistStore {
         fetching.insert(address)
         let fetchedAt = clock?.now ?? Date()
         let download = env.download
+        let desktop = env.pageRules != nil
         track {
             let result: Result<CachedBlocklist, BlockListError> = await Task.detached(priority: .utility) {
                 let loaded: Result<Data, BlockListError>
@@ -121,6 +151,11 @@ public final class BlocklistStore {
                     loaded = await download(url)
                 }
                 return loaded.flatMap(Self.text(from:)).flatMap { text in
+                    if desktop {
+                        let list = DesktopHidingRules.read(text, address: address, fetched: fetchedAt)
+                        guard !list.domains.isEmpty || !list.hidingRules.isEmpty || !list.networkRules.isEmpty else { return .failure(.noDomains) }
+                        return .success(list)
+                    }
                     let list = CachedBlocklist(url: address, list: ParsedBlocklist(text: text), fetched: fetchedAt)
                     return list.domains.isEmpty ? .failure(.noDomains) : .success(list)
                 }
@@ -152,17 +187,28 @@ public final class BlocklistStore {
 
     /// Gives the engine Cra's list with every added one, when that changed.
     private func publish() {
-        let key = CustomBlocklist.engineKey(addresses, fetched: cached.mapValues(\.fetched))
+        let selection = selection, sources = sources
+        let key = [selection?.sources.joined(separator: ",") ?? "default", selection?.personal ?? ""]
+            + CustomBlocklist.engineKey(addresses, fetched: cached.mapValues(\.fetched))
         guard key != publishedKey else { return }
         publishedKey = key
-        let lists = addresses.compactMap { cached[$0]?.domains }
+        let lists = addresses.compactMap { cached[$0] }
         let env = self.env, before = lastPublish, bundled = self.bundled
         let work = Task { @MainActor [weak self] in
             await before?.value
             let count = await Task.detached(priority: .utility) {
-                let own = bundled.domains { env.bundled().map { ParsedBlocklist(text: $0).domains } ?? [] }
-                let domains = CustomBlocklist.merged([own] + lists)
+                let own: [String]
+                if let selection, let source = env.source {
+                    own = selection.sources.flatMap { name in
+                        sources[name]?.domains { source(name).map { ParsedBlocklist(text: $0).domains } ?? [] } ?? []
+                    }
+                } else {
+                    own = bundled.domains { env.bundled().map { ParsedBlocklist(text: $0).domains } ?? [] }
+                }
+                let user = DesktopHidingRules.read(selection?.personal ?? "", address: "", fetched: .distantPast)
+                let domains = CustomBlocklist.merged([own] + lists.map(\.domains) + [user.domains])
                 env.publish(domains)
+                env.pageRules?(selection?.sources ?? [], lists, user)
                 env.log("block lists: \(domains.count) domains, \(lists.count) added \(lists.count == 1 ? "list" : "lists")")
                 return domains.count
             }.value

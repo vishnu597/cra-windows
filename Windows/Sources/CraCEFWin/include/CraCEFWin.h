@@ -90,6 +90,7 @@ int cra_cef_blocked_domain_count(void);
 /// Cra's own and every added list, CraCore's BlocklistStore). Parsed on the calling thread, then
 /// it replaces the set pages are checked against.
 void cra_cef_set_blocked_domains(const char *text);
+void cra_cef_set_paused_hosts(const char *text);
 
 /// Chrome's "Always use secure connections" (HTTPS-only mode) on every profile, private windows
 /// included; profiles that load later get it too.
@@ -595,6 +596,7 @@ typedef struct CraBrowserCallbacks {
     /// The main frame committed (CEF's OnLoadStart; the Mac's didChangeCommittedLoad), or, with 0,
     /// a new navigation started and waits for its answer: at each one, also while the last still waits.
     void (*committed_load_changed)(void *context, int committed);
+    void (*apply_page_rules)(void *context, const char *url);
     /// The link menu's extra items for this page, asked as the menu opens: bits of CraCore's
     /// LinkMenuExtra (1 Open Link in Split View, 2 Open Link in Little Window), under Open Link
     /// in New Window.

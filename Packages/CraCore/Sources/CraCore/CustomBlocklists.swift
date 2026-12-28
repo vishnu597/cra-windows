@@ -298,7 +298,7 @@ public struct ParsedBlocklist: Equatable {
 /// A fetched list as Cra keeps it in the data folder: its domains one per line under a few
 /// "#" lines saying where it came from, so it's readable as is and the engine's own list parser
 /// would read it too. Saved after each fetch; read at launch, before the next fetch.
-public struct CachedBlocklist: Equatable {
+public struct CachedBlocklist: Equatable, Sendable {
     public var url: String
     public var title: String?
     public var fetched: Date

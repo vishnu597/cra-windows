@@ -165,6 +165,11 @@ public extension DesktopFilterList {
 }
 
 public extension AppSettings {
+    /// The files shared by the two desktop apps. Switching both off still leaves independent subscriptions.
+    var bundledFilterSources: [String] {
+        (adAwayEnabled ? ["adaway"] : []) + (anudeepEnabled ? ["anudeep"] : [])
+    }
+
     var adBlockingLevel: AdBlockingLevel {
         get { DesktopFilterList.strictAddresses.allSatisfy(customBlocklists.contains) ? .strict : .standard }
         set {
@@ -240,7 +245,19 @@ public extension AppSettings {
 
 /// The Mac can apply declarative element hiding to the top document alongside its domain blocker.
 /// Only supported selector tokens are interpolated into stylesheets. Lists cannot supply CSS declarations.
-public struct DesktopHidingRules {
+public struct DesktopHidingRules: Sendable {
+    /// Standard's own hiding rules, in the same set as personal exceptions.
+    public static func adRegions(builtInSources: [String]) -> [String] {
+        builtInSources.isEmpty ? [] : [
+            #"##[data-component="ad-slot"]"#,
+            "##.ad-container",
+            "##.dfp-slot",
+            "##[data-ad][data-ad-unit]:empty",
+            #"##[id^="div-gpt-ad"]"#,
+            #"##[class~="adContainer"][aria-label="Advertisement"]"#,
+        ]
+    }
+
     private struct Rule {
         var selector: String
         var excluded: Set<String>

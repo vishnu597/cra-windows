@@ -484,14 +484,7 @@ extension BlockLists {
             }
             // Hide explicitly marked ad regions when built-in ad blocking is enabled.
             // Use normal cosmetic rules so personal exceptions still apply.
-            let adRegions = selected.isEmpty ? [] : [
-                #"##[data-component="ad-slot"]"#,
-                "##.ad-container",
-                "##.dfp-slot",
-                "##[data-ad][data-ad-unit]:empty",
-                #"##[id^="div-gpt-ad"]"#,
-                #"##[class~="adContainer"][aria-label="Advertisement"]"#,
-            ]
+            let adRegions = DesktopHidingRules.adRegions(builtInSources: selected)
             let base = selected.flatMap { localBundled[$0] ?? [] }
             // Standard's YouTube rules (uBlock Origin's, fetched while the built-in lists are on) run as their lists'.
             let builtInPageRules = selected.isEmpty ? [] : youTubeLists.flatMap { list in
