@@ -545,6 +545,10 @@ enum SettingsPanes {
         let form = Form(palette: palette)
         form.group("General:", [
             checkbox("Add new tabs to the top", \.newTabsAtTop),
+            checkbox("Add new folders to the top", \.newFoldersAtTop),
+            checkbox("Open pinned tabs in Today", \.openPinnedTabsInToday),
+            note("Click a pin to open its saved address in a new Today tab. The original pin stays in place.", palette: palette),
+            checkbox("Reuse existing tabs", \.reuseExistingTabs),
             checkbox("Show the New Tab button above tabs", \.newTabButtonAtTop),
             // The Mac's switch: the open favorite's rim in its logo's colours, not a plain one.
             checkbox("Colorful favorite outline", \.favoriteLogoOutline),
@@ -564,6 +568,7 @@ enum SettingsPanes {
             // Not in Arc (UnloadedTabFade, PinnedLaunchReset): the Mac's Settings ▸ Tabs switches.
             checkbox("Fade pinned tabs that aren’t loaded", \.fadeUnloadedPinnedTabs),
             checkbox("Fade Today tabs that aren’t loaded", \.fadeUnloadedTodayTabs),
+            checkbox("Fade Favorites that aren’t loaded", \.fadeUnloadedFavorites),
             note("A tab whose page isn’t open, because it hasn’t loaded since you opened Cra or was put to sleep to free memory, shows its icon and name faded. It loads when you open it.", palette: palette),
             checkbox("Reset pinned tabs when Cra opens", \.resetPinnedTabsOnLaunch),
             note("Every pinned tab and Favorite starts on its pinned page each time you open Cra, wherever you had browsed to in it. Off, as in Arc, each opens on the page you left it on.", palette: palette),
@@ -674,6 +679,7 @@ enum SettingsPanes {
         ])
         // #154: Arc's favorites, one set per profile (the Mac's "Tabs and Favorites" card).
         form.group("Favorites:", [
+            checkbox("Show Favorites in dragged-out windows", \.favoritesInDraggedOutWindows),
             checkbox("Share Favorites across Spaces", get: { store.settings.sharedFavorites }, set: { store.setFavoritesShared($0) }),
             note("Spaces on the same profile show the same Favorites, as in Arc. Turning it on combines their Favorites; turning it off gives each Space its own copy.",
                  palette: palette),

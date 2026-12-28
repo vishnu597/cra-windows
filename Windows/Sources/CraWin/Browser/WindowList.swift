@@ -24,7 +24,7 @@ protocol BrowserWindowHost: AnyObject {
     /// Close Little Windows: each archives its page.
     func closeLittleWindows()
     /// A page's Open Link in Little Window: one for `url`, in front, its links going to `space`.
-    func openLinkInLittleWindow(_ url: String, space: UUID?)
+    func openLinkInLittleWindow(_ url: String, space: UUID?, fromTab: UUID?)
     func windowDidClose(_ window: BrowserWindow)
     /// Arc's Peek over `window`, from its tab `fromTab`: one at a time over a window.
     func openPeek(url: String, over window: BrowserWindow, fromTab: UUID?)
@@ -232,20 +232,20 @@ final class WindowList: BrowserWindowHost {
         openLittleWindow(url: "", opener: nil, activate: true)
     }
 
-    func openLinkInLittleWindow(_ url: String, space: UUID?) {
-        openLittleWindow(url: url, opener: nil, activate: true, space: space)
+    func openLinkInLittleWindow(_ url: String, space: UUID?, fromTab: UUID?) {
+        openLittleWindow(url: url, opener: nil, activate: true, space: space, fromTab: fromTab)
     }
 
     /// A Little Window on `url` ("" asks for an address; nil hosts `opener`'s window.open),
     /// cascaded off the ones already open (AppDelegate.openLittleWindow on the Mac). `space`: the
     /// space a cra://open named, which its "Open in" names.
     @discardableResult
-    func openLittleWindow(url: String?, opener: WebPage?, activate: Bool, space: UUID? = nil, popupURL: String = "") -> LittleWindow? {
+    func openLittleWindow(url: String?, opener: WebPage?, activate: Bool, space: UUID? = nil, popupURL: String = "", fromTab: UUID? = nil) -> LittleWindow? {
         do {
             // Peeks and windows out of sight don't push it off the middle (#1871).
             let cascade = LittleWindowPlacement.cascade(littleWindows.map(\.placement))
             let w = try LittleWindow(store: store, url: url, opener: opener, index: cascade, scale: scaleUnderPointer(),
-                                     dispatcher: dispatcher, list: self, space: space, popupURL: popupURL)
+                                     dispatcher: dispatcher, list: self, fromTab: fromTab, space: space, popupURL: popupURL)
             littleWindows.append(w)
             if activate { w.activate() }
             return w

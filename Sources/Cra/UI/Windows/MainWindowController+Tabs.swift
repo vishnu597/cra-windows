@@ -806,7 +806,7 @@ extension MainWindowController {
         closingFromSwitcher.formUnion(panes)
         // One pane of a pinned split closes them all (closeTab). The pane picking the card goes to is last, so closing a
         // split on screen doesn't hop through its panes.
-        let tabs = store.isPinned(card.id) ? [card.id] : panes.filter { $0 != card.id } + [card.id]
+        let tabs = TabSwitcherKeys.tabsToClose(tab: card.id, panes: panes, pinned: store.isPinned(card.id))
         let audible = tabs.filter(isAudible)
         var pages: [UUID] = []
         for page in tabs.flatMap({ pagesClosing($0, fromItsMenu: false) }) where !pages.contains(page) { pages.append(page) }

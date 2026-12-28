@@ -43,6 +43,7 @@ final class TabSwitcherWindow {
     private var timer: WinAppSDK.DispatcherQueueTimer?
     private var openedAt: UInt64 = 0
     private var shown = false
+    private var closeSlide: Tween?
     private var dark = true
     private var highlight: SolidColorBrush?
     /// A panel that opens under a resting pointer keeps its keyboard selection until it moves.
@@ -103,6 +104,40 @@ final class TabSwitcherWindow {
         default: return
         }
         redraw()
+    }
+
+    /// Close the highlighted card without selecting it. Rebuild from recents so that a
+    /// sixth tab can take the empty place. A still pointer must not pick a moving card.
+    func closeSelected(_ close: (UUID) -> [Card]) {
+        guard let id = state.selected else { return }
+        let before = state.items
+        let updated = close(id)
+        guard state.isOpen else { return }
+        guard !updated.isEmpty else { return cancel() }
+        state.replaceAfterClosing(updated.map(\.id))
+        cards = updated
+        closeSlide?.set(0)
+        closeSlide = nil
+        build()
+        guard shown else { return }
+        show()
+        let places = SwitcherCloseSlide.places(before: before, after: state.items)
+        let width = Double(L.card.width + L.cardSpacing)
+        let moves = zip(cardViews, places).compactMap { view, step -> (TranslateTransform, Double)? in
+            guard step != 0 else { return nil }
+            let transform = TranslateTransform()
+            transform.x = Double(step) * width
+            view.renderTransform = transform
+            return (transform, transform.x)
+        }
+        guard !moves.isEmpty else { return }
+        let slide = Tween { amount in
+            for (shift, distance) in moves { shift.x = distance * amount }
+        }
+        closeSlide = slide
+        let c = SwitcherCloseSlide.curve
+        slide.go(to: 0, duration: SwitcherCloseSlide.duration,
+                 curve: TimingCurve(Double(c.x1), Double(c.y1), Double(c.x2), Double(c.y2)))
     }
 
     /// Another window, a space change or the window closing: it goes without switching.
@@ -291,6 +326,8 @@ final class TabSwitcherWindow {
 
     private func finish(commit: Bool) {
         stopWatching()
+        closeSlide?.set(0)
+        closeSlide = nil
         let chosen = state.close(commit: commit)
         if shown { window?.hide() }
         shown = false

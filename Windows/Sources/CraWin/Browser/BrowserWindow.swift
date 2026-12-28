@@ -326,6 +326,7 @@ final class BrowserWindow {
     private let nowPlayingTray = NowPlayingTray()
     /// Arc's Ctrl+Tab switcher over the space's recent tabs.
     private var tabSwitcher: TabSwitcherWindow!
+    private var switcherAllSpaces = false
     /// When each page's load started (LoadingIndicator.Clock): the bar's pill widens into the
     /// track 3 s in, as Arc's, and says what the "Still waiting" toast did (#942, #256).
     private var loadClocks: [ObjectIdentifier: LoadingIndicator.Clock] = [:]
@@ -1004,10 +1005,15 @@ final class BrowserWindow {
         reloadSelector = makeReloadMenu(page: { [weak self] in self?.shownPage }, remembersMode: true)
         // No padding: the press motion keeps a button's padding round its glyph, and the button's usual 8 DIPs a side
         // left a Developer Mode site's 19 DIP ↻ 3 DIPs, a "(" (PC test, 18 Dec 2026). The glyph is centred anyway.
+        let duplicate: (Bool) -> Void = { [weak self] select in
+            guard let self, let id = self.shownTabID else { return }
+            self.duplicateFromReload(id, select: select)
+        }
         let reload = UI.button(reloadIcon.root, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) { [weak self] in
-            guard let self else { return }
+            guard let self, !ReloadMenuController.duplicates(duplicate) else { return }
             self.shownPage?.clickReload(settings: self.store.settings)
         }
+        ReloadMenuController.watchMiddleButton(reload, duplicate: duplicate)
         reload.contextFlyout = reloadMenu.menu
         toolbar.children.append(reload)
         let selector = UI.button(selectorGlyph) { [weak self] in
@@ -1606,7 +1612,13 @@ final class BrowserWindow {
             let group = mode == .newTab ? commandBarGroup.flatMap { store.item($0)?.isFolder == true ? $0 : nil } : nil
             let destination = TypedDestination.of(loadsInSelectedTab: (mode == .editURL || fillsEmptyPane) && selected != nil,
                                                   route: route, focused: focused, group: group)
-            if address { store.recordTyped(url: url, profile: store.profileID(space: destination.space(focused: focused))) }
+            let target = destination.space(focused: focused)
+            if address { store.recordTyped(url: url, profile: store.profileID(space: target)) }
+            if mode == .newTab, destination != .selectedTab,
+               let existing = store.reusableTab(for: url, in: target, fresh: true, window: windowID) {
+                store.selectTab(existing, in: target, window: windowID)
+                return
+            }
             switch destination {
             case .selectedTab:
                 // An address typed for the tab stays in it and its space (#868).
@@ -1668,6 +1680,11 @@ final class BrowserWindow {
         guard let url = CommandBarRowPage.url(row: s, typed: typed, query: query, searchURL: { engine.searchURL($0) })
         else { return false }
         store.recordQuerySelection(query: query, url: url)
+        let space = store.focusedSpaceID(window: windowID)
+        if let existing = store.reusableTab(for: url, in: space, fresh: true, window: windowID) {
+            store.selectTab(existing, in: space, window: windowID)
+            return true
+        }
         let tab = store.createTab(url: url, select: false, window: windowID, fresh: true)
         store.markUnread(tab.id, false)  // Arc saves these read, unlike a link opened in the background
         loadBehind(tab.id)
@@ -1796,6 +1813,15 @@ final class BrowserWindow {
         case "editSpace": if !isIncognito { sidebar.showStyleEditor(space: store.focusedSpaceID(window: windowID)) }
         case "deleteSpace": if !isIncognito { confirmDeleteSpace(store.focusedSpaceID(window: windowID)) }
         case "closeTab": closeCurrentTab()
+        case "closeGroup":
+            if let tab = store.selectedTabID(window: windowID), let group = store.groupToClose(with: tab) {
+                store.deleteFolder(group, closing: true)
+            }
+        case OpenTabInLittleWindow.action:
+            guard let tab = store.selectedTabID(window: windowID), let url = store.item(tab)?.tab?.url,
+                  OpenTabInLittleWindow.opens(tabHasPage: !url.isEmpty, littleWindowInFront: false) else { return true }
+            host?.openLinkInLittleWindow(url, space: isIncognito ? nil : store.spaceID(ofItem: tab, window: windowID),
+                                         fromTab: isIncognito ? nil : tab)
         case "reload": reload(ignoringCache: false)
         case "stop": shownPage?.stopLoading()
         case "toggleToolbar": store.settings.showToolbar.toggle()
@@ -2122,30 +2148,55 @@ final class BrowserWindow {
     /// (MainWindowController.tabSwitcherItems). Picking one goes to its space.
     private func cycleRecentTabs(_ delta: Int, allSpaces: Bool = false) {
         let space = store.focusedSpace(window: windowID)
-        let selected = store.selectedTabID(window: windowID)
+        if !tabSwitcher.isOpen { switcherAllSpaces = allSpaces }
         tabSwitcher.cycle(delta, theme: space.theme, dark: WinAppearance.isDark) {
-            // A split is one card (#554): open when any pane is (MainWindowController.openRecentCards).
-            let recent = TabSwitcherCycle.cards(allSpaces ? store.recentCardsInAllSpaces(limit: .max, window: windowID)
-                                                              : store.recentCards(in: space.id, limit: .max, window: windowID),
-                                                selected: selected,
-                                                isPinned: { self.store.isPinned($0) }, isLoaded: { self.pages[$0] != nil })
-            return recent.compactMap { card in
-                guard let item = store.item(card.opens), let tab = item.tab else { return nil }
-                var c = TabSwitcherWindow.Card(id: card.opens, title: item.displayTitle, iconKey: tab.iconKey)
-                if allSpaces { c.spaceTitle = store.spaceID(ofItem: card.opens, window: windowID).flatMap(store.space)?.title }
-                if card.isSplit {
-                    let factors = SplitPaneLayout.normalizedFactors(ids: card.panes, stored: store.item(card.id)?.split?.widthFactors ?? [:])
-                    c.panes = card.panes.map { (iconKey: store.item($0)?.tab?.iconKey, width: Double(factors[$0] ?? 1)) }
-                }
-                return c
-            }
+            self.switcherCards()
         }
+    }
+
+    private func switcherCards() -> [TabSwitcherWindow.Card] {
+        let space = store.focusedSpace(window: windowID), selected = store.selectedTabID(window: windowID)
+        let allSpaces = switcherAllSpaces
+        // A split is one card (#554): open when any pane is (MainWindowController.openRecentCards).
+        let recent = TabSwitcherCycle.cards(allSpaces ? store.recentCardsInAllSpaces(limit: .max, window: windowID)
+                                                          : store.recentCards(in: space.id, limit: .max, window: windowID),
+                                            selected: selected,
+                                            isPinned: { self.store.isPinned($0) }, isLoaded: { self.pages[$0] != nil })
+        return recent.compactMap { card in
+            guard let item = store.item(card.opens), let tab = item.tab else { return nil }
+            var c = TabSwitcherWindow.Card(id: card.opens, title: item.displayTitle, iconKey: tab.iconKey)
+            if allSpaces { c.spaceTitle = store.spaceID(ofItem: card.opens, window: windowID).flatMap(store.space)?.title }
+            if card.isSplit {
+                let factors = SplitPaneLayout.normalizedFactors(ids: card.panes, stored: store.item(card.id)?.split?.widthFactors ?? [:])
+                c.panes = card.panes.map { (iconKey: store.item($0)?.tab?.iconKey, width: Double(factors[$0] ?? 1)) }
+            }
+            return c
+        }
+    }
+
+    private func closeSwitcherCard(_ id: UUID) {
+        let tabs = TabSwitcherKeys.tabsToClose(tab: id, panes: store.paneTabIDs(for: id), pinned: store.isPinned(id))
+        if tabs.count > 1 {
+            let front = store.selectedTabID(window: windowID).flatMap { tabs.contains($0) ? $0 : nil }
+            store.keepClosedPicks(tabs, front: front)
+        }
+        for tab in tabs { closeTab(tab) }
     }
 
     /// Every key is the switcher's while it is up; the user's own switcher keys move it.
     private func switcherKey(_ key: KeyPress) -> Bool {
         let chord = KeyChord(windowsVirtualKey: key.keyCode, control: key.control, shift: key.shift, alt: key.alt)
-        let direction: Int? = switch chord.flatMap({ WinKeyBindings.shared.action(matching: $0) })?.id ?? "" {
+        let action = chord.flatMap { WinKeyBindings.shared.action(matching: $0) }?.id
+        if action == "closeTab" {
+            if !key.isRepeat {
+                tabSwitcher.closeSelected { id in
+                    self.closeSwitcherCard(id)
+                    return self.switcherCards()
+                }
+            }
+            return true
+        }
+        let direction: Int? = switch action ?? "" {
         case "recentTab", "recentTabAllSpaces": 1
         case "recentTabBackward", "recentTabAllSpacesBackward": -1
         default: nil
@@ -2793,6 +2844,10 @@ final class BrowserWindow {
         pageToolbar.onEditBegan = { [weak self] in self?.window?.focusTopBar() }
         pageToolbar.onEditEnded = { [weak self] in self?.focusContent() }
         pageToolbar.onCommit = { [weak self] typed in self?.loadTypedInPlace(typed) }
+        pageToolbar.onReloadDuplicate = { [weak self] select in
+            guard let self, let id = self.shownTabID else { return }
+            self.duplicateFromReload(id, select: select)
+        }
         pageToolbar.onAction = { [weak self] id in
             guard let self else { return }
             switch id {
@@ -2864,6 +2919,11 @@ final class BrowserWindow {
 
     /// The Boost editor's Refresh this Page, for a changed script.
     func reloadShownPage() { reload(ignoringCache: false) }
+
+    private func duplicateFromReload(_ id: UUID, select: Bool) {
+        guard let copy = store.duplicateTab(id, window: windowID, select: select) else { return }
+        if !select { loadBehind(copy.id) }
+    }
 
     /// The Boost editor over this window: `id`'s Boost, else a new one for the page on screen
     /// (Arc's New Boost: the site's one on, #1857).
@@ -3027,7 +3087,9 @@ final class BrowserWindow {
             ? item.split?.focusTabID.flatMap { item.children.contains($0) ? $0 : nil } ?? store.children(of: id).first(where: \.isTab)?.id
             : id
         endKeyRing(focusPage: false)
-        if let tab { store.selectTab(tab, window: windowID) }
+        if let tab, !store.openDraggedOutFavorite(tab, window: windowID) {
+            store.selectTab(tab, window: windowID)
+        }
         _ = try? dispatcher.tryEnqueue { [weak self] in self?.focusContent() }
     }
 
@@ -3173,6 +3235,10 @@ final class BrowserWindow {
             guard let self else { return }
             if over { self.hoveredPaneBar = index } else if self.hoveredPaneBar == index { self.hoveredPaneBar = nil }
             self.syncPaneBars()
+        }
+        bar.onReloadDuplicate = { [weak self] select in
+            guard let self, self.paneIDs.indices.contains(index) else { return }
+            self.duplicateFromReload(self.paneIDs[index], select: select)
         }
         bar.onAction = { [weak self] action in self?.paneBarAction(action, index: index) }
         // An edit in place is the pane's own: it takes the focus first, as the Mac's does.
@@ -5427,7 +5493,12 @@ extension BrowserWindow: WebPageDelegate {
         // cra:// is Cra's scripting scheme; a page must not drive it.
         guard !url.lowercased().hasPrefix("cra:") else { return }
         let space = source.flatMap { store.spaceID(ofItem: $0) } ?? store.focusedSpaceID(window: windowID)
-        if let target = linkRouteSpace(url, incognito: isIncognito, space: space) {
+        let target = linkRouteSpace(url, incognito: isIncognito, space: space)
+        if !isStandalone, let existing = store.reusableTab(for: url, in: target ?? space, referrer: source, window: windowID) {
+            store.selectTab(existing, in: target ?? space, window: windowID)
+            return
+        }
+        if let target {
             let tab = store.createTab(url: url, in: target, select: !background, window: windowID, referrer: source)
             if background {
                 store.markUnread(tab.id, true)
@@ -5530,7 +5601,7 @@ extension BrowserWindow: WebPageDelegate {
             case .splitView:
                 self.openLinkInSplit(url, fromTab: id)
             case .littleWindow:
-                self.host?.openLinkInLittleWindow(url, space: self.store.spaceID(ofItem: id))
+                self.host?.openLinkInLittleWindow(url, space: self.isIncognito ? nil : self.store.spaceID(ofItem: id), fromTab: nil)
             }
         }
     }
@@ -5586,6 +5657,15 @@ extension BrowserWindow: WebPageDelegate {
         // Its tab keeps the one it came from, for Back (#273).
         let source = tabID(of: page)
         let space = source.flatMap { store.spaceID(ofItem: $0) }
+        if !page.isIncognito, !isStandalone, store.settings.reuseExistingTabs {
+            let origin = space ?? store.focusedSpaceID(window: windowID)
+            let target = linkRouteSpace(url, incognito: false, space: origin) ?? origin
+            if let existing = store.reusableTab(for: url, in: target, referrer: source, window: windowID) {
+                // Cancel the new popup. Adopting its CEF host would replace the live tab.
+                store.selectTab(existing, in: target, window: windowID)
+                return nil
+            }
+        }
         let tab = store.createTab(url: url, in: space, select: false, window: windowID, referrer: source)
         let host = WebPage(popupHostIn: hwnd, frame: contentFrame(), url: url, incognito: page.isIncognito,
                            profilePath: page.profilePath, delegate: self)

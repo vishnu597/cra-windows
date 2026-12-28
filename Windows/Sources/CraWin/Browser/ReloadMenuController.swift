@@ -1,11 +1,31 @@
 import CraCore
 import Foundation
+import WinSDK
 import WinUI
 
 /// The menu is rebuilt for its page when it opens, not for the window's selection when a row is
 /// picked. Handlers keep the page weakly, so an open menu can't keep a closed page or window alive.
 @MainActor
 final class ReloadMenuController {
+    /// WinUI's Click also fires for keyboard activation. Only a mouse press with
+    /// Ctrl (or the middle button) asks for a copy. Ctrl+R always reloads.
+    static func duplicates(middle: Bool = false, _ duplicate: ((Bool) -> Void)?) -> Bool {
+        let primary: Int32 = GetSystemMetrics(23) != 0 ? 0x02 : 0x01
+        guard let duplicate, case .duplicate(let select) = ReloadClick.action(
+            commandHeld: GetKeyState(0x11) < 0, shiftHeld: GetKeyState(0x10) < 0,
+            byMouse: GetAsyncKeyState(primary) < 0, middleButton: middle) else { return false }
+        duplicate(select)
+        return true
+    }
+
+    static func watchMiddleButton(_ button: Button, duplicate: @escaping (Bool) -> Void) {
+        button.pointerReleased.addHandler { _, args in
+            guard let args, let point = try? args.getCurrentPoint(nil),
+                  point.properties?.pointerUpdateKind == .middleButtonReleased else { return }
+            args.handled = duplicates(middle: true, duplicate)
+        }
+    }
+
     let menu = MenuFlyout()
     private let page: () -> WebPage?
     private let settings: () -> AppSettings?
