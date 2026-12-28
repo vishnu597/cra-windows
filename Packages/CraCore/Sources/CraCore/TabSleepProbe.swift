@@ -91,6 +91,7 @@ public enum TabSleepProbe {
       const recorded = window.__craTabSleep();
       if (typeof recorded !== 'string') return 'probe failed';
       if (recorded) return recorded;
+      if (document.pictureInPictureElement || window.documentPictureInPicture?.window) return 'picture in picture';
       const edited = e => e.isContentEditable ? false
         : e.type === 'checkbox' || e.type === 'radio' ? e.checked !== e.defaultChecked
         : e.tagName === 'SELECT' ? [...e.options].some(o => o.selected !== o.defaultSelected)
@@ -130,8 +131,17 @@ public enum TabSleepProbe {
 }
 
 public extension TabSleepPolicy {
-    /// Settings ▸ Tabs' line under the switch: which tabs stay in memory, before the user finds
-    /// out (the Mac's TabsPane.tabSleepNote, without its memory-pressure sweep).
+    /// GlobalMemoryStatusEx reports bytes. Use relative headroom on smaller PCs and cap
+    /// the thresholds on large ones, so a large cache with gigabytes free does not sleep tabs.
+    static func windowsPressure(total: UInt64, available: UInt64) -> PerfSystemSample.Pressure {
+        guard total > 0, available <= total else { return .unknown }
+        let mib: UInt64 = 1024 * 1024
+        if available <= min(total / 20, 768 * mib) { return .critical }
+        if available <= min(total / 10, 2048 * mib) { return .warning }
+        return .normal
+    }
+
+    /// Settings ▸ Tabs' line under the switch for the regular timer.
     static func settingsNote(timerOn: Bool, after: TabSleepThreshold) -> String {
         let note = "A tab out of sight that long reloads when you open it. Tabs playing sound, in a call, allowed to send notifications or holding text you typed stay in memory."
         guard timerOn, timer(after).keepsRecentTabs else { return note }

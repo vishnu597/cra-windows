@@ -17,6 +17,38 @@ struct DeletedHistoryPagesTests {
         return e
     }
 
+    @Test func watcherOnlyRunsOnTheHistoryWebUI() throws {
+        #expect(DeletedHistoryPages.watches("chrome://history/"))
+        #expect(DeletedHistoryPages.watches("chrome://history/grouped?q=hello"))
+        for other in ["chrome://history-other/", "chrome://history.example.org", "https://history/",
+                      "chrome://a@history/", "chrome://history@outside.test/"] {
+            #expect(!DeletedHistoryPages.watches(other))
+        }
+        let data = Data(DeletedHistoryPages.watchParams.utf8)
+        let params = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(params["awaitPromise"] as? Bool == true)
+        #expect(params["returnByValue"] as? Bool == true)
+        let script = try #require(params["expression"] as? String)
+        #expect(script.contains("location.hostname !== 'history'"))
+        #expect(script.contains("list.removeVisits"))
+        #expect(script.contains("onVisitsRemoved"))
+    }
+
+    @Test func malformedResultNeverDeletesHistory() throws {
+        func reply(_ value: String) throws -> String {
+            let json = try JSONSerialization.data(withJSONObject: ["result": ["type": "string", "value": value]])
+            return String(decoding: json, as: UTF8.self)
+        }
+        let pages = try JSONEncoder().encode([page, other])
+        let message = try reply(String(decoding: pages, as: UTF8.self))
+        #expect(DeletedHistoryPages.urls(in: message) == [page, other])
+        for value in ["", "[]", "{}", "[false]", "[1, 2]"] {
+            let bad = try reply(value)
+            #expect(DeletedHistoryPages.urls(in: bad) == nil)
+        }
+        #expect(DeletedHistoryPages.urls(in: nil) == nil)
+    }
+
     /// Several at once: they go with the picks learned for them, and the rest stays.
     @Test func deletedPagesGoWithTheirLearnedPicks() {
         let second = "https://example.com/ring"

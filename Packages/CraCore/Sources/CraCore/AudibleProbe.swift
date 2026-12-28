@@ -79,6 +79,9 @@ public enum AudibleProbe {
             heardAt = heardAt.filter { ids.contains($0.key) }
         }
 
+        /// The full quiet interval for tab sleep, even after the speaker has disappeared.
+        public func lastHeard(_ id: UUID) -> Date? { heardAt[id] }
+
         /// The tabs that show the speaker now.
         public func audible(now: Date) -> Set<UUID> {
             Set(heardAt.filter { now.timeIntervalSince($0.value) < Self.hold }.keys)

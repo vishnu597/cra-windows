@@ -4,6 +4,45 @@ import Foundation
 /// profile's Chromium history, and Cra's own (history.json, the picks learned for ⌘T) follows, as it does for Chrome's
 /// Delete browsing data (BrowsingDataClear). Before, ⌘T and history_search still had them.
 public enum DeletedHistoryPages {
+    /// Install only in Chromium's own History page, never a similarly named WebUI or a site.
+    public static func watches(_ url: String) -> Bool {
+        guard let page = URL(string: url) else { return false }
+        return page.scheme == "chrome" && page.host == "history" && page.user == nil && page.password == nil && page.port == nil
+    }
+
+    /// Listen to both ordinary and grouped removals. Chromium queues the URLs until we ask again.
+    public static var watchParams: String {
+        let js = """
+        (async () => {
+          if (location.protocol !== 'chrome:' || location.hostname !== 'history') return null;
+          const s = window.__craDeletedPages ??= { urls: [], tell: null, hears: false };
+          if (!s.hears) {
+            s.hears = true;
+            const page = await import('chrome://history/history.js');
+            const deleted = urls => { s.urls.push(...urls); s.tell?.(); };
+            const list = page.BrowserProxyImpl.getInstance().handler, remove = list.removeVisits;
+            list.removeVisits = function (visits) {
+              const done = remove.apply(this, arguments);
+              done.then(() => deleted(visits.map(v => v.url)), () => {});
+              return done;
+            };
+            page.historyClustersBrowserProxyFactory?.getInstance().callbackRouter.onVisitsRemoved.addListener(visits =>
+              deleted(visits.flatMap(v => [v.rawVisitData, ...v.duplicates].map(r => r.url))));
+          }
+          if (!s.urls.length) await new Promise(tell => { s.tell = tell; });
+          return JSON.stringify(s.urls.splice(0));
+        })()
+        """
+        let params: [String: Any] = ["expression": js, "returnByValue": true, "awaitPromise": true]
+        return (try? JSONSerialization.data(withJSONObject: params)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+    }
+
+    public static func urls(in reply: String?) -> [String]? {
+        guard let answer = BrowsingDataClear.stringResult(reply),
+              let urls = try? JSONDecoder().decode([String].self, from: Data(answer.utf8)), !urls.isEmpty else { return nil }
+        return urls
+    }
+
     /// The visits a Chromium History has left of a page.
     public struct Visits: Equatable, Sendable {
         public var count: Int

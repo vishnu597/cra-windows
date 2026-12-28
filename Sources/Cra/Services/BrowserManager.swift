@@ -1702,32 +1702,9 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     /// ("By group") when they tell the page. The page keeps what it deletes until Cra asks again. An extension's
     /// chrome.history.deleteUrl isn't heard: only the engine could tell.
     static func watchDeletedPages(_ browser: CraBrowser, store: SidebarStore) {
-        guard browser.currentURL.hasPrefix("chrome://history") else { return }
-        let js = """
-        (async () => {
-          const s = window.__craDeletedPages ??= { urls: [], tell: null, hears: false };
-          if (!s.hears) {
-            s.hears = true;
-            const page = await import('chrome://history/history.js');
-            const deleted = urls => { s.urls.push(...urls); s.tell?.(); };
-            const list = page.BrowserProxyImpl.getInstance().handler, remove = list.removeVisits;
-            list.removeVisits = function (visits) {
-              const done = remove.apply(this, arguments);
-              done.then(() => deleted(visits.map(v => v.url)), () => {});
-              return done;
-            };
-            page.historyClustersBrowserProxyFactory?.getInstance().callbackRouter.onVisitsRemoved.addListener(visits =>
-              deleted(visits.flatMap(v => [v.rawVisitData, ...v.duplicates].map(r => r.url))));
-          }
-          if (!s.urls.length) await new Promise(tell => { s.tell = tell; });
-          return JSON.stringify(s.urls.splice(0));
-        })()
-        """
-        let params: [String: Any] = ["expression": js, "returnByValue": true, "awaitPromise": true]
-        let json = String(data: try! JSONSerialization.data(withJSONObject: params), encoding: .utf8)!
-        browser.sendDevToolsMethod("Runtime.evaluate", params: json, completion: replyOnMain { [weak browser, weak store] result, _ in
-            guard let browser, let store, let answer = stringResult(result),
-                  let urls = try? JSONDecoder().decode([String].self, from: Data(answer.utf8)) else { return }
+        guard DeletedHistoryPages.watches(browser.currentURL) else { return }
+        browser.sendDevToolsMethod("Runtime.evaluate", params: DeletedHistoryPages.watchParams, completion: replyOnMain { [weak browser, weak store] result, _ in
+            guard let browser, let store, let urls = DeletedHistoryPages.urls(in: result) else { return }
             store.forgetPagesDeletedInHistory(urls, profilePath: browser.profilePath)
             watchDeletedPages(browser, store: store)
         })

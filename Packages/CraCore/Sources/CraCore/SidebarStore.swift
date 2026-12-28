@@ -5319,6 +5319,9 @@ extension SidebarStore {
     /// archive stays as it is. A container's (#1535) changes nothing: Cra's history isn't kept per container.
     public func forgetPagesDeletedInHistory(_ urls: [String], profilePath: String?,
                                       readVisits: @escaping @Sendable (Set<String>, URL) -> [String: DeletedHistoryPages.Visits]?,
+                                      deliver: @escaping @Sendable (@escaping @MainActor @Sendable () -> Void) -> Void = { work in
+                                          DispatchQueue.main.async(execute: work)
+                                      },
                                       done: (@MainActor () -> Void)? = nil) {
         let profile = profileID(path: profilePath)
         guard profile != nil || profilePath == nil else { done?(); return }
@@ -5338,7 +5341,8 @@ extension SidebarStore {
                     Thread.sleep(forTimeInterval: 0.5)
                     left = readVisits(known, file)
                 }
-                DispatchQueue.main.async { [left] in
+                // WinUI uses its owning DispatcherQueue. The other clients use the main dispatch queue.
+                deliver { [left] in
                     let now = DeletedHistoryPages.forgetting(known, left: left, profile: profile, history: self.history, ranking: self.ranking)
                     (self.history, self.ranking) = (now.history, now.ranking)
                     self.historyFile.save(Array(self.history.values), delay: 0)

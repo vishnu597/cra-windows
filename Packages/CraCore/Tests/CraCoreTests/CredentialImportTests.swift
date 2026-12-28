@@ -89,6 +89,22 @@ struct CredentialImportTests {
         #expect(ChromiumOSCrypt.cookieValue(Data("abc".utf8), host: ".example.com", version: 23) == "abc")
     }
 
+    @Test func loginImportsPreserveSignInScheme() throws {
+        #expect(ChromiumCredentialRows.loginsQuery.contains("date_created, scheme"))
+        #expect(!ChromiumCredentialRows.loginsQuery(hasScheme: false).contains("scheme"))
+        let realm = "https://company.example/Staff"
+        var row: [String: Any] = ["origin_url": "https://company.example/", "signon_realm": realm,
+                                  "password_value": Data([0]), "scheme": Int64(2)]
+        for (source, expected) in [(Int64?(2), Int64(2)), (nil, SavedLoginScheme.basic), (99, SavedLoginScheme.basic)] {
+            row["scheme"] = source
+            let login = try #require(ChromiumCredentialRows.login(row) { _ in Data("fixture".utf8) })
+            #expect(login.scheme == source)
+            let fields = ChromiumCredentialRows.loginColumns(login, sealed: Data([7]))
+            #expect(fields["scheme"] as? Int64 == expected)
+            #expect(fields["password_value"] as? Data == Data([7]))
+        }
+    }
+
     @Test func rowsComeOverAndGoIn() {
         let open: (Data) -> Data? = { $0 == Data([1]) ? Data("pw".utf8) : nil }
         let row: [String: Any] = ["origin_url": "https://a.com/login", "action_url": "https://a.com/go", "username_value": "me",
