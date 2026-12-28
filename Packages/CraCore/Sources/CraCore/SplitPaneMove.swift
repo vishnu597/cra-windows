@@ -77,6 +77,34 @@ public struct SplitPaneMove: Equatable, Sendable {
         pickedUp = held
     }
 
+    /// Start with the frames from the unmodified arrangement. The decision uses y-up coordinates
+    /// even when the native surface measures from its top edge.
+    public init?(pane: UUID, data: SplitData, geometry: SplitArrangement.Geometry, stacking: Bool, grid: Bool, start: CGPoint) {
+        let arrangement = SplitArrangement.of(ids: geometry.ids, split: data, grid: grid, stacks: stacking)
+        var upright = geometry
+        upright.flipped = false
+        self.init(pane: pane, children: geometry.ids, data: data, frames: arrangement.layout(upright).frames,
+                  area: CGRect(origin: .zero, size: geometry.size), stacking: stacking, grid: arrangement.isGrid,
+                  start: Self.upright(start, in: geometry))
+    }
+
+    private static func upright(_ point: CGPoint, in geometry: SplitArrangement.Geometry) -> CGPoint {
+        geometry.flipped ? CGPoint(x: point.x, y: geometry.size.height - point.y) : point
+    }
+
+    public mutating func move(to point: CGPoint, in geometry: SplitArrangement.Geometry) -> Bool {
+        move(to: Self.upright(point, in: geometry))
+    }
+
+    /// Keep IDs attached to their own live pages while showing where they would land.
+    public func preview(from data: SplitData, in geometry: SplitArrangement.Geometry) -> SplitPaneLayout.Result? {
+        guard children == geometry.ids, let result = result(from: data) else { return nil }
+        var shown = geometry
+        shown.ids = result.children
+        shown.orientation = result.data.orientation
+        return SplitArrangement.of(ids: result.children, split: result.data, grid: grid, stacks: stacking).layout(shown)
+    }
+
     /// The pointer is at `point`. True when the pane would now land somewhere else than before.
     public mutating func move(to point: CGPoint) -> Bool {
         let old = target
