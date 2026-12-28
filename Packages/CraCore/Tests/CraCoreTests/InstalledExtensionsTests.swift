@@ -67,6 +67,31 @@ struct InstalledExtensionsTests {
 
     /// The external installs other software registers for Chrome (AVG's, on the test PC) wait for
     /// approval turned off; Manifest V2 alone doesn't turn an extension off in Cra (#228).
+    @Test func stockExtensionSourceFollowsTheInstallLocation() {
+        let profile = FileManager.default.temporaryDirectory.appendingPathComponent("TestProfile", isDirectory: true)
+        let id = String(repeating: "a", count: 32)
+        let store: [String: Any] = ["location": 1, "from_webstore": true]
+        let folder = profile.appendingPathComponent("Extensions/\(id)/2.0_0", isDirectory: true)
+        let local = profile.appendingPathComponent("Extensions/local/2.0_0", isDirectory: true)
+        #expect(InstalledExtensions.stockSource(id: id, entry: store, folder: folder, profile: profile) == .webStore)
+        #expect(InstalledExtensions.stockSource(id: id, entry: store, folder: local, profile: profile) == nil)
+        #expect(InstalledExtensions.stockSource(id: id, entry: ["location": 4, "from_webstore": true], folder: folder, profile: profile) == nil)
+        #expect(InstalledExtensions.stockSource(id: id, entry: [:], folder: folder, profile: profile) == nil)
+    }
+
+    @Test func stockEngineRespectsUnsupportedVersionsAndReportsBlockingCapability() {
+        let flag = InstalledExtensions.unsupportedManifestVersion
+        #expect(InstalledExtensions.unsupportedInStockEngine(["disable_reasons": [flag]]))
+        #expect(InstalledExtensions.unsupportedInStockEngine(["disable_reasons": flag | 1]))
+        #expect(!InstalledExtensions.unsupportedInStockEngine(["disable_reasons": [1]]))
+        let directory = FileManager.default.temporaryDirectory
+        for version in [2, 3] {
+            let m: [String: Any] = ["manifest_version": version, "permissions": ["webRequestBlocking"]]
+            let entry = ExtensionManifest(manifest: m, folder: directory, fallbackName: "Fixture")
+            #expect(entry.canHoldPages == (version == 2))
+        }
+    }
+
     @Test func whatCountsAsTurnedOff() {
         #expect(InstalledExtensions.isDisabled(["disable_reasons": [8192]]), "an external install waiting for approval")
         #expect(InstalledExtensions.isDisabled(["disable_reasons": [1]]), "turned off in chrome://extensions")
