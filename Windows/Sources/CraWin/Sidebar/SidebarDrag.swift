@@ -61,6 +61,9 @@ final class SidebarDragState {
     var linkPending: SidebarDropPlan.Drop?
     var linkRead = false
     var linkDrag = 0
+    var spring = SidebarSpring()
+    var springTimer: WinAppSDK.DispatcherQueueTimer?
+    var springStart: TimeInterval = 0
 
     let line = Border()
     let ring = WinUI.Ellipse()  // not GDI's Ellipse
@@ -282,6 +285,7 @@ extension SidebarView {
         try? drag.timer?.stop()
         drag.timer = nil
         let wasDragging = drag.dragging
+        if wasDragging { endSpring(landing: landing) }
         drag.source = nil
         drag.dragging = false
         drag.target = nil
@@ -348,6 +352,7 @@ extension SidebarView {
             if case .favorites? = target { showFavoritesCard() } else if favoritesCard.visibility == .visible { showFavoritesCard() }
         }
         hoverSpace(target)
+        if drag.draggedItem != nil { springOver(p, sidebarItem: true) }
         drawPreview(p)
     }
 
@@ -399,7 +404,83 @@ extension SidebarView {
         let line = divider.flatMap(frame(of:))
         let layout = SidebarDropPlan.Layout(rows: rows, pinnedMinY: top, pinnedMaxY: line.map { $0.y - 6 } ?? top,
                                             todayMinY: line.map { $0.maxY + 6 } ?? top, rowSpacing: Double(list.spacing))
-        return SidebarDropPlan.resolve(dragged: id, group: id == drag.draggedItem ? draggedGroup : nil, at: p, layout: layout, space: space, store: store)
+        return SidebarDropPlan.resolve(dragged: id, group: id == drag.draggedItem ? draggedGroup : nil, at: p, layout: layout, space: space, store: store, window: windowID)
+    }
+
+    /// Wait for the pointer to rest on the same row. The native double-click interval supplies the
+    /// user's timing, and CraCore decides which part of a row opens and what to close again.
+    private func springOver(_ p: (x: Double, y: Double), sidebarItem: Bool) {
+        var candidate: UUID?
+        if let viewport = frame(of: scroll), viewport.contains(p) {
+            for row in rowMeta {
+                guard let box = frame(of: row.element), box.contains(p), let item = store.item(row.itemID) else { continue }
+                let kind: SidebarSpring.Row
+                if item.isFolder {
+                    var takes = false
+                    if case .list(let drop)? = drag.target { takes = drop.target == .into(item.id) }
+                    kind = .folder(open: store.isExpanded(item.id, window: windowID), takes: takes)
+                } else {
+                    let shown = store.openTabID(window: windowID)
+                    kind = .page(shown: shown.map { $0 == item.id || item.children.contains($0) } == true)
+                }
+                if SidebarSpring.opens(kind, fraction: (p.y - box.y) / max(1, box.height), sidebarItem: sidebarItem) {
+                    candidate = item.id
+                }
+                break
+            }
+        }
+        guard drag.spring.over(candidate) else { return }
+        stopSpringTimer()
+        guard let rest = drag.spring.rest, let timer = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.createTimer() else { return }
+        drag.springStart = ProcessInfo.processInfo.systemUptime
+        timer.interval = TimeSpan(duration: 30 * 10_000)
+        timer.isRepeating = true
+        timer.tick.addHandler { [weak self] _, _ in self?.springTick(rest) }
+        drag.springTimer = timer
+        try? timer.start()
+    }
+
+    private func springTick(_ rest: UUID) {
+        guard let id = drag.spring.rowToOpen(after: rest) else { return }
+        guard let item = store.item(id), store.prefs.windows.contains(where: { $0.id == windowID }),
+              let p = pointerInOverlay(), let row = rowMeta.first(where: { $0.itemID == id }),
+              let box = frame(of: row.element), box.contains(p),
+              (0.25..<0.75).contains((p.y - box.y) / max(1, box.height)) else {
+            _ = drag.spring.over(nil)
+            return stopSpringTimer()
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - drag.springStart >= Double(GetDoubleClickTime()) / 1000 else { return }
+        _ = drag.spring.blinks(at: now, reduceMotion: WinAppearance.reduceMotion)
+        let left = drag.spring.opensIn(at: now)
+        if left > 0 {
+            let levels = SidebarSpring.blinkLevels
+            let step = min(levels.count - 1, max(0, Int(Double(levels.count) * (1 - left / SidebarSpring.blink))))
+            drag.outline.opacity = levels[step]
+            return
+        }
+        stopSpringTimer()
+        _ = drag.spring.over(nil)
+        if item.isFolder {
+            guard !store.isExpanded(id, window: windowID) else { return }
+            let inSight = store.peekedTabs(in: id, window: windowID).map(\.id)
+            drag.spring.didOpen(id, inSight: inSight)
+            store.setExpanded(id, true, window: windowID)
+        } else if let tab = item.isSplit ? store.focusedPane(of: item) : id {
+            store.selectTab(tab, window: windowID)
+        }
+    }
+
+    private func stopSpringTimer() {
+        try? drag.springTimer?.stop()
+        drag.springTimer = nil
+        drag.outline.opacity = 1
+    }
+
+    private func endSpring(landing: Bool) {
+        stopSpringTimer()
+        if landing, case .list(let drop)? = drag.target { drag.spring.dropped(in: drop.springFolders(in: store)) }
+        for opened in drag.spring.ended() { store.closeAgain(opened, window: windowID) }
     }
 
     /// Resting on another space's icon brings that space forward, so the drop can go anywhere in it.
@@ -635,13 +716,20 @@ extension SidebarView {
     /// Something that may be a link is over the sidebar: where it would land, shown as a row drag's
     /// line is. A sidebar row's own drag never comes this way (it isn't an OLE drag).
     private func linkDragOver(_ args: DragEventArgs) {
-        guard drag.source == nil, let view = args.dataView,
-              ["WebLink", "UniformResourceLocatorW", "Text"].contains(where: { (try? view.contains($0)) == true }),
-              let point = try? args.getPosition(overlay) else {
+        guard drag.source == nil, let view = args.dataView, let point = try? args.getPosition(overlay) else {
             args.acceptedOperation = .none
             return
         }
         let p = (x: Double(point.x), y: Double(point.y))
+        // A file may be on its way to a page inside a folder. Let it open the row without reading
+        // a file or claiming a link drop.
+        let link = ["WebLink", "UniformResourceLocatorW", "Text"].contains { (try? view.contains($0)) == true }
+        if link || (try? view.contains("StorageItems")) == true { springOver(p, sidebarItem: false) }
+        guard link else {
+            drag.target = nil
+            args.acceptedOperation = .none
+            return
+        }
         // Text that turns out not to be an address takes nothing.
         let drop = drag.linkRead && drag.link == nil ? nil : listDrop(SidebarDropPlan.link, at: p)
         let target = drop.flatMap { $0.target == nil ? nil : SidebarDragTarget.list($0) }
@@ -652,7 +740,7 @@ extension SidebarView {
     }
 
     private func linkDropped(_ args: DragEventArgs) {
-        defer { clearLinkDrag() }
+        defer { clearLinkDrag(landing: true) }
         guard drag.source == nil, case .list(let drop)? = drag.target else { return }
         args.acceptedOperation = .copy
         args.handled = true
@@ -664,8 +752,9 @@ extension SidebarView {
         }
     }
 
-    private func clearLinkDrag() {
+    private func clearLinkDrag(landing: Bool = false) {
         guard drag.source == nil else { return }
+        endSpring(landing: landing)
         drag.target = nil
         drawPreview((x: -1, y: -1))
     }

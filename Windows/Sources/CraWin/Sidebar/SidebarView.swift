@@ -39,6 +39,7 @@ protocol SidebarActions: AnyObject {
     func editPinnedURL(_ id: UUID)
     /// Rename… on a favorite (or Rename Tab while one is open): Arc's Rename Tab… dialog.
     func renameFavorite(_ id: UUID)
+    func nameTodayHeader(_ ids: [UUID])
     /// A preview card's link: `url` loads in that tab, which opens.
     func open(_ url: String, inTab id: UUID)
     /// A Calendar card's Join: the call opens in a new tab.
@@ -351,6 +352,7 @@ final class SidebarView {
             for item in store.listedPinnedItems(in: space, window: windowID) { addRow(item, depth: 0) }
         }
         if chrome.divider { addDivider() }
+        if let card = store.oldTabsCard(window: windowID) { addOldTabsCard(card) }
         // Settings ▸ Tabs ▸ "Show the New Tab button above tabs": else it follows Today's last tab.
         let newTabAtTop = store.settings.newTabButtonAtTop
         if newTabAtTop { addNewTabRow(space) }
@@ -867,7 +869,12 @@ final class SidebarView {
             // A click opens the split on the pane last focused in it (Arc: focusItemID).
             let panes = store.paneTabIDs(for: item.children.first ?? item.id)
             let focus = item.split?.focusTabID.flatMap { panes.contains($0) ? $0 : nil } ?? panes.first
-            let row = appendRow(icon: .text("⧉"), title: titles, depth: depth, selected: selected, unread: false, closable: nil,
+            let settings = store.settings
+            let fade = settings.fadeUnloadedPinnedTabs || settings.fadeUnloadedTodayTabs
+                ? UnloadedTabFade.splitOpacity(fadePinned: settings.fadeUnloadedPinnedTabs, fadeToday: settings.fadeUnloadedTodayTabs,
+                                               pinned: store.isPinned(item.id), selected: selected,
+                                               awake: panes.map { LoadedPages.shared.isAwake($0) }).name : 1
+            let row = appendRow(icon: .text("⧉"), title: titles, depth: depth, selected: selected, unread: false, closable: nil, fade: fade,
                                 menu: splitMenu(item, open: selected), renames: item.id) { [weak self] in
                 self?.dragPressed(.item(item.id))
                 if let focus { self?.select(focus) }
@@ -906,6 +913,7 @@ final class SidebarView {
                       sound: TabSound.button(muted: item.tab?.muted ?? false, audible: audibleTabIDs.contains(item.id), editing: renaming.itemID == item.id).map { (item.id, $0) },
                       peek: peekBadge?.tabID == item.id ? .favicon(peekBadge?.iconKey) : nil, menu: pickedMenu(on: item.id) ?? tabMenu(item), renames: item.id,
                       homeIcon: away ? (item.id, homeKey) : nil,
+                      restFill: settings.tabColors ? item.tabColor.map { UI.brush($0.swatch(dark: palette.isDark), alpha: selected ? 104 : 51) } : nil,
                       look: SidebarRowPicks.look(picked: picks.ids.contains(item.id), open: selected, picking: !picks.ids.isEmpty)) { [weak self] in
                 self?.pressTab(item.id, awayFromHome: away)
             }
@@ -959,6 +967,7 @@ final class SidebarView {
         }
         // On cards a group's menu is Dia's (a live folder's keeps Arc's, under Color ▸).
         let menu = folder.isLiveFolder ? liveFolderMenu(folder, cards: cards)
+            : folder.isTabGroup && !cards ? todayHeaderMenu(id)
             : cards ? cardsGroupMenu(folder, group: group) : arcFolderMenu(folder, open: open, cards: cards)
         let peeked = open ? [] : store.peekedTabs(in: id, window: windowID)
         let tones = color.tones(dark: palette.isDark)
@@ -1039,6 +1048,18 @@ final class SidebarView {
         }
         entry.isEnabled = !PinnedTabOpening.folderTabs(id, item: store.item).isEmpty
         menu.items.append(entry)
+    }
+
+    private func todayHeaderMenu(_ id: UUID) -> MenuFlyout {
+        let menu = MenuFlyout()
+        menu.items.append(UI.menuItem(L10n.tr("Rename…")) { [weak self] in self?.beginRename(item: id) })
+        menu.items.append(UI.menuItem(L10n.tr("New Tab in Group")) { [weak self] in self?.actions?.newTabInGroup(id) })
+        menu.items.append(UI.menuItem(L10n.tr("Move to Folder")) { [weak self] in
+            guard let self, let folder = self.store.folderFromGroup(id) else { return }
+            self.beginRename(item: folder.id)
+        })
+        menu.items.append(UI.menuItem(L10n.tr("Remove header")) { [weak self] in self?.store.removeGroupHeader(id) })
+        return menu
     }
 
     private func arcFolderMenu(_ folder: SidebarItem, open: Bool, cards: Bool) -> MenuFlyout {
@@ -1370,21 +1391,26 @@ final class SidebarView {
     /// drawn one ticked, a second pick of the group's own color removing it (GroupColor.clicked),
     /// then Other Color… (Windows' colour dialog) for a color of the person's own.
     private func appendColorMenu(to menu: MenuFlyout, _ item: SidebarItem, separator: Bool = true) {
-        let id = item.id, own = item.groupColor
-        let drawn = GroupColor.drawn(id, cards: true, item: { [store] in store.item($0) })
+        let id = item.id, tab = item.isTab
+        let own = tab ? item.tabColor : item.groupColor
+        let drawn = tab ? (own ?? .neutral) : GroupColor.drawn(id, cards: true, item: { [store] in store.item($0) })
         let sub = MenuFlyoutSubItem()
-        sub.text = L10n.tr("Color")
+        sub.text = tab ? L10n.tr("Tab Color") : L10n.tr("Color")
+        func set(_ color: GroupColor?, in store: SidebarStore) {
+            if tab { store.setTabColor(color, for: id) } else { store.setGroupColor(color, for: id) }
+        }
         for color in GroupColor.dias {
             let entry = ToggleMenuFlyoutItem()
             entry.text = color.rawValue.prefix(1).uppercased() + color.rawValue.dropFirst()
-            entry.isChecked = color == drawn
+            entry.isChecked = tab ? own == color : color == drawn
             let dot = FontIcon()
             dot.glyph = "\u{E91F}"  // Segoe Fluent Icons' filled circle
             dot.foreground = UI.brush(color.swatch(dark: palette.isDark))
             entry.icon = dot
             entry.click.addHandler { [weak self] _, _ in
                 guard let self else { return }
-                self.store.setGroupColor(GroupColor.clicked(color, own: self.store.item(id)?.groupColor), for: id)
+                let current = self.store.item(id)
+                set(GroupColor.clicked(color, own: tab ? current?.tabColor : current?.groupColor), in: self.store)
             }
             sub.items.append(entry)
         }
@@ -1394,15 +1420,20 @@ final class SidebarView {
         other.isChecked = drawn.isCustom
         other.click.addHandler { [weak self] _, _ in
             guard let self else { return }
-            if GroupColor.ringRemoves(own: own) { return self.store.setGroupColor(nil, for: id) }
+            if GroupColor.ringRemoves(own: own) { return set(nil, in: self.store) }
             var picked: UInt32 = 0
             let owner = UInt(bitPattern: GetActiveWindow())
             let start = drawn.isCustom ? FavoriteTileColors.dialogRGB(tileColor: drawn.rawValue) : -1
             guard cra_choose_color(owner, Int32(start), &picked) != 0,
                   let color = GroupColor(rawValue: FavoriteTileColors.hex(rgb: picked)) else { return }
-            self.store.setGroupColor(color, for: id)
+            set(color, in: self.store)
         }
         sub.items.append(other)
+        if tab {
+            let remove = UI.menuItem(L10n.tr("Remove Color")) { [weak self] in self?.store.setTabColor(nil, for: id) }
+            remove.isEnabled = own != nil
+            sub.items.append(remove)
+        }
         menu.items.append(sub)
         if separator { menu.items.append(MenuFlyoutSeparator()) }
     }
@@ -1809,7 +1840,7 @@ final class SidebarView {
         let pickFill = SidebarRowPicks.fill(dark: palette.isDark)
         let shade: UInt8 = pickFill.white ? 255 : 0
         let pickedFill = UI.brush(shade, shade, shade, alpha: UI.byte(pickFill.alpha))
-        let rowFill: Brush? = look == .open ? palette.selected : look == .picked ? pickedFill : restFill
+        let rowFill: Brush? = look == .picked ? pickedFill : (restFill ?? (look == .open ? palette.selected : nil))
         let pick = UI.button(content, fill: rowFill) { [weak self] in
             guard let self else { return }
             let clicks: Int
@@ -1967,6 +1998,44 @@ final class SidebarView {
         }
     }
 
+    /// CraCore rechecks the active tabs and their ages when the owner answers. Dismissing or ignoring
+    /// the card never archives a tab. Clean Up Once uses the normal undoable archive batch.
+    private func addOldTabsCard(_ card: OldTabsCard.Card) {
+        let content = StackPanel()
+        content.spacing = 6
+        content.padding = Thickness(left: 10, top: 8, right: 10, bottom: 10)
+        content.background = palette.tile
+        let title = UI.text(card.title, size: 12, color: palette.text, trimmed: false)
+        title.textWrapping = .wrap
+        let detail = UI.text(OldTabsCard.Card.message, size: 11, color: palette.secondaryText, trimmed: false)
+        detail.textWrapping = .wrap
+        content.children.append(title)
+        content.children.append(detail)
+        let menu = MenuFlyout()
+        func choice(_ text: String, _ answer: OldTabsCard.Answer) {
+            menu.items.append(UI.menuItem(text) { [weak self] in
+                guard let self, self.store.oldTabsCard(window: self.windowID)?.spaceID == card.spaceID else { return }
+                self.store.answerOldTabsCard(answer, space: card.spaceID)
+            })
+        }
+        choice(L10n.tr("Clean Up Once"), .cleanUpOnce)
+        choice(L10n.tr("Clean Up Daily"), .cleanUpDaily)
+        if card.offersDontAskAgain { choice(L10n.tr("Don’t Ask Again"), .dontAskAgain) }
+        let clean = Button()
+        clean.content = UI.text(L10n.tr("Clean Up") + "  ⌄", color: palette.text)
+        clean.flyout = menu
+        clean.horizontalAlignment = .stretch
+        kept.append(menu)
+        kept.append(clean)
+        content.children.append(clean)
+        let later = UI.button(L10n.tr("Not Now"), color: palette.secondaryText) { [weak self] in
+            self?.store.answerOldTabsCard(.notNow, space: card.spaceID)
+        }
+        later.horizontalAlignment = .stretch
+        content.children.append(later)
+        list.children.append(content)
+    }
+
     /// The line between the pinned tabs and Today.
     private func addDivider() {
         let line = Border()
@@ -2081,6 +2150,12 @@ final class SidebarView {
 
     /// The menu on a row that is one of several picks (#356, #1972): Arc's rows for all of them (PickedTabsMenu, the Mac's
     /// SidebarMenus.picked); nil on any other row.
+    private func appendNewHeader(_ ids: [UUID], to menu: MenuFlyout) {
+        guard store.tabsForNewHeader(ids) != nil else { return }
+        let label = L10n.plural("New Header with %lld Items", one: "New Header with %lld Item", ids.count)
+        menu.items.append(UI.menuItem(label) { [weak self] in self?.actions?.nameTodayHeader(ids) })
+    }
+
     private func pickedMenu(on clicked: UUID) -> MenuFlyout? {
         guard picks.showsPickedMenu(on: clicked) else { return nil }
         let ids = picks.group(for: clicked)
@@ -2094,6 +2169,7 @@ final class SidebarView {
                                          anyInSplit: ids.contains { store.splitContaining($0) != nil },
                                          paneLimit: store.splitPaneLimit, cards: store.settings.folderCards, anyFolder: !folders.isEmpty)
         let menu = MenuFlyout()
+        appendNewHeader(ids, to: menu)
         for section in PickedTabsMenu.shown(for: shown) {
             if !menu.items.isEmpty { menu.items.append(MenuFlyoutSeparator()) }
             for row in section {
@@ -2188,6 +2264,8 @@ final class SidebarView {
         let id = item.id
         let menu = MenuFlyout()
         let favorite = store.isFavorite(id), pinned = store.isPinned(id)
+        appendNewHeader([id], to: menu)
+        if store.settings.tabColors, !favorite { appendColorMenu(to: menu, item) }
         // Arc's ✓Show Unread Badge on a Gmail, X, WhatsApp or Messenger favorite, kept per host (FavoriteBadge).
         if favorite, let url = item.tab?.url, FavoriteBadge.app(for: url) != nil, let host = FavoriteBadge.host(of: url) {
             let entry = ToggleMenuFlyoutItem()
