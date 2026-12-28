@@ -96,12 +96,18 @@ public struct BoostLibrary: Equatable, Sendable {
         return host
     }
 
-    /// What a page at `url` gets (BrowserManager.boostFor on the Mac): its boosts' stylesheets with their filters, as
-    /// an engine that can't draw the tint needs, and their scripts; nil for none.
-    public func pageStyle(for url: String) -> (css: String, js: String)? {
-        let on = Boost.applying(to: url, from: boosts)
-        guard !on.isEmpty else { return nil }
-        return (on.map { $0.stylesheet(engineTints: false) }.joined(separator: "\n"),
-                on.map(\.js).filter { !$0.isEmpty }.joined(separator: ";\n"))
+    public func menu(for boost: Boost) -> BoostMenu.Actions {
+        BoostMenu.actions(for: boost, isNew: fresh?.id == boost.id)
+    }
+
+    /// CEF uses the page's real site zoom, while keeping the colour filters in CSS. Previewing a
+    /// disabled Boost shows its appearance without changing its saved switch or running its script.
+    public func pageStyle(for url: String, previewing: UUID? = nil, zoomsSite: Bool = false) -> (css: String, js: String)? {
+        guard let page = Boost.onPage(at: url, from: boosts, previewing: previewing, engineTints: false, zoomsSite: zoomsSite) else { return nil }
+        return (page.css, page.js)
+    }
+
+    public func siteSize(for url: String, previewing: UUID?) -> Double? {
+        BoostZooms.size(of: Boost.showing(on: url, from: boosts, previewing: previewing))
     }
 }
