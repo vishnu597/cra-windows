@@ -29,6 +29,10 @@ final class AirTrafficControlSheet {
     /// Stable identities let a structural change restore the replacement picker, not the pane behind.
     private var destinationButtons: [DestinationPickerID: Button] = [:]
     private var pendingDestinationRebuild: DestinationPickerID?
+    /// The URL and destination stay put until the pointer is released. The rows on either
+    /// side of the insertion point make room as the grip crosses their centres.
+    private var routeRows: [(id: UUID, row: Grid, shift: TranslateTransform)] = []
+    private var dragging: (id: UUID, handle: Border, index: Int, y: Double, heights: [CGFloat], to: Int)?
 
     var isShown: Bool { root.visibility == .visible }
 
@@ -81,7 +85,7 @@ final class AirTrafficControlSheet {
         let middle = Grid()
         routes.orientation = .vertical
         routes.spacing = 24
-        routes.padding = Thickness(left: 31, top: 24, right: 0, bottom: 16)
+        routes.padding = Thickness(left: 4, top: 24, right: 0, bottom: 16)
         scroll.content = routes
         scroll.horizontalScrollBarVisibility = .disabled
         scroll.verticalScrollBarVisibility = .auto
@@ -117,6 +121,8 @@ final class AirTrafficControlSheet {
     func hide() {
         guard isShown else { return }
         root.visibility = .collapsed
+        _ = cancelDrag()
+        routeRows.removeAll()
         routes.children.clear()
         defaultRow.children.clear()
         kept.removeAll()
@@ -167,6 +173,8 @@ final class AirTrafficControlSheet {
 
     /// The routes and the Default row, from the settings as they are now.
     private func rebuild() {
+        _ = cancelDrag()
+        routeRows.removeAll()
         routes.children.clear()
         defaultRow.children.clear()
         kept.removeAll()
@@ -247,7 +255,107 @@ final class AirTrafficControlSheet {
         row.children.append(second)
         kept += [match, field]
         fields[id] = field
-        return row
+        let box = Grid()
+        box.columnDefinitions.append(UI.column(UI.pixels(27)))
+        box.columnDefinitions.append(UI.column(UI.star))
+        box.children.append(grip(id))
+        box.children.append(row)
+        try? Grid.setColumn(row, 1)
+        let shift = TranslateTransform()
+        box.renderTransform = shift
+        routeRows.append((id, box, shift))
+        return box
+    }
+
+    // MARK: First matching route wins
+
+    private func grip(_ id: UUID) -> Border {
+        let handle = Border()
+        let icon = FontIcon()
+        icon.glyph = "\u{E700}"
+        icon.fontSize = 13
+        icon.foreground = palette.secondaryText
+        handle.child = icon
+        handle.width = 26
+        handle.background = UI.clear
+        try? AutomationProperties.setName(handle, "Move route")
+        try? ToolTipService.setToolTip(handle, "Drag to reorder routes. The first match wins.")
+        let menu = MenuFlyout()
+        for (step, name) in [(-1, "Move up"), (1, "Move down")] {
+            let action = UI.menuItem(name) { [weak self] in
+                guard let self, let from = self.routeRows.firstIndex(where: { $0.id == id }) else { return }
+                self.move(id, to: from + step)
+            }
+            action.isEnabled = store.settings.linkRoutes.indices.contains(routeRows.count + step)
+            menu.items.append(action)
+        }
+        handle.contextFlyout = menu
+        handle.pointerPressed.addHandler { [weak self, weak handle] _, args in
+            guard let self, let handle, self.dragging == nil, self.routeRows.count > 1, let args,
+                  let from = self.routeRows.firstIndex(where: { $0.id == id }),
+                  let point = try? args.getCurrentPoint(self.routes),
+                  args.pointer?.pointerDeviceType != .mouse || point.properties?.isLeftButtonPressed == true,
+                  (try? handle.capturePointer(args.pointer)) == true else { return }
+            args.handled = true
+            let heights = self.routeRows.map { CGFloat($0.row.actualHeight + self.routes.spacing) }
+            self.dragging = (id, handle, from, Double(point.position.y), heights, from)
+            try? Canvas.setZIndex(self.routeRows[from].row, 1)
+        }
+        handle.pointerMoved.addHandler { [weak self] _, args in
+            guard let self, self.dragging?.id == id, let args, let point = try? args.getCurrentPoint(self.routes) else { return }
+            args.handled = true
+            self.preview(y: Double(point.position.y))
+        }
+        handle.pointerReleased.addHandler { [weak self] _, args in
+            guard let self, self.dragging?.id == id else { return }
+            args?.handled = true
+            defer { _ = self.cancelDrag() }
+            guard let args, let local = try? args.getCurrentPoint(self.scroll),
+                  (0...self.scroll.actualWidth).contains(Double(local.position.x)),
+                  (0...self.scroll.actualHeight).contains(Double(local.position.y)),
+                  let point = try? args.getCurrentPoint(self.routes) else { return }
+            self.preview(y: Double(point.position.y))
+            if let drag = self.dragging, drag.to != drag.index {
+                _ = self.cancelDrag()
+                self.move(id, to: drag.to)
+            }
+        }
+        handle.pointerCaptureLost.addHandler { [weak self] _, _ in
+            if self?.dragging?.id == id { _ = self?.cancelDrag() }
+        }
+        handle.pointerCanceled.addHandler { [weak self] _, _ in
+            if self?.dragging?.id == id { _ = self?.cancelDrag() }
+        }
+        kept.append(handle)
+        return handle
+    }
+
+    private func preview(y: Double) {
+        guard let drag = dragging else { return }
+        let dy = CGFloat(y - drag.y)
+        let to = LinkRouteList.dropIndex(from: drag.index, translation: dy, heights: drag.heights)
+        dragging?.to = to
+        for (index, entry) in routeRows.enumerated() {
+            entry.shift.y = Double(index == drag.index ? dy :
+                LinkRouteList.shift(of: index, from: drag.index, to: to, heights: drag.heights))
+        }
+    }
+
+    func cancelDrag() -> Bool {
+        guard let drag = dragging else { return false }
+        dragging = nil
+        _ = try? drag.handle.releasePointerCaptures()
+        for entry in routeRows { entry.shift.y = 0 }
+        try? Canvas.setZIndex(routeRows[drag.index].row, 0)
+        return true
+    }
+
+    private func move(_ id: UUID, to index: Int) {
+        let current = store.settings.linkRoutes
+        guard current.map(\.id) == routeRows.map({ $0.id }) else { return rebuild() }
+        store.settings.linkRoutes = LinkRouteList.moved(current, id: id, to: index)
+        rebuild()
+        _ = try? fields[id]?.focus(.programmatic)
     }
 
     /// A Little Window can keep a particular space's profile and "Open in" destination (#258).

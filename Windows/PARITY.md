@@ -35,14 +35,14 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Little Windows, Peek and the Library | 5 | 10 | 0 | 1 | 0 |
 | Tabs and memory | 6 | 7 | 1 | 0 | 0 |
 | Media and capture | 3 | 5 | 0 | 3 | 2 |
-| Profiles, privacy and site data | 8 | 5 | 0 | 5 | 1 |
+| Profiles, privacy and site data | 8 | 5 | 1 | 4 | 1 |
 | DevTools and Developer Mode | 3 | 0 | 0 | 1 | 3 |
 | Extensions | 1 | 10 | 0 | 1 | 1 |
-| Settings | 5 | 13 | 0 | 2 | 2 |
+| Settings | 5 | 13 | 1 | 1 | 2 |
 | Import and onboarding | 1 | 8 | 0 | 1 | 2 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 8 |
 | System integration and release | 7 | 9 | 0 | 4 | 19 |
-| **All** | 103 | 132 | 9 | 21 | 49 |
+| **All** | 103 | 132 | 11 | 19 | 49 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -299,7 +299,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Passkeys with the platform authenticator | ❌ | `webauthn-keychain-access-group.patch` | | Windows counterpart: Windows Hello, which Chromium uses on Windows. Check it works in CEF. |
 | Opt-in anonymous usage stats and crash reports | ❌ | `SharingService.swift`, `PrivacyPane.swift`, `OnboardingSteps.swift`, `SidebarView.swift` | `Sharing` | Upstream ff99afd, 2eb5877 and 0495029; `docs/sharing.md` describes the fields, release-only guard, daily timing and separate consent. Upstream CONTRIBUTING now expressly documents this opt-in exception. The models and Mac service arrive in the sync; Windows has no sending service, consent UI or sidebar prompt, so the Windows app sends none of these reports. |
 | Ad blocking on Standard takes YouTube's ads out with uBlock Origin's YouTube rules | ✅ [#214] | `ContentBlocking` services | `StandardYouTubeRules`, `StandardYouTubePageScripts` | Upstream da7a55b1 (sync #43). Windows [#214] (`WinYouTubeRules`): with ad and tracker blocking on, both uBO lists are fetched a day apart at most (kept in Blocklists), and only YouTube's rules run: the scriptlets in the script each new page runs before its own, element and procedural hiding as each page commits, on YouTube's own hosts. CEF hands the start script to each page as it is made, so on the first run a tab opened before the lists arrive gets the scriptlets once it is reopened (the Mac reinstalls them in open pages); later launches start with the kept rules. Added lists' page rules still don't run on Windows, so a subscribed uBO list doesn't replace these. |
-| Move open tabs between profiles | ❌ [#307] | `ProfileMoveDialog.swift` | `ProfileMove` | Use the shared choice and reopen in the destination request context. |
+| Move open tabs between profiles | 🔜 [#314] | `ProfileMoveDialog.swift` | `ProfileMove` | Ask once before moving tabs, folders or splits to another profile. Respect Cancel and the per-user preference. Reopen pages with the destination profile and retain containers. |
 | Standard and strict filtering and custom rules | 🟡 [#307] | `BlockListsSheet.swift`, `editAdBlockFilters` | `AdBlockFilters`, `AdBlocker`, `FilterSnapshotPublish`, `ListPageRules`, `StandardNetworkRules` | Windows has a block list loader. Check the new modes, per-page rules and personal filter editor. |
 | History deletion and saved login schemes | 🟡 [#307] | — | `DeletedHistoryPages`, `SavedLoginScheme` | Check clearing typed history and rejecting unsupported schemes on import. |
 | Translation and one-time codes | ➖ [#307] | `SelectionTranslator.swift`, `OneTimeCodeAutoFillAnchor.swift` | `SelectionTranslation` | Apple Translation and AuthenticationServices require Windows alternatives. |
@@ -361,7 +361,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Picking a search engine an extension sets asks to turn the extension off (#1987) | 🟡 | `SearchEngines.swift` | `ExtensionSearchControl` | Sync #48. Windows (`WinSearchEngines.blocker`): the question names the extension; stock CEF has no call to turn one off, so Open Extensions shows it in chrome://extensions, and the pick is set as soon as it is off there. |
 | Home page: Sites for This Space Only (#1920) | ✅ [#266] | `MainWindowController+HomePage.swift` | `HomeSpaceSites` | Sync #48. Windows [#266]: under Sites in the page's menu (right-click and the corner button). Ticked, the space starts with a copy of the row it showed, and Add Website…, Edit…, Move and Remove change only its own (`BrowserWindow.homeRow`); unticked, the shared row is back. Not in incognito or Blank Windows. |
 | Language selection and translated app text | 🟡 [#309] | `L10nText.swift`, `Localization.swift`, `LanguageMenu.swift` | `L10n`, `L10nCatalog`, `L10nFormat`, `L10nLanguage`, `L10nLaunch`, `L10nPlurals`, `L10nPseudo`, `L10nSlots`, `L10nString`, `UnspacedScript` | Windows bundles all the release catalogs. Settings ▸ General picks the app language for the next launch. Menus, settings search, shortcuts, common prompts and the command bar use catalog text. Windows-only strings without a matching translation still fall back to English. |
-| Air Traffic Control rule order | ❌ [#307] | `RouteDrag.swift`, `RouteHandleView.swift` | `LinkRouteList` | Add drag ordering to the existing Windows rule editor. |
+| Air Traffic Control rule order | 🔜 [#314] | `RouteDrag.swift`, `RouteHandleView.swift` | `LinkRouteList` | Reorder routes with a drag or the grip’s menu. Use measured row heights and shared first-match ordering. Escape or loss of pointer capture cancels. |
 | Settings presentation and login preferences | 🟡 [#307] | — | `SettingsRowStaging`, `SettingsWindowFrame`, `LoginItemChoice` | Win32 owns settings placement and startup registration. |
 | Design gallery | ➖ [#307] | `DesignGalleryWindow.swift` | `Design`, `DesignGallery` | Mac component previews and design references. |
 
@@ -5916,3 +5916,4 @@ behavior until the new pane placement and preview are wired up.
 [#311]: https://github.com/vishnu597/cra-windows/pull/311
 [#312]: https://github.com/vishnu597/cra-windows/pull/312
 [#313]: https://github.com/vishnu597/cra-windows/pull/313
+[#314]: https://github.com/vishnu597/cra-windows/pull/314

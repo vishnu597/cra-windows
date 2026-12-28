@@ -186,7 +186,10 @@ final class WindowList: BrowserWindowHost {
         store.activeWindowID = target.windowID
         if let open {
             store.selectTab(open, window: target.windowID)
-            if let page = window.releasePage(open) { target.adopt(page, for: open) }
+            if let page = window.releasePage(open) {
+                if page.profilePath == store.profilePath(item: open) { target.adopt(page, for: open) }
+                else { page.close() }
+            }
         } else {
             store.focusSpace(space, window: target.windowID)
         }

@@ -189,6 +189,7 @@ final class SettingsWindow {
             guard let self, let args, !args.handled, self.airTrafficControl.isShown || self.keepActiveSites.isShown || self.keptLightSites.isShown,
                   Int32(truncatingIfNeeded: args.key.rawValue) == 0x1B else { return }
             args.handled = true
+            if self.airTrafficControl.cancelDrag() { return }
             self.airTrafficControl.hide()
             self.keepActiveSites.hide()
             self.keptLightSites.hide()
