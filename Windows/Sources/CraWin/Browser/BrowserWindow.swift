@@ -4936,9 +4936,12 @@ extension BrowserWindow: LibraryActions {
     /// The Library's gift button: Share Cra with a Friend, the Library left open as on the Mac.
     func shareCra() { showShareCra() }
 
-    func openBoostedSite(_ host: String) {
-        store.createTab(url: "https://\(host)/", select: true, window: windowID)
-        closeLibrary()
+    func openBoostedSite(_ id: UUID) {
+        guard let boost = WinBoosts.shared.boost(id) else { return }
+        let open = boost.libraryOpen
+        guard let peek = host?.openPeek(url: open.url, over: self, fromTab: store.selectedTabID(window: windowID)),
+              open.editor, let panel = peek.window else { return }
+        BoostEditorWin.shared.open(boost, over: peek, host: panel)
     }
 
     /// The Library takes over the sidebar, 70 DIPs wider for its rail; its search takes the keys.

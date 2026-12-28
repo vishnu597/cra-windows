@@ -14,9 +14,14 @@ final class WinBoosts {
     @ObservationIgnored private let file = JSONStore<[Boost]>("boosts.json", in: WinPaths.supportDir)
     @ObservationIgnored private let offFile = JSONStore<[UUID]>("disabled-built-in-boosts.json", in: WinPaths.supportDir)
     private(set) var library: BoostLibrary
+    private(set) var previewing: UUID?
+    @ObservationIgnored private let zoomFile = JSONStore<BoostZooms>("boost-zooms.json", in: WinPaths.supportDir)
+    @ObservationIgnored private var savedZooms = BoostZooms()
+    @ObservationIgnored private var privateZooms = BoostZooms()
 
     private init() {
         library = BoostLibrary(saved: file.load(or: { [] }), off: Set(offFile.load(or: { [] })))
+        savedZooms = zoomFile.load(or: { BoostZooms() })
     }
 
     var boosts: [Boost] { library.boosts }
@@ -28,9 +33,49 @@ final class WinBoosts {
         return b
     }
 
-    func setEnabled(_ id: UUID, _ on: Bool) { if library.setEnabled(id, on) != nil { save(id) } }
-    func editorClosed(_ id: UUID) { if library.editorClosed(id) != nil { save(id) } }
-    func update(_ boost: Boost) { if library.update(boost) != nil { save(boost.id) } }
+    func setEnabled(_ id: UUID, _ on: Bool) {
+        if let previewing, library.boost(previewing)?.host == library.boost(id)?.host { self.previewing = nil }
+        if library.setEnabled(id, on) != nil { save(id) }
+    }
+
+    func editorOpened(_ id: UUID) { previewing = id }
+
+    func editorClosed(_ id: UUID) {
+        if previewing == id { previewing = nil }
+        if library.editorClosed(id) != nil { save(id) }
+    }
+
+    func endPrivateSession() { privateZooms = BoostZooms() }
+
+    func removeProfile(_ name: String) {
+        guard savedZooms.sizes[name] != nil else { return }
+        savedZooms.forget(profile: name)
+        zoomFile.save(savedZooms)
+    }
+
+    /// Chromium's zoom is shared by a site's pages. Record a change once, and never replace a
+    /// zoom the person picked afterwards when turning a Boost off.
+    func needsZoom(_ size: Double?, host: String, profile: String, privatePage: Bool) -> Bool {
+        (privatePage ? privateZooms : savedZooms).needsChange(to: size, host: host, profile: profile)
+    }
+
+    func applyZoom(_ size: Double?, host: String, profile: String, page: WebPage) {
+        guard needsZoom(size, host: host, profile: profile, privatePage: page.isIncognito) else { return }
+        let level: Double?
+        if page.isIncognito {
+            level = privateZooms.change(to: size, host: host, profile: profile, level: page.zoomLevel)
+        } else {
+            level = savedZooms.change(to: size, host: host, profile: profile, level: page.zoomLevel)
+            zoomFile.save(savedZooms)
+        }
+        if let level { page.zoomLevel = level }
+    }
+    func update(_ boost: Boost) {
+        guard let current = library.boost(boost.id) else { return }
+        var edit = boost
+        edit.enabled = current.enabled
+        if library.update(edit) != nil { save(edit.id) }
+    }
     func adopt(_ boosts: [Boost]) -> Int {
         let count = library.adopt(boosts)
         if count > 0 { file.save(library.saved) }

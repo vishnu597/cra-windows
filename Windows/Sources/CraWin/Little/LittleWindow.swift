@@ -29,6 +29,7 @@ final class LittleWindow {
     private let strip = LittleStripView()
     /// The page on screen; nil once it has moved into a browser window or closed.
     private(set) var page: WebPage?
+    private(set) var zapShelf: ZapShelfWin?
     /// Pause All Media's view of the page (the Mac's mediaPauseTargets for a Little Window or Peek).
     private let mediaPauseID = UUID()
     var mediaPauseTarget: PauseAllMedia.Target? {
@@ -160,7 +161,7 @@ final class LittleWindow {
         }
 
         window.onLayout = { [weak self] frame in
-            self?.page?.frame = frame
+            self?.layoutBoostPage(frame)
             self?.downloadCard?.refit()
             self?.placeCommandBar()
             self?.placePermissionPrompt()
@@ -168,6 +169,7 @@ final class LittleWindow {
         window.onMove = { [weak self] in
             self?.placeCommandBar()
             self?.placePermissionPrompt()
+            if let self, self.zapShelf != nil { self.layoutBoostPage(self.window.contentFrame) }
             self?.toast?.ownerMoved()
             self?.linkPreview?.place()
             self?.downloadCard?.refit()
@@ -927,6 +929,7 @@ final class LittleWindow {
         permissionWindow?.hide()
         for request in permissionQueue { request.answer(false) }
         permissionQueue.removeAll()
+        BoostEditorWin.shared.ownerCloses(self)
         archivePage()
         endPeek()
         let open = page
@@ -1257,5 +1260,33 @@ extension LittleWindow: WebPageDelegate {
         self.page = nil
         archivePage()
         requestClose()
+    }
+}
+
+extension LittleWindow: BoostToolHost {
+    var boostToolPage: WebPage? { closing || promoted ? nil : page }
+    var boostToolWindow: UInt { window.hwnd }
+    var zapShelfTones: ZapShelfTones {
+        ZapShelfTones(theme: toastTheme.resolved(systemDark: WinAppearance.isDark),
+                      toolbarHex: stripColor.shown(darkened: darkensPage))
+    }
+
+    func reloadShownPage() { boostToolPage?.refresh(settings: store.settings, ignoringCache: false) }
+
+    func showZapShelf(_ shelf: ZapShelfWin?) {
+        zapShelf?.close()
+        zapShelf = shelf
+        guard !closing else { return }
+        layoutBoostPage(window.contentFrame)
+    }
+
+    private func layoutBoostPage(_ bounds: PixelRect) {
+        var frame = bounds
+        if let zapShelf {
+            let height = min(frame.height, Int32((BoostZap.shelfHeight * window.scale).rounded()))
+            frame.height -= height
+            zapShelf.place(PixelRect(x: frame.x, y: frame.y + frame.height, width: frame.width, height: height), owner: window)
+        }
+        page?.frame = frame
     }
 }

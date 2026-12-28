@@ -1,3 +1,4 @@
+import CraCEFWin
 import CraCore
 import Foundation
 import UWP
@@ -19,10 +20,10 @@ final class BoostEditorWin {
     static let shared = BoostEditorWin()
 
     private var window: FloatingWindow?
-    private weak var owner: BrowserWindow?
+    private weak var owner: BoostToolHost?
     private var hostWindow: HostWindow?
     private var boost = Boost(host: "")
-    private var history: [Boost] = []
+    private var history = BoostHistory()
     private var showingCode = false
     private var codeIsJS = false
     private var showingColors = false
@@ -31,6 +32,7 @@ final class BoostEditorWin {
     private var kept: [AnyObject] = []
     /// The code panel's strip of tools, while the code shows.
     private var toolStrip: StackPanel?
+    private weak var codeField: TextBox?
     private var wheel: BoostWheelView?
     /// Zap and the selector picker on the page.
     private let tools = BoostPageTools()
@@ -47,7 +49,7 @@ final class BoostEditorWin {
     }
 
     /// The window the editor is over closes: so does the editor.
-    func ownerCloses(_ window: BrowserWindow) { if owner === window { close() } }
+    func ownerCloses(_ window: BoostToolHost) { if owner === window { close() } }
 
     /// The page's DevTools opened or closed (the hammer, Ctrl+Shift+I or their own ✕), told from inside
     /// Chromium's callback: the hammer follows a turn later.
@@ -63,13 +65,13 @@ final class BoostEditorWin {
     }
 
     /// Opens `boost` over `owner`'s window (the same one again keeps its history).
-    func open(_ boost: Boost, over owner: BrowserWindow, host: HostWindow) {
-        if editing == boost.id { return }
+    func open(_ boost: Boost, over owner: BoostToolHost, host: HostWindow) {
+        if editing == boost.id, self.owner === owner, hostWindow === host { return }
         close()
         self.boost = boost
         self.owner = owner
         hostWindow = host
-        history = []
+        history = BoostHistory()
         showingCode = false
         showingColors = false
         // A content tree of its own: the last window's goes with it.
@@ -79,9 +81,12 @@ final class BoostEditorWin {
             w.onClose = { [weak self] in self?.close() }
             window = w
         } catch {
+            self.owner = nil
+            hostWindow = nil
             print("Cra: the Boost editor could not open: \(error)")
             return
         }
+        WinBoosts.shared.editorOpened(boost.id)
         build()
         place()
         window?.show { }
@@ -90,6 +95,8 @@ final class BoostEditorWin {
     func close() {
         guard let window else { return }
         tools.stop()
+        owner = nil
+        hostWindow = nil
         let id = boost.id
         self.window = nil
         // A turn later: Done's click runs inside the window's own messages.
@@ -123,9 +130,10 @@ final class BoostEditorWin {
 
     /// One step of the editor, undoable; saved at once.
     private func change(_ edit: (inout Boost) -> Void) {
-        history.append(boost)
         var b = boost
         edit(&b)
+        guard b != boost else { return }
+        history.record(boost)
         set(b)
     }
 
@@ -161,6 +169,7 @@ final class BoostEditorWin {
         guard window != nil else { return }
         kept = []
         toolStrip = nil
+        codeField = nil
         root.children.clear()
         root.rowDefinitions.clear()
         root.requestedTheme = .light
@@ -198,7 +207,9 @@ final class BoostEditorWin {
         chevron.verticalAlignment = .center
         name.children.append(chevron)
         let menu = UI.button(name, fill: UI.clear, padding: Thickness(left: 4, top: 0, right: 4, bottom: 0)) { [weak self] in self?.showMenu() }
-        menu.horizontalAlignment = .center
+        menu.horizontalAlignment = .stretch
+        menu.horizontalContentAlignment = .center
+        try? AutomationProperties.setName(menu, boost.name)
         row.children.append(menu)
         try? Grid.setColumn(menu, 1)
 
@@ -213,17 +224,22 @@ final class BoostEditorWin {
     private func showMenu() {
         guard let window else { return }
         let rows = ["Rename this Boost…", "Shuffle", "Reset all Edits", "Delete this Boost"]
-        WinShell.popupMenu(owner: window.hwnd, rows) { [weak self] chosen in
+        let actions = WinBoosts.shared.library.menu(for: boost)
+        var disabled = Set<Int>()
+        if !actions.rename { disabled.insert(0) }
+        if !actions.reset { disabled.insert(2) }
+        if !actions.delete { disabled.insert(3) }
+        WinShell.popupMenu(owner: window.hwnd, rows, disabled: disabled) { [weak self] chosen in
             guard let self else { return }
             switch chosen {
             case 0: self.rename()
-            case 1:
-                self.change {
-                    $0.hue = Double.random(in: 0..<1)
-                    $0.strength = Double.random(in: 0.3...0.8)
-                    $0.font = Int.random(in: 0..<Boost.fonts.count)
+            case 1: self.change { $0.shuffleAppearance() }
+            case 2:
+                self.change { b in
+                    let enabled = b.enabled
+                    b = Boost(id: b.id, host: b.host, name: b.name)
+                    b.enabled = enabled
                 }
-            case 2: self.change { b in b = Boost(id: b.id, host: b.host, name: b.name) }
             case 3: self.delete()
             default: break
             }
@@ -259,8 +275,9 @@ final class BoostEditorWin {
         column.padding = Thickness(left: 18, top: 18, right: 18, bottom: 0)
 
         let wheel = BoostWheelView(hue: boost.hue, strength: boost.strength, darkHue: boost.darkHue)
-        wheel.onPick = { [weak self] hue, strength, first in self?.edit(first) { $0.hue = hue; $0.strength = strength } }
-        wheel.onDarkHue = { [weak self] dark, first in self?.edit(first) { $0.darkHue = dark } }
+        wheel.onEditing = { [weak self] in self?.editingColors($0) }
+        wheel.onPick = { [weak self] hue, strength in self?.edit { $0.hue = hue; $0.strength = strength } }
+        wheel.onDarkHue = { [weak self] dark in self?.edit { $0.darkHue = dark } }
         self.wheel = wheel
         column.children.append(wheel.root)
 
@@ -303,9 +320,16 @@ final class BoostEditorWin {
         return column
     }
 
-    /// A drag's first step goes in the history; its later steps replace it.
-    private func edit(_ first: Bool, _ apply: (inout Boost) -> Void) {
-        if first { history.append(boost) }
+    /// A press, move and release make one undo step. A click that changes nothing makes none.
+    private func editingColors(_ active: Bool) {
+        let wasEmpty = history.isEmpty
+        history.editing(active, current: boost)
+        if !active && wasEmpty && !history.isEmpty {
+            _ = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.tryEnqueue { [weak self] in self?.build() }
+        }
+    }
+
+    private func edit(_ apply: (inout Boost) -> Void) {
         var b = boost
         apply(&b)
         boost = b
@@ -320,13 +344,12 @@ final class BoostEditorWin {
                                                                 ("Original Saturation", \.saturation)]
         for (title, key) in rows {
             panel.children.append(UI.text(title, size: 12, color: Self.ink))
-            var first = true
             let slider = BoostSlider(value: boost[keyPath: key] / 100) { [weak self] v in
                 guard let self else { return }
-                if first { self.history.append(self.boost); first = false }
                 self.boost[keyPath: key] = v * 100
                 WinBoosts.shared.update(self.boost)
             }
+            slider.onEditing = { [weak self] in self?.editingColors($0) }
             kept.append(slider)
             panel.children.append(slider.root)
         }
@@ -422,9 +445,16 @@ final class BoostEditorWin {
         field.placeholderText = codeIsJS ? "// JavaScript run on \(boost.host)" : "/* CSS for \(boost.host) */"
         let js = codeIsJS
         var first = true
-        field.textChanged.addHandler { [weak self, field] _, _ in
-            guard let self else { return }
-            if first { self.history.append(self.boost); first = false }
+        try? ToolTipService.setToolTip(field, "Ctrl+Space for code suggestions")
+        field.previewKeyDown.addHandler { [weak self, weak field] _, args in
+            guard let self, let field, let args, Int32(truncatingIfNeeded: args.key.rawValue) == 0x20,
+                  GetKeyState(0x11) < 0, GetKeyState(0x12) >= 0 else { return }
+            args.handled = true
+            self.offerCompletions(field, code: js ? .js : .css)
+        }
+        field.textChanged.addHandler { [weak self, weak field] _, _ in
+            guard let self, let field, field.text != (js ? self.boost.js : self.boost.css) else { return }
+            if first { self.history.record(self.boost); first = false }
             if js { self.boost.js = field.text } else { self.boost.css = field.text }
             WinBoosts.shared.update(self.boost)
         }
@@ -436,6 +466,7 @@ final class BoostEditorWin {
         strip.spacing = 10
         strip.padding = Thickness(left: 15, top: 0, right: 15, bottom: 0)
         strip.verticalAlignment = .center
+        codeField = field
         toolStrip = strip
         drawTools()
         panel.children.append(strip)
@@ -443,8 +474,50 @@ final class BoostEditorWin {
         return panel
     }
 
+    private func offerCompletions(_ field: TextBox, code: BoostCode) {
+        guard let window, field.selectionLength == 0 else { return }
+        let source = field.text
+        let caret = Int(field.selectionStart)
+        guard caret >= 0 && caret <= source.utf16.count else { return }
+        let before = (source as NSString).substring(to: caret)
+        let words = Array(code.suggestions(before).prefix(12))
+        guard !words.isEmpty else { return }
+        let prefix = code.prefix(before).utf16.count
+        WinShell.popupMenu(owner: window.hwnd, words) { [weak field] picked in
+            guard let field, field.text == source, let picked, words.indices.contains(picked) else { return }
+            let word = words[picked]
+            let range = NSRange(location: caret - prefix, length: prefix)
+            field.text = (source as NSString).replacingCharacters(in: range, with: word)
+            _ = try? field.focus(.programmatic)
+            try? field.select(Int32(range.location + word.utf16.count), 0)
+        }
+    }
+
     /// The code panel's strip: the selector picker, the page's DevTools and, for JavaScript, Refresh this Page.
     /// Drawn on its own, so the code keeps its caret.
+    /// ChooseColor edits the RGB part only. Preserve a CSS alpha byte and validate the
+    /// selection again after the modal loop in case the editor has been closed or replaced.
+    private func pickCodeColor() {
+        guard let window, let field = codeField, !codeIsJS else { return }
+        let selection = NSRange(location: Int(field.selectionStart), length: Int(field.selectionLength))
+        let source = field.text
+        guard let range = BoostCode.css.colorRange(in: source, selection: selection),
+              let old = BoostCode.CSSColor((source as NSString).substring(with: range)) else {
+            _ = try? field.focus(.programmatic)
+            return
+        }
+        var picked: UInt32 = 0
+        let initial = Int32(FavoriteTileColors.dialogRGB(tileColor: old.rgb))
+        guard cra_choose_color(window.hwnd, initial, &picked) != 0, self.window === window, field === codeField,
+              field.text == source, var color = BoostCode.CSSColor(FavoriteTileColors.hex(rgb: picked)) else { return }
+        color.opacity = old.opacity
+        if color.rgb != old.rgb {
+            field.text = (source as NSString).replacingCharacters(in: range, with: color.literal)
+            try? field.select(Int32(range.location), Int32(color.literal.utf16.count))
+        }
+        _ = try? field.focus(.programmatic)
+    }
+
     private func drawTools() {
         guard let strip = toolStrip else { return }
         strip.children.clear()
@@ -456,7 +529,11 @@ final class BoostEditorWin {
         strip.children.append(square("hammer", on: open, help: open ? "Hide Developer Tools" : "Show Developer Tools", width: 38) { [weak self] in
             self?.owner?.boostToolPage?.runDevTools(.toggle)
         })
-        if codeIsJS {
+        if !codeIsJS {
+            strip.children.append(square("paintpalette.fill", on: false, help: "Change the hex color at the cursor", width: 38) { [weak self] in
+                self?.pickCodeColor()
+            })
+        } else {
             strip.children.append(square("arrow.clockwise", on: false, help: "Refresh this Page", width: 38) { [weak self] in self?.owner?.reloadShownPage() })
         }
     }
@@ -536,7 +613,10 @@ final class BoostSlider {
     private let fill = Border()
     private let thumb = WinUI.Ellipse()
     private var value: Double
-    private var held = false
+    private var held = false {
+        didSet { if oldValue != held { onEditing(held) } }
+    }
+    var onEditing: (Bool) -> Void = { _ in }
     private let width = 147.0
     private let changed: (Double) -> Void
 
@@ -584,6 +664,7 @@ final class BoostSlider {
             self?.held = false
         }
         root.pointerCaptureLost.addHandler { [weak self] _, _ in self?.held = false }
+        root.pointerCanceled.addHandler { [weak self] _, _ in self?.held = false }
         layout()
     }
 

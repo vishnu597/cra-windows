@@ -154,6 +154,7 @@ final class WebPage: @unchecked Sendable {
     private var handle: OpaquePointer?
     /// The Boosts' and the kept-light stylesheet its document has now (PageStyle), empty without one.
     var boostCSS = ""
+    var pendingBoostZoom: (host: String, size: Double?, id: UUID)?
     var keptLightCSS = ""
 
     /// The profile folder the page loads in (SidebarStore.profilePath); nil is Default, and

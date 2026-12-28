@@ -32,12 +32,40 @@ extension WebPage {
     private func applyBoost(_ settings: AppSettings, newDocument: Bool, runScript: Bool) {
         if newDocument { boostCSS = "" }
         let url = currentURL
-        let style = settings.boostsEnabled ? WinBoosts.shared.library.pageStyle(for: url) : nil
+        let boosts = WinBoosts.shared
+        let style = settings.boostsEnabled ? boosts.library.pageStyle(for: url, previewing: boosts.previewing, zoomsSite: true) : nil
+        let size = settings.boostsEnabled ? boosts.library.siteSize(for: url, previewing: boosts.previewing) : nil
+        if newDocument { pendingBoostZoom = nil }
+        applyBoostZoom(size, url: url)
         let css = style?.css ?? ""
         if css != boostCSS {
             executeJavaScript(BoostPageScript.script(css: css))
             boostCSS = css
         }
         if runScript, let js = style?.js, !js.isEmpty { executeJavaScript(Boost.script(js, forPageAt: url)) }
+    }
+
+    /// On redirects the last address callback can be for the previous document. Check Chromium's
+    /// own hostname before changing a site preference. Ignore a reply superseded by another click.
+    private func applyBoostZoom(_ size: Double?, url: String) {
+        guard let host = AppSettings.filterHost(url) else { pendingBoostZoom = nil; return }
+        let profile = profilePath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Default"
+        guard WinBoosts.shared.needsZoom(size, host: host, profile: profile, privatePage: isIncognito) else {
+            pendingBoostZoom = nil
+            return
+        }
+        if let pendingBoostZoom, pendingBoostZoom.host == host && pendingBoostZoom.size == size { return }
+        let id = UUID()
+        pendingBoostZoom = (host, size, id)
+        let params = #"{"expression":"location.hostname","returnByValue":true}"#
+        sendDevToolsMethod("Runtime.evaluate", params: params) { [weak self] reply, _ in
+            guard let self, self.pendingBoostZoom?.id == id else { return }
+            self.pendingBoostZoom = nil
+            guard !self.isClosed, AppSettings.filterHost(self.currentURL) == host, let reply,
+                  let root = try? JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any],
+                  let result = root["result"] as? [String: Any], let actual = result["value"] as? String,
+                  actual.lowercased() == host else { return }
+            WinBoosts.shared.applyZoom(size, host: host, profile: profile, page: self)
+        }
     }
 }
