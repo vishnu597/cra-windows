@@ -329,42 +329,51 @@ final class NowPlayingTray {
     }
 }
 
-/// Use WinUI's slider for pointer, keyboard and screen reader interaction.
+/// Share the Boost editor's drag control and expose two keyboard buttons.
 @MainActor
 private final class PlayerScale {
     let root = Grid()
-    private let slider = Slider()
+    private let slider: FractionSlider
     private let value = UI.text("", size: 11)
-    private var syncing = false
+    private let changed: (Double) -> Void
+    private var fraction = 0.0
     private var ignoreUntil = Date.distantPast
 
     init(help: String, changed: @escaping (Double) -> Void) {
+        self.changed = changed
+        slider = FractionSlider(value: 0, stretches: true, changed: changed)
         root.height = 32
-        root.margin = Thickness(left: 8, top: 0, right: 10, bottom: 0)
-        root.columnDefinitions.append(UI.column(UI.star))
-        root.columnDefinitions.append(UI.column(UI.auto))
+        root.margin = Thickness(left: 4, top: 0, right: 7, bottom: 0)
+        for column in [UI.auto, UI.star, UI.auto, UI.auto] { root.columnDefinitions.append(UI.column(column)) }
         value.verticalAlignment = .center
-        value.margin = Thickness(left: 6, top: 0, right: 0, bottom: 0)
-        slider.minimum = 0
-        slider.maximum = 100
-        slider.stepFrequency = 1
-        slider.minWidth = 0
-        try? AutomationProperties.setName(slider, L10n.lookup(help))
-        slider.valueChanged.addHandler { [weak self] _, _ in
-            guard let self, !self.syncing else { return }
-            self.ignoreUntil = Date().addingTimeInterval(0.3)
-            changed(self.slider.value / 100)
+        value.margin = Thickness(left: 3, top: 0, right: 0, bottom: 0)
+        slider.root.verticalAlignment = .center
+        let less = step("−", help: help, by: -0.05)
+        let more = step("+", help: help, by: 0.05)
+        for (i, part) in ([less, slider.root, more, value] as [FrameworkElement]).enumerated() {
+            root.children.append(part)
+            try? Grid.setColumn(part, Int32(i))
         }
-        root.children.append(slider)
-        root.children.append(value)
-        try? Grid.setColumn(value, 1)
+    }
+
+    private func step(_ text: String, help: String, by delta: Double) -> Button {
+        let b = UI.button(UI.text(text, size: 14), padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) { [weak self] in
+            guard let self else { return }
+            self.fraction = min(1, max(0, self.fraction + delta))
+            self.slider.display(self.fraction)
+            self.ignoreUntil = Date().addingTimeInterval(0.25)
+            self.changed(self.fraction)
+        }
+        b.minWidth = 0
+        b.width = 22
+        try? AutomationProperties.setName(b, L10n.lookup(help) + " " + text + " 5%")
+        return b
     }
 
     func display(_ fraction: Double, label: String) {
         value.text = label
         guard Date() >= ignoreUntil else { return }
-        syncing = true
-        slider.value = (min(1, max(0, fraction)) * 100).rounded()
-        syncing = false
+        self.fraction = min(1, max(0, fraction))
+        slider.display(self.fraction)
     }
 }
