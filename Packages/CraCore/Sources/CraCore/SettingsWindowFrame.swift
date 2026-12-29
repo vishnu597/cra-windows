@@ -46,3 +46,25 @@ public enum SettingsWindowFrame {
         return CGRect(x: frame.minX, y: top - height, width: frame.width, height: height)
     }
 }
+
+extension SettingsWindowFrame {
+    /// Windows uses top-left physical pixels. Remember the size in DIPs so reopening
+    /// onto a different monitor does not make the controls grow or shrink. Reopen at
+    /// the last origin if still visible, otherwise over the window that asked.
+    public static func windows(owner: CGRect, work: CGRect, opening: CGSize, scale: Double,
+                               last: CGRect?, oldScale: Double) -> CGRect {
+        let ratio = max(0.25, scale) / max(0.25, oldScale)
+        let item = last ?? CGRect(origin: owner.origin, size: .zero)
+        let size = CGSize(width: max(opening.width, item.width * ratio),
+                          height: max(opening.height, item.height * ratio))
+        let anchor: CGRect
+        if last != nil && item.intersects(work) {
+            anchor = CGRect(origin: item.origin, size: size)
+        } else {
+            anchor = owner
+        }
+        let result = DialogPlacement.centre(size, over: anchor, within: work)
+        return CGRect(x: result.minX.rounded(), y: result.minY.rounded(),
+                      width: result.width.rounded(), height: result.height.rounded())
+    }
+}
