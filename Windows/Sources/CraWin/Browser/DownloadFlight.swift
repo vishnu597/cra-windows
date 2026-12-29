@@ -20,19 +20,21 @@ final class DownloadFlight {
 
     /// Flies from `from` to `to` (screen pixels) over `owner` (an HWND), `scale` pixels a DIP.
     @discardableResult
-    static func launch(owner: UInt, from: POINT, to: POINT, scale: Double, dispatcher: WinAppSDK.DispatcherQueue) -> TimeInterval {
-        let flight = DownloadFlight(owner: owner, from: from, to: to, scale: scale)
+    static func launch(owner: UInt, from: POINT, to: POINT, scale: Double, dispatcher: WinAppSDK.DispatcherQueue,
+                       landed: Double = DownloadFlightPath.arrivalDiameter) -> TimeInterval {
+        guard !WinAppearance.reduceMotion else { return 0 }
+        let flight = DownloadFlight(owner: owner, from: from, to: to, scale: scale, landed: landed)
         flights.append(flight)
         flight.start(dispatcher)
         return flight.path.duration
     }
 
-    private init(owner: UInt, from: POINT, to: POINT, scale: Double) {
+    private init(owner: UInt, from: POINT, to: POINT, scale: Double, landed: Double) {
         window = UInt(cra_download_flight_create(UInt(owner)))
         self.scale = max(0.5, scale)
         // In DIPs, so the Mac's gravity and sizes hold at any scaling.
         path = DownloadFlightPath(start: CGPoint(x: Double(from.x) / self.scale, y: Double(from.y) / self.scale),
-                                  end: CGPoint(x: Double(to.x) / self.scale, y: Double(to.y) / self.scale))
+                                  end: CGPoint(x: Double(to.x) / self.scale, y: Double(to.y) / self.scale), landed: CGFloat(landed))
     }
 
     private func start(_ dispatcher: WinAppSDK.DispatcherQueue) {
@@ -42,7 +44,8 @@ final class DownloadFlight {
         timer?.interval = TimeSpan(duration: 16 * 10_000)
         timer?.isRepeating = true
         timer?.tick.addHandler { [weak self] _, _ in self?.draw() }
-        try? timer?.start()
+        guard let timer else { land(); return }
+        do { try timer.start() } catch { land() }
     }
 
     private func draw() {

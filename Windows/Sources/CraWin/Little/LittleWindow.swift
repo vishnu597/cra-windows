@@ -149,7 +149,8 @@ final class LittleWindow {
         } else {
             let size = LittleWindowLayout.size(saved: store.prefs.littleWindowSize)
             window = try HostWindow(content: Grid(), topBar: strip.root, sidebarWidth: 0,
-                                    frame: Self.placement(size: size, index: index, scale: scale))
+                                    frame: Self.placement(size: size, index: index, scale: scale),
+                                    growFromPointer: url?.isEmpty == false ? dispatcher : nil)
             window.topBarHeight = Double(LittleWindowLayout.barHeight)
             if abs(window.scale - scale) > 0.01 {
                 // Opened on a monitor with another scale than guessed: placed again in its DIPs.
@@ -954,7 +955,8 @@ final class LittleWindow {
 
     private func answerPermission(_ allowed: Bool) {
         guard !permissionQueue.isEmpty else { return }
-        permissionQueue.removeFirst().answer(allowed)
+        let request = permissionQueue.removeFirst()
+        if let source = request.page.page, !source.isClosed { request.answer(allowed && source === page && !promoted) }
         permissionWindow?.hide()
         if permissionQueue.isEmpty, !closing {
             if let window = HWND(bitPattern: window.hwnd) { _ = SetForegroundWindow(window) }
@@ -964,12 +966,8 @@ final class LittleWindow {
     }
 
     private func placePermissionPrompt() {
-        guard let permissionWindow, !permissionQueue.isEmpty, let window, let host = HWND(bitPattern: window.hwnd) else { return }
-        let scale = window.scale, area = window.contentFrame
-        let width = Int32((PermissionPromptView.width * scale).rounded()), height = Int32((permissionHeight * scale).rounded())
-        var corner = POINT(x: area.x + (area.width - width) / 2, y: area.y + Int32((12 * scale).rounded()))
-        _ = ClientToScreen(host, &corner)
-        permissionWindow.place(origin: PointInt32(x: corner.x, y: corner.y), size: SizeInt32(width: width, height: height))
+        guard let permissionWindow, !permissionQueue.isEmpty, let window else { return }
+        window.placePermission(permissionWindow, height: permissionHeight)
     }
 
     // MARK: Size and closing
@@ -1333,7 +1331,7 @@ extension LittleWindow: WebPageDelegate {
 
     func page(_ page: WebPage, requestsPermissionForOrigin origin: String, kinds: PermissionKinds,
               answer: @escaping (Bool) -> Void) {
-        guard !closing else { return answer(false) }
+        guard !closing, !promoted, page === self.page, permissionWindow != nil else { return answer(false) }
         permissionQueue.append((WeakPage(page), origin, kinds, answer))
         if permissionQueue.count == 1 { showNextPermission() }
     }
