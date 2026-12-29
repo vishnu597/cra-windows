@@ -15,6 +15,20 @@ final class CaptureEditorWin {
     private let png: Data
     private let store: SidebarStore
     private var window: FloatingWindow?
+    private var board = false
+    private var opening: UUID?
+    private var saved: Easel?
+    private var saving = false
+    private var finishAfterSave = false
+    private var inFlight: Easel?
+    private let viewport = ScrollViewer()
+    private var boardName: TextBlock?
+
+    var boardID: UUID? { board ? opening ?? canvas.drawing.id : nil }
+
+    func activate() {
+        if let window, let handle = HWND(bitPattern: window.hwnd) { _ = SetForegroundWindow(handle) }
+    }
     private let root = Grid()
     private let picture = WinUI.Image()
     private let status = TextBlock()
@@ -41,6 +55,15 @@ final class CaptureEditorWin {
         canvas = CaptureCanvas(size: size)
     }
 
+    init(host: HostWindow, store: SidebarStore, easel: UUID?) {
+        self.host = host
+        self.store = store
+        png = Data()
+        board = true
+        opening = easel
+        canvas = CaptureCanvas(size: WinEaselPage.size)
+    }
+
     func show() -> Bool {
         guard let handle = HWND(bitPattern: host.hwnd) else { return false }
         let screen = host.appWindow.clientSize
@@ -52,18 +75,23 @@ final class CaptureEditorWin {
         let card = CaptureEditorLayout.card(pixels: canvas.size, in: CGSize(width: width, height: max(1, height - 145)))
         let w = min(width, max(810, Double(card.width) + 24))
         let h = min(height, max(335, Double(card.height) + 145))
-        let zoom = min((w - 24) / Double(canvas.size.width), max(1, h - 145) / Double(canvas.size.height))
+        let fit = (w - 24) / Double(canvas.size.width)
+        let zoom = board ? min(1, fit) : min(fit, max(1, h - 145) / Double(canvas.size.height))
         guard zoom > 0 else { return false }
         picture.width = Double(canvas.size.width) * zoom
         picture.height = Double(canvas.size.height) * zoom
         build()
         guard let panel = try? FloatingWindow(owner: host, content: root) else { return false }
         window = panel
-        panel.onClose = { [weak self] in self?.close() }
+        panel.onClose = { [weak self] in self?.finish() }
         let size = SizeInt32(width: Int32((w * scale).rounded()), height: Int32((h * scale).rounded()))
         panel.place(origin: PointInt32(x: top.x + (screen.width - size.width) / 2,
                                        y: top.y + (screen.height - size.height) / 2), size: size)
         panel.show { [weak self] in _ = try? self?.root.focus(.programmatic) }
+        if board {
+            loadBoard()
+            return true
+        }
         status.text = L10n.tr("Capture in Progress")
         let limit = min(1920, max(320, Int(max(picture.width, picture.height) * scale)))
         let bytes = png
@@ -78,9 +106,99 @@ final class CaptureEditorWin {
         return true
     }
 
+    private func loadBoard() {
+        let files = WinEasels.shared.files, id = opening
+        WinEasels.shared.active = self
+        status.text = L10n.tr("Loading…")
+        work({ try? WinEaselPage.load(id, from: files) }) { owner, result in
+            guard let result else {
+                owner.status.text = L10n.tr("Couldn’t open this Easel")
+                return
+            }
+            owner.canvas = CaptureCanvas(size: WinEaselPage.size, drawing: result.drawing)
+            owner.saved = id == nil ? nil : result.drawing
+            owner.opening = nil
+            owner.images = result.images
+            owner.base = result.background
+            owner.refresh()
+        }
+    }
+
+    private func renameBoard() {
+        guard let window, base != nil else { return }
+        let dialog = AppDialog(title: L10n.tr("Rename Easel"), actions: [DialogAction(L10n.tr("Rename")),
+            DialogAction(L10n.tr("Cancel"), role: .cancel)], input: canvas.drawing.title, requiresInput: true)
+        dialog.present(over: window.dialogOwner) { [weak self, weak dialog] index in
+            guard index == 0, let self, let name = dialog?.input else { return }
+            self.canvas.rename(String(name.prefix(200)))
+            self.refresh()
+        }
+    }
+
+    private func saveBoard(closeAfter: Bool) {
+        guard board, base != nil else { return }
+        if saving {
+            finishAfterSave = finishAfterSave || closeAfter
+            return
+        }
+        let current = canvas.drawing, previous = saved, assets = images, files = WinEasels.shared.files
+        if current == previous {
+            if closeAfter { close() } else { status.text = L10n.tr("Saved") }
+            return
+        }
+        saving = true
+        inFlight = current
+        finishAfterSave = closeAfter
+        status.text = L10n.tr("Saving…")
+        work({ () -> Bool in
+            do {
+                try WinEaselPage.save(current, previous: previous, images: assets, to: files)
+                return true
+            } catch { return false }
+        }) { owner, ok in
+            owner.saving = false
+            owner.inFlight = nil
+            guard ok else {
+                owner.status.text = L10n.tr("Couldn’t save. Save a copy as PNG.")
+                return
+            }
+            owner.saved = current
+            owner.status.text = L10n.tr("Saved")
+            WinEasels.shared.reload()
+            if owner.finishAfterSave { owner.saveBoard(closeAfter: true) }
+        }
+    }
+
+    private func finish() {
+        if board && base != nil { saveBoard(closeAfter: true) } else { close() }
+    }
+
+    /// Closing the host also closes its owned windows. Keep the last unsaved snapshot
+    /// even if Windows destroys the panel during a write.
+    func ownerCloses() {
+        if board, base != nil, canvas.drawing != saved {
+            let files = WinEasels.shared.files
+            do {
+                do {
+                    try WinEaselPage.save(canvas.drawing, previous: saved, images: images, to: files)
+                } catch EaselDocuments.Problem.changed {
+                    // The serial writer may already have saved our in-flight snapshot.
+                    // Retry only against that exact revision. Never replace a different edit.
+                    guard let inFlight else { throw EaselDocuments.Problem.changed }
+                    try WinEaselPage.save(canvas.drawing, previous: inFlight, images: images, to: files)
+                }
+                WinEasels.shared.reload()
+            } catch {
+                print("Cra: could not save Easel on window close: \(error)")
+            }
+        }
+        close()
+    }
+
     func close() {
         guard !closed else { return }
         closed = true
+        if WinEasels.shared.active === self { WinEasels.shared.active = nil }
         let panel = window
         window = nil
         panel?.hide()
@@ -119,8 +237,20 @@ final class CaptureEditorWin {
         let actions = row(0)
         button(L10n.tr("Copy"), in: actions) { $0.export(.copy) }
         button(L10n.tr("Save As…"), in: actions) { $0.export(.save) }
-        button(L10n.tr("Save to Library"), in: actions) { $0.export(.library) }
-        button(L10n.tr("Done"), in: actions) { $0.close() }
+        if board {
+            button(L10n.tr("Save"), in: actions) { $0.saveBoard(closeAfter: false) }
+            let label = UI.text(canvas.drawing.title, color: UI.brush(235, 235, 235))
+            label.maxWidth = 160
+            let rename = UI.button(label) { [weak self] in self?.renameBoard() }
+            ArcTip.set(rename, L10n.tr("Rename Easel"))
+            boardName = label
+            buttons.append(rename)
+            actions.children.append(rename)
+        } else {
+            button(L10n.tr("Save to Library"), in: actions) { $0.export(.library) }
+            button(L10n.tr("Send to Easel…"), in: actions) { $0.sendMenu() }
+        }
+        button(L10n.tr("Done"), in: actions) { $0.finish() }
         status.foreground = UI.brush(205, 211, 227)
         status.verticalAlignment = .center
         status.fontSize = 12
@@ -130,14 +260,30 @@ final class CaptureEditorWin {
         picture.stretch = .fill
         picture.horizontalAlignment = .center
         picture.verticalAlignment = .center
-        root.children.append(picture)
-        try? Grid.setRow(picture, 1)
+        if board {
+            viewport.content = picture
+            viewport.horizontalScrollBarVisibility = .auto
+            viewport.verticalScrollBarVisibility = .auto
+            viewport.zoomMode = .enabled
+            viewport.minZoomFactor = 0.4
+            viewport.maxZoomFactor = 4
+            root.children.append(viewport)
+            try? Grid.setRow(viewport, 1)
+        } else {
+            root.children.append(picture)
+            try? Grid.setRow(picture, 1)
+        }
         installInput()
         let bar = row(2)
         crop = button(L10n.tr("Crop"), in: bar) { owner in
             if owner.canvas.crop != nil { owner.canvas.clearCrop() }
             else { owner.canvas.use(.pointer, crop: !owner.canvas.cropping) }
             owner.refresh()
+        }
+        if board {
+            crop.visibility = .collapsed
+            button("−", in: bar) { $0.zoomBoard(by: 1 / 1.2) }
+            button("+", in: bar) { $0.zoomBoard(by: 1.2) }
         }
         let choices: [(Easel.Tool, String)] = [(.pointer, L10n.tr("Select")), (.ellipse, L10n.tr("Circle")),
             (.rectangle, L10n.tr("Rectangle")), (.arrow, L10n.tr("Arrow")), (.freehand, L10n.tr("Draw")),
@@ -199,6 +345,15 @@ final class CaptureEditorWin {
         return button
     }
 
+    private func zoomBoard(by factor: Double) {
+        let old = Double(viewport.zoomFactor)
+        guard old > 0 else { return }
+        let zoom = max(0.4, min(4, old * factor))
+        let x = (viewport.horizontalOffset + viewport.viewportWidth / 2) * zoom / old - viewport.viewportWidth / 2
+        let y = (viewport.verticalOffset + viewport.viewportHeight / 2) * zoom / old - viewport.viewportHeight / 2
+        _ = try? viewport.changeView(max(0, x), max(0, y), Float(zoom), WinAppearance.reduceMotion)
+    }
+
     private func installInput() {
         picture.pointerPressed.addHandler { [weak self] _, args in
             guard let self, self.base != nil, let args, let p = try? args.getCurrentPoint(self.picture),
@@ -248,11 +403,13 @@ final class CaptureEditorWin {
                 if !self.drag.isEmpty { self.cancelDrag() }
                 else if self.canvas.cropping || self.canvas.tool != .pointer || self.canvas.picked != nil {
                     self.choose(.pointer)
-                } else { self.close() }
+                } else { self.finish() }
             } else if GetKeyState(0x11) < 0 {
                 switch key {
                 case 0x43: self.export(.copy)
-                case 0x53: self.export(.save)
+                case 0x53:
+                    if self.board { self.saveBoard(closeAfter: false) }
+                    else { self.export(.save) }
                 case 0x5A where GetKeyState(0x10) >= 0: self.canvas.undo(); self.refresh()
                 case 0x59, 0x5A: self.canvas.redo(); self.refresh()
                 default: return
@@ -292,6 +449,7 @@ final class CaptureEditorWin {
         let size = canvas.crop?.size ?? canvas.size
         let hint = canvas.cropping ? L10n.tr("Drag to crop") : canvas.crop == nil ? "" : L10n.tr("Crop again to reset")
         status.text = "\(Int(size.width)) × \(Int(size.height))   \(hint)"
+        if board { boardName?.text = canvas.drawing.title + (saved == canvas.drawing ? "" : " *") }
         hover = nil
         paint()
     }
@@ -344,7 +502,15 @@ final class CaptureEditorWin {
     }
 
     private func insert(_ pixels: Pixels, kind: Easel.Item.Kind) {
-        let rect = canvas.crop ?? CGRect(origin: .zero, size: canvas.size)
+        let rect: CGRect
+        if board, viewport.viewportHeight > 0, viewport.zoomFactor > 0 {
+            let factor = Double(canvas.size.height) / (picture.height * Double(viewport.zoomFactor))
+            let view = CGRect(x: viewport.horizontalOffset * factor, y: viewport.verticalOffset * factor,
+                              width: viewport.viewportWidth * factor, height: viewport.viewportHeight * factor)
+            rect = view.intersection(CGRect(origin: .zero, size: canvas.size))
+        } else {
+            rect = canvas.crop ?? CGRect(origin: .zero, size: canvas.size)
+        }
         let fit = min(1, Double(rect.width) * 0.8 / Double(pixels.width), Double(rect.height) * 0.7 / Double(pixels.height))
         let w = Double(pixels.width) * fit, h = Double(pixels.height) * fit
         let frame = Easel.Rect(x: Double(rect.midX) - w / 2, y: Double(rect.midY) - h / 2, width: w, height: h)
@@ -355,7 +521,20 @@ final class CaptureEditorWin {
         refresh()
     }
 
-    private enum Destination { case copy, save, library }
+    private func sendMenu() {
+        guard let window, !exporting, base != nil else { return }
+        let files = WinEasels.shared.files
+        work({ files.list() }) { owner, list in
+            let labels: [String?] = [L10n.tr("New Easel")] + list.map { Optional($0.title) }
+            let disabled = Set(list.indices.filter { list[$0].id == WinEasels.shared.active?.boardID }.map { $0 + 1 })
+            WinShell.popupMenu(owner: window.hwnd, labels, disabled: disabled) { [weak owner] index in
+                guard let index, index >= 0, index <= list.count else { return }
+                owner?.export(.easel(index == 0 ? nil : list[index - 1].id))
+            }
+        }
+    }
+
+    private enum Destination: Equatable, Sendable { case copy, save, library, easel(UUID?) }
 
     private func export(_ target: Destination) {
         guard let window, !exporting, base != nil, drag.isEmpty else { return }
@@ -367,8 +546,12 @@ final class CaptureEditorWin {
         } else { path = nil }
         exporting = true
         status.text = L10n.tr("Capture in Progress")
-        let source = png, state = canvas, assets = images
+        let source = png, state = canvas, assets = images, paper = board ? base : nil
         work({ () -> Data? in
+            if let paper {
+                guard let output = CaptureRaster.render(paper, canvas: state, images: assets) else { return nil }
+                return PortraitCapturePopover.png(output)
+            }
             if state.crop == nil && state.drawing.items.isEmpty { return source }
             guard let pixels = Pixels.decode(source), pixels.width == Int(state.size.width), pixels.height == Int(state.size.height),
                   let output = CaptureRaster.render(Self.raster(pixels), canvas: state, images: assets) else { return nil }
@@ -382,6 +565,15 @@ final class CaptureEditorWin {
             if target == .copy {
                 owner.exporting = false
                 owner.status.text = WinShell.copy(png: data) ? L10n.tr("Screenshot Copied to Clipboard") : L10n.tr("Capture Failed")
+                return
+            }
+            if case .easel(let id) = target {
+                let files = WinEasels.shared.files
+                owner.work({ try? WinEaselPage.send(data, to: id, in: files) }) { editor, result in
+                    editor.exporting = false
+                    editor.status.text = result == nil ? L10n.tr("Failed to Save Capture") : L10n.tr("Sent to Easel")
+                    if result != nil { WinEasels.shared.reload() }
+                }
                 return
             }
             let folder = MediaScannerWin.url(.captures)

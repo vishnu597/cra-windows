@@ -956,7 +956,7 @@ final class BrowserWindow {
         for reader in readers.values { reader.close() }
         readers.removeAll()
         portraitPopover?.close()
-        captureEditor?.close()
+        captureEditor?.ownerCloses()
         stopLaunchShimmer()
         loadingBar?.close()
         loadingBar = nil
@@ -1901,6 +1901,8 @@ final class BrowserWindow {
         // Ctrl+J is a show/hide toggle like Open Library, as in Arc (LibraryShortcut, #649); the
         // other pages' commands only show their page.
         case "viewDownloads": toggleLibrary(.downloads)
+        case "newEasel": openEasel(nil)
+        case "viewEasels": showLibrary(.easels)
         case "newBoost": openBoostEditor()
         case "viewBoosts": if !isIncognito { showLibrary(.boosts) }
         case "manageSpaces": if !isIncognito { showLibrary(.spaces) }
@@ -5060,6 +5062,40 @@ extension BrowserWindow: LibraryActions {
         guard !closing else { return }
         // Back to the grid's search once it closes, as the Library was.
         MediaPreviewWin.show(files, at: index, over: window, store: store) { [weak self] in self?.focusLibrary() }
+    }
+
+    func openEasel(_ id: UUID?) {
+        guard let window, !closing else { return }
+        if let editor = captureEditor ?? WinEasels.shared.active {
+            editor.activate()
+            return
+        }
+        let editor = CaptureEditorWin(host: window, store: store, easel: id)
+        guard editor.show() else { showToast(L10n.tr("Couldn’t open this Easel")); return }
+        captureEditor = editor
+        editor.onClose = { [weak self] in
+            guard let self else { return }
+            self.captureEditor = nil
+            if !self.closing {
+                if self.libraryPage != nil { self.focusLibrary() }
+                else { self.focusContent() }
+            }
+        }
+    }
+
+    func removeEasel(_ entry: EaselDocuments.Entry) {
+        guard let window, !closing else { return }
+        if WinEasels.shared.active?.boardID == entry.id {
+            showToast(L10n.tr("Close the Easel first"))
+            return
+        }
+        let sheet = AppDialog(title: L10n.tr("Move to Recycle Bin"), message: entry.title,
+                              actions: [DialogAction(L10n.tr("Delete"), role: .destructive), DialogAction(L10n.tr("Cancel"), role: .cancel)])
+        sheet.present(over: window) { [weak self] index in
+            guard let self, index == 0, !self.closing, WinEasels.shared.active?.boardID != entry.id else { return }
+            if !WinEasels.shared.recycle(entry) { self.showToast(L10n.tr("Couldn’t remove this Easel")) }
+            WinEasels.shared.reload()
+        }
     }
 
     func focusLibrary() {

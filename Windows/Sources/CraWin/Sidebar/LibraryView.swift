@@ -11,6 +11,8 @@ import WinUI
 protocol LibraryActions: AnyObject {
     func showLibrary(_ page: LibraryPage)
     func closeLibrary()
+    func openEasel(_ id: UUID?)
+    func removeEasel(_ entry: EaselDocuments.Entry)
     func confirmClearArchive()
     func previewArchived(_ id: UUID)
     /// Explicit Restore keeps the Library up and offers to show the tab.
@@ -36,8 +38,7 @@ protocol LibraryActions: AnyObject {
 /// shortcut, Escape or the arrow, and opens it again on the page last shown.
 @MainActor
 final class LibraryView {
-    /// The pages Windows has, in the rail's order: no Easels (EaselCanvasView) yet. A
-    /// private window has no Spaces page (it shows only its own space) and no Boosts (LibraryPage.offered).
+    /// A private window has no Spaces or Boosts. Like the Mac, it can open the user's Easels.
     let pages: [LibraryPage]
 
     let root = Grid()
@@ -87,6 +88,7 @@ final class LibraryView {
     private var builtShape: Int?
     private var builtKeys: [String?] = []
     private var archiveActions: [Button] = []
+    private var easelActions: [Button] = []
     private var downloadRows: [String: (row: Button, detail: TextBlock)] = [:]
     /// The Boosts page's rows, kept while a Boost changes: its switch slides and the pointer stays on it.
     private var boostRows: [UUID: LibraryBoostRow] = [:]
@@ -97,7 +99,7 @@ final class LibraryView {
          spaces: SpacesManagerView? = nil, actions: LibraryActions) {
         self.store = store
         self.spaces = spaces
-        pages = spaces == nil ? [.media, .downloads, .archive] : [.media, .downloads, .spaces, .boosts, .archive]
+        pages = spaces == nil ? [.media, .downloads, .easels, .archive] : [.media, .downloads, .easels, .spaces, .boosts, .archive]
         self.history = history
         self.incognito = incognito
         self.favicons = favicons
@@ -129,6 +131,7 @@ final class LibraryView {
 
     /// The page to show (its search starts empty).
     func show(_ page: LibraryPage) {
+        if page == .easels { WinEasels.shared.reload() }
         guard page != self.page else { return }
         self.page = page
         query = ""
@@ -181,6 +184,7 @@ final class LibraryView {
             key.combine(media.files.map(\.path))
             key.combine(media.revision)
         }
+        if page == .easels { key.combine(WinEasels.shared.revision) }
         let boosts = page == .boosts ? LibraryList.boosts(WinBoosts.shared.boosts, matching: query) : []
         if page == .boosts {
             key.combine(boosts.map(\.id))
@@ -222,6 +226,7 @@ final class LibraryView {
         boostRows = [:]
         downloadRows = [:]
         archiveActions = []
+        easelActions = []
         // Read again when the page shows or its folders change; the scan is off the UI thread.
         if page == .media, store.settings.mediaLibraryEnabled, builtFrom == nil || mediaScanned != store.settings.mediaFolders {
             mediaScanned = store.settings.mediaFolders
@@ -257,8 +262,24 @@ final class LibraryView {
         case .boosts:
             for boost in boosts { addBoost(boost) }
             showEmpty(boosts.isEmpty, LibraryList.empty(.boosts, hasAny: !WinBoosts.shared.boosts.isEmpty))
-        case .easels, .spaces:
-            showEmpty(true, LibraryList.Empty(symbol: page.symbol, title: "Not on Windows yet", detail: nil))
+        case .easels:
+            let all = WinEasels.shared.entries
+            let grouped = LibraryList.easels(all, title: { $0.title }, edited: { $0.edited }, matching: query)
+            let create = UI.button(L10n.tr("New Easel"), color: palette.text) { [weak self] in self?.actions?.openEasel(nil) }
+            create.horizontalAlignment = .left
+            create.margin = Thickness(left: 6, top: 6, right: 6, bottom: 0)
+            rows.children.append(create)
+            easelActions.append(create)
+            if grouped.isEmpty {
+                addHeader(all.isEmpty ? L10n.tr("Out of ideas!") : L10n.tr("No Results"))
+            }
+            for section in grouped {
+                addHeader(section.title)
+                for entry in section.items { addEasel(entry) }
+            }
+            showEmpty(false, LibraryList.empty(.easels, hasAny: !all.isEmpty))
+        case .spaces:
+            showEmpty(true, LibraryList.empty(.spaces, hasAny: false))
         }
     }
 
@@ -484,7 +505,9 @@ final class LibraryView {
                 pageMenu.items.append(MenuFlyoutSeparator())
                 pageMenu.items.append(UI.menuItem(L10n.tr("Hide Media")) { [weak self] in self?.store.settings.mediaLibraryEnabled = false })
             }
-        case .easels, .spaces, .boosts:
+        case .easels:
+            pageMenu.items.append(UI.menuItem(L10n.tr("New Easel")) { [weak self] in self?.actions?.openEasel(nil) })
+        case .spaces, .boosts:
             break
         }
     }
@@ -688,6 +711,34 @@ final class LibraryView {
         }
         archiveActions.append(row)
         if !url.isEmpty { ArcTip.set(row, url, placement: .cursor) }
+    }
+
+    private func addEasel(_ entry: EaselDocuments.Entry) {
+        let tile = Border()
+        tile.width = 32
+        tile.height = 32
+        tile.cornerRadius = CornerRadius(topLeft: 6, topRight: 6, bottomRight: 6, bottomLeft: 6)
+        tile.background = palette.tile
+        if let bitmap = WinEasels.shared.cover(entry.id) {
+            tile.child = UI.image(bitmap, size: 32)
+        } else {
+            let pencil = FontIcon()
+            pencil.glyph = WinGlyph.code("pencil")
+            pencil.fontSize = 15
+            pencil.foreground = palette.text
+            tile.child = pencil
+        }
+        let menu = MenuFlyout()
+        menu.items.append(UI.menuItem(L10n.tr("Open")) { [weak self] in self?.actions?.openEasel(entry.id) })
+        menu.items.append(UI.menuItem(L10n.tr("Move to Recycle Bin")) { [weak self] in self?.actions?.removeEasel(entry) })
+        let date = DateFormatter()
+        date.dateStyle = .medium
+        date.timeStyle = .short
+        let row = addRow(tile: tile, tileInset: 6, title: entry.title, detail: date.string(from: entry.edited), menu: menu) { [weak self] in
+            self?.actions?.openEasel(entry.id)
+        }
+        easelActions.append(row)
+        ArcTip.set(row, entry.title)
     }
 
     private func addBoost(_ boost: Boost) {

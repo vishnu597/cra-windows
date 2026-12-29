@@ -127,7 +127,7 @@ enum WinGlyph {
         case "paperplane.fill": return "\u{E724}"  // Send
         case "printer.fill": return "\u{E749}"  // Print
         case "scissors": return "\u{E8C6}"  // Cut
-        case "pencil": return "\u{E70F}"  // Edit
+        case "pencil", "pencil.and.scribble": return "\u{E70F}"  // Edit
         // The Boost editor's (Segoe Fluent Icons).
         case "xmark.circle.fill": return "\u{EB90}"  // StatusErrorFull
         case "chevron.down": return "\u{E70D}"  // ChevronDown
