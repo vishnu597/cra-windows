@@ -16,6 +16,7 @@ public struct CaptureCanvas: Sendable {
     public private(set) var outlined = true
     public private(set) var shade: Easel.Shade = .red
     public let size: CGSize
+    private var handle: Easel.Corner?
 
     public init(size: CGSize, drawing: Easel = Easel()) {
         self.size = size
@@ -24,14 +25,26 @@ public struct CaptureCanvas: Sendable {
 
     public mutating func use(_ tool: Easel.Tool, crop: Bool = false) {
         self.tool = tool
+        handle = nil
         cropping = crop
         picked = nil
     }
 
     public var selected: Easel.Item? { drawing.items.first { $0.id == picked } }
 
+    /// Text has a native glyph mask with its own aspect ratio.
+    static func canResize(_ kind: Easel.Item.Kind) -> Bool {
+        if case .text = kind { return false }
+        return Easel.resizes(kind)
+    }
+
     public mutating func select(at p: Point) {
         guard tool == .pointer, !cropping else { return }
+        handle = nil
+        if let item = selected, Self.canResize(item.kind), let corner = Easel.corner(of: item.frame, at: p, kind: item.kind) {
+            handle = corner
+            return
+        }
         picked = drawing.item(at: p)?.id
         guard let item = selected else { return }
         shade = item.shade ?? Easel.defaultShade(item.kind) ?? .black
@@ -73,6 +86,13 @@ public struct CaptureCanvas: Sendable {
         if tool == .pointer {
             guard let item = selected else { return }
             let frame = item.frame
+            if let handle {
+                guard a != b else { return }
+                let new = Easel.resized(frame, corner: handle, to: b, keepRatio: Easel.keepsRatio(item.kind))
+                edit("Resize") { $0.frame = new }
+                self.handle = nil
+                return
+            }
             let dx = min(max(-frame.x, b.x - a.x), max(0, Double(size.width) - frame.x - frame.width))
             let dy = min(max(-frame.y, b.y - a.y), max(0, Double(size.height) - frame.y - frame.height))
             guard dx != 0 || dy != 0 else { return }
@@ -91,6 +111,13 @@ public struct CaptureCanvas: Sendable {
         drawing.items.append(item)
         use(.pointer)
         picked = item.id
+    }
+
+    public mutating func rename(_ title: String) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != drawing.title else { return }
+        history.record(drawing, "Rename")
+        drawing.title = trimmed
     }
 
     public mutating func clearCrop() { crop = nil; use(.pointer) }
