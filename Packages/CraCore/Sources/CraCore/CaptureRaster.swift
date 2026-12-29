@@ -56,6 +56,14 @@ public enum CaptureRaster {
             if preview && item.id == canvas.picked {
                 let border = Easel.Rect(x: frame.x - 3, y: frame.y - 3, width: frame.width + 6, height: frame.height + 6)
                 painter.box(border, round: false, ink: accent, stroke: 1.5, fill: false)
+                if CaptureCanvas.canResize(item.kind) {
+                    for x in [frame.x, frame.x + frame.width] {
+                        for y in [frame.y, frame.y + frame.height] {
+                            painter.box(.init(x: x - 3, y: y - 3, width: 6, height: 6),
+                                        round: true, ink: accent, stroke: 1, fill: true)
+                        }
+                    }
+                }
             }
         }
         guard let crop = canvas.crop else { return painter.image }

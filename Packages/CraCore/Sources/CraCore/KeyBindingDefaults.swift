@@ -511,6 +511,8 @@ public enum KeyBindingDefaults {
             // Boosts: the editor on the page in front, and Library ▸ Boosts. Neither has a key in Arc.
             "newBoost": [],
             "viewBoosts": [],
+            "newEasel": [KeyChord("e", ctrlShift)],
+            "viewEasels": [],
             // Registers Cra and opens Windows' Default apps page for it (PR 9).
             "setDefaultBrowser": [],
             // The Import dialog: Arc's and Chromium browsers' spaces, bookmarks and tabs (PR 10).

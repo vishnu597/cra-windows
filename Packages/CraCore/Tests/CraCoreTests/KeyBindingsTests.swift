@@ -180,6 +180,8 @@ struct KeyBindingsTests {
         #expect(win["viewArchive"]?.primary?.windowsDisplay == "Ctrl+H")
         // The empty Library ▸ Boosts says to type "New Boost" in the command bar.
         #expect(win["newBoost"]?.shortcuts == [] && win["viewBoosts"]?.shortcuts == [])
+        #expect(win["newEasel"]?.primary?.windowsDisplay == "Ctrl+Shift+E")
+        #expect(win["viewEasels"]?.inCommandBar == true)
         #expect(win["viewDownloads"]?.primary?.windowsDisplay == "Ctrl+J")
         #expect(win["inspectElement"]?.shortcuts == [])
         #expect(win["newProfile"]?.shortcuts == [] && win["share"]?.shortcuts == [])
