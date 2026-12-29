@@ -7,7 +7,9 @@ import WinSDK
 /// Windows cannot apply the Mac window server transform. Reveal a progressively
 /// larger region of a fully laid out Little Window, without resizing the page,
 /// generating navigation events or changing the user's saved window dimensions.
-@MainActor
+/// HostWindow creates and closes this on its UI thread. Its DispatcherQueueTimer
+/// delivers each intermediate frame on that same thread, like the other WinUI
+/// callbacks on HostWindow.
 final class LittleWindowReveal {
     private let hwnd: UInt
     private let start = ProcessInfo.processInfo.systemUptime
