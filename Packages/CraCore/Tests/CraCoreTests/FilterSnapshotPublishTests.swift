@@ -21,6 +21,37 @@ struct FilterSnapshotPublishTests {
         )
     }
 
+    @Test func transientWindowsReplacementDenialRetriesOnlyTheWrite() throws {
+        var attempts = 0
+        var delays: [TimeInterval] = []
+        try FilterSnapshotPublish.replaceOnWindows(wait: { delays.append($0) }) {
+            attempts += 1
+            if attempts < 3 { throw CocoaError(.fileWriteNoPermission) }
+        }
+        #expect(attempts == 3)
+        #expect(delays == [0.010, 0.020])
+    }
+
+    @Test func windowsReplacementReportsPersistentOrUnrelatedFailures() throws {
+        for code in [CocoaError.Code.fileWriteNoPermission, .fileWriteOutOfSpace] {
+            var attempts = 0
+            var waits: [TimeInterval] = []
+            do {
+                try FilterSnapshotPublish.replaceOnWindows(wait: { waits.append($0) }) {
+                    attempts += 1
+                    throw CocoaError(code, userInfo: [NSFilePathErrorKey: "rules.json"])
+                }
+                Issue.record("Expected replacement to throw")
+            } catch let error as CocoaError {
+                #expect(error.code == code)
+                #expect(error.filePath == "rules.json")
+            }
+            let denied = code == .fileWriteNoPermission
+            #expect(attempts == (denied ? 5 : 1))
+            #expect(waits == (denied ? [0.010, 0.020, 0.040, 0.080] : []))
+        }
+    }
+
     @Test("same rules give the same valid UUID revision; changed rule or site exception gives a new one")
     func deterministicRevisionRespondsToRuleAndExceptionChanges() throws {
         let rules = [Self.sampleRule(id: 1, domain: "ads.example")]

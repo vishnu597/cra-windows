@@ -83,6 +83,32 @@ public enum FilterSnapshotPublish {
         return try encoder.encode(["revision": revision])
     }
 
+    /// Windows Foundation maps a temporary sharing violation during atomic
+    /// replacement to fileWriteNoPermission, the same code as denied access.
+    /// Retry just the affected write, keeping its exact contents and token.
+    /// A permanent denial still throws after at most 150 ms of waiting.
+    static func replaceOnWindows(wait: (TimeInterval) -> Void, write: () throws -> Void) throws {
+        for delay in [0.010, 0.020, 0.040, 0.080] {
+            do {
+                try write()
+                return
+            } catch let error as CocoaError where error.code == .fileWriteNoPermission {
+                wait(delay)
+            }
+        }
+        try write()
+    }
+
+    private static func publish(_ data: Data, to url: URL) throws {
+        #if os(Windows)
+        try replaceOnWindows(wait: { Thread.sleep(forTimeInterval: $0) }) {
+            try data.write(to: url, options: .atomic)
+        }
+        #else
+        try data.write(to: url, options: .atomic)
+        #endif
+    }
+
     /// Writes `rules.json` and `revision.json` under `directory` only when needed, retrying failed revisions cleanly.
     @discardableResult
     public static func writeIfNeeded(
@@ -117,9 +143,9 @@ public enum FilterSnapshotPublish {
         for marker in ["failed", "applied", "applied-mode"] {
             try? FileManager.default.removeItem(at: directory.appendingPathComponent(marker))
         }
-        try snapshot.write(to: rulesURL, options: .atomic)
-        try revisionFileData(revision: revision, retryToken: decided == .retry ? retryToken() : nil)
-            .write(to: revisionURL, options: .atomic)
+        try publish(snapshot, to: rulesURL)
+        let marker = try revisionFileData(revision: revision, retryToken: decided == .retry ? retryToken() : nil)
+        try publish(marker, to: revisionURL)
         return Result(revision: revision, action: decided)
     }
 }
