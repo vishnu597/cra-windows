@@ -58,6 +58,24 @@ public enum SpacesManagerLayout {
         order.filter { !standalone($0) }
     }
 
+    /// Windows' footer handle starts near the left edge. Give the shared reordering rule the
+    /// actual grab position within the strip, accounting for scrolling in Drag.offset.
+    public static func preview(_ id: UUID, dx: Double, grab: Double, shown: [UUID]) -> [UUID] {
+        guard let from = shown.firstIndex(of: id), dx.isFinite, grab.isFinite else { return shown }
+        let x = Double(from) * (card + gap) + min(card, max(0, grab)) + dx
+        return SpaceCardReorder.preview(shown, moving: id, x: x, width: card, gap: gap)
+    }
+
+    /// Commit the same slot the preview opened. A closed/reordered Space while the handle
+    /// had capture cancels a drop. Hidden standalone Spaces do not count towards the slot.
+    public static func previewDrop(_ id: UUID, preview: [UUID], shown: [UUID], spaceOrder: [UUID]) -> Int? {
+        let visible = Set(shown)
+        guard spaceOrder.filter(visible.contains) == shown, let from = shown.firstIndex(of: id),
+              let to = preview.firstIndex(of: id), preview.count == shown.count,
+              preview.filter({ $0 != id }) == shown.filter({ $0 != id }) else { return nil }
+        return move(id, by: to - from, shown: shown, spaceOrder: spaceOrder)
+    }
+
     /// Where a card let go `dx` points from where it started lands among the `shown` cards: its
     /// centre's place, one card per card and gap. Returns the index into `spaceOrder` to pass to
     /// `SidebarStore.moveSpace(_:to:)`, or nil when the card stays where it was.

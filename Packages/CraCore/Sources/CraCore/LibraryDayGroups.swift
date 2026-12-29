@@ -4,12 +4,17 @@ import Foundation
 public enum LibraryDayGroups {
     public static func group<Item>(_ items: [Item], date: KeyPath<Item, Date>, calendar: Calendar,
                                    label: (Date) -> String) -> [(String, [Int])] {
+        group(items, dateFor: { $0[keyPath: date] }, calendar: calendar, label: label)
+    }
+
+    static func group<Item>(_ items: [Item], dateFor: (Item) -> Date, calendar: Calendar,
+                            label: (Date) -> String) -> [(String, [Int])] {
         // Keep only indices while grouping. An archived item may carry an entire tab tree.
         var groups: [(String, [Int])] = []
         var indices: [String: Int] = [:]
         var last: (day: DateInterval, index: Int)?
         for i in items.indices {
-            let d = items[i][keyPath: date]
+            let d = dateFor(items[i])
             // DateInterval.contains includes the *next* midnight.
             if let last, d.isAtOrAfter(last.day.start) && d < last.day.end {
                 groups[last.index].1.append(i)
@@ -24,7 +29,7 @@ public enum LibraryDayGroups {
             groups[index].1.append(i)
             // Don't pay for a day interval on sparse lists. Proximity is only a hint to cache;
             // the calendar decides membership, including on days with a clock change.
-            if i + 1 < items.count, abs(d.timeIntervalSince(items[i + 1][keyPath: date])) < 12 * 3600,
+            if i + 1 < items.count, abs(d.timeIntervalSince(dateFor(items[i + 1]))) < 12 * 3600,
                let day = calendar.dateInterval(of: .day, for: d) {
                 last = (day, index)
             }

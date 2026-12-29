@@ -11,8 +11,9 @@ import WinUI
 protocol LibraryActions: AnyObject {
     func showLibrary(_ page: LibraryPage)
     func closeLibrary()
-    /// The tab back where it was closed from, selected, and the Library closes (the Mac's
-    /// sidebarActions.restoreArchived).
+    func confirmClearArchive()
+    func previewArchived(_ id: UUID)
+    /// Explicit Restore keeps the Library up and offers to show the tab.
     func restoreArchived(_ id: UUID)
     /// The keyboard back to the Library's search (Win32 focus into the XAML first).
     func focusLibrary()
@@ -85,6 +86,7 @@ final class LibraryView {
     /// refreshes them in place: the hovered row keeps its speed tip (#1172).
     private var builtShape: Int?
     private var builtKeys: [String?] = []
+    private var archiveActions: [Button] = []
     private var downloadRows: [String: (row: Button, detail: TextBlock)] = [:]
     /// The Boosts page's rows, kept while a Boost changes: its switch slides and the pointer stays on it.
     private var boostRows: [UUID: LibraryBoostRow] = [:]
@@ -219,6 +221,7 @@ final class LibraryView {
         builtKeys = keys
         boostRows = [:]
         downloadRows = [:]
+        archiveActions = []
         // Read again when the page shows or its folders change; the scan is off the UI thread.
         if page == .media, store.settings.mediaLibraryEnabled, builtFrom == nil || mediaScanned != store.settings.mediaFolders {
             mediaScanned = store.settings.mediaFolders
@@ -459,7 +462,7 @@ final class LibraryView {
                 Shell.openDownloadsFolder(store.settings.downloadLocation(profileID: profile))
             })
         case .archive:
-            let clear = UI.menuItem(L10n.tr("Clear Archive")) { [weak self] in self?.store.clearArchive() }
+            let clear = UI.menuItem(L10n.tr("Clear Archive")) { [weak self] in self?.actions?.confirmClearArchive() }
             clear.isEnabled = !store.archive.isEmpty
             pageMenu.items.append(clear)
         case .media:
@@ -669,10 +672,21 @@ final class LibraryView {
         menu.items.append(UI.menuItem(L10n.tr("Copy Link")) { _ = WinShell.copy(url) })
         menu.items.append(MenuFlyoutSeparator())
         menu.items.append(UI.menuItem(L10n.tr("Remove from Archive")) { [weak self] in self?.store.removeFromArchive(id) })
-        let row = addRow(tile: tile, tileInset: 9, title: entry.item.displayTitle,
-                         detail: SuggestionEngine.humanURL(url), menu: menu) { [weak self] in
+        let arrow = FontIcon()
+        arrow.glyph = WinGlyph.code("arrow.counterclockwise")
+        arrow.fontSize = 13
+        arrow.foreground = palette.secondaryText
+        let restore = UI.button(arrow, fill: UI.clear, padding: Thickness(left: 6, top: 6, right: 6, bottom: 6)) { [weak self] in
             self?.actions?.restoreArchived(id)
         }
+        ArcTip.set(restore, L10n.tr("Restore"))
+        try? AutomationProperties.setName(restore, L10n.tr("Restore"))
+        archiveActions.append(restore)
+        let row = addRow(tile: tile, tileInset: 9, title: entry.item.displayTitle,
+                         detail: SuggestionEngine.humanURL(url), menu: menu, accessory: restore) { [weak self] in
+            self?.actions?.previewArchived(id)
+        }
+        archiveActions.append(row)
         if !url.isEmpty { ArcTip.set(row, url, placement: .cursor) }
     }
 
@@ -800,7 +814,8 @@ final class LibraryView {
     /// A 52 DIP card inside 4 × 2 DIPs of padding: the tile, then the title over the detail; the
     /// space's hover fill under the pointer.
     @discardableResult
-    private func addRow(tile: FrameworkElement, tileInset: Double, title: String, detail: String, menu: MenuFlyout, _ action: @escaping @MainActor () -> Void) -> Button {
+    private func addRow(tile: FrameworkElement, tileInset: Double, title: String, detail: String, menu: MenuFlyout,
+                        accessory: Button? = nil, _ action: @escaping @MainActor () -> Void) -> Button {
         let content = Grid()
         content.columnDefinitions.append(UI.column(UI.auto))
         content.columnDefinitions.append(UI.column(UI.star))
@@ -826,7 +841,20 @@ final class LibraryView {
         row.cornerRadius = CornerRadius(topLeft: 10, topRight: 10, bottomRight: 10, bottomLeft: 10)
         row.contextFlyout = menu
         try? AutomationProperties.setName(row, title)
-        rows.children.append(row)
+        if let accessory {
+            // Sibling controls so the Restore press never bubbles through the preview button.
+            let pair = Grid()
+            pair.columnDefinitions.append(UI.column(UI.star))
+            pair.columnDefinitions.append(UI.column(UI.auto))
+            pair.children.append(row)
+            accessory.verticalAlignment = .center
+            accessory.margin = Thickness(left: 0, top: 0, right: 6, bottom: 0)
+            pair.children.append(accessory)
+            try? Grid.setColumn(accessory, 1)
+            rows.children.append(pair)
+        } else {
+            rows.children.append(row)
+        }
         return row
     }
 }

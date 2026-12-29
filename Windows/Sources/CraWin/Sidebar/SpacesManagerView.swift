@@ -37,9 +37,12 @@ final class SpacesManagerView {
     private var cards: [UUID: Border] = [:]
     private var shifts: [UUID: TranslateTransform] = [:]
     /// The card being dragged by its handle: where the press was, how far it has gone.
-    private var dragging: (id: UUID, origin: SpacesManagerLayout.Drag, dx: Double)?
+    private var dragging: (id: UUID, origin: SpacesManagerLayout.Drag)?
     private var dragHandle: Border?
+    private var grab = 0.0
+    private var preview: [UUID] = []
     private var menuOpen = false
+    private var themeEditor: SpaceStyleEditorView?
     private var rebuildPending = false
     private var lastDark = false
     private struct CardState: Equatable {
@@ -216,6 +219,20 @@ final class SpacesManagerView {
         footer.margin = Thickness(left: 9, top: 0, right: 9, bottom: 0)
         let handle = makeMoveHandle(id, palette: palette)
         footer.children.append(handle)
+        let brush = FontIcon()
+        brush.glyph = WinGlyph.code("paintbrush.pointed")
+        brush.fontSize = 13
+        brush.foreground = palette.secondaryText
+        let edit = UI.button(brush, padding: Thickness(left: 6, top: 6, right: 6, bottom: 6)) { [weak self] in
+            self?.editTheme(id)
+        }
+        edit.horizontalAlignment = .right
+        edit.verticalAlignment = .center
+        ArcTip.set(edit, L10n.tr("Edit Theme"))
+        try? AutomationProperties.setName(edit, L10n.tr("Edit Theme"))
+        footer.children.append(edit)
+        kept.append(edit)
+        try? Grid.setColumn(edit, 1)
         let moreGlyph = FontIcon()
         moreGlyph.glyph = WinGlyph.code("ellipsis")
         moreGlyph.fontSize = 13
@@ -240,6 +257,19 @@ final class SpacesManagerView {
         card.contextFlyout = cardMenu(id)
         try? AutomationProperties.setName(card, space.title)
         return card
+    }
+
+    /// Keep the brush's card in place while the flyout edits that Space.
+    private func editTheme(_ id: UUID) {
+        guard let space = store.space(id), let anchor = cards[id], !menuOpen else { return }
+        let editor = SpaceStyleEditorView(store: store, space: space)
+        themeEditor = editor
+        editor.flyout.opening.addHandler { [weak self] _, _ in self?.menuOpen = true }
+        editor.flyout.closed.addHandler { [weak self] _, _ in
+            self?.menuOpen = false
+            self?.finishInteraction()
+        }
+        editor.show(beside: anchor)
     }
 
     /// Arc's ⋯ on a card. Move Left and Move Right reorder from the keyboard too.
@@ -327,14 +357,16 @@ final class SpacesManagerView {
         button.horizontalAlignment = .stretch
         button.horizontalContentAlignment = .stretch
         button.cornerRadius = CornerRadius(topLeft: 8, topRight: 8, bottomRight: 8, bottomLeft: 8)
+        for state in ["ButtonBackgroundPointerOver", "ButtonBackgroundPressed"] {
+            _ = button.resources.insert(state, palette.tile)
+        }
         try? AutomationProperties.setName(button, title)
         return button
     }
 
     // MARK: Moving a card
 
-    /// Arc's four-way arrow: dragging it carries the card along the row; where its centre is let
-    /// go is the space's new place (SpacesManagerLayout.drop).
+    /// The slot under the pointer opens as the card moves. No store change until release.
     private func makeMoveHandle(_ id: UUID, palette: SidebarPalette) -> Border {
         let glyph = FontIcon()
         glyph.glyph = "\u{E7C2}"  // Move
@@ -352,13 +384,15 @@ final class SpacesManagerView {
         // handler would keep it forever.
         handle.pointerPressed.addHandler { [weak self, weak handle] _, args in
             guard let self, let handle, let args, self.dragging == nil, let index = self.shown.firstIndex(of: id),
-                  let point = try? args.getCurrentPoint(self.root),
+                  let point = try? args.getCurrentPoint(self.root), let local = try? args.getCurrentPoint(handle),
                   args.pointer?.pointerDeviceType != .mouse || point.properties?.isLeftButtonPressed == true,
                   (try? handle.capturePointer(args.pointer)) == true else { return }
             args.handled = true
             self.dragging = (id, SpacesManagerLayout.Drag(pointerX: Double(point.position.x), scrollOffset: self.scroll.horizontalOffset,
-                                                         index: index, count: self.shown.count), 0)
+                                                         index: index, count: self.shown.count))
             self.dragHandle = handle
+            self.grab = 9 + Double(local.position.x)
+            self.preview = self.shown
             if let card = self.cards[id] { try? Canvas.setZIndex(card, 1) }
         }
         handle.pointerMoved.addHandler { [weak self] _, args in
@@ -384,8 +418,15 @@ final class SpacesManagerView {
     private func moveDrag(_ id: UUID, pointerX: Double) {
         guard let drag = dragging, drag.id == id else { return }
         let dx = drag.origin.offset(pointerX: pointerX, scrollOffset: scroll.horizontalOffset)
-        dragging = (id, drag.origin, dx)
         shifts[id]?.x = dx
+        let order = SpacesManagerLayout.preview(id, dx: dx, grab: grab, shown: shown)
+        guard order != preview else { return }
+        preview = order
+        let pitch = SpacesManagerLayout.card + SpacesManagerLayout.gap
+        let starts = Dictionary(uniqueKeysWithValues: shown.enumerated().map { ($0.element, $0.offset) })
+        for (index, other) in order.enumerated() where other != id {
+            shifts[other]?.x = Double(index - (starts[other] ?? index)) * pitch
+        }
     }
 
     private func endDrag(_ id: UUID, commit: Bool) {
@@ -394,10 +435,12 @@ final class SpacesManagerView {
         let handle = dragHandle
         dragHandle = nil
         _ = try? handle?.releasePointerCaptures()
-        shifts[id]?.x = 0
+        for shift in shifts.values { shift.x = 0 }
+        defer { preview = [] }
         if let card = cards[id] { try? Canvas.setZIndex(card, 0) }
         // The store's change draws the cards again in their new order.
-        if commit, let to = SpacesManagerLayout.drop(id, dx: drag.dx, shown: shown, spaceOrder: store.spaceOrder) {
+        if commit, shown == shownSpaces(),
+           let to = SpacesManagerLayout.previewDrop(id, preview: preview, shown: shown, spaceOrder: store.spaceOrder) {
             store.moveSpace(id, to: to)
         }
         finishInteraction()
