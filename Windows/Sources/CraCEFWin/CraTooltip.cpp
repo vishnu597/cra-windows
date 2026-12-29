@@ -74,16 +74,18 @@ Gdiplus::Color ColorOf(uint32_t rgb, BYTE alpha = 255) {
     return Gdiplus::Color(alpha, static_cast<BYTE>((rgb >> 16) & 0xFF), static_cast<BYTE>((rgb >> 8) & 0xFF), static_cast<BYTE>(rgb & 0xFF));
 }
 
-void AddRoundRect(Gdiplus::GraphicsPath &path, Gdiplus::REAL x, Gdiplus::REAL y, Gdiplus::REAL w, Gdiplus::REAL h, Gdiplus::REAL r) {
+void AddRoundRect(Gdiplus::GraphicsPath &path, Gdiplus::REAL x, Gdiplus::REAL y, Gdiplus::REAL w, Gdiplus::REAL h, Gdiplus::REAL r, int pointed = 0) {
     r = std::min({r, w / 2, h / 2});
     if (r <= 0) {
         path.AddRectangle(Gdiplus::RectF(x, y, w, h));
         return;
     }
-    path.AddArc(x, y, 2 * r, 2 * r, 180, 90);
+    const auto first = pointed == 1 ? std::min(2.0f, r) : r;
+    const auto last = pointed == 2 ? std::min(2.0f, r) : r;
+    path.AddArc(x, y, 2 * first, 2 * first, 180, 90);
     path.AddArc(x + w - 2 * r, y, 2 * r, 2 * r, 270, 90);
     path.AddArc(x + w - 2 * r, y + h - 2 * r, 2 * r, 2 * r, 0, 90);
-    path.AddArc(x, y + h - 2 * r, 2 * r, 2 * r, 90, 90);
+    path.AddArc(x, y + h - 2 * last, 2 * last, 2 * last, 90, 90);
     path.CloseFigure();
 }
 
@@ -158,7 +160,8 @@ void DrawAvatar(Gdiplus::Graphics &g, Gdiplus::REAL x, Gdiplus::REAL y, uint32_t
 
 extern "C" void cra_arc_tip_show(int x, int y, double width, double height, double scale, double corner, const char *text,
                                  double text_width, const char *const *keys, const double *cap_widths, size_t count,
-                                 const char *badge, double badge_x, double badge_width, const CraArcTipColors *colors) {
+                                 const char *badge, double badge_x, double badge_width, const CraArcTipColors *colors,
+                      int pointed, uint32_t pressed, uint8_t opacity) {
     if (!colors || width <= 0 || height <= 0) return;
     HWND tip = TipWindow();
     if (!tip) return;
@@ -187,7 +190,7 @@ extern "C" void cra_arc_tip_show(int x, int y, double width, double height, doub
             const auto W = static_cast<Gdiplus::REAL>(width), H = static_cast<Gdiplus::REAL>(height);
             const Gdiplus::REAL ring = static_cast<Gdiplus::REAL>(1 / scale);  // one pixel
             Gdiplus::GraphicsPath shape;
-            AddRoundRect(shape, ring / 2, ring / 2, W - ring, H - ring, static_cast<Gdiplus::REAL>(corner));
+            AddRoundRect(shape, ring / 2, ring / 2, W - ring, H - ring, static_cast<Gdiplus::REAL>(corner), pointed);
             Gdiplus::SolidBrush fill(ColorOf(colors->fill));
             g.FillPath(&fill, &shape);
             Gdiplus::Pen edge(ColorOf(colors->ring), ring);
@@ -233,16 +236,18 @@ extern "C" void cra_arc_tip_show(int x, int y, double width, double height, doub
                 Gdiplus::GraphicsPath outer, face;
                 AddRoundRect(outer, cx, top, cw, cap, 4.5f);
                 g.FillPath(&capEdge, &outer);
-                AddRoundRect(face, cx + 1, top + 1, cw - 2, cap - 3.5f, 3.5f);
+                // As TooltipKeys.face, with y increasing downwards on Windows.
+                const auto edge = i < 32 && (pressed & (1u << i)) ? 1.0f : 2.5f;
+                AddRoundRect(face, cx + 1, top + 1, cw - 2, cap - 1 - edge, 3.5f);
                 g.FillPath(&capFace, &face);
                 const std::wstring key = Wide(keys ? keys[i] : nullptr);
-                g.DrawString(key.c_str(), -1, &capFont, Gdiplus::RectF(cx + 1, top + 1, cw - 2, cap - 3.5f), &centred, &capGlyph);
+                g.DrawString(key.c_str(), -1, &capFont, Gdiplus::RectF(cx + 1, top + 1, cw - 2, cap - 1 - edge), &centred, &capGlyph);
                 cx += cw + 3;
             }
         }
         POINT origin{x, y}, zero{0, 0};
         SIZE size{w, h};
-        BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+        BLENDFUNCTION blend{AC_SRC_OVER, 0, opacity, AC_SRC_ALPHA};
         UpdateLayeredWindow(tip, screen, &origin, &size, memory, &zero, 0, &blend, ULW_ALPHA);
         SelectObject(memory, old);
         SetWindowPos(tip, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);

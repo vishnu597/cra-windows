@@ -350,9 +350,11 @@ void cra_arc_tip_measure(const char *text, double max_width, const char *const *
 /// `corner` its radius: the text 10 DIPs in, `text_width` wide, then the caps `cap_widths` wide.
 /// `badge` (a space icon's profile name, or NULL) goes in a pill `badge_width` DIPs wide from
 /// `badge_x`, before the caps: a smiling avatar, then the name, in the caps' colours.
+/// A pointed leading corner is 1 above or 2 below. Set bit i for a pressed keycap.
 void cra_arc_tip_show(int x, int y, double width, double height, double scale, double corner, const char *text,
                       double text_width, const char *const *keys, const double *cap_widths, size_t count,
-                      const char *badge, double badge_x, double badge_width, const CraArcTipColors *colors);
+                      const char *badge, double badge_x, double badge_width, const CraArcTipColors *colors,
+                      int pointed, uint32_t pressed, uint8_t opacity);
 /// A pill's name `name` in DIPs at its 11 DIP medium font.
 double cra_arc_tip_measure_badge(const char *name);
 void cra_arc_tip_hide(void);

@@ -52,22 +52,22 @@ public enum ArcTooltipRules {
     /// "Copy URL (⇧⌘C)" → ("Copy URL", ["⇧", "⌘", "C"]), and Windows' "Copy URL (Ctrl+Shift+C)"
     /// → ("Copy URL", ["Ctrl", "Shift", "C"]). Help without a shortcut stays whole.
     public static func split(_ help: String) -> (text: String, keys: [String]) {
-        guard help.hasSuffix(")"), let open = help.range(of: " (", options: .backwards) else { return (help, []) }
-        let shortcut = String(help[open.upperBound..<help.index(before: help.endIndex)])
-        let text = String(help[..<open.lowerBound])
-        let glyphs: Set<Character> = ["⌃", "⌥", "⇧", "⌘"]
-        if let first = shortcut.first, glyphs.contains(first), shortcut.count <= 6 {
-            var caps = shortcut.prefix { glyphs.contains($0) }.map(String.init)
-            let key = shortcut.drop { glyphs.contains($0) }
-            if !key.isEmpty { caps.append(String(key)) }
-            return (text, caps)
+        let mac = TooltipShortcut.split(help)
+        if !mac.keys.isEmpty { return mac }
+        let open: Range<String.Index>? = switch help.last {
+        case ")": help.range(of: " (", options: .backwards)
+        case "）": help.range(of: "（", options: .backwards)
+        default: nil
         }
+        guard let open else { return (help, []) }
+        let shortcut = String(help[open.upperBound..<help.index(before: help.endIndex)])
+        let text = String(help[..<open.lowerBound]).trimmingCharacters(in: .whitespaces)
         let windowsModifiers: Set<String> = ["Ctrl", "Alt", "Shift", "Win"]
         var parts = shortcut.components(separatedBy: "+")
         // "Ctrl++" names the plus key.
         if shortcut.hasSuffix("++") { parts = Array(parts.dropLast(2)) + ["+"] }
         if parts.count >= 2, parts.dropLast().allSatisfy({ windowsModifiers.contains($0) }), let key = parts.last,
-           !key.isEmpty, key.count <= 5, !windowsModifiers.contains(key) {
+           !key.isEmpty, (key.count <= 5 || ["Delete", "Backspace"].contains(key)), !windowsModifiers.contains(key) {
             return (text, parts)
         }
         // A lone key in parentheses: "Exit the Library (Esc)", "Reload (F5)".
@@ -204,5 +204,52 @@ public enum ArcTooltipRules {
         public static let little = Colors(fill: RGB(10 / 255, 13 / 255, 75 / 255), title: RGB(222 / 255, 223 / 255, 253 / 255),
                                           cap: RGB(211 / 255, 212 / 255, 253 / 255), capGlyph: RGB(40 / 255, 46 / 255, 252 / 255),
                                           capEdge: RGB(119 / 255, 122 / 255, 211 / 255))
+    }
+}
+
+extension ArcTooltipRules {
+    /// Coordinates in DIPs, with y increasing downwards. Only the corner and
+    /// pointer placements have a corner that can name the control.
+    public static func point(_ placement: Placement, origin: (x: Double, y: Double),
+                             centre: (x: Double, y: Double), pointerY: Double) -> TooltipCorner? {
+        guard placement == .corner || placement == .cursor else { return nil }
+        return TooltipCorner.pointed(followsPointer: placement == .cursor,
+                                     above: origin.y < (placement == .cursor ? pointerY : centre.y),
+                                     pushedSideways: abs(origin.x - (centre.x + 8)) > 0.5)
+    }
+
+    /// The visible keycaps under the user's fingers. A non-modifier key
+    /// dismisses the tip unless it matches this shortcut exactly.
+    public struct CapState: Equatable, Sendable {
+        public let pressed: UInt32
+        public let fired: Bool
+        public let dismiss: Bool
+    }
+
+    public static func keyCaps(_ keys: [String], virtualKey: Int32?, control: Bool, alt: Bool, shift: Bool, win: Bool) -> CapState {
+        let held = ["Ctrl": control, "Alt": alt, "Shift": shift, "Win": win]
+        var pressed = UInt32(0)
+        for (i, key) in keys.prefix(32).enumerated() where held[key] == true { pressed |= 1 << i }
+        guard let vk = virtualKey, ![0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5].contains(vk) else {
+            return CapState(pressed: pressed, fired: false, dismiss: false)
+        }
+        let chord = KeyChord(windowsVirtualKey: vk, control: control, shift: shift, alt: alt, windows: win)
+        var key = chord?.windowsCaps.last
+        switch vk {
+        case 0x1B: key = "Esc"
+        case 0x0D: key = "Enter"
+        case 0x2E where keys.last == "Del": key = "Del"
+        case 0x6B: key = "+"
+        case 0xBB where keys.last == "+": key = "+"
+        case 0x6D: key = "-"
+        case 0x70...0x87: key = "F\(vk - 0x6F)"
+        default: break
+        }
+        let required = Set(keys.dropLast())
+        var down = Set(held.compactMap { $0.value ? $0.key : nil })
+        if key == "+", vk == 0xBB, !required.contains("Shift") { down.remove("Shift") }
+        let fired = !keys.isEmpty && key == keys.last && required == down
+        let mask = keys.count >= 32 ? UInt32.max : (UInt32(1) << keys.count) - 1
+        return CapState(pressed: fired ? mask : pressed, fired: fired, dismiss: !fired)
     }
 }
