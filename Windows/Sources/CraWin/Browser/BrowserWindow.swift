@@ -95,7 +95,7 @@ final class BrowserWindow {
     /// The window's HWND, for the hover tips' tones (ArcTip).
     var nativeHandle: UInt { hwnd }
     /// Arc paints a browser window's tips from its space's palette.
-    var tooltipTones: TooltipTones { TooltipTones(theme: store.focusedSpace(window: windowID).theme) }
+    var tooltipTones: TooltipTones { TooltipTones(theme: sidebar.displayedTheme) }
 
     /// Pages by tab id.
     private var pages: [UUID: WebPage] = [:] {
@@ -665,7 +665,7 @@ final class BrowserWindow {
             slideIfSwitched(to: store.focusedSpaceID(window: windowID))
             lastDrawnColors = sidebar.palette.colors
             paintSidebarGradient()
-            applyPaneColors(store.focusedSpace(window: windowID).theme)
+            applyPaneColors(sidebar.displayedTheme)
             downloads.apply(sidebar.palette, fill: sidebar.fill)
             if libraryPage != nil {
                 library.build(sidebar.palette, dark: sidebar.isDark)
@@ -2260,7 +2260,7 @@ final class BrowserWindow {
                          canSeek: sample?.canSeek == true, canAdjust: sample?.volume != nil,
                          muted: sample?.muted == true || sample?.volume == 0, coverID: playerPages[id]?.cover?.id)
         }
-        let theme = store.focusedSpace(window: windowID).theme.resolved(systemDark: WinAppearance.isDark)
+        let theme = sidebar.displayedTheme.resolved(systemDark: WinAppearance.isDark)
         nowPlayingTray.show(cards, themeColor: theme.accent ?? theme.colors.first, dark: sidebar.isDark,
                             settings: settings, pages: playerPages)
     }
@@ -3752,7 +3752,7 @@ final class BrowserWindow {
     /// The space's grain over the column (#1293's textures), as strong as the Mac draws it: black over a light theme
     /// for its multiply, white over a dark one for its screen (ThemeGrain). None below one 8-bit step.
     private func paintGrain() {
-        let theme = store.focusedSpace(window: windowID).theme
+        let theme = sidebar.displayedTheme
         let dark = sidebar.palette.isDark
         guard let opacity = ThemeGrain.opacity(noise: theme.resolved(systemDark: WinAppearance.isDark).noise,
                                                texture: theme.texture, isDark: dark) else {
