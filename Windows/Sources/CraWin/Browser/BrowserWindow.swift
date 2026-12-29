@@ -329,6 +329,9 @@ final class BrowserWindow {
     private var audible = AudibleProbe.Tracker()
     /// Arc's now-playing player at the bottom of the sidebar (#33): its cards and their view.
     private var nowPlaying = NowPlayingList()
+    private var playerPages: [UUID: WinPlayerPage] = [:]
+    private var playerCarded: Set<UUID> = []
+    private var playerAwaitingPip: [UUID: Date] = [:]
     /// The pages that made sound at their last answer (no hold): music notes follow it.
     private var soundPlaying: Set<UUID> = []
     private let nowPlayingTray = NowPlayingTray()
@@ -938,8 +941,12 @@ final class BrowserWindow {
         if let shown, autoPictureInPicture.remove(shown) != nil { pages[shown]?.exitPictureInPicture() }
         guard let left, left != shown, !paneIDs.contains(left), let page = pages[left],
               store.settings.allowsAutoPictureInPicture(url: page.currentURL) else { return }
-        page.requestPictureInPicture(automatic: true) { [weak self] answer in
-            guard let self, answer == .entered else { return }
+        playerAwaitingPip[left] = Date().addingTimeInterval(SidebarPlayerCards.pictureInPictureWait)
+        page.requestPictureInPicture(automatic: true) { [weak self, weak page] answer in
+            guard let self, let page, self.pages[left] === page else { return }
+            if answer != .entered { self.playerAwaitingPip[left] = nil }
+            defer { self.syncNowPlaying() }
+            guard answer == .entered else { return }
             // Back on the tab before the page answered: its video comes straight back.
             if self.shownTabID == left { page.exitPictureInPicture() } else { self.autoPictureInPicture.insert(left) }
         }
@@ -2190,6 +2197,7 @@ final class BrowserWindow {
         guard !closing else { return }
         audible.keep(only: Set(pages.keys))
         nowPlaying.keep(only: Set(pages.keys))
+        refreshPlayerPages()
         soundPlaying.formIntersection(pages.keys)
         showAudible()
         syncNowPlaying()
@@ -2208,18 +2216,61 @@ final class BrowserWindow {
         }
     }
 
-    /// The player's cards: tabs that played sound and aren't on screen, with the page's own title.
+    private var wantsPlayerArt: Bool {
+        store.settings.nowPlayingStyle == .island || (store.settings.nowPlayingArtworkGradient && nowPlayingTray.expanded)
+    }
+
+    /// Only tabs that earned a card need playback metadata. Keep polling a
+    /// floating video so the card returns as soon as Picture in Picture closes.
+    private func refreshPlayerPages() {
+        guard !closing, store.settings.sidebarPlayer else { playerPages = [:]; return }
+        let ids = Set(nowPlaying.entries.map(\.id)).subtracting(paneIDs)
+        playerPages = playerPages.filter { ids.contains($0.key) }
+        for id in ids {
+            guard let page = pages[id], page.isCreated else { continue }
+            if playerPages[id]?.belongs(to: page) != true {
+                playerPages[id] = WinPlayerPage(page) { [weak self] in self?.syncNowPlaying() }
+            }
+            playerPages[id]?.send(.read, artwork: wantsPlayerArt)
+        }
+    }
+
+    /// Hide visible and floating players. A quiet card can stay after Pause,
+    /// but a player paused before leaving its tab earns no new card.
     private func syncNowPlaying() {
-        let cards = nowPlaying.shown(onScreen: Set(paneIDs)).compactMap { entry -> NowPlayingTray.Card? in
-            guard let item = store.item(entry.id), let tab = item.tab else { return nil }
-            return .init(id: entry.id, title: tab.savedTitle.isEmpty ? item.displayTitle : tab.savedTitle,
-                         iconKey: tab.iconKey, playing: entry.playing, hasVideo: entry.hasVideo)
+        guard !closing else { return }
+        let listed = nowPlaying.entries.map(\.id)
+        let playing = Set(nowPlaying.entries.filter(\.playing).map(\.id))
+        let onScreen = Set(paneIDs)
+        playerCarded = SidebarPlayerCards.carded(playerCarded, listed: listed, playing: playing, onScreen: onScreen)
+        let pip = Set(playerPages.compactMap { $0.value.sample?.pictureInPicture == true ? $0.key : nil })
+        playerAwaitingPip = playerAwaitingPip.filter { $0.value > Date() && !pip.contains($0.key) && !onScreen.contains($0.key) }
+        let settings = store.settings
+        let visible = Set(SidebarPlayerCards.shown(listed, onScreen: onScreen, pictureInPicture: pip, playerOn: settings.sidebarPlayer,
+                                                   carded: playerCarded, awaitingPictureInPicture: Set(playerAwaitingPip.keys)))
+        let cards = nowPlaying.entries.compactMap { entry -> NowPlayingTray.Card? in
+            let id = entry.id
+            guard visible.contains(id), let item = store.item(id), let tab = item.tab else { return nil }
+            let sample = playerPages[id]?.sample
+            let tabTitle = tab.savedTitle.isEmpty ? item.displayTitle : tab.savedTitle
+            let title = NowPlayingIsland.title(sample?.media, tabTitle: tabTitle)
+            let isPlaying = sample?.volume != nil ? !(sample?.media.paused ?? true) : entry.playing
+            return .init(id: id, title: title, artist: sample?.media.artist ?? "",
+                         iconKey: tab.iconKey, playing: isPlaying, hasVideo: entry.hasVideo,
+                         canSeek: sample?.canSeek == true, canAdjust: sample?.volume != nil,
+                         muted: sample?.muted == true || sample?.volume == 0, coverID: playerPages[id]?.cover?.id)
         }
         let theme = store.focusedSpace(window: windowID).theme.resolved(systemDark: WinAppearance.isDark)
-        nowPlayingTray.show(cards, themeColor: theme.accent ?? theme.colors.first, dark: sidebar.isDark)
+        nowPlayingTray.show(cards, themeColor: theme.accent ?? theme.colors.first, dark: sidebar.isDark,
+                            settings: settings, pages: playerPages)
     }
 
     private func setUpNowPlaying() {
+        nowPlayingTray.onExpand = { [weak self] in self?.refreshPlayerPages() }
+        nowPlayingTray.onAdjust = { [weak self] id, action in
+            guard let self, let page = self.pages[id], let player = self.playerPages[id], player.belongs(to: page) else { return }
+            player.send(action, artwork: self.wantsPlayerArt)
+        }
         nowPlayingTray.onRestingHeight = { [weak self] height in self?.sidebar.reserveBottom(height) }
         nowPlayingTray.onShowTab = { [weak self] id in
             guard let self else { return }
@@ -2231,6 +2282,7 @@ final class BrowserWindow {
             guard let self else { return }
             self.playback(id, .pause)
             self.nowPlaying.remove(id)
+            self.playerPages[id] = nil
             self.syncNowPlaying()
         }
     }
@@ -2242,8 +2294,11 @@ final class BrowserWindow {
             nowPlaying.remove(id)
             return syncNowPlaying()
         }
-        page.sendDevToolsMethod("Runtime.evaluate", params: NowPlayingList.playbackParams(op)) { [weak self] reply, _ in
-            guard let self, op == .toggle, let playing = NowPlayingList.playing(fromReply: reply) else { return }
+        let url = page.currentURL
+        page.sendDevToolsMethod("Runtime.evaluate", params: NowPlayingList.playbackParams(op)) { [weak self, weak page] reply, _ in
+            guard let self, let page, self.pages[id] === page, page.currentURL == url, op == .toggle,
+                  let playing = NowPlayingList.playing(fromReply: reply) else { return }
+            self.playerPages[id]?.send(.read, artwork: self.wantsPlayerArt)
             self.nowPlaying.setPlaying(id, playing)
             self.syncNowPlaying()
         }
@@ -5799,6 +5854,8 @@ extension BrowserWindow: WebPageDelegate {
             syncTranslate()
         }
         // A quiet page that navigates leaves the player; a playlist moving on keeps its card.
+        playerPages[id] = nil
+        playerAwaitingPip[id] = nil
         nowPlaying.navigated(id, audible: sidebar.audibleTabIDs.contains(id))
         syncNowPlaying()
     }

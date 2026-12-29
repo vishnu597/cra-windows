@@ -252,7 +252,6 @@ final class LibraryView {
         case .media:
             guard store.settings.mediaLibraryEnabled else {
                 showEmpty(false, LibraryList.empty(.media, hasAny: false))
-                scroll.visibility = .collapsed
                 showMediaCard(dark: dark)
                 break
             }
@@ -517,8 +516,26 @@ final class LibraryView {
     /// Arc's card over the Media page until it is turned on (the Mac's MediaOptInCard): its glyph,
     /// "Your Media in the Library", what it does, Show Media and the privacy line, 222 DIPs wide.
     private func showMediaCard(dark: Bool) {
+        // Scaffolding only. Nothing on disk is listed until Show Media.
+        let ink: UInt8 = dark ? 255 : 0
+        let r = Double(MediaWelcomeLook.rowCorner)
+        for folder in [MediaLibrary.Folder.screenshots, .downloads, .desktop] {
+            let label = UI.text(folder.title, size: Double(MediaWelcomeLook.sectionTitleSize))
+            label.opacity = MediaWelcomeLook.sectionTitleInk
+            label.margin = Thickness(left: 8, top: 8, right: 0, bottom: 3)
+            rows.children.append(label)
+            for _ in 0..<2 {
+                let row = Border()
+                row.height = 62
+                row.cornerRadius = CornerRadius(topLeft: r, topRight: r, bottomRight: r, bottomLeft: r)
+                row.background = UI.brush(ink, ink, ink, alpha: UInt8(MediaWelcomeLook.rowFill * 255))
+                row.margin = Thickness(left: 4, top: 0, right: 4, bottom: 4)
+                rows.children.append(row)
+            }
+        }
         let card = mediaCard ?? makeMediaCard()
-        card.background = dark ? UI.brush(46, 46, 46) : UI.brush(255, 255, 255)
+        let c: UInt8 = dark ? UInt8(MediaWelcomeLook.darkCard * 255) : 255
+        card.background = UI.brush(c, c, c)
         card.requestedTheme = dark ? .dark : .light
         card.visibility = .visible
     }
@@ -532,16 +549,18 @@ final class LibraryView {
         glyph.foreground = UI.brush(140, 120, 237)
         glyph.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
         stack.children.append(glyph)
-        let title = UI.text(MediaLibrary.OptIn.title, size: 13)
+        let title = UI.text(MediaLibrary.OptIn.title, size: Double(MediaWelcomeLook.titleSize), trimmed: false)
         title.fontWeight = UWP.FontWeight(weight: 600)
         title.horizontalAlignment = .center
+        title.textWrapping = .wrap
+        title.textAlignment = .center
         stack.children.append(title)
-        let detail = UI.text(MediaLibrary.OptIn.detail, size: 11.5)
+        let detail = UI.text(MediaLibrary.OptIn.detail, size: Double(MediaWelcomeLook.bodySize))
         detail.textWrapping = .wrap
         detail.textAlignment = .center
         detail.opacity = 0.8
         stack.children.append(detail)
-        let label = UI.text(MediaLibrary.OptIn.button, size: 13, color: UI.brush(255, 255, 255))
+        let label = UI.text(MediaLibrary.OptIn.button, size: Double(MediaWelcomeLook.buttonTitleSize), color: UI.brush(255, 255, 255))
         label.fontWeight = UWP.FontWeight(weight: 500)
         label.horizontalAlignment = .center
         let button = UI.button(label, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) { [weak self] in
@@ -568,21 +587,34 @@ final class LibraryView {
         privacy.spacing = 4
         let lock = FontIcon()
         lock.glyph = WinGlyph.code("lock.fill")
-        lock.fontSize = 8
+        lock.fontSize = Double(MediaWelcomeLook.lockSize)
         lock.verticalAlignment = .top
         lock.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0)
         privacy.children.append(lock)
-        let line = UI.text(MediaLibrary.OptIn.privacy, size: 10)
+        let line = UI.text(L10n.lookup(MediaLibrary.OptIn.privacy), size: Double(MediaWelcomeLook.noteSize), trimmed: false)
         line.textWrapping = .wrap
         line.maxWidth = 176
         privacy.children.append(line)
-        privacy.opacity = 0.6
+        privacy.opacity = MediaWelcomeLook.noteInk
         stack.children.append(privacy)
         let card = Border()
-        card.child = stack
+        let content = Grid()
+        content.children.append(stack)
+        let cross = FontIcon()
+        cross.glyph = "\u{E711}"
+        cross.fontSize = Double(MediaWelcomeLook.closeSize)
+        let close = UI.button(cross, padding: Thickness(left: 5, top: 5, right: 5, bottom: 5)) { [weak self] in
+            self?.actions?.closeLibrary()
+        }
+        try? AutomationProperties.setName(close, L10n.tr("Close"))
+        close.horizontalAlignment = .right
+        close.verticalAlignment = .top
+        content.children.append(close)
+        card.child = content
         card.width = 222
         card.padding = Thickness(left: 16, top: 16, right: 16, bottom: 16)
-        card.cornerRadius = CornerRadius(topLeft: 12, topRight: 12, bottomRight: 12, bottomLeft: 12)
+        let r = Double(MediaWelcomeLook.cardCorner)
+        card.cornerRadius = CornerRadius(topLeft: r, topRight: r, bottomRight: r, bottomLeft: r)
         card.horizontalAlignment = .center
         card.verticalAlignment = .top
         card.margin = Thickness(left: 0, top: 60, right: 0, bottom: 0)
