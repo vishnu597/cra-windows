@@ -212,6 +212,11 @@ final class LittleWindow {
         peekBar?.reloadMenu = reloadMenu?.menu
         peekBar?.onEditURL = { [weak self] in self?.openCommandBar() }
         peekBar?.onCopy = { [weak self] in self?.copyURL(markdown: false) }
+        peekBar?.siteMenu.opening.addHandler { [weak self] _, _ in self?.buildPeekSiteMenu() }
+        peekBar?.siteMenu.closed.addHandler { [weak self] _, _ in
+            guard let self, self.isShowingPeek, !self.commandBar.isOpen, UInt(bitPattern: GetForegroundWindow()) == self.window.hwnd else { return }
+            self.focusPage()
+        }
         peekBar?.onKey = { [weak self] key in
             guard let self else { return false }
             return self.exitPeek(on: key) || self.handleShortcut(key)
@@ -691,6 +696,59 @@ final class LittleWindow {
     /// A Peek on screen, not on its way out (closing, or its page moved into a tab).
     var isShowingPeek: Bool { isPeek && overlays != nil && !closing && !promoted }
 
+    /// Rebuild on each opening so a switch flipped in a different window is reflected.
+    /// The Peek offers switches and Manage. New Boost and editing stay in the browser.
+    private func buildPeekSiteMenu() {
+        guard let menu = peekBar?.siteMenu else { return }
+        menu.items.clear()
+        let url = currentURL
+        guard isShowingPeek, let host = AppSettings.filterHost(url) else { return }
+        func heading(_ text: String) {
+            let item = MenuFlyoutItem()
+            item.text = text
+            item.isEnabled = false
+            menu.items.append(item)
+        }
+        let parts = SiteControlBoosts.parts(boostsOn: store.settings.boostsEnabled, website: BoostLibrary.canBoost(url), inPeek: true)
+        if parts.list {
+            let boosts = Boost.onSite(of: url, from: WinBoosts.shared.boosts)
+            if !boosts.isEmpty {
+                heading(L10n.tr("Boosts"))
+                for boost in boosts {
+                    let id = boost.id
+                    let item = ToggleMenuFlyoutItem()
+                    item.text = boost.name
+                    item.isChecked = boost.enabled
+                    item.click.addHandler { [weak self] _, _ in
+                        guard let self, self.isShowingPeek, self.store.settings.boostsEnabled,
+                              AppSettings.filterHost(self.currentURL) == host,
+                              let current = WinBoosts.shared.boost(id) else { return }
+                        WinBoosts.shared.setEnabled(id, !current.enabled)
+                        self.page?.applyStyles(self.store.settings)
+                    }
+                    menu.items.append(item)
+                }
+            }
+            menu.items.append(UI.menuItem(L10n.tr("Manage Boosts…")) { [weak self] in
+                guard let self, let parent = self.peekParent else { return }
+                self.requestClose()
+                parent.showLibrary(.boosts)
+            })
+            menu.items.append(MenuFlyoutSeparator())
+        }
+        heading(host)
+        for row in SiteControlCenter.settingRows(store.settings, url: url) {
+            let item = ToggleMenuFlyoutItem()
+            item.text = L10n.lookup(row.title)
+            item.isChecked = row.isOn
+            item.click.addHandler { [weak self] _, _ in
+                guard let self, self.isShowingPeek, AppSettings.filterHost(self.currentURL) == host else { return }
+                SiteControlCenter.toggle(row.setting, in: &self.store.settings, url: self.currentURL)
+            }
+            menu.items.append(item)
+        }
+    }
+
     /// The Peek takes the keyboard back from the window under it (BrowserWindow
     /// handKeyboardToPeek). The command bar over it keeps it.
     func focusPeek() {
@@ -929,6 +987,7 @@ final class LittleWindow {
         permissionWindow?.hide()
         for request in permissionQueue { request.answer(false) }
         permissionQueue.removeAll()
+        try? peekBar?.siteMenu.hide()
         BoostEditorWin.shared.ownerCloses(self)
         archivePage()
         endPeek()
@@ -979,6 +1038,7 @@ extension LittleWindow: WebPageDelegate {
 
     func page(_ page: WebPage, didChangeURL url: String) {
         guard page === self.page else { return }
+        if AppSettings.filterHost(self.url) != AppSettings.filterHost(url) { try? peekBar?.siteMenu.hide() }
         self.url = url == "about:blank" ? "" : url
         page.applyStyles(store.settings, newDocument: true)
         drawStrip()

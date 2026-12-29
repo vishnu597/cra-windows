@@ -28,7 +28,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 <!-- summary: parity.py summary --write -->
 | Area | ✅ | 🟡 | 🔜 | ❌ | ➖ |
 |---|--:|--:|--:|--:|--:|
-| Window, pages and toolbar | 31 | 20 | 0 | 2 | 8 |
+| Window, pages and toolbar | 31 | 19 | 1 | 2 | 8 |
 | Sidebar | 22 | 30 | 0 | 1 | 2 |
 | Command bar and shortcuts | 13 | 10 | 0 | 0 | 1 |
 | Split view | 6 | 4 | 0 | 0 | 0 |
@@ -42,7 +42,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Import and onboarding | 2 | 7 | 0 | 1 | 2 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 8 |
 | System integration and release | 7 | 9 | 0 | 4 | 19 |
-| **All** | 115 | 128 | 3 | 19 | 49 |
+| **All** | 115 | 127 | 4 | 19 | 49 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -108,7 +108,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Chrome's password save prompt in Arc's sheet; sidebar mirrored into Chrome bookmarks; extension tab groups | ➖ | `PasswordSavePrompts.swift`, `SidebarBookmarksMirror.swift`, `EngineTabGroups.swift` | `PasswordSavePrompt`, `SidebarBookmarks`, `EngineTabGroup` | Sync #48: Cra's own Chromium build (password manager, bookmarks model, chrome.tabs.group). Stock CEF has none of them; on hold with the Chromium move. |
 | Startup, window placement and recovery | 🟡 [#320] | `AppDelegate+GraphicsFallback.swift`, `CrashedPageView.swift`, `LaunchShimmerPanel.swift`, `ObserverBag.swift`, `AmbientMotion.swift` | `CrashedPage`, `DialogPlacement`, `LaunchShimmer` | A click-through band runs once on restored windows and respects the Windows animation preference. A crashed renderer offers its code and Reload for that page. The full-page crash surface remains Chromium’s. |
 | Window focus, page keys and window ordering | ➖ [#307] | — | `InWindowOrder`, `KeyWindowMismatch`, `KeysAfterClose`, `NextWindowKey`, `ReturnedPageKey`, `WebKitPageMenu`, `SafariEngineNotice` | AppKit, WebKit and macOS window-server behavior. Win32 and CEF deliver keys directly. |
-| Site Control Center and Boost titles | 🟡 [#307] | — | `SiteControlBoosts`, `SiteControlCenterMotion`, `SiteControlCenterOrigin`, `SiteRowTitle` | Check title space, popover anchor and edit actions on Windows. |
+| Site Control Center and Boost titles | 🔜 [#321] | — | `SiteControlBoosts`, `SiteControlCenterMotion`, `SiteControlCenterOrigin`, `SiteRowTitle` | Switch Boosts and site settings from Peek. The main popover closes on tab, Space or host changes. Its editable titles yield room to the pencil only on hover or keyboard focus. Both respect the site’s automatic Picture in Picture choice. |
 | Overlay material, tooltips and frame pacing | 🟡 [#307] | `BehindWindowCapture.swift`, `OverlayMaterial.swift` | `OverlayGround`, `SlideFramePacing`, `TooltipCorner`, `TooltipKeys`, `TooltipShortcut` | Windows composites its own overlays. Check placement at mixed display scales. |
 
 
@@ -332,7 +332,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Site Control Center in Arc's look: the squircle glyph, a Boost's sparks, tile menus, site settings in a Peek (#1742, #1769, #1815) | 🟡 [#245] | `SiteControlCenter.swift` | `SiteControlsGlyph`, `BoostSparks`, `SiteSettingsPage`, `SiteControlCenterHeaders`, `ExtensionActionMenu`, `SiteControlCenterTones` | Sync #47. Windows: the address field's sliders and the toolbar's are Arc's squircle (`SiteControlsGlyphView` strokes CraCore's `SiteControlsGlyph.framePoints` and `sliders`), their tooltip reads "Site Control Center"; a right-click on an extension's tile opens its menu (`ExtensionActionMenu.rows(pinned:)`: name, Options, Remove from Cra, Pin or Unpin, Manage Extension, View Web Permissions; it opens from the message loop, not inside XAML's event, so a program can read it through UI Automation; Remove opens Chrome's page for the extension, and the extension's own items and site access need Chrome's action, so they're left out); the Secure pill and "…" are 4 % white on the dark popover (`darkFooterWhite`); hovering Extensions or Settings fades in Manage or More over 0.1 s (`SiteControlCenterHeaders`), which open the extensions page and the site's settings. With a Boost of the user's own on for the site (`BoostSparks.lit`, not Cra's built-in ones), both sliders show Arc's filled squircle with the sliders cut out (a bitmap of CraCore's `SiteControlsGlyph.boostedCoverage` in the glyph's colour, since WinUI can't subtract paths) and its three sparks (`BoostSparks.starCurves`, `scales(at:)`) twinkle round the corners every 4.08 s, none with animations off. Windows [#245]: those site settings open in a Peek over the page (`SiteSettingsPage`, `BrowserWindow.openSiteSettings(for:)`), in a tab from a private window. |
 | Extension popups: placed from a shortcut at the window's top left, toggled by their action, their page and #route kept (#1703, #1654) | 🟡 | `ExtensionPopover.swift` | `ExtensionPopupCorner`, `ExtensionPopupPage`, `ExtensionPopupToggle` | Sync #47. Buildable on CEF. |
 | Site Control Center in Arc's look: the squircle glyph, a Boost's sparks, tile menus, site settings in a Peek (#1742, #1769, #1815) | 🟡 [#245] | `SiteControlCenter.swift` | `SiteControlsGlyph`, `BoostSparks`, `SiteSettingsPage` | Sync #47. Windows [#245]: the More menu's Site Settings opens the site's settings in a Peek over the page (`SiteSettingsPage`, `BrowserWindow.openSiteSettings(for:)`), a tab from a private window; the header's More and fades are still to do. Buildable on CEF. |
-| Extension health checks and source identity | 🟡 [#307] | `ExtensionPulseCheck.swift` | `ExtensionPulse`, `ExtensionSource` | Verify extension identity and disabled states through the Windows extension loader. |
+| Extension health checks and source identity | 🟡 [#321] | `ExtensionPulseCheck.swift` | `ExtensionPulse`, `ExtensionSource` | Settings verifies Web Store provenance, displays IDs and unsupported manifests and flags blocking webRequest capability. Stock CEF lacks the Mac browser-wide worker check and per-extension restart hooks. No extension is restarted or re-enabled. |
 | 1Password hints and uBlock Origin setup | ➖ [#307] | `AppDelegate+OnePasswordHint.swift`, `UBlockOriginInstall.swift` | `OnePasswordHint`, `UBlockOrigin` | The Mac instructions and installer depend on platform-specific extension integration. |
 | Boost code, history, menus and zoom | 🟡 [#317] | `BoostZoomStore.swift`, `BoostCodeColorPicker.swift`, `BoostCodeEditor.swift`, `BoostPageTools.swift` | `BoostCode`, `BoostHistory`, `BoostMenu`, `BoostZooms` | The editor groups drags for Undo, offers Ctrl+Space code suggestions, previews disabled styles without running disabled scripts, and respects per-profile manual zoom. Library opens a Peek with its own tools. The CSS color dialog preserves alpha. Syntax coloring remains Mac-only. |
 
@@ -5923,3 +5923,4 @@ behavior until the new pane placement and preview are wired up.
 [#318]: https://github.com/vishnu597/cra-windows/pull/318
 [#319]: https://github.com/vishnu597/cra-windows/pull/319
 [#320]: https://github.com/vishnu597/cra-windows/pull/320
+[#321]: https://github.com/vishnu597/cra-windows/pull/321

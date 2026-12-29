@@ -6,8 +6,7 @@ import WinUI
 
 /// Arc's Site Control Center (the Mac's SiteControlCenterView), in a window of its own under
 /// the sliders button at the end of the address pill: the four action buttons, the
-/// page's profile's extensions (a tile each, then "+"), the Settings switches Windows has (none
-/// yet: Developer Mode, ad blocking and Picture-in-Picture come later), a divider, and the
+/// profile's extensions (a tile each, then "+"), site Boosts and switches, a divider, and the
 /// footer with the connection state and the More menu. CraCore's SiteControlCenter decides what
 /// it shows.
 @MainActor
@@ -244,7 +243,7 @@ final class SiteControlCenterView {
         section.children.append(header(.settings, height: Double(M.sectionHeader - M.settingRowGap), in: section, colors))
         for r in rows {
             let setting = r.setting
-            section.children.append(switchRow(symbol: r.symbol, title: r.title, subtitle: r.subtitle, on: r.isOn, colors) { [weak self] in
+            section.children.append(switchRow(symbol: r.symbol, title: L10n.lookup(r.title), subtitle: L10n.lookup(r.subtitle), on: r.isOn, colors) { [weak self] in
                 self?.actions.toggle(setting)
             })
         }
@@ -259,37 +258,49 @@ final class SiteControlCenterView {
         let title = UI.text(L10n.tr("Boosts"), size: 12, color: colors.header)
         title.fontWeight = UWP.FontWeight(weight: 600)
         title.height = Double(M.sectionHeader - M.settingRowGap)
-        section.children.append(title)
+        let heading = Grid()
+        heading.children.append(title)
+        if offersBoosts {
+            let manage = UI.button(UI.text(L10n.tr("Manage"), size: 12, color: colors.secondary), fill: UI.clear,
+                                   padding: Thickness(left: 4, top: 0, right: 4, bottom: 0)) { [weak self] in
+                self?.actions.more(.manageBoosts)
+            }
+            manage.height = title.height
+            manage.horizontalAlignment = .right
+            heading.children.append(manage)
+        }
+        section.children.append(heading)
         for b in boosts {
             let id = b.id
-            let row = switchRow(symbol: "paintbrush.fill", title: b.name, subtitle: b.enabled ? "Enabled" : "Disabled",
-                                on: b.enabled, colors) { [weak self] in self?.actions.toggleBoost(id) }
-            // A built-in has no editor: only its switch is kept (BuiltInBoosts).
-            guard !BuiltInBoosts.isBuiltIn(id) else { section.children.append(row); continue }
-            let line = Grid()
-            line.children.append(row)
-            let pencil = FontIcon()
-            pencil.glyph = WinGlyph.code("pencil")
-            pencil.fontSize = 12
-            pencil.foreground = colors.secondary
-            let edit = UI.button(pencil, fill: UI.clear, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) { [weak self] in
-                self?.actions.editBoost(id)
+            let edit: Button?
+            if offersBoosts && !BuiltInBoosts.isBuiltIn(id) {
+                let pencil = FontIcon()
+                pencil.glyph = WinGlyph.code("pencil")
+                pencil.fontSize = 12
+                pencil.foreground = colors.secondary
+                let button = UI.button(pencil, fill: UI.clear, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0)) { [weak self] in
+                    self?.actions.editBoost(id)
+                }
+                button.width = 28
+                button.height = 28
+                button.horizontalAlignment = .right
+                button.verticalAlignment = .center
+                ArcTip.set(button, L10n.tr("Edit Boost"))
+                try? AutomationProperties.setName(button, "Edit \(b.name)")
+                edit = button
+            } else {
+                edit = nil
             }
-            edit.width = 28
-            edit.height = 28
-            edit.horizontalAlignment = .right
-            edit.verticalAlignment = .center
-            ArcTip.set(edit, "Edit Boost")
-            try? AutomationProperties.setName(edit, "Edit \(b.name)")
-            line.children.append(edit)
-            section.children.append(line)
+            let row = switchRow(symbol: "paintbrush.fill", title: b.name, subtitle: b.enabled ? L10n.tr("Enabled") : L10n.tr("Disabled"),
+                                on: b.enabled, colors, edit: edit) { [weak self] in self?.actions.toggleBoost(id) }
+            section.children.append(row)
         }
         return section
     }
 
     /// A circle with the switch's glyph, its title and state: a click flips it.
     private func switchRow(symbol: String, title: String, subtitle: String, on: Bool, _ colors: Colors,
-                           action: @escaping @MainActor () -> Void) -> Button {
+                           edit: Button? = nil, action: @escaping @MainActor () -> Void) -> FrameworkElement {
         let circle = Border()
         circle.width = 26
         circle.height = 26
@@ -302,6 +313,10 @@ final class SiteControlCenterView {
         circle.child = glyph
         let words = StackPanel()
         words.verticalAlignment = .center
+        let width = Double(M.settingRow.width)
+        // XAML trims at a word boundary appropriate to the label's script and direction.
+        let rest = min(width - 35, Double(SiteRowTitle.restWidth))
+        words.maxWidth = rest
         words.children.append(UI.text(title, size: 13, color: colors.text))
         words.children.append(UI.text(subtitle, size: 11, color: colors.secondary))
         let line = StackPanel()
@@ -310,10 +325,53 @@ final class SiteControlCenterView {
         line.children.append(circle)
         line.children.append(words)
         let b = UI.button(line, padding: Thickness(left: 0, top: 0, right: 0, bottom: 0), action)
-        b.width = Double(M.settingRow.width)
+        b.width = width
         b.height = Double(M.settingRow.height)
         b.horizontalContentAlignment = .left
-        return b
+        ArcTip.set(b, title)
+        try? AutomationProperties.setName(b, title + ", " + subtitle)
+        let container = Grid()
+        container.background = UI.clear
+        b.horizontalAlignment = .left
+        container.children.append(b)
+        if !WinAppearance.reduceMotion {
+            let grow = CompositeTransform()
+            grow.centerX = 13
+            grow.centerY = 13
+            circle.renderTransform = grow
+            container.pointerEntered.addHandler { _, _ in
+                let scale = Double(SiteControlCenterMotion.circleScale(hovered: true))
+                grow.scaleX = scale
+                grow.scaleY = scale
+            }
+            container.pointerExited.addHandler { _, _ in
+                grow.scaleX = 1
+                grow.scaleY = 1
+            }
+        }
+        guard let edit else { return container }
+        // Keep the edit button in the tab order. It takes space only while the row is active.
+        edit.opacity = 0
+        edit.isHitTestVisible = false
+        if !WinAppearance.reduceMotion {
+            let fade = ScalarTransition()
+            fade.duration = TimeSpan(duration: Int64(SiteControlCenterMotion.duration * 10_000_000))
+            edit.opacityTransition = fade
+        }
+        container.children.append(edit)
+        var over = false, focused = false
+        func update() {
+            let show = over || focused
+            b.width = show ? width - edit.width : width
+            words.maxWidth = show ? min(b.width - 35, Double(SiteRowTitle.hoverWidth)) : rest
+            edit.isHitTestVisible = show
+            edit.opacity = show ? 1 : 0
+        }
+        container.pointerEntered.addHandler { _, _ in over = true; update() }
+        container.pointerExited.addHandler { _, _ in over = false; update() }
+        container.gotFocus.addHandler { _, _ in focused = true; update() }
+        container.lostFocus.addHandler { _, _ in focused = false; update() }
+        return container
     }
 
     /// A section's title, and the word a hover on the section shows at its right end, fading in
@@ -407,7 +465,31 @@ final class SiteControlCenterView {
         try? AutomationProperties.setName(more, L10n.tr("More"))
         footer.children.append(more)
         try? Grid.setColumn(more, 1)
+        if !WinAppearance.reduceMotion {
+            if certificate != nil { Self.footerMotion(pill) }
+            Self.footerMotion(more)
+        }
         return footer
+    }
+
+    private static func footerMotion(_ button: Button) {
+        let transform = CompositeTransform()
+        button.renderTransform = transform
+        func apply(_ hovered: Bool, _ pressed: Bool) {
+            let scale = Double(SiteControlCenterMotion.footerScale(hovered: hovered, pressed: pressed))
+            transform.scaleX = scale
+            transform.scaleY = scale
+        }
+        button.pointerEntered.addHandler { [weak button] _, _ in
+            guard let button else { return }
+            transform.centerX = button.actualWidth / 2
+            transform.centerY = button.actualHeight / 2
+            apply(true, false)
+        }
+        button.pointerPressed.addHandler { _, _ in apply(true, true) }
+        button.pointerReleased.addHandler { _, _ in apply(true, false) }
+        button.pointerExited.addHandler { _, _ in apply(false, false) }
+        button.pointerCanceled.addHandler { _, _ in apply(false, false) }
     }
 
     /// Arc's "…": a native menu at the pointer, as the Mac's NSMenu (a XAML flyout would be

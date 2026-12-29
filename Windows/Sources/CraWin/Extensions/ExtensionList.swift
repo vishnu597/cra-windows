@@ -17,6 +17,8 @@ final class ExtensionList {
         let isEnabled: Bool
         let folder: URL
         let manifest: ExtensionManifest
+        var source: ExtensionSource? = nil
+        var unsupported = false
         /// One of Cra's own folders (Settings ▸ Extensions ▸ Add Unpacked Extension…), loaded with
         /// --load-extension: removing it deletes the folder. Else Chromium installed it (the Web
         /// Store, chrome://extensions' Load unpacked) and removing goes through chrome://extensions.
@@ -85,8 +87,12 @@ final class ExtensionList {
         let settings = Self.liveSettings(profilePath: profilePath) ?? InstalledExtensions.settings(inProfile: dir)
         // Cra's own folders load from the command line (ExtensionFolders.commandLineLocation).
         let locations = InstalledExtensions.storeOrUnpacked.union([ExtensionFolders.commandLineLocation])
-        return InstalledExtensions.installed(settings: settings, inProfile: dir, locations: locations).map {
-            Entry(id: $0.id, name: $0.manifest.name, isEnabled: $0.isEnabled, folder: $0.folder, manifest: $0.manifest)
+        return InstalledExtensions.installed(settings: settings, inProfile: dir, locations: locations).map { item in
+            let entry = settings[item.id] as? [String: Any] ?? [:]
+            let unsupported = InstalledExtensions.unsupportedInStockEngine(entry)
+            let source = InstalledExtensions.stockSource(id: item.id, entry: entry, folder: item.folder, profile: dir)
+            return Entry(id: item.id, name: item.manifest.name, isEnabled: item.isEnabled && !unsupported,
+                         folder: item.folder, manifest: item.manifest, source: source, unsupported: unsupported)
         }
     }
 

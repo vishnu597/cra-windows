@@ -42,6 +42,23 @@ public enum InstalledExtensions {
         return (s["state"] as? Int) == 0
     }
 
+    /// Unlike the custom Mac engine, stock CEF may refuse an unsupported manifest.
+    /// Respect Chromium's reason instead of offering a tile that cannot run.
+    public static func unsupportedInStockEngine(_ entry: [String: Any]) -> Bool {
+        if let mask = entry["disable_reasons"] as? Int { return (mask & unsupportedManifestVersion) != 0 }
+        return (entry["disable_reasons"] as? [Any] ?? []).contains { ($0 as? Int) == unsupportedManifestVersion }
+    }
+
+    /// Local/unpacked installs can use the same ID as a store copy. Verify both the
+    /// Chromium source and the profile-relative folder before labeling a store install.
+    public static func stockSource(id: String, entry: [String: Any], folder: URL, profile: URL) -> ExtensionSource? {
+        let expected = profile.appendingPathComponent("Extensions", isDirectory: true)
+            .appendingPathComponent(id, isDirectory: true).standardizedFileURL
+        let store = WebStoreInstalls.isStoreInstall(settings: entry) && WebStoreInstalls.isExtensionID(id)
+            && folder.standardizedFileURL.deletingLastPathComponent() == expected
+        return ExtensionSource.of(id: id, fromWebStore: store, installsPackages: false)
+    }
+
     /// Extensions turned off in this profile, of any install location.
     public static func disabledIDs(settings: [String: Any]) -> Set<String> {
         Set(settings.compactMap { id, value in (value as? [String: Any]).flatMap { isDisabled($0) ? id : nil } })
@@ -105,10 +122,13 @@ public struct ExtensionManifest: Equatable {
     /// Chrome's manifest key, which fixes the extension's ID.
     public let key: String?
     public let isThemeOrApp: Bool
+    /// A Manifest V2 blocking webRequest listener can delay loads. This is a capability,
+    /// not evidence that the extension is currently blocking a specific request.
+    public let canHoldPages: Bool
 
     public init(name: String, version: String = "", description: String = "", popupPath: String? = nil,
                 optionsPath: String? = nil, icons: [String: String] = [:], actionIcons: [String: String]? = nil,
-                key: String? = nil, isThemeOrApp: Bool = false) {
+                key: String? = nil, isThemeOrApp: Bool = false, canHoldPages: Bool = false) {
         self.name = name
         self.version = version
         self.description = description
@@ -118,6 +138,7 @@ public struct ExtensionManifest: Equatable {
         self.actionIcons = actionIcons
         self.key = key
         self.isThemeOrApp = isThemeOrApp
+        self.canHoldPages = canHoldPages
     }
 
     /// The manifest.json in `folder`; nil when there isn't one that parses.
@@ -140,7 +161,8 @@ public struct ExtensionManifest: Equatable {
                   // A path or {size: path} (React DevTools' grey "disabled" icon until a page uses React).
                   actionIcons: action?["default_icon"] as? [String: String] ?? (action?["default_icon"] as? String).map { ["16": $0] },
                   key: m["key"] as? String,
-                  isThemeOrApp: m["theme"] != nil || m["app"] != nil)
+                  isThemeOrApp: m["theme"] != nil || m["app"] != nil,
+                  canHoldPages: ExtensionPulse.canHoldPages(manifest: m))
     }
 
     /// The files to draw the extension's button at `points`, one per screen scale: the action's

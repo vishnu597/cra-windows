@@ -306,6 +306,8 @@ final class BrowserWindow {
     /// The pill's pin buttons by extension id, kept for their popups to hang from.
     private var pillPinButtons: [String: Button] = [:]
     private let siteControl = SiteControlCenterView()
+    private var siteOrigin: SiteControlCenterOrigin?
+    private var siteOriginHost: String?
     private var siteControlWindow: FloatingWindow?
     /// When the Site Control Center last closed because another window took the front: a press
     /// on the sliders right then is the click that closed it, and doesn't open it again.
@@ -648,6 +650,10 @@ final class BrowserWindow {
     private func refresh() {
         refreshQueued = false
         guard !closing else { return }
+        if let origin = siteOrigin,
+           !origin.stays(space: store.focusedSpaceID(window: windowID), tab: store.selectedTabID(window: windowID)) {
+            hideSiteControlCenter()
+        }
         sidebar.picks.sync(dragging: sidebar.drag.dragging)
         withObservationTracking {
             sidebar.build()
@@ -4261,16 +4267,17 @@ final class BrowserWindow {
     private func showSiteControlCenter() {
         guard !closing, let siteControlWindow, let window, let host = HWND(bitPattern: hwnd) else { return }
         let url = store.selectedTab(window: windowID)?.tab?.url ?? ""
+        siteOrigin = SiteControlCenterOrigin(space: store.focusedSpaceID(window: windowID), tab: store.selectedTabID(window: windowID))
+        siteOriginHost = AppSettings.filterHost(url)
         let ssl = shownPage?.sslStatus
         let secure = ConnectionSecurity.isSecure(url: url, status: ssl?.status)
         var actions = SiteControlCenterView.Actions()
         actions.perform = { [weak self] action in self?.siteControlAction(action) }
         actions.more = { [weak self] item in self?.siteControlMore(item, url: url) }
-        // Windows has these switches: no automatic Picture-in-Picture yet. Dark Website shows while
-        // Dark websites is on (#1452).
-        let switches: Set<SiteControlCenter.Setting> = [.developerMode, .blockAdsAndTrackers, .darkWebsite]
-        // Arc's New Boost, where the page is a website and Boosts are on (#478).
-        let offersBoosts = store.settings.boostsEnabled && BoostLibrary.canBoost(url) && !isIncognito
+        let switches = Set(SiteControlCenter.Setting.allCases)
+        let parts = SiteControlBoosts.parts(boostsOn: store.settings.boostsEnabled,
+                                            website: BoostLibrary.canBoost(url), inPeek: false)
+        let offersBoosts = parts.edit && !isIncognito
         actions.editBoost = { [weak self] id in self?.openBoostEditor(id) }
         actions.toggle = { [weak self] setting in
             guard let self else { return }
@@ -4559,6 +4566,8 @@ final class BrowserWindow {
     /// `refocus`: the page takes the keyboard back if the popover had it (a click elsewhere
     /// already put it where it belongs).
     private func hideSiteControlCenter(refocus: Bool = false) {
+        siteOrigin = nil
+        siteOriginHost = nil
         guard siteControlShown, let siteControlWindow else { return }
         let hadFront = GetForegroundWindow() == HWND(bitPattern: siteControlWindow.hwnd)
         siteControlWindow.hide()
@@ -5746,6 +5755,7 @@ extension BrowserWindow: WebPageDelegate {
 
     func page(_ page: WebPage, didChangeURL url: String) {
         guard let id = tabID(of: page) else { return }
+        if siteOrigin?.tab == id, siteOriginHost != AppSettings.filterHost(url) { hideSiteControlCenter() }
         store.updateTab(id, url: url)
         routeNewTab(id, page: page, url: url)
         if !store.isIncognito(item: id) { LiveFolderManager.shared.pageChanged(tab: id, to: url) }
