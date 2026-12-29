@@ -144,6 +144,7 @@ final class SidebarView {
     private let regularTitles = WinTabTitles()
     private let boldTitles = WinTabTitles()
     private var pageColors: [UUID: String] = [:]
+    private var renameHintItem: UUID?
     /// The window's active look (HostWindow.activeLook): a one-colour or editor-made space goes
     /// to Arc's flat inactive grey under its colour while another app or window is in front.
     var windowActive = true
@@ -342,6 +343,7 @@ final class SidebarView {
         }
         displayedTheme = PageTint.theme(space: space.theme, pageColor: pageColors[space.id], enabled: tint)
         palette = SidebarPalette(displayedTheme, active: windowActive)
+        if let hint = renameHintItem, store.item(hint)?.tab == nil || store.item(hint)?.title != nil { renameHintItem = nil }
         let shorten = store.settings.responsiveTabTitles
         let fontSize = Double(store.settings.tabSize.textSize)
         regularTitles.begin(enabled: shorten, fontSize: fontSize, bold: false)
@@ -1968,6 +1970,17 @@ final class SidebarView {
                 dot?.visibility = .visible
                 pad(pick, rest)
             }
+        }
+        if !store.settings.tabHoverCard, let id = renames, let item = store.item(id),
+           let tab = item.tab, tab.liveItemURL == nil, !title.isEmpty {
+            // Choose the hint tab when its tip actually appears. A page title
+            // ending in parentheses is content, never a keyboard shortcut.
+            ArcTip.set(pick, title, placement: .cursor, tabHint: { [weak self] in
+                guard let self, let item = self.store.item(id) else { return false }
+                let hint = TabTooltip.renameHint(for: id, renamed: item.title != nil, windowHintItem: self.renameHintItem)
+                self.renameHintItem = hint.hintItem
+                return hint.shows
+            })
         }
         if store.settings.responsiveTabTitles, let id = renames, let item = store.item(id),
            item.title == nil, !item.isEmptyTab, let tab = item.tab, tab.liveItemURL == nil {

@@ -13,6 +13,10 @@ enum MessageLoop {
     /// A hotkey registered for the thread (RegisterHotKey with no window, GlobalHotkey): its id.
     nonisolated(unsafe) static var onHotKey: ((Int32) -> Void)?
 
+    /// Present only while one of our own tooltips is pending or visible. Never
+    /// consumes a key or changes how XAML and Chromium receive the message.
+    nonisolated(unsafe) static var onTipKey: ((Int32, Bool) -> Void)?
+
     private typealias PreTranslate = @convention(c) (UnsafePointer<MSG>?) -> Bool
     private static let contentPreTranslateMessage: PreTranslate? = {
         guard let dll = LoadLibraryA("Microsoft.UI.Windowing.Core.dll"),
@@ -31,6 +35,13 @@ enum MessageLoop {
                 if msg.message == wmHotKey, msg.hwnd == nil {
                     onHotKey?(Int32(truncatingIfNeeded: msg.wParam))
                     continue
+                }
+                if let onTipKey {
+                    switch msg.message {
+                    case UINT(WM_KEYDOWN), UINT(WM_SYSKEYDOWN): onTipKey(Int32(truncatingIfNeeded: msg.wParam), true)
+                    case UINT(WM_KEYUP), UINT(WM_SYSKEYUP): onTipKey(Int32(truncatingIfNeeded: msg.wParam), false)
+                    default: break
+                    }
                 }
                 if isChromium(msg.hwnd) || !(contentPreTranslateMessage?(&msg) ?? false) {
                     TranslateMessage(&msg)

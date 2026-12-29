@@ -23,7 +23,8 @@ enum ArcTip {
     /// element's wrapper, and the handlers go on the first time only.
     /// `badge` is a space icon's profile, shown in a pill after the text (kept as the element's
     /// UI Automation item status, so a screen reader says it too).
-    static func set(_ element: UIElement, _ help: String, placement: ArcTooltipRules.Placement = .corner, badge: String? = nil) {
+    static func set(_ element: UIElement, _ help: String, placement: ArcTooltipRules.Placement = .corner, badge: String? = nil,
+                    tabHint: (() -> Bool)? = nil) {
         let old = (try? AutomationProperties.getHelpText(element)) ?? ""
         try? AutomationProperties.setHelpText(element, help)
         try? AutomationProperties.setItemStatus(element, badge ?? "")
@@ -36,11 +37,11 @@ enum ArcTip {
         // The sender, not `element`: an element holding itself in its handlers would never go.
         element.pointerEntered.addHandler { sender, args in
             guard let args, let element = sender as? UIElement else { return }
-            pointer(in: element, args, placement: placement)
+            pointer(in: element, args, placement: placement, tabHint: tabHint)
         }
         element.pointerMoved.addHandler { sender, args in
             guard let args, let element = sender as? UIElement else { return }
-            pointer(in: element, args, placement: placement)
+            pointer(in: element, args, placement: placement, tabHint: tabHint)
         }
         element.pointerExited.addHandler { _, _ in exited() }
         element.pointerCanceled.addHandler { _, _ in exited() }
@@ -74,6 +75,7 @@ enum ArcTip {
         var window: HWND?
         var scale: Double
         var shown = false
+        var tabHint: (() -> Bool)?
     }
 
     private static var hovered: Hovered?
@@ -87,7 +89,8 @@ enum ArcTip {
     private static var restarts = 0
     private static var now: Double { ProcessInfo.processInfo.systemUptime }
 
-    private static func pointer(in element: UIElement, _ args: PointerRoutedEventArgs, placement: ArcTooltipRules.Placement) {
+    private static func pointer(in element: UIElement, _ args: PointerRoutedEventArgs, placement: ArcTooltipRules.Placement,
+                                tabHint: (() -> Bool)?) {
         let help = (try? AutomationProperties.getHelpText(element)) ?? ""
         let status = (try? AutomationProperties.getItemStatus(element)) ?? ""
         let badge: String? = status.isEmpty ? nil : status
@@ -106,7 +109,7 @@ enum ArcTip {
         let anyShown = tipShowing
         if same, anyShown {
             hovered = Hovered(help: help, badge: badge, placement: placement, centre: centre, pointer: cursor, size: size, window: window,
-                              scale: scale, shown: true)
+                              scale: scale, shown: true, tabHint: tabHint)
             return
         }
         guard ArcTooltipRules.restartsWait(waiting: pendingHelp != nil, sameControl: same,
@@ -117,9 +120,10 @@ enum ArcTip {
         // Onto another control with a tip still up (a child inside its parent): that tip goes now,
         // and this one follows at once.
         if anyShown { hide() }
-        hovered = Hovered(help: help, badge: badge, placement: placement, centre: centre, pointer: cursor, size: size, window: window, scale: scale)
-        // On mouse idle: every move restarts the wait.
-        let wait = ArcTooltipRules.delay(tipShowing: anyShown, lastHiddenAt: lastHiddenAt, now: now,
+        hovered = Hovered(help: help, badge: badge, placement: placement, centre: centre, pointer: cursor, size: size, window: window, scale: scale, tabHint: tabHint)
+        MessageLoop.onTipKey = { key, down in onMain { ArcTip.keyEvent(key, down: down) } }
+        // A tab always has a full delay, even immediately after a nearby tip.
+        let wait = tabHint != nil ? TabTooltip.delay : ArcTooltipRules.delay(tipShowing: anyShown, lastHiddenAt: lastHiddenAt, now: now,
                                          idleDelay: ArcTooltipRules.idleDelay(for: placement))
         guard wait > 0 else { return show() }
         pendingHelp = help
@@ -179,9 +183,13 @@ enum ArcTip {
     private static func cancelPending() {
         try? timer?.stop()
         pendingHelp = nil
+        MessageLoop.onTipKey = nil
     }
 
     private static func hide() {
+        MessageLoop.onTipKey = nil
+        try? fade?.stop()
+        fade = nil
         guard hovered?.shown == true else { return }
         try? watch?.stop()
         hovered?.shown = false
@@ -195,13 +203,55 @@ enum ArcTip {
         show()
     }
 
+    private static var fade: WinAppSDK.DispatcherQueueTimer?
+
+    private static func capState(_ keys: [String], key: Int32? = nil) -> ArcTooltipRules.CapState {
+        ArcTooltipRules.keyCaps(keys, virtualKey: key, control: GetKeyState(0x11) < 0, alt: GetKeyState(0x12) < 0,
+                               shift: GetKeyState(0x10) < 0, win: GetKeyState(0x5B) < 0 || GetKeyState(0x5C) < 0)
+    }
+
+    private static func keyEvent(_ key: Int32, down: Bool) {
+        guard fade == nil, let target = hovered else { return }
+        let keys = target.tabHint == nil ? ArcTooltipRules.split(target.help).keys : []
+        let state = capState(keys, key: down ? key : nil)
+        if state.dismiss || !tipShowing {
+            if down { dismiss() }
+            return
+        }
+        guard !keys.isEmpty else { return }
+        show(pressed: state.pressed)
+        guard state.fired else { return }
+        guard !WinAppearance.reduceMotion,
+              let timer = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.createTimer() else { return dismiss() }
+        let start = now
+        timer.isRepeating = true
+        timer.interval = TimeSpan(duration: 330_000)
+        timer.tick.addHandler { [weak timer] _, _ in
+            guard let timer, timer === fade else { return }
+            let elapsed = now - start - TooltipKeys.firedStay
+            guard elapsed > 0 else { return }
+            if elapsed >= TooltipKeys.firedFade { return dismiss() }
+            show(pressed: state.pressed, opacity: UI.byte(1 - elapsed / TooltipKeys.firedFade))
+        }
+        fade = timer
+        do { try timer.start() } catch { dismiss() }
+    }
+
     // MARK: Drawing
 
-    private static func show() {
-        cancelPending()
+    private static func show(pressed: UInt32? = nil, opacity: UInt8 = 255) {
+        try? timer?.stop()
+        pendingHelp = nil
         guard let target = hovered else { return }
-        let (text, keys) = ArcTooltipRules.split(target.help)
+        let text: String, keys: [String]
+        if let tabHint = target.tabHint {
+            text = target.help + (tabHint() ? " · " + TabTooltip.renameHintText : "")
+            keys = []
+        } else {
+            (text, keys) = ArcTooltipRules.split(target.help)
+        }
         guard !text.isEmpty else { return }
+        let mask = pressed ?? capState(keys).pressed
         let M = ArcTooltipRules.Metrics.self
         var textWidth = 0.0, textHeight = 0.0
         var glyphWidths = [Double](repeating: 0, count: keys.count)
@@ -230,6 +280,10 @@ enum ArcTip {
             size: size,
             screen: (Double(screen.left) / scale, Double(screen.top) / scale,
                      Double(screen.right - screen.left) / scale, Double(screen.bottom - screen.top) / scale))
+        let point = ArcTooltipRules.point(target.placement, origin: origin,
+                                          centre: (Double(target.centre.x) / scale, Double(target.centre.y) / scale),
+                                          pointerY: Double(target.pointer.y) / scale)
+        let pointed: Int32 = point == .topLeading ? 1 : (point == .bottomLeading ? 2 : 0)
         var root = HWND(bitPattern: 0)
         if let under = WindowFromPoint(target.pointer) { root = GetAncestor(under, UINT(GA_ROOT)) }
         let colors = tones(UInt(bitPattern: root)).map(ArcTooltipRules.Colors.init) ?? .little
@@ -244,13 +298,14 @@ enum ArcTip {
                     capWidths.withUnsafeBufferPointer { widths in
                         cra_arc_tip_show(Int32((origin.x * scale).rounded()), Int32((origin.y * scale).rounded()), size.width, size.height,
                                          scale, M.cornerRadius(height: size.height), t, shownText, keyPointers, widths.baseAddress,
-                                         keys.count, b, pillX, showsPill ? (pillWidth ?? 0) : 0, &native)
+                                         keys.count, b, pillX, showsPill ? (pillWidth ?? 0) : 0, &native,
+                                         pointed, mask, opacity)
                     }
                 }
             }
         }
         hovered?.shown = true
-        startWatch()
+        if !target.shown { startWatch() }
     }
 
     private static func hex(_ c: RGB) -> UInt32 {
