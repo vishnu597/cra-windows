@@ -15,6 +15,8 @@ import WinUI
 /// Main thread only, like the XAML it holds.
 final class FloatingWindow {
     private let appWindow: AppWindow
+    /// Keep a text prompt over the owned panel which requested it.
+    var dialogOwner: AppWindow { appWindow }
     let hwnd: UInt
     private let xaml = DesktopWindowXamlSource()
     private var poll: WinAppSDK.DispatcherQueueTimer?

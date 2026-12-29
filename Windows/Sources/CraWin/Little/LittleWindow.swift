@@ -78,6 +78,8 @@ final class LittleWindow {
     private var commandBarHeight = CommandBarView.height(forRows: 0)
     private var commandBarDeactivated = false
     private var toast: ToastView!
+    private var captureEditor: CaptureEditorWin?
+    private var takingCapture = false
     /// Arc's link preview at the page's bottom left (#1771), with a Peek's or a Little Window's click words.
     private var linkPreview: LinkPreviewView?
     /// Little Arc's download card over the page's bottom left corner (#1928); never in a Peek.
@@ -495,6 +497,7 @@ final class LittleWindow {
             if hasPage { share(url: currentURL, title: title) }
         case "viewSource": page?.viewSource()
         case "print": page?.printPage()
+        case "capturePage", "captureFullPage": capture(fullPage: id == "captureFullPage")
         case "jumpToSelection": page?.jumpToSelection()
         case "savePageAs": page?.savePageAs(owner: window.hwnd, title: title) { [weak self] in self?.showToast($0) }
         case "devTools": page?.runDevTools(.toggle)
@@ -510,7 +513,7 @@ final class LittleWindow {
             if let n = Int(id.dropFirst(14)), n >= 1, n <= store.spaceOrder.count { promote(to: store.spaceOrder[n - 1]) }
         // A Little Window has no sidebar, tabs, split or find bar: these stay off the browser
         // window behind it, as on the Mac.
-        case "find", "findNext", "findPrevious", "useSelectionForFind", "capturePage", "toggleSidebar", "pinTab", "favoriteTab", "renameTab",
+        case "find", "findNext", "findPrevious", "useSelectionForFind", "toggleSidebar", "pinTab", "favoriteTab", "renameTab",
              "duplicateTab", "resetTab", "muteTab", "unloadTab", "clearToday", "nextTab", "previousTab", "recentTab", "recentTabBackward",
              "toggleDeveloperMode", "addSplitView", "addRightSplit", "addBottomSplit", "closeSplitPane", "separateFromSplit",
              "flipSplitOrientation", "nextSplitPane", "previousSplitPane", "focusPaneLeft", "focusPaneRight", "focusPaneUp",
@@ -541,6 +544,26 @@ final class LittleWindow {
 
     private var toastTheme: SpaceTheme {
         (store.space(targetSpaceID) ?? store.focusedSpace(window: store.lastNormalWindowID)).theme
+    }
+
+    private func capture(fullPage: Bool) {
+        guard !takingCapture, !closing, !promoted, captureEditor == nil, hasPage, let page else { return }
+        takingCapture = true
+        page.captureImage(fullPage: fullPage) { [weak self, weak page] png in
+            guard let self, !self.closing, !self.promoted else { return }
+            self.takingCapture = false
+            guard let page, page === self.page, let window = self.window else { return }
+            guard let png, let editor = CaptureEditorWin(host: window, png: png, store: self.store), editor.show() else {
+                self.showToast(L10n.tr("Capture Failed"))
+                return
+            }
+            self.captureEditor = editor
+            editor.onClose = { [weak self] in
+                guard let self else { return }
+                self.captureEditor = nil
+                if !self.closing && !self.promoted { self.focusPage() }
+            }
+        }
     }
 
     /// It takes the slow-response notice's place, which comes back with the next navigation.
@@ -736,6 +759,9 @@ final class LittleWindow {
             })
             menu.items.append(MenuFlyoutSeparator())
         }
+        menu.items.append(UI.menuItem(L10n.tr("Capture a Portion of This Page")) { [weak self] in self?.capture(fullPage: false) })
+        menu.items.append(UI.menuItem(L10n.tr("Capture Full Page")) { [weak self] in self?.capture(fullPage: true) })
+        menu.items.append(MenuFlyoutSeparator())
         heading(host)
         for row in SiteControlCenter.settingRows(store.settings, url: url) {
             let item = ToggleMenuFlyoutItem()
@@ -988,6 +1014,7 @@ final class LittleWindow {
         for request in permissionQueue { request.answer(false) }
         permissionQueue.removeAll()
         try? peekBar?.siteMenu.hide()
+        captureEditor?.close()
         BoostEditorWin.shared.ownerCloses(self)
         archivePage()
         endPeek()
