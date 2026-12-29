@@ -499,7 +499,7 @@ final class HomePageView {
             square.cornerRadius = CornerRadius(topLeft: 14, topRight: 14, bottomRight: 14, bottomLeft: 14)
             square.background = brush(ink, light ? 0.05 : 0.08)
             square.horizontalAlignment = .center
-            if let bitmap = Favicons.shared.bitmap(forKey: FaviconKey.key(for: site.url), onDark: !light) {
+            if let bitmap = Favicons.shared.bitmap(forKey: FaviconKey.sectionKey(for: site.url), onDark: !light) {
                 let image = WinUI.Image()
                 image.source = bitmap
                 image.width = Double(HomePageLayout.tileIcon)
