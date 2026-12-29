@@ -75,6 +75,7 @@ final class BrowserWindow {
     private var sidebarToggle: Button!
     /// Arc's downloads list over the bottom of the sidebar, and its button in the footer.
     private var downloads: DownloadsTray!
+    private var downloadLanding: DownloadLandingWin?
     /// Downloads this window's pages started (the stall check), and the ones it has recorded.
     private var windowDownloads: Set<UInt32> = []
     /// Pages whose tab closed because they only downloaded, kept out of sight until their
@@ -957,6 +958,8 @@ final class BrowserWindow {
         readers.removeAll()
         portraitPopover?.close()
         captureEditor?.ownerCloses()
+        downloadLanding?.close()
+        downloads?.stopLanding()
         stopLaunchShimmer()
         loadingBar?.close()
         loadingBar = nil
@@ -3855,12 +3858,8 @@ final class BrowserWindow {
 
     /// Centred over the page area, 12 DIPs below its top (where the Mac's sheet drops from).
     private func placePermissionPrompt() {
-        guard let permissionWindow, permissions.asking != nil, let window, let host = HWND(bitPattern: hwnd) else { return }
-        let scale = window.scale, area = window.contentFrame
-        let width = Int32((PermissionPromptView.width * scale).rounded()), height = Int32((permissionHeight * scale).rounded())
-        var corner = POINT(x: area.x + (area.width - width) / 2, y: area.y + Int32((12 * scale).rounded()))
-        _ = ClientToScreen(host, &corner)
-        permissionWindow.place(origin: PointInt32(x: corner.x, y: corner.y), size: SizeInt32(width: width, height: height))
+        guard let permissionWindow, permissions.asking != nil, let window else { return }
+        window.placePermission(permissionWindow, height: permissionHeight)
     }
 
     // MARK: Profiles
@@ -6133,19 +6132,38 @@ extension BrowserWindow: WebPageDelegate {
         }
     }
 
-    /// Arc's download flight: the glyph thrown from the pointer onto the sidebar's downloads
-    /// button (DownloadFlight), while this window is in front with its sidebar out.
+    /// A docked or floated sidebar has a Library button. With it hidden, a temporary
+    /// one appears over the page, except on a page which owns the whole screen.
     private func throwDownloadGlyph() {
-        guard !closing, let host = HWND(bitPattern: hwnd), IsWindowVisible(host), !IsIconic(host),
-              GetForegroundWindow() == host, store.window(windowID).sidebarVisible,
-              let centre = downloads.glyphCenter else { return }
-        let scale = window.scale, column = window.columnOrigin
-        var to = POINT(x: Int32((Double(centre.x) * scale).rounded()) + column.x,
-                       y: Int32((Double(centre.y) * scale).rounded()) + column.y)
-        _ = ClientToScreen(host, &to)
+        guard !closing, libraryPage == nil, let host = HWND(bitPattern: hwnd), IsWindowVisible(host), !IsIconic(host),
+              GetForegroundWindow() == host, let window else { return }
         var from = POINT(x: 0, y: 0)
         guard GetCursorPos(&from) else { return }
-        DownloadFlight.launch(owner: UInt(hwnd), from: from, to: to, scale: scale, dispatcher: dispatcher)
+        downloadLanding?.close()
+        downloadLanding = nil
+        let fullscreen = shownPage.map { fullscreenPages.contains(ObjectIdentifier($0)) } ?? false
+        switch DownloadLandingButton.target(sidebarOnScreen: window.columnShows, pageFullScreen: fullscreen) {
+        case .none: return
+        case .page:
+            let target = DownloadLandingWin(owner: window, dispatcher: dispatcher, available: { [weak self] in
+                guard let self, let window = self.window, !self.closing, !window.columnShows, self.libraryPage == nil else { return false }
+                return self.shownPage.map { !self.fullscreenPages.contains(ObjectIdentifier($0)) } ?? true
+            }, open: { [weak self] in
+                guard let self, !self.closing else { return }
+                self.window.activate()
+                self.showLibrary(.downloads)
+            })
+            downloadLanding = target
+            target?.launch(from: from)
+        case .sidebar:
+            guard let centre = downloads.glyphCenter else { return }
+            let scale = window.scale, column = window.columnOrigin
+            var to = POINT(x: Int32((Double(centre.x) * scale).rounded()) + column.x,
+                           y: Int32((Double(centre.y) * scale).rounded()) + column.y)
+            _ = ClientToScreen(host, &to)
+            let delay = DownloadFlight.launch(owner: hwnd, from: from, to: to, scale: scale, dispatcher: dispatcher)
+            downloads.land(after: delay)
+        }
     }
 
     /// Progress and failures show in the downloads list, as in Arc (it has no download toast);

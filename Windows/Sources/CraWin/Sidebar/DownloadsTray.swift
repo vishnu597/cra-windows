@@ -14,8 +14,8 @@ extension DownloadHistory {
 }
 
 /// Arc's downloads list (DownloadsTrayView on the Mac): hovering the downloads button lists
-/// the recent downloads over the bottom of the sidebar, newest at the bottom; it opens 0.2 s
-/// into the hover and closes 0.07 s after the pointer leaves. Rows are 40 px with 16 between,
+/// the recent downloads over the bottom of the sidebar, newest at the bottom. The hover
+/// delays follow DownloadsTrayMotion. Rows are 40 px with 16 between,
 /// a tile, the file name and "54 seconds ago" or the progress under it. A click opens a
 /// finished file; its menu shows it in its folder.
 @MainActor
@@ -52,11 +52,14 @@ final class DownloadsTray {
     /// can't be read. XAML's PointerEntered and PointerExited come and go as the rows redraw
     /// under a still pointer, so the list asks where the pointer is instead.
     var pointer: () -> (x: Double, y: Double)? = { nil }
-    /// Waits out the hover (0.2 s to open, 0.07 s to close), then checks every 0.07 s while the
+    /// Waits out the hover, then checks the pointer while the
     /// list is up; the ages tick once a second.
     private var hoverTimer: WinAppSDK.DispatcherQueueTimer?
     private var hoverStarted: Date?
-    private var awayChecks = 0
+    private var awaySince: Date?
+    private let glyphTravel = CompositeTransform()
+    private let badgeTravel = CompositeTransform()
+    private var landingTimer: WinAppSDK.DispatcherQueueTimer?
     private var lastAges = Date.distantPast
     private var palette = SidebarPalette(SpaceTheme.presets[0])
     private var fill: Brush = UI.clear
@@ -104,6 +107,8 @@ final class DownloadsTray {
         try? AutomationProperties.setName(badge, L10n.tr("Downloads"))
         let icon = Grid()
         icon.verticalAlignment = .center
+        glyph.renderTransform = glyphTravel
+        badge.renderTransform = badgeTravel
         icon.children.append(glyph)
         icon.children.append(badge)
         content.children.append(icon)
@@ -245,6 +250,31 @@ final class DownloadsTray {
         for (row, item) in zip(rows, recent) { row.show(item, now: now, thumbnails: thumbnails) }
     }
 
+    func land(after delay: TimeInterval) {
+        stopLanding()
+        guard !WinAppearance.reduceMotion, let timer = try? dispatcher.createTimer() else { return }
+        landingTimer = timer
+        let start = ProcessInfo.processInfo.systemUptime + delay
+        timer.isRepeating = true
+        timer.interval = TimeSpan(duration: 16 * 10_000)
+        timer.tick.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            let elapsed = ProcessInfo.processInfo.systemUptime - start
+            guard elapsed >= 0 else { return }
+            guard elapsed < DownloadLanding.duration else { return self.stopLanding() }
+            self.glyphTravel.translateY = DownloadLanding.offset(after: elapsed, glyph: true)
+            self.badgeTravel.translateY = DownloadLanding.offset(after: elapsed, glyph: false)
+        }
+        do { try timer.start() } catch { stopLanding() }
+    }
+
+    func stopLanding() {
+        try? landingTimer?.stop()
+        landingTimer = nil
+        glyphTravel.translateY = 0
+        badgeTravel.translateY = 0
+    }
+
     // MARK: Hover
 
     private func startWatching() {
@@ -253,28 +283,37 @@ final class DownloadsTray {
         // The Downloads folder's files, read as the list may show, never at launch (#1747).
         if !incognito { DownloadsFolderWatcherWin.shared.wanted() }
         hoverTimer = try? dispatcher.createTimer()
-        hoverTimer?.interval = TimeSpan(duration: 70 * 10_000)
+        hoverTimer?.interval = TimeSpan(duration: 35 * 10_000)
         hoverTimer?.isRepeating = true
         hoverTimer?.tick.addHandler { [weak self] _, _ in self?.check() }
         try? hoverTimer?.start()
+        if badge.visibility == .visible && !isOpen { setOpen(true) }
     }
 
     private func stopWatching() {
         try? hoverTimer?.stop()
         hoverTimer = nil
+        awaySince = nil
         hoverStarted = nil
     }
 
     private func check() {
         let over = isOver(button) || (isOpen && listHolds())
+        let now = Date()
         if over {
-            awayChecks = 0
-            if !isOpen, let started = hoverStarted, Date().timeIntervalSince(started) >= 0.2 { setOpen(true) }
+            awaySince = nil
+            if hoverStarted == nil { hoverStarted = now }
+            let delay = DownloadsTrayMotion.openDelay(binShown: badge.visibility == .visible)
+            if !isOpen, let started = hoverStarted, now.timeIntervalSince(started) >= delay { setOpen(true) }
         } else {
             hoverStarted = nil
-            // Away for a whole check (0.07 s): closed.
-            awayChecks += 1
-            if awayChecks >= 1 {
+            let nearDock: Bool
+            if let p = pointer(), let rect = frame(of: button) {
+                nearDock = p.y >= rect.minY && p.y <= rect.maxY + 8
+            } else { nearDock = false }
+            if awaySince == nil { awaySince = now }
+            let delay = DownloadsTrayMotion.closeDelay(pointerInDock: nearDock)
+            if !isOpen || now.timeIntervalSince(awaySince ?? now) >= delay {
                 if isOpen { setOpen(false) }
                 stopWatching()
                 return
@@ -327,7 +366,7 @@ final class DownloadsTray {
             lastAges = Date()
             show(history.recent(incognito: incognito))
             // Kept open while the pointer is over the button or the list.
-            awayChecks = 0
+            awaySince = nil
             startWatching()
         }
     }

@@ -149,7 +149,8 @@ final class HostWindow {
     /// `background`: its colour from the first frame, before any XAML or page has drawn (at launch that takes a second).
     init(content: UIElement, topBar: UIElement? = nil, sidebarWidth: Double, frame: WindowFrame? = nil,
          width: Double = 1280, height: Double = 820, owner: HostWindow? = nil,
-         frameless: Bool = false, browser: Bool = false, background: HostColor? = nil) throws {
+         frameless: Bool = false, browser: Bool = false, background: HostColor? = nil,
+         growFromPointer: WinAppSDK.DispatcherQueue? = nil) throws {
         if let owner {
             guard let presenter = try OverlappedPresenter.create() else { throw FloatingWindowError.noPresenter }
             presenter.isResizable = false
@@ -207,6 +208,9 @@ final class HostWindow {
         fillIslands()
         if !isCard {
             WindowIcon.apply(to: hwnd)
+            if let growFromPointer, !WinAppearance.reduceMotion {
+                growth = LittleWindowReveal(hwnd: hwnd, dispatcher: growFromPointer)
+            }
             try appWindow.show()
         }
     }
@@ -215,6 +219,7 @@ final class HostWindow {
     let isCard: Bool
     /// A browser window (init's `browser`).
     private let isBrowser: Bool
+    private var growth: LittleWindowReveal?
 
     /// The smallest a browser window gets on the monitor it is on, in physical pixels.
     private var leastSize: (width: Int32, height: Int32) {
@@ -636,6 +641,8 @@ final class HostWindow {
     func close() {
         guard !closed else { return }
         closed = true
+        growth?.finish()
+        growth = nil
         onClose?()
         for source in paneXaml { try? source.close() }
         paneXaml = []
@@ -732,4 +739,22 @@ enum HostCursor: UInt {
     case resizeLeftRight = 32644  // IDC_SIZEWE
     case resizeUpDown = 32645  // IDC_SIZENS
     case hand = 32649  // IDC_HAND
+}
+
+extension HostWindow {
+    /// Follow this page's top edge, including a floating Peek's. Keep both actions
+    /// inside the owner's display work area on small screens and across mixed DPI.
+    func placePermission(_ prompt: FloatingWindow, height: Double) {
+        guard let handle = HWND(bitPattern: hwnd) else { return }
+        let area = contentFrame, scale = self.scale
+        let w = (PermissionPromptView.width * scale).rounded(), h = (height * scale).rounded()
+        var top = POINT(x: area.x, y: area.y)
+        _ = ClientToScreen(handle, &top)
+        let desired = CGRect(x: Double(top.x) + (Double(area.width) - w) / 2, y: Double(top.y) + 12 * scale,
+                             width: w, height: h)
+        let visible = workArea.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) } ?? desired
+        let f = DialogPlacement.centre(desired.size, over: desired, within: visible)
+        prompt.place(origin: PointInt32(x: Int32(f.minX.rounded()), y: Int32(f.minY.rounded())),
+                     size: SizeInt32(width: Int32(f.width.rounded()), height: Int32(f.height.rounded())))
+    }
 }

@@ -35,6 +35,17 @@ public enum LittleWindowGrowth {
         CGPoint(x: min(max(pointer.x, frame.minX), frame.maxX), y: min(max(pointer.y, frame.minY), frame.maxY))
     }
 
+    /// The visible rectangle in a top-left window's own coordinates. Windows keeps
+    /// Chromium at its final size throughout, revealing it around the pointer.
+    public static func visibleRect(frame: CGRect, pointer: CGPoint, after elapsed: Double) -> CGRect {
+        guard frame.width > 0, frame.height > 0 else { return .zero }
+        let origin = anchor(pointer: pointer, in: frame)
+        let amount = scale(at: max(0, elapsed) + firstFrame)
+        let x = (origin.x - frame.minX) * (1 - amount)
+        let y = (origin.y - frame.minY) * (1 - amount)
+        return CGRect(x: x, y: y, width: frame.width * amount, height: frame.height * amount)
+    }
+
     /// The window-server transform that draws a window whose frame is `frame` (AppKit coordinates, origin at the
     /// bottom left of the main screen, `screenHeight` tall) at `scale` around `anchor` (a screen point in the same
     /// coordinates). The window server's transform maps the screen (origin top left) into the window: a window at its
