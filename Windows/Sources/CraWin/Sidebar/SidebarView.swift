@@ -140,6 +140,10 @@ final class SidebarView {
     let favicons: Favicons
     weak var actions: SidebarActions?
     private(set) var palette = SidebarPalette(SpaceTheme.presets[0])
+    private(set) var displayedTheme = SpaceTheme.presets[0]
+    private let regularTitles = WinTabTitles()
+    private let boldTitles = WinTabTitles()
+    private var pageColors: [UUID: String] = [:]
     /// The window's active look (HostWindow.activeLook): a one-colour or editor-made space goes
     /// to Arc's flat inactive grey under its colour while another app or window is in front.
     var windowActive = true
@@ -327,9 +331,24 @@ final class SidebarView {
         // An Auto theme shows its light or dark half by View ▸ Appearance (WinAppearance.forcedDark,
         // set from this setting): reading it here redraws the sidebar when it changes.
         _ = store.settings.websiteAppearance
-        palette = SidebarPalette(space.theme, active: windowActive)
+        let tint = store.settings.sidebarFollowsPage
+        if tint, let item = store.selectedTab(window: windowID), !item.isEmptyTab, let tab = item.tab {
+            let current = PageTint.colors(enabled: true, fronts: [space.id: (nil, tab.themeColor)], keeping: pageColors)
+            pageColors[space.id] = current[space.id]
+        } else if tint {
+            pageColors[space.id] = nil
+        } else {
+            pageColors = [:]
+        }
+        displayedTheme = PageTint.theme(space: space.theme, pageColor: pageColors[space.id], enabled: tint)
+        palette = SidebarPalette(displayedTheme, active: windowActive)
+        let shorten = store.settings.responsiveTabTitles
+        let fontSize = Double(store.settings.tabSize.textSize)
+        regularTitles.begin(enabled: shorten, fontSize: fontSize, bold: false)
+        boldTitles.begin(enabled: shorten, fontSize: fontSize, bold: true)
+        defer { regularTitles.end(); boldTitles.end() }
         plusGlyph.foreground = palette.text
-        let shownTheme = space.theme.resolved(systemDark: WinAppearance.isDark)
+        let shownTheme = displayedTheme.resolved(systemDark: WinAppearance.isDark)
         updateBanner.apply(palette: palette, themeHex: shownTheme.accent ?? shownTheme.colors.first)
         for case let hover as PinnedIconHoverRow in kept { hover.stop() }
         kept = []
@@ -1949,6 +1968,12 @@ final class SidebarView {
                 dot?.visibility = .visible
                 pad(pick, rest)
             }
+        }
+        if store.settings.responsiveTabTitles, let id = renames, let item = store.item(id),
+           item.title == nil, !item.isEmptyTab, let tab = item.tab, tab.liveItemURL == nil {
+            let reserved = 24.0 + (homeIcon == nil ? 0 : 10) + (peek == nil ? 0 : 22)
+            let board = unread ? boldTitles : regularTitles
+            board.bind(id, title: title, page: tab.url, name: name, button: pick, reserved: reserved)
         }
         if ring { addDeveloperRing(to: row) }
         rowsHost.children.append(row)

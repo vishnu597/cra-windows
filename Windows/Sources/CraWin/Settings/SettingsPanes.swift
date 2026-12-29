@@ -723,6 +723,8 @@ enum SettingsPanes {
             checkbox("Use cover colours in the open player", \.nowPlayingArtworkGradient),
         ])
         form.group("Tab size:", [
+            checkbox("Responsive tab titles", \.responsiveTabTitles),
+            note("On this device, shorten long titles by dropping a site name or replacing middle words with an ellipsis. Saved titles stay the same.", palette: palette),
             sizePicker("Height", TabSize.heightChoices, label: { "\(Int($0))\(arcMark($0, TabSize.arcHeight))" },
                        get: { TabSize.clampedHeight(store.settings.tabHeight) }, set: { store.settings.tabHeight = $0 }),
             sizePicker("Text", TabSize.textChoices, label: { "\(Int($0))\(arcMark($0, TabSize.arcText))" },
@@ -782,6 +784,8 @@ enum SettingsPanes {
         ])
         // GitHub #464, not in Arc: the window's layout in a mirror (SidebarSide), as on the Mac.
         form.group("Sidebar:", [
+            checkbox("Sidebar follows the page", \.sidebarFollowsPage),
+            note("Use the front page’s toolbar colour in the sidebar and around the page. Your Space keeps its theme.", palette: palette),
             checkbox("Sidebar on the right", get: { store.settings.sidebarSide == .right },
                      set: { store.settings.sidebarSide = $0 ? .right : .left }),
             note("The sidebar sits on the right of the window. Hidden, it slides in from the right edge.", palette: palette),
