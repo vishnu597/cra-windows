@@ -11,6 +11,7 @@ import WinUI
 /// What the sidebar asks of its window: things that touch pages, not only the store.
 @MainActor
 protocol SidebarActions: AnyObject {
+    func dragFromEmptySidebar()
     /// ✕ on a row: Today tabs are archived, pinned tabs and favorites unload (MainWindowController.closeTab).
     func closeTab(_ id: UUID)
     /// "+ New Tab": the command bar, making a new tab.
@@ -246,6 +247,7 @@ final class SidebarView {
         header.margin = Thickness(left: 0, top: 4, right: 0, bottom: 4)
         list.orientation = .vertical
         list.spacing = 1
+        list.verticalAlignment = .top
         scroll.content = list
         spacesBar.orientation = .horizontal
         spacesBar.spacing = 0
@@ -291,6 +293,7 @@ final class SidebarView {
         try? Canvas.setZIndex(newSpacePlus.root, 90)
         try? Grid.setRowSpan(creationHost, 3)
         makeDragChrome()
+        watchEmptySidebarPress()
         makeLinkDropTarget()
         root.sizeChanged.addHandler { [weak self] _, _ in self?.favoritesWidthChanged() }
         // A mouse's back and forward buttons over the sidebar switch spaces (Arc's

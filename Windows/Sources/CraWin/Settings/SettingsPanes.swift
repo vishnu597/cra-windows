@@ -507,6 +507,8 @@ enum SettingsPanes {
             // Arc's Advanced switch: off, only the window in use last comes back.
             settingSwitch("When opening Cra, restore windows from previous session", detail: nil, \.restoreWindows,
                           store: store, palette: palette, syncs: &syncs),
+            settingSwitch("Show launch animation", detail: "Skipped when Animation effects is off in Windows.", \.showLaunchAnimation,
+                          store: store, palette: palette, syncs: &syncs),
             // Arc's: a press near a page's top moves the window, as from the title bar.
             settingSwitch("Allow window dragging from the top of webpages", detail: nil, \.pageTopWindowDrag,
                           store: store, palette: palette, syncs: &syncs),
@@ -523,6 +525,8 @@ enum SettingsPanes {
         sidebar.margin = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 20, right: 0, bottom: 8)
         stack.children.append(sidebar)
         stack.children.append(card([
+            settingSwitch("Disable window dragging from empty sidebar space", detail: nil, \.disableSidebarEmptyWindowDrag,
+                          store: store, palette: palette, syncs: &syncs),
             settingSwitch("Swipe between spaces in the sidebar",
                           detail: "A sideways swipe or wheel, or Shift + wheel, switches spaces. Turn this off to keep those gestures from switching spaces. Space icons, keyboard shortcuts and mouse back/forward buttons still work.",
                           \.swipeBetweenSpaces, store: store, palette: palette, syncs: &syncs),

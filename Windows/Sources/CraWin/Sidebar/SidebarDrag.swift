@@ -38,6 +38,7 @@ struct SidebarRowMeta {
 /// once Swift lets go of them).
 @MainActor
 final class SidebarDragState {
+    var windowPress: ScheduledWork?
     var source: SidebarDragSource?
     /// Where the press was, in screen pixels.
     var start = POINT()
@@ -181,6 +182,43 @@ extension SidebarView {
 
     private static func buttonDown() -> Bool {
         GetAsyncKeyState(GetSystemMetrics(swapButtons) != 0 ? rightButton : leftButton) < 0
+    }
+
+    /// A mouse press below the last row can move the window. Ignore rows, the scrollbar,
+    /// the edge resize strip and scrolling by touch. Like row drags, wait for the system
+    /// threshold before releasing the press to Windows.
+    func watchEmptySidebarPress() {
+        scroll.pointerPressed.addHandler { [weak self] _, args in
+            guard let self, let args, !args.handled, args.pointer?.pointerDeviceType == .mouse,
+                  Self.buttonDown(), self.drag.source == nil, self.drag.windowPress == nil,
+                  SidebarWindowDrag.movesWindow(in: .emptySpace, disableEmptySpaceDrag: self.store.settings.disableSidebarEmptyWindowDrag),
+                  let point = try? args.getCurrentPoint(self.scroll),
+                  Double(point.position.x) > 8, Double(point.position.x) < self.scroll.actualWidth - 16,
+                  Double(point.position.y) > self.list.actualHeight - self.scroll.verticalOffset else { return }
+            var start = POINT()
+            guard GetCursorPos(&start) else { return }
+            self.drag.windowPress = self.store.clock.every(1.0 / 60) { [weak self, weak drag = self.drag] in
+                var current = POINT()
+                guard let self, self.drag.source == nil, Self.buttonDown(), GetCursorPos(&current) else {
+                    drag?.windowPress?.cancel()
+                    drag?.windowPress = nil
+                    return
+                }
+                guard abs(current.x - start.x) >= GetSystemMetrics(Self.dragWidth) ||
+                      abs(current.y - start.y) >= GetSystemMetrics(Self.dragHeight) else { return }
+                self.drag.windowPress?.cancel()
+                self.drag.windowPress = nil
+                self.actions?.dragFromEmptySidebar()
+            }
+        }
+        scroll.pointerReleased.addHandler { [weak self] _, _ in
+            self?.drag.windowPress?.cancel()
+            self?.drag.windowPress = nil
+        }
+        scroll.pointerCanceled.addHandler { [weak self] _, _ in
+            self?.drag.windowPress?.cancel()
+            self?.drag.windowPress = nil
+        }
     }
 
     /// A row, tile or space icon was pressed: a drag starts if the mouse moves on before it is let

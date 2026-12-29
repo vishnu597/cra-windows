@@ -4,6 +4,33 @@ import Testing
 
 /// The shimmer that rises up the browser windows as Cra starts, as Arc's does (#2207).
 struct LaunchShimmerTests {
+    @Test func clippedWindowsBandMatchesTheSharedCurve() {
+        let h = 733, alpha = LaunchShimmer.whiteRows(height: 733)
+        #expect(LaunchShimmer.whiteRows(height: 0).isEmpty)
+        #expect(alpha == Array(alpha.reversed()))
+        #expect(LaunchShimmer.slice(height: h, time: 0) == nil)
+        #expect(LaunchShimmer.slice(height: h, time: .nan) == nil)
+        #expect(LaunchShimmer.slice(height: h, time: LaunchShimmer.duration) == nil)
+        var worst = 0.0
+        for tick in 0...48 {
+            let time = Double(tick) / 120
+            let slice = LaunchShimmer.slice(height: h, time: time)
+            if let s = slice {
+                #expect(s.source >= 0 && s.top >= 0 && s.count > 0)
+                #expect(s.source + s.count <= h && s.top + s.count <= h)
+            }
+            for y in 0..<h {
+                var actual = 0.0
+                if let s = slice, y >= s.top && y < s.top + s.count {
+                    actual = Double(alpha[s.source + y - s.top]) / 255
+                }
+                let expected = LaunchShimmer.white(atY: (Double(y) + 0.5) / Double(h), time: time)
+                worst = max(worst, abs(actual - expected))
+            }
+        }
+        #expect(worst < 1.0 / 255)
+    }
+
     /// Samples read off giladgd's recording of Arc starting: the window's grey at a row, against the same row once the
     /// band has gone, as white over it (seconds from the window's first frame, row from the window's top). The band
     /// rises from the bottom, crosses the middle about a ninth of a second in and has left the top by 0.4 s.

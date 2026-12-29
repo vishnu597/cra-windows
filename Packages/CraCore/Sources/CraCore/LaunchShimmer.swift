@@ -36,6 +36,27 @@ public enum LaunchShimmer {
         return peakWhite * max(0, 1 - abs(y - middle(at: time)) / half)
     }
 
+    /// A single premultiplied white strip for the Windows compositor. Paint its rows once,
+    /// then move a clipped section of that same bitmap on each tick.
+    public static func whiteRows(height: Int) -> [UInt8] {
+        guard height > 0 else { return [] }
+        return (0..<height).map { row in
+            let y = (Double(row) + 0.5) / Double(height)
+            let white = peakWhite * max(0, 1 - abs(y - 0.5) / (bandHeight / 2))
+            return UInt8((white * 255).rounded())
+        }
+    }
+
+    /// Only draw where the rising strip intersects the client area. Both coordinates are
+    /// top-down pixels. A hidden frame has no rectangle.
+    public static func slice(height: Int, time: Double) -> (source: Int, top: Int, count: Int)? {
+        guard height > 0, height <= Int(Int32.max), time.isFinite, time > 0, time < duration else { return nil }
+        let offset = Int(((middle(at: time) - 0.5) * Double(height)).rounded())
+        let count = height - abs(offset)
+        guard count > 0 else { return nil }
+        return (max(0, -offset), max(0, offset), count)
+    }
+
     /// The band's middle at `count` evenly spaced moments from the start to the end, both included: the key frames
     /// Core Animation moves it through, straight between them.
     public static func middles(count: Int) -> [Double] {

@@ -57,6 +57,7 @@ struct PermissionKinds: OptionSet, Sendable {
 /// empty default. Everything runs on the main thread (CraCEFWin.h), the main actor's.
 @MainActor
 protocol WebPageDelegate: AnyObject {
+    func rendererEnded(_ page: WebPage)
     func page(_ page: WebPage, didChangeTitle title: String)
     func page(_ page: WebPage, didChangeURL url: String)
     func page(_ page: WebPage, didChangeLoading loading: Bool, canGoBack: Bool, canGoForward: Bool)
@@ -106,6 +107,7 @@ protocol WebPageDelegate: AnyObject {
 }
 
 extension WebPageDelegate {
+    func rendererEnded(_ page: WebPage) {}
     func page(_ page: WebPage, didChangeTitle title: String) {}
     func page(_ page: WebPage, didChangeURL url: String) {}
     func page(_ page: WebPage, didChangeLoading loading: Bool, canGoBack: Bool, canGoForward: Bool) {}
@@ -149,6 +151,23 @@ final class WebPage: @unchecked Sendable {
     /// Anything the shell wants to hang on the page (the tab id).
     var userInfo: AnyHashable?
     private(set) var isClosed = false
+    /// A page in the background gets its notice when next shown. A new navigation
+    /// invalidates the old button, even if it lands on the very same URL.
+    private(set) var rendererExit: (id: UUID, code: Int, shown: Bool)?
+
+    @MainActor
+    func crashNotice() -> (String, ToastView.Action)? {
+        guard let exit = rendererExit, !exit.shown, !isClosed else { return nil }
+        rendererExit?.shown = true
+        let line = CrashedPage.line
+        let text = line.before + line.link + line.after + " " + CrashedPage.codeText(exit.code)
+        let action = ToastView.Action(title: L10n.tr("Reload")) { [weak self] in
+            guard let self, self.rendererExit?.id == exit.id, !self.isClosed else { return }
+            self.reload()
+        }
+        return (text, action)
+    }
+
     /// The page's background ("#RRGGBB") as it last reported it; nil before it did.
     fileprivate(set) var backgroundColor: String?
     private var handle: OpaquePointer?
@@ -759,8 +778,15 @@ final class WebPage: @unchecked Sendable {
         cb.address_changed = { ctx, url in
             WebPage.with(ctx) { $0.delegate?.page($0, didChangeURL: string(url)) }
         }
+        cb.renderer_terminated = { ctx, code in
+            WebPage.with(ctx) {
+                $0.rendererExit = (UUID(), Int(code), false)
+                $0.delegate?.rendererEnded($0)
+            }
+        }
         cb.loading_changed = { ctx, loading, back, forward in
             WebPage.with(ctx) {
+                if loading != 0 { $0.rendererExit = nil }
                 $0.canvasStep(loading != 0 ? .loadingStarted : .loadingEnded)
                 $0.delegate?.page($0, didChangeLoading: loading != 0, canGoBack: back != 0, canGoForward: forward != 0)
             }

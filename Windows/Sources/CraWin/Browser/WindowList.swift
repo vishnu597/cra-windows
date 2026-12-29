@@ -87,7 +87,7 @@ final class WindowList: BrowserWindowHost {
 
     /// The saved windows, each where it was if that's still on a monitor. Incognito sessions are
     /// never saved, so none come back.
-    func restore() {
+    func restore(onboarding: Bool) {
         let areas = HostWindow.workAreas
         for session in store.prefs.windows where !session.isIncognito {
             let frame = session.frame.flatMap(WindowFrame.init(string:)).flatMap { $0.isReachable(in: areas) ? $0 : nil }
@@ -97,6 +97,7 @@ final class WindowList: BrowserWindowHost {
             open(first, frame: nil, newWindow: false)
         }
         windows.first?.activate()
+        for window in windows { window.playLaunchShimmer(onboarding: onboarding) }
         loadPinnedTabs()
     }
 
