@@ -714,6 +714,14 @@ enum SettingsPanes {
             return row
         }
         func arcMark(_ value: Double, _ arc: Double) -> String { value == arc ? " (Arc)" : "" }
+        form.group("Sidebar player:", [
+            checkbox("Sidebar player", \.sidebarPlayer),
+            checkbox("Player in the space’s colour", get: { store.settings.nowPlayingTint == .theme },
+                     set: { store.settings.nowPlayingTint = $0 ? .theme : .arc }),
+            checkbox("Player with artwork", get: { store.settings.nowPlayingStyle == .island },
+                     set: { store.settings.nowPlayingStyle = $0 ? .island : .arc }),
+            checkbox("Use cover colours in the open player", \.nowPlayingArtworkGradient),
+        ])
         form.group("Tab size:", [
             sizePicker("Height", TabSize.heightChoices, label: { "\(Int($0))\(arcMark($0, TabSize.arcHeight))" },
                        get: { TabSize.clampedHeight(store.settings.tabHeight) }, set: { store.settings.tabHeight = $0 }),
