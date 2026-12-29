@@ -1074,7 +1074,7 @@ final class CommandBarView {
             editingURL: mode == .editURL && openedPrefill != nil && scope == nil, untouched: untouched,
             // Actions run the row, not a search: Arc shows the row's glyph once something is typed.
             scoped: scope != nil && scope != .actions,
-            pageFaviconKey: openedPrefill.flatMap(FaviconKey.key(for:)),
+            pageFaviconKey: openedPrefill.flatMap(FaviconKey.sectionKey(for:)),
             row: row.map { (faviconKey: $0.faviconKey, symbol: WinGlyph.symbol(for: $0)) },
             hasFavicon: { [favicons] in favicons.has($0) })
     }

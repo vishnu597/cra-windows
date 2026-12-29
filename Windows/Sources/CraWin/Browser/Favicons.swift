@@ -3,7 +3,7 @@ import Foundation
 import Observation
 import WinUI
 
-/// Favicons keyed by host (FaviconKey): the Mac's FaviconCache. Chromium hands over PNG bytes
+/// Favicons keyed by tab, section and host (FaviconKey): the Mac's FaviconCache. Chromium hands over PNG bytes
 /// (CraCEFWin.h's favicon_loaded); they are kept in memory and in the data folder's Favicons
 /// folder under the Mac's file names, so the sidebar shows them on launch before any tab has
 /// loaded (Arc: SidebarItemsFaviconCache).
@@ -12,11 +12,17 @@ import WinUI
 final class Favicons {
     static let shared = Favicons()
 
-    /// Bumped when an icon arrives: whatever drew a key without its icon draws again.
+    /// Library and the Spaces overview have aggregate revision keys. Ordinary
+    /// rows subscribe only to the paths they had to consult, up to the first hit.
     private(set) var revision = 0
+    @MainActor @Observable
+    fileprivate final class Signal { var revision = 0 }
+
+    @ObservationIgnored private var signals: [String: Signal] = [:]
     @ObservationIgnored private var icons: [String: Icon] = [:]
-    /// Keys with no file on disk, so a miss doesn't read the disk on every redraw.
     @ObservationIgnored private var missing: Set<String> = []
+    @ObservationIgnored private var check = FaviconStoreCheck()
+    private static let writes = DispatchQueue(label: "cra.windows.favicons", qos: .utility)
 
     /// One icon and the bitmaps drawn from it.
     @MainActor
@@ -44,7 +50,10 @@ final class Favicons {
         return u
     }()
 
-    func has(_ key: String?) -> Bool { icon(key) != nil }
+    func has(_ key: String?) -> Bool {
+        guard let key else { return false }
+        return exact(key) != nil
+    }
 
     /// What to draw for `key` on a fill that is dark or light: the icon, or a one-colour glyph
     /// of the fill's own tone redrawn in white or black so it doesn't vanish (FaviconView).
@@ -67,15 +76,44 @@ final class Favicons {
         icon(key)?.selectionColors
     }
 
-    /// `persist` false keeps the icon in memory only (incognito pages).
     func store(png: Data, forKey key: String, persist: Bool = true) {
-        guard let icon = Self.makeIcon(png, key: key) else { return }
-        icons[key] = icon
-        missing.remove(key)
-        revision += 1
-        guard persist else { return }
-        let file = Self.folder.appendingPathComponent(FaviconKey.fileName(key))
-        DispatchQueue.global(qos: .utility).async { try? png.write(to: file, options: .atomic) }
+        store(png: png, forKeys: [key], persist: persist)
+    }
+
+    /// Decode once per report and share the bitmap across a tab, its section, port
+    /// and host. Compare premultiplied pixels so re-encoded PNGs don't repaint.
+    func store(png: Data, forKeys keys: [String], persist: Bool) {
+        guard let first = keys.first,
+              let pixels = Pixels.decode(png, fitting: Self.maximumSide(first)) else { return }
+        let fingerprint = Self.fingerprint(pixels)
+        var fresh: Icon?
+        var files: [(URL, Bool)] = []
+        for key in keys {
+            let change = check.report(fingerprint, forKey: key, persist: persist)
+            if change == .store {
+                let next = fresh ?? Self.makeIcon(png, key: key, pixels: pixels)
+                fresh = next
+                icons[key] = next
+                missing.remove(key)
+                signals[key]?.revision &+= 1
+            }
+            if persist {
+                let file = Self.folder.appendingPathComponent(FaviconKey.fileName(key))
+                files.append((file, change == .none))
+            }
+        }
+        if fresh != nil { revision &+= 1 }
+        guard !files.isEmpty else { return }
+        // A previous write may have failed. Retry a missing file even on a repeat,
+        // in report order so an earlier download cannot replace a newer one.
+        Self.writes.async { [files] in
+            var encoded: Data?
+            for (file, onlyMissing) in files {
+                if onlyMissing && FileManager.default.fileExists(atPath: file.path) { continue }
+                if encoded == nil { encoded = pixels.png ?? png }
+                try? encoded?.write(to: file, options: .atomic)
+            }
+        }
     }
 
     /// A pick from Change Icon…'s picker (#640) as a custom icon under a fresh key
@@ -101,26 +139,51 @@ final class Favicons {
         guard key.hasPrefix(TabCustomIcon.imagePrefix) else { return }
         icons[key] = nil
         missing.insert(key)
-        revision += 1
-        try? FileManager.default.removeItem(at: Self.folder.appendingPathComponent(FaviconKey.fileName(key)))
+        check.forget(key)
+        signals[key]?.revision &+= 1
+        revision &+= 1
+        let file = Self.folder.appendingPathComponent(FaviconKey.fileName(key))
+        Self.writes.async { try? FileManager.default.removeItem(at: file) }
     }
 
     private func icon(_ key: String?) -> Icon? {
-        _ = revision
         guard let key else { return nil }
+        for candidate in FaviconKey.chain(of: key) {
+            if let hit = exact(candidate) { return hit }
+        }
+        return nil
+    }
+
+    private func exact(_ key: String) -> Icon? {
+        let signal = signals[key] ?? Signal()
+        signals[key] = signal
+        _ = signal.revision
         if let icon = icons[key] { return icon }
         guard !missing.contains(key) else { return nil }
         let file = Self.folder.appendingPathComponent(FaviconKey.fileName(key))
-        guard let png = try? Data(contentsOf: file), let icon = Self.makeIcon(png, key: key) else {
+        guard let png = try? Data(contentsOf: file),
+              let pixels = Pixels.decode(png, fitting: Self.maximumSide(key)) else {
+            if missing.count >= 8192 { missing.removeAll(keepingCapacity: true) }
             missing.insert(key)
             return nil
         }
+        let icon = Self.makeIcon(png, key: key, pixels: pixels)
+        _ = check.report(Self.fingerprint(pixels), forKey: key, persist: true)
         icons[key] = icon
         return icon
     }
 
-    private static func makeIcon(_ png: Data, key: String) -> Icon? {
-        guard let pixels = Pixels.decode(png) else { return nil }
+    private static func maximumSide(_ key: String) -> Int {
+        key.hasPrefix(TabCustomIcon.imagePrefix) ? 256 : 64
+    }
+
+    private static func fingerprint(_ pixels: Pixels) -> Data {
+        var bytes = Data(pixels.bgra)
+        withUnsafeBytes(of: UInt32(pixels.width).littleEndian) { bytes.append(contentsOf: $0) }
+        return Data(SHA256Hash.digest(bytes))
+    }
+
+    private static func makeIcon(_ png: Data, key: String, pixels: Pixels) -> Icon {
         // Custom icons (the Mac's "custom-…" keys) are drawn as picked, but for a picked symbol,
         // which turns light on a dark fill as a site's dark glyph does (TabCustomIcon.followsTheme).
         let small = Pixels.decode(png, side: 32)

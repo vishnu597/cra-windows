@@ -38,11 +38,11 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Profiles, privacy and site data | 10 | 4 | 0 | 4 | 1 |
 | DevTools and Developer Mode | 3 | 0 | 0 | 1 | 3 |
 | Extensions | 1 | 10 | 0 | 1 | 1 |
-| Settings | 6 | 13 | 0 | 1 | 2 |
+| Settings | 6 | 12 | 1 | 1 | 2 |
 | Import and onboarding | 2 | 7 | 0 | 1 | 2 |
 | Arc Max (on-device AI) | 0 | 1 | 0 | 0 | 8 |
 | System integration and release | 7 | 9 | 0 | 4 | 19 |
-| **All** | 119 | 129 | 0 | 17 | 49 |
+| **All** | 119 | 128 | 1 | 17 | 49 |
 <!-- /summary -->
 
 ## Window, pages and toolbar
@@ -165,7 +165,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Space pager mounts only nearby spaces | ➖ | `SpacePagerView.swift` | `SpacePagerWindow` | Sync #48: a Mac drawing optimisation; Windows' sidebar shows one space column at a time. |
 | Delete Space: an empty space goes without asking, the window moves to the space on its left (#1944) | ✅ [#268] | `AppDelegate.swift` | `SpaceDeletion`, `SpaceDeleteConfirmation` | Sync #48. Windows asks through `SpaceDeleteConfirmation.prompt(deleting:in:)`, nil for an empty space. |
 | Sidebar swipe completion and floating edge | 🟡 [#320] | `GlowSpillView.swift` | `SidebarSpring`, `SidebarSwipeEnds`, `SidebarWindowDrag` | The last slide frame repaints the Space gradient (#312). Windows paints an opaque surface, so the AppKit blur reset in v1.0.6 does not apply. A mouse drag below the final tab moves the window unless disabled in Advanced. |
-| Sidebar labels, favorites and favicons | 🟡 [#312] | `SidebarLabel.swift` | `LabelPixels`, `SidebarFaviconMatch`, `SidebarRowLook`, `FavoriteGlass`, `SidebarCreationMenuLayout` | The Tab colors setting enables per-tab swatches and custom color selection. Multi-selection retains its own contrast. Split row names use the shared loaded-tab fade rule. Windows still uses its own font rendering. |
+| Sidebar labels, favorites and favicons | 🟡 [#325] | `SidebarLabel.swift` | `LabelPixels`, `SidebarFaviconMatch`, `SidebarRowLook`, `FavoriteGlass`, `SidebarCreationMenuLayout` | Per-tab swatches, split row names and multi-selection arrived in [#312]. Favicon lookup now tries the tab, path section, port and host in order. Repeated pictures skip redraws. Private tab icons stay in memory. Windows uses native font rendering. |
 | Folder search and previews | 🟡 [#312] | — | `FolderNameMatch`, `FolderPreviewEntry` | Folder search and reveal landed in #310. Dragging over closed folders opens them in the receiving window and restores peeks after cancellation. Native preview entry dragging needs separate review. |
 | Today section headings | ✅ [#312] | — | `TidyTabs+ManualHeaders`, `TidyTabs+Names` | Turn on Create Today headers manually. Right-click one or more loose Today tabs to name a group. The header can be renamed or removed without archiving its tabs. Automatic model-generated names remain Mac-specific. |
 | Close a group and undo | ✅ [#308] | `EngineTabGroupStandIn.swift`, `closeGroup` | — | Run Close Group for a Today group. Ctrl+Shift+T restores it. Pinned groups stay in place. |
@@ -362,7 +362,7 @@ which say in users' words how each feature behaves. For look and feel: [brand](h
 | Home page: Sites for This Space Only (#1920) | ✅ [#266] | `MainWindowController+HomePage.swift` | `HomeSpaceSites` | Sync #48. Windows [#266]: under Sites in the page's menu (right-click and the corner button). Ticked, the space starts with a copy of the row it showed, and Add Website…, Edit…, Move and Remove change only its own (`BrowserWindow.homeRow`); unticked, the shared row is back. Not in incognito or Blank Windows. |
 | Language selection and translated app text | 🟡 [#309] | `L10nText.swift`, `Localization.swift`, `LanguageMenu.swift` | `L10n`, `L10nCatalog`, `L10nFormat`, `L10nLanguage`, `L10nLaunch`, `L10nPlurals`, `L10nPseudo`, `L10nSlots`, `L10nString`, `UnspacedScript` | Windows bundles all the release catalogs. Settings ▸ General picks the app language for the next launch. Menus, settings search, shortcuts, common prompts and the command bar use catalog text. Windows-only strings without a matching translation still fall back to English. |
 | Air Traffic Control rule order | ✅ [#314] | `RouteDrag.swift`, `RouteHandleView.swift` | `LinkRouteList` | Reorder routes with a drag or the grip’s menu. Use measured row heights and shared first-match ordering. Escape or loss of pointer capture cancels. |
-| Settings presentation and login preferences | 🟡 [#307] | — | `SettingsRowStaging`, `SettingsWindowFrame`, `LoginItemChoice` | Win32 owns settings placement and startup registration. |
+| Settings presentation and login preferences | 🔜 [#325] | — | `SettingsRowStaging`, `SettingsWindowFrame`, `LoginItemChoice` | Settings resizes and reopens inside the owner’s work area. Slash focuses search outside text fields. WinUI attaches lower card rows in batches, finishing on a search jump. Onboarding reads Startup Apps at display time and only writes an explicit change. |
 | Design gallery | ➖ [#307] | `DesignGalleryWindow.swift` | `Design`, `DesignGallery` | Mac component previews and design references. |
 
 
@@ -5927,3 +5927,4 @@ behavior until the new pane placement and preview are wired up.
 [#322]: https://github.com/vishnu597/cra-windows/pull/322
 [#323]: https://github.com/vishnu597/cra-windows/pull/323
 [#324]: https://github.com/vishnu597/cra-windows/pull/324
+[#325]: https://github.com/vishnu597/cra-windows/pull/325

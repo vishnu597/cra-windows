@@ -52,7 +52,7 @@ final class OnboardingView {
     var setAddressBar: (AddressBarPlacement) -> Void = { _ in }
     /// The default browser step's choices: make Cra the default (Windows' own page opens), and
     /// open it at sign-in. An error to show, or nil.
-    var applySystemOptions: (Bool, Bool) -> String? = { _, _ in nil }
+    var applySystemOptions: (Bool, Bool?) -> String? = { _, _ in nil }
     var finish: () -> Void = {}
 
     let root = Grid()
@@ -77,7 +77,8 @@ final class OnboardingView {
     private var chosenTheme: Int?
     private var systemError: String?
     private var wantsDefault = true
-    private var wantsLaunchAtLogin = false
+    private var loginChoice = LoginItemChoice()
+    private var launchOnSignIn: () -> Bool = { false }
     private var wantsCredentials = true
     /// Built per step and held: a WinRT control made from Swift is only a wrapper, its click
     /// handler gone once nothing in Swift holds it.
@@ -123,11 +124,12 @@ final class OnboardingView {
     /// Starts at the cover. `isDefaultBrowser` and `launchesAtLogin` set the default browser
     /// step's boxes (it shows only while Cra isn't the default). `playsIntro`: the first launch's intro comes before
     /// the cover, once `beginIntro()` says the card is on screen.
-    func start(flow: Onboarding.Flow, sources: [Source], launchesAtLogin: Bool, playsIntro: Bool) {
+    func start(flow: Onboarding.Flow, sources: [Source], launchesAtLogin: @escaping () -> Bool, playsIntro: Bool) {
         self.flow = flow
         self.sources = sources
         wantsDefault = true
-        wantsLaunchAtLogin = launchesAtLogin
+        loginChoice = LoginItemChoice()
+        launchOnSignIn = launchesAtLogin
         show(.cover)
         guard playsIntro else { return }
         let intro = FirstLaunchIntroWin(mark: Self.markImage(size: 56, pixels: 512))
@@ -231,14 +233,20 @@ final class OnboardingView {
         list.spacing = 10
         list.margin = Thickness(left: 0, top: 26, right: 0, bottom: 0)
         list.children.append(checkbox("Make Cra your default browser", on: wantsDefault) { [weak self] in self?.wantsDefault = $0 })
-        list.children.append(checkbox("Open Cra when you sign in to Windows", on: wantsLaunchAtLogin) { [weak self] in self?.wantsLaunchAtLogin = $0 })
+        let displayed = loginChoice.isOn(current: launchOnSignIn())
+        list.children.append(checkbox("Open Cra when you sign in to Windows", on: displayed) { [weak self] on in
+            guard let self else { return }
+            // The checkbox reports its new value. A Startup Apps change since the last
+            // redraw must not reverse the choice made here.
+            if self.loginChoice.isOn(current: displayed) != on { self.loginChoice.toggle(current: displayed) }
+        })
         body.children.append(list)
         if let systemError { body.children.append(paragraph(systemError)) }
         setButtons(primary: "Continue", back: true) { [weak self] in
             guard let self else { return }
             // After a refusal has been shown, Continue moves on instead of asking again.
             if self.systemError == nil,
-               let error = self.applySystemOptions(self.wantsDefault, self.wantsLaunchAtLogin) {
+               let error = self.applySystemOptions(self.wantsDefault, self.loginChoice.change(current: self.launchOnSignIn())) {
                 self.systemError = error
                 return self.show(.defaultBrowser)
             }

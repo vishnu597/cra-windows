@@ -7,7 +7,7 @@ import WinSDK
 import WindowsFoundation
 import WinUI
 
-/// Dia's Settings window (SettingsWindowController on the Mac): 778×509 DIPs, not resizable, a
+/// Dia's Settings window (SettingsWindowController on the Mac): starts at 778×509 DIPs, with a
 /// 204 DIP sidebar listing the panes, and over the content a 52 DIP toolbar with the
 /// back/forward pill and the pane's title. Ctrl+, opens it; closing hides it, keeping its pane
 /// and history for the next time.
@@ -46,6 +46,8 @@ final class SettingsWindow {
     /// Puts the shown pane's controls in step with the settings (changed elsewhere, or by them).
     private var syncPane: () -> Void = {}
     private var refreshQueued = false
+    private var staging: SettingsCardStaging?
+    private var stagingTimer: WinAppSDK.DispatcherQueueTimer?
     /// Settings ▸ Tabs ▸ Air Traffic Control…, over the whole window.
     private var airTrafficControl: AirTrafficControlSheet!
     /// Settings ▸ Tabs ▸ Memory ▸ Always keep these sites active ▸ Sites…, over the whole window.
@@ -69,7 +71,7 @@ final class SettingsWindow {
     init(store: SidebarStore) throws {
         self.store = store
         guard let presenter = try OverlappedPresenter.create() else { throw FloatingWindowError.noPresenter }
-        presenter.isResizable = false
+        presenter.isResizable = true
         presenter.isMaximizable = false
         presenter.isMinimizable = false
         guard let window = try AppWindow.create(presenter) else { throw FloatingWindowError.noWindow }
@@ -82,6 +84,9 @@ final class SettingsWindow {
         keepActiveSites = KeepActiveSitesSheet(store: store, palette: palette)
         keptLightSites = KeepActiveSitesSheet(store: store, palette: palette, list: \.lightWebsiteList, copy: .keptLight)
         xaml.content = makeLayout()
+        appWindow.changed.addHandler { [weak self] _, args in
+            if args?.didSizeChange == true { self?.resizeContent() }
+        }
         appWindow.closing.addHandler { [weak self] _, args in
             args?.cancel = true
             self?.hide()
@@ -119,6 +124,10 @@ final class SettingsWindow {
     }
 
     func hide() {
+        if appWindow.isVisible {
+            previousFrame = frame
+            previousScale = scale
+        }
         airTrafficControl.hide()
         keepActiveSites.hide()
         keptLightSites.hide()
@@ -134,16 +143,52 @@ final class SettingsWindow {
         return dpi > 0 ? Double(dpi) / 96 : 1
     }
 
-    private func place(over owner: HostWindow) {
-        let scale = self.scale
+    private var previousFrame: CGRect?
+    private var previousScale = 1.0
+    private var placing = false
+
+    private var frame: CGRect {
+        let p = appWindow.position, s = appWindow.size
+        return CGRect(x: Double(p.x), y: Double(p.y), width: Double(s.width), height: Double(s.height))
+    }
+
+    /// The minimum client plus the current non-client margins in physical pixels.
+    private func openingSize(at dpiScale: Double) -> CGSize {
+        let outer = appWindow.size, client = appWindow.clientSize
         let size = DiaSettingsMetrics.windowSize
-        try? appWindow.resizeClient(SizeInt32(width: Int32((Double(size.width) * scale).rounded()),
-                                              height: Int32((Double(size.height) * scale).rounded())))
+        let ratio = dpiScale / scale
+        return CGSize(width: (Double(size.width) * dpiScale + Double(outer.width - client.width) * ratio).rounded(),
+                      height: (Double(size.height) * dpiScale + Double(outer.height - client.height) * ratio).rounded())
+    }
+
+    private func place(over owner: HostWindow) {
+        placing = true
+        let at = owner.frame
+        let parent = CGRect(x: at.x, y: at.y, width: at.width, height: at.height)
+        let work = owner.workArea.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) } ?? parent
+        let next = SettingsWindowFrame.windows(owner: parent, work: work, opening: openingSize(at: owner.scale),
+                                               scale: owner.scale, last: previousFrame, oldScale: previousScale)
+        try? appWindow.moveAndResize(RectInt32(x: Int32(next.minX), y: Int32(next.minY),
+                                              width: Int32(next.width), height: Int32(next.height)))
+        placing = false
+        resizeContent()
+    }
+
+    private func resizeContent() {
+        guard !placing else { return }
+        placing = true
+        defer { placing = false }
+        let current = frame
+        let work = HostWindow.workArea(atX: Int(current.midX), y: Int(current.midY))
+        let minimum = openingSize(at: scale)
+        let width = min(minimum.width, work?.width ?? minimum.width)
+        let height = min(minimum.height, work?.height ?? minimum.height)
+        if current.width < width || current.height < height {
+            try? appWindow.resize(SizeInt32(width: Int32(max(width, current.width)),
+                                            height: Int32(max(height, current.height))))
+        }
         let client = appWindow.clientSize
         try? xaml.siteBridge?.moveAndResize(RectInt32(x: 0, y: 0, width: client.width, height: client.height))
-        let ownerAt = owner.appWindow.position, ownerSize = owner.appWindow.size, outer = appWindow.size
-        try? appWindow.move(PointInt32(x: ownerAt.x + (ownerSize.width - outer.width) / 2,
-                                       y: ownerAt.y + (ownerSize.height - outer.height) / 2))
     }
 
     private func makeLayout() -> UIElement {
@@ -190,8 +235,21 @@ final class SettingsWindow {
         // Escape closes the sheet, wherever in it the keyboard is (a menu or a list that is open
         // takes its own Escape first).
         root.keyDown.addHandler { [weak self] _, args in
-            guard let self, let args, !args.handled, self.airTrafficControl.isShown || self.keepActiveSites.isShown || self.keptLightSites.isShown,
-                  Int32(truncatingIfNeeded: args.key.rawValue) == 0x1B else { return }
+            guard let self, let args, !args.handled else { return }
+            let key = Int32(truncatingIfNeeded: args.key.rawValue)
+            guard self.airTrafficControl.isShown || self.keepActiveSites.isShown || self.keptLightSites.isShown else {
+                // Use the active layout's slash. Text fields and the key recorder
+                // get first refusal, and AltGr never becomes a navigation key.
+                let slash = Int32(VkKeyScanW(0x2F))
+                guard !(args.originalSource is TextBox), GetKeyState(0x11) >= 0, GetKeyState(0x12) >= 0,
+                      (key == 0x6F || (slash >= 0 && slash & 0x600 == 0 && key == (slash & 0xFF)
+                        && (GetKeyState(0x10) < 0) == (slash & 0x100 != 0))) else { return }
+                args.handled = true
+                _ = try? self.searchField.focus(.programmatic)
+                try? self.searchField.selectAll()
+                return
+            }
+            guard key == 0x1B else { return }
             args.handled = true
             if self.airTrafficControl.cancelDrag() { return }
             self.airTrafficControl.hide()
@@ -306,13 +364,38 @@ final class SettingsWindow {
 
     private func showPane(_ pane: DiaSettingsPane) {
         shownPane = pane
-        let (built, found) = SettingsIndexRecorder.record(pane) { makePane(pane) }
+        try? stagingTimer?.stop()
+        stagingTimer = nil
+        let visible = scroll.actualHeight > 0 ? scroll.actualHeight : Double(DiaSettingsMetrics.windowSize.height)
+        let stage = SettingsCardStaging(visible: visible)
+        let (built, found) = SettingsIndexRecorder.record(pane, staging: stage) { makePane(pane) }
+        staging = stage
         index[pane] = found
         paneElement = built.element
         if searchQuery.isEmpty { scroll.content = built.element }
         syncPane = built.sync
         _ = try? scroll.changeView(nil, 0, nil, true)
         revealPending()
+        guard !stage.done else { return }
+        guard let timer = try? WinAppSDK.DispatcherQueue.getForCurrentThread()?.createTimer() else {
+            stage.advance(finish: true)
+            return
+        }
+        timer.interval = TimeSpan(duration: 160_000)
+        timer.isRepeating = true
+        timer.tick.addHandler { [weak self, weak stage] _, _ in
+            guard let self, let stage, self.staging === stage else { return }
+            stage.advance()
+            if stage.done {
+                try? self.stagingTimer?.stop()
+                self.stagingTimer = nil
+            }
+        }
+        stagingTimer = timer
+        do { try timer.start() } catch {
+            stagingTimer = nil
+            stage.advance(finish: true)
+        }
     }
 
     /// The pane's content, built afresh.
@@ -494,6 +577,7 @@ extension SettingsWindow {
     fileprivate func revealPending() {
         guard let entry = pendingReveal, shownPane == entry.pane, let found = index[entry.pane] else { return }
         pendingReveal = nil
+        staging?.advance(finish: true)
         let target = found.first { $0.entry.title == entry.title && $0.entry.section == entry.section }
             ?? found.first { $0.entry.title == entry.title }
         guard let element = target?.element else { return }

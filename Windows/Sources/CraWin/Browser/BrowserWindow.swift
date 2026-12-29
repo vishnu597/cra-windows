@@ -2585,7 +2585,7 @@ final class BrowserWindow {
 
     /// Arc badges the tab a Peek came from with the peeked page's favicon.
     func showPeekBadge(tab id: UUID?, url: String) {
-        sidebar.peekBadge = id.map { ($0, FaviconKey.key(for: url)) }
+        sidebar.peekBadge = id.map { ($0, FaviconKey.sectionKey(for: url)) }
         queueRefresh()
     }
 
@@ -4145,7 +4145,7 @@ final class BrowserWindow {
             if makeDefault && !DefaultBrowser.isDefault && !DefaultBrowser.makeDefault() {
                 return "Cra couldn’t register itself with Windows as a browser."
             }
-            if launch != LaunchAtLogin.isEnabled, let error = LaunchAtLogin.set(launch) { return error }
+            if let launch, launch != LaunchAtLogin.isEnabled, let error = LaunchAtLogin.set(launch) { return error }
             return nil
         }
         view.finish = { [weak self] in self?.finishOnboarding() }
@@ -4165,7 +4165,7 @@ final class BrowserWindow {
         let intro = FirstLaunchIntro.start(firstRun: true, played: store.settings.introPlayed, reduceMotion: WinAppearance.reduceMotion)
         print("Cra: first launch intro: \(intro)")
         if intro.plays { store.settings.introPlayed = true }
-        view.start(flow: flow, sources: sources, launchesAtLogin: LaunchAtLogin.isEnabled, playsIntro: intro.plays)
+        view.start(flow: flow, sources: sources, launchesAtLogin: { LaunchAtLogin.isEnabled }, playsIntro: intro.plays)
         _ = try? dispatcher.tryEnqueue { [weak self] in
             guard let self, let window = self.onboardingWindow, !self.closing else { return }
             self.placeOnboarding()
@@ -5836,10 +5836,11 @@ extension BrowserWindow: WebPageDelegate {
     /// takes its own, so tabs on one host keep their icons, across a relaunch too (#211, #291).
     func page(_ page: WebPage, didLoadFavicon png: Data, forURL iconURL: String) {
         guard let id = tabID(of: page), let tab = store.item(id)?.tab,
-              let (site, key) = FaviconKey.tabIcon(pageURL: tab.url, current: tab.faviconKey, tabID: id) else { return }
-        let persist = !store.isIncognito(item: id)
-        Favicons.shared.store(png: png, forKey: site, persist: persist)
-        Favicons.shared.store(png: png, forKey: key, persist: persist)
+              let site = FaviconKey.sectionKey(for: tab.url) ?? tab.faviconKey.map(FaviconKey.siteKey(of:)) else { return }
+        let key = FaviconKey.key(site: site, tabID: id)
+        let persist = !page.isIncognito && !store.isIncognito(item: id)
+        let keys = persist ? Array(FaviconKey.chain(of: key).reversed()) : [key]
+        Favicons.shared.store(png: png, forKeys: keys, persist: persist)
         store.setFaviconKey(id, key)
     }
 

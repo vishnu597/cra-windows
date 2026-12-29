@@ -1118,8 +1118,8 @@ extension LittleWindow: WebPageDelegate {
 
     /// Kept under the page's host, so its Today tab or archived row has it later.
     func page(_ page: WebPage, didLoadFavicon png: Data, forURL iconURL: String) {
-        guard page === self.page, let key = FaviconKey.key(for: currentURL) else { return }
-        Favicons.shared.store(png: png, forKey: key, persist: true)
+        guard page === self.page, !page.isIncognito, let key = FaviconKey.sectionKey(for: currentURL) else { return }
+        Favicons.shared.store(png: png, forKeys: Array(FaviconKey.chain(of: key).reversed()), persist: true)
     }
 
     /// A Shift-clicked link opens a new window from a Peek or a Little Window, as in Arc 1.178, and so does a Ctrl+Shift- or

@@ -1405,7 +1405,7 @@ enum SettingsPanes {
                 line.margin = Thickness(left: Double(DiaSettingsMetrics.cardRowInset), top: 0, right: Double(DiaSettingsMetrics.cardRowInset), bottom: 0)
                 stack.children.append(line)
             }
-            stack.children.append(row)
+            stack.children.append(SettingsIndexRecorder.staged(row))
         }
         let border = Border()
         let corner = Double(DiaSettingsMetrics.cardCorner)
