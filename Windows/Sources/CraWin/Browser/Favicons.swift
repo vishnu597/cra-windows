@@ -16,7 +16,7 @@ final class Favicons {
     /// rows subscribe only to the paths they had to consult, up to the first hit.
     private(set) var revision = 0
     @MainActor @Observable
-    private final class Signal { var revision = 0 }
+    fileprivate final class Signal { var revision = 0 }
 
     @ObservationIgnored private var signals: [String: Signal] = [:]
     @ObservationIgnored private var icons: [String: Icon] = [:]
