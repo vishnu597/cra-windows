@@ -341,6 +341,7 @@ final class BrowserWindow {
     private lazy var clock = WinScheduler(queue: dispatcher)
     /// A full-page capture is running.
     private var capturing = false
+    private var captureEditor: CaptureEditorWin?
     /// The Peek closed last over this window and the tab it came from: Arc's Ctrl+Shift+T brings
     /// it back when nothing was archived after it.
     var closedPeek: (url: String, tabID: UUID?, at: Date)?
@@ -955,6 +956,7 @@ final class BrowserWindow {
         for reader in readers.values { reader.close() }
         readers.removeAll()
         portraitPopover?.close()
+        captureEditor?.close()
         stopLaunchShimmer()
         loadingBar?.close()
         loadingBar = nil
@@ -4719,27 +4721,30 @@ final class BrowserWindow {
         }
     }
 
-    /// Arc's "Capture this page" and "Capture the full page": the PNG goes on the clipboard and
-    /// the toast's Save puts it in a file. Picking an area of the page, as the Mac's capture
-    /// overlay does, comes later; this one takes what the page shows.
+    /// Drag to select a portion or copy the entire image. The clipboard changes only
+    /// on Copy, so material outside the selected area never gets sent to it first.
     private func capture(fullPage: Bool) {
-        guard let page = shownPage, !capturing else { return }
+        guard let page = shownPage, !capturing, captureEditor == nil else { return }
         capturing = true
-        let shoot: (String) -> Void = { [weak self, weak page] params in
-            guard let page else {
-                self?.capturing = false
+        if fullPage { showToast(L10n.tr("Capture in Progress")) }
+        page.captureImage(fullPage: fullPage) { [weak self, weak page] png in
+            guard let self, !self.closing else { return }
+            self.capturing = false
+            guard let page, page === self.shownPage, let window = self.window else { return }
+            guard let png else { self.showToast(L10n.tr("Capture Failed")); return }
+            guard let editor = CaptureEditorWin(host: window, png: png, store: self.store), editor.show() else {
+                // A very large full-page image can still go straight to a file.
+                self.showToast(L10n.tr("Save Capture Image"), action: ToastView.Action(title: "Save") { [weak self] in
+                    self?.saveCapture(png)
+                })
                 return
             }
-            page.captureScreenshot(params: params) { shot, error in self?.finishCapture(shot, error: error) }
-        }
-        guard fullPage else { return shoot(PageCapture.screenshotParams()) }
-        showToast(L10n.tr("Capture in Progress"))
-        page.sendDevToolsMethod("Page.getLayoutMetrics") { [weak self] result, error in
-            guard let size = result.flatMap(PageCapture.contentSize(layoutMetrics:)) else {
-                self?.finishCapture(nil, error: error)
-                return
+            self.captureEditor = editor
+            editor.onClose = { [weak self] in
+                guard let self else { return }
+                self.captureEditor = nil
+                if !self.closing { self.focusContent() }
             }
-            shoot(PageCapture.screenshotParams(fullPageWidth: size.width, height: size.height))
         }
     }
 
@@ -4801,16 +4806,6 @@ final class BrowserWindow {
             let png = PortraitCapturePopover.png(image)
             _ = try? queue.value.tryEnqueue { onMain { finish.value(png) } }
         }
-    }
-
-    private func finishCapture(_ shot: String?, error: String?) {
-        capturing = false
-        guard let png = shot.flatMap(PageCapture.png(screenshot:)), WinShell.copy(png: png) else {
-            print("Cra: capture failed: \(error ?? "no data")")
-            showToast(L10n.tr("Capture Failed"))
-            return
-        }
-        showToast(L10n.tr("Screenshot Copied to Clipboard"), action: ToastView.Action(title: "Save") { [weak self] in self?.saveCapture(png) })
     }
 
     /// The toast's Save: Arc's "Save Capture Image", in Downloads.
