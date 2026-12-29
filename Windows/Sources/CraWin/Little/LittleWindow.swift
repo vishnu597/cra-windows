@@ -1019,6 +1019,7 @@ extension LittleWindow: WebPageDelegate {
     func page(_ page: WebPage, didFinishLoadingURL url: String, statusCode: Int) {
         guard page === self.page, !url.isEmpty, url != "about:blank" else { return }
         page.applyStyles(store.settings, newDocument: true, runScript: true)
+        if DeletedHistoryPages.watches(url) { page.watchDeletedPages(in: store, dispatcher: dispatcher) }
         store.recordVisit(url: url, title: page.currentTitle, profile: profileID)
     }
 

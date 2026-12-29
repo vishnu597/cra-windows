@@ -22,3 +22,28 @@ extension SidebarStore {
         }
     }
 }
+
+@MainActor
+extension WebPage {
+    /// Let the command bar follow individual removals in History, including grouped visits.
+    /// Query a snapshot off the UI thread, then adopt the result on the owning WinUI queue.
+    func watchDeletedPages(in store: SidebarStore, dispatcher: WinAppSDK.DispatcherQueue) {
+        guard !isClosed, !isIncognito, DeletedHistoryPages.watches(currentURL) else { return }
+        sendDevToolsMethod("Runtime.evaluate", params: DeletedHistoryPages.watchParams) { [weak self, weak store] reply, _ in
+            guard let self, let store, let urls = DeletedHistoryPages.urls(in: reply) else { return }
+            let queue = UncheckedSendable(value: dispatcher)
+            store.forgetPagesDeletedInHistory(urls, profilePath: self.profilePath, readVisits: { urls, file in
+                guard let db = SQLiteSnapshot(copying: file) else { return nil }
+                var visits: [String: DeletedHistoryPages.Visits] = [:]
+                for url in urls {
+                    guard let rows = db.completeRows(DeletedHistoryPages.query(url)) else { return nil }
+                    visits[url] = DeletedHistoryPages.visits(rows.first)
+                }
+                return visits
+            }, deliver: { work in
+                _ = try? queue.value.tryEnqueue { onMain { work() } }
+            })
+            self.watchDeletedPages(in: store, dispatcher: dispatcher)
+        }
+    }
+}

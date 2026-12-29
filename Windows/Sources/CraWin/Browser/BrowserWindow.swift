@@ -2034,31 +2034,58 @@ final class BrowserWindow {
         try? sleepTimer?.start()
     }
 
-    /// Settings ▸ Tabs ▸ Free memory from unused tabs: a page out of sight longer than the
-    /// setting (Arc's 4 hours), and not one of the 10 tabs used last, closes and loads again
-    /// when its tab is shown. Pages that are loading or in DevTools stay; so do pages holding
-    /// edited fields, playing sound or asking before they close (TabSleepProbe), which are
-    /// asked again after 10 minutes. Windows' CEF can't discard a page and keep its history, so
-    /// the tab reloads its address.
+    private var lastPressureSweep: Date?
+    private var lastSweepLevel: PerfSystemSample.Pressure?
+
+    /// The ordinary timer and the low-memory switch work independently. Sample once a
+    /// minute alongside the timer, so disabling both leaves no work for a background page.
     private func sleepIdleTabs() {
         let settings = store.settings
-        guard !closing, settings.tabSleepTimerEnabled else { return }
-        let policy = TabSleepPolicy.timer(settings.tabSleepAfter)
+        guard !closing, settings.tabSleepTimerEnabled || settings.tabSleepForMemory else { return }
         let now = Date()
-        let cutoff = now.addingTimeInterval(-policy.hiddenFor)
-        let visible = paneIDs
-        // "Always keep these sites active" (#458): a listed site's page never sleeps on the timer.
-        let list = pages.map { id, page in
-            TabSleepPolicy.Page(id: id, hiddenAt: hiddenAt[id], keptActive: settings.keepsActive(url: page.currentURL))
+        var asked: Set<UUID> = []
+        if settings.tabSleepTimerEnabled {
+            askIdleTabs(.timer(settings.tabSleepAfter), now: now, asked: &asked)
         }
-        for id in policy.candidates(list, visible: visible, now: now) {
-            guard let page = pages[id], sleepAskAfter[id].map({ $0 <= now }) ?? true else { continue }
-            let state = TabSleepPolicy.PageState(hiddenAt: hiddenAt[id], visible: visible.contains(id), created: page.isCreated,
-                                                 loading: page.isLoading, devTools: page.hasDevTools)
-            guard TabSleepPolicy.hold(state, before: cutoff) == nil else { continue }
+        guard settings.tabSleepForMemory else { return }
+        var memory = MEMORYSTATUSEX()
+        memory.dwLength = DWORD(MemoryLayout<MEMORYSTATUSEX>.size)
+        guard GlobalMemoryStatusEx(&memory) else { return }
+        let pressure = TabSleepPolicy.windowsPressure(total: memory.ullTotalPhys, available: memory.ullAvailPhys)
+        guard TabSleepPolicy.sweepsForPressure(pressure, enabled: settings.tabsSleep(under: pressure),
+                                              lastSweep: lastPressureSweep, lastLevel: lastSweepLevel, now: now) else { return }
+        lastPressureSweep = now
+        lastSweepLevel = pressure
+        askIdleTabs(.memoryPressure(pressure), now: now, asked: &asked)
+    }
+
+    /// Recheck the whole state when the page answers. A tab can have started recording,
+    /// playing sound, loading or showing DevTools while the probe was in flight.
+    private func maySleep(_ page: WebPage, id: UUID, before cutoff: Date) -> Bool {
+        let state = TabSleepPolicy.PageState(hiddenAt: hiddenAt[id], audibleAt: audible.lastHeard(id),
+                                             visible: paneIDs.contains(id), created: page.isCreated, closed: page.isClosed,
+                                             loading: page.isLoading, capturing: page.isCapturingMedia,
+                                             audible: soundPlaying.contains(id), devTools: page.hasDevTools)
+        return TabSleepPolicy.hold(state, before: cutoff) == nil
+    }
+
+    private func askIdleTabs(_ policy: TabSleepPolicy, now: Date, asked: inout Set<UUID>) {
+        let cutoff = now.addingTimeInterval(-policy.hiddenFor)
+        let list = pages.map { id, page in
+            TabSleepPolicy.Page(id: id, hiddenAt: hiddenAt[id], audibleAt: audible.lastHeard(id),
+                                keptActive: store.settings.keepsActive(url: page.currentURL))
+        }
+        var remaining = policy.limit ?? list.count
+        for id in policy.candidates(list, visible: paneIDs, now: now) {
+            guard remaining > 0 else { break }
+            guard !asked.contains(id), let page = pages[id], sleepAskAfter[id].map({ $0 <= now }) ?? true,
+                  maySleep(page, id: id, before: cutoff) else { continue }
+            remaining -= 1
+            asked.insert(id)
+            let url = page.currentURL
             page.sendDevToolsMethod("Runtime.evaluate", params: TabSleepProbe.evaluateParams) { [weak self, weak page] reply, error in
-                guard let self, let page, self.pages[id] === page, !self.paneIDs.contains(id),
-                      self.hiddenAt[id].map({ $0 < cutoff }) == true else { return }
+                guard let self, !self.closing, let page, self.pages[id] === page, page.currentURL == url,
+                      self.maySleep(page, id: id, before: cutoff) else { return }
                 let refusal = error == nil ? TabSleepProbe.refusal(fromReply: reply) : "no reply"
                 guard refusal.isEmpty else {
                     self.sleepAskAfter[id] = Date().addingTimeInterval(Self.sleepRefusalBackoff)
@@ -5621,8 +5648,9 @@ extension BrowserWindow: WebPageDelegate {
         for gone in Array(historyTitles.keys) where store.item(gone) == nil { historyTitles[gone] = nil }
         // Not in a container's tab (#1535): Cra's history isn't kept per container, so emptying one container would
         // take every space's pages out of the command bar (TabContainerRule.clearsCommandBarHistory).
-        if url.hasPrefix("chrome://settings"), TabContainerRule.clearsCommandBarHistory(inContainer: store.container(ofItem: id)) {
-            watchClearBrowsingData(page)
+        if TabContainerRule.clearsCommandBarHistory(inContainer: store.container(ofItem: id)) {
+            if url.hasPrefix("chrome://settings") { watchClearBrowsingData(page) }
+            if DeletedHistoryPages.watches(url) { page.watchDeletedPages(in: store, dispatcher: dispatcher) }
         }
         store.recordVisit(url: url, title: page.currentTitle, profile: store.profileID(item: id))
     }

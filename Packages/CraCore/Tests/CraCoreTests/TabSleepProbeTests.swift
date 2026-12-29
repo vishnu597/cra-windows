@@ -26,6 +26,29 @@ struct TabSleepProbeTests {
         #expect(TabSleepProbe.refusal(fromReply: #"{"result":{"type":"boolean","value":false}}"#) == "no reply")
     }
 
+    @Test func windowsPressureUsesBothFreeBytesAndFraction() {
+        let mib: UInt64 = 1024 * 1024
+        let pc: UInt64 = 8192 * mib
+        #expect(TabSleepPolicy.windowsPressure(total: 0, available: 0) == .unknown)
+        #expect(TabSleepPolicy.windowsPressure(total: pc, available: pc + 1) == .unknown)
+        #expect(TabSleepPolicy.windowsPressure(total: pc, available: 300 * mib) == .critical)
+        #expect(TabSleepPolicy.windowsPressure(total: pc, available: 700 * mib) == .warning)
+        #expect(TabSleepPolicy.windowsPressure(total: pc, available: 900 * mib) == .normal)
+        #expect(TabSleepPolicy.windowsPressure(total: 8 * pc, available: 1024 * mib) == .warning)
+        #expect(TabSleepPolicy.windowsPressure(total: 8 * pc, available: 3072 * mib) == .normal)
+    }
+
+    @Test func recentlyAudibleAndFloatingPlayersStayAwake() {
+        let id = UUID(), now = Date()
+        var tracker = AudibleProbe.Tracker()
+        tracker.note(id, audible: true, now: now.addingTimeInterval(-90))
+        #expect(!tracker.audible(now: now).contains(id))
+        let page = TabSleepPolicy.Page(id: id, hiddenAt: now.addingTimeInterval(-3600), audibleAt: tracker.lastHeard(id))
+        #expect(TabSleepPolicy.memoryPressure(.critical).candidates([page], visible: [], now: now).isEmpty)
+        #expect(TabSleepProbe.script.contains("document.pictureInPictureElement"))
+        #expect(TabSleepProbe.script.contains("documentPictureInPicture?.window"))
+    }
+
     @Test func theSettingsNoteSaysWhichTabsStay() {
         #expect(TabSleepPolicy.settingsNote(timerOn: true, after: .fourHours).hasSuffix("So do the 10 tabs you used last."))
         #expect(!TabSleepPolicy.settingsNote(timerOn: true, after: .fifteenMinutes).contains("10 tabs"))

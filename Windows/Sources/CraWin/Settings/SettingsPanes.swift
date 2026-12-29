@@ -814,7 +814,7 @@ enum SettingsPanes {
             note("After tabs you haven’t used are archived, a toast says how many, and clicking it opens the Archive. Off, tabs are still archived, without the toast. On, as in Arc.",
                  palette: palette),
         ])
-        // Tab sleeping (GitHub #153): Arc's 4 hours and nothing more unless you ask.
+        // The idle timer and pressure choices are independent, as on the Mac.
         let memory = StackPanel()
         memory.orientation = .horizontal
         memory.spacing = 6
@@ -838,6 +838,33 @@ enum SettingsPanes {
             sleepDuration.isEnabled = store.settings.tabSleepTimerEnabled
         }
         memory.children.append(sleepDuration)
+        let pressure = StackPanel()
+        pressure.orientation = .horizontal
+        pressure.spacing = 6
+        pressure.children.append(checkbox("Free memory when this PC runs short", \.tabSleepForMemory))
+        let levels = TabSleepMemoryLevel.allCases
+        let level = ComboBox()
+        level.verticalAlignment = .center
+        for threshold in levels { level.items.append(threshold.label) }
+        try? AutomationProperties.setName(level, "When to free memory")
+        level.selectedIndex = Int32(levels.firstIndex(of: store.settings.tabSleepMemoryLevel) ?? 0)
+        level.isEnabled = store.settings.tabSleepForMemory
+        level.selectionChanged.addHandler { [weak level] _, _ in
+            guard let level, store.settings.tabSleepForMemory else { return }
+            let index = Int(level.selectedIndex)
+            guard levels.indices.contains(index), levels[index] != store.settings.tabSleepMemoryLevel else { return }
+            store.settings.tabSleepMemoryLevel = levels[index]
+        }
+        syncs.append {
+            let index = Int32(levels.firstIndex(of: store.settings.tabSleepMemoryLevel) ?? 0)
+            if level.selectedIndex != index { level.selectedIndex = index }
+            level.isEnabled = store.settings.tabSleepForMemory
+        }
+        pressure.children.append(level)
+        let pressureNote = note("When memory runs short, even recent tabs can reload. Tabs on the keep-active list are considered last.",
+                                palette: palette)
+        pressureNote.visibility = store.settings.tabSleepForMemory ? .visible : .collapsed
+        syncs.append { pressureNote.visibility = store.settings.tabSleepForMemory ? .visible : .collapsed }
         let sleepNote = note(TabSleepPolicy.settingsNote(timerOn: store.settings.tabSleepTimerEnabled, after: store.settings.tabSleepAfter),
                              palette: palette)
         syncs.append {
@@ -870,7 +897,7 @@ enum SettingsPanes {
             lightButton.isEnabled = store.settings.darkenWebsites
             lightCount.text = lightSummary()
         }
-        form.group("Memory:", [memory, sleepNote, keepRow])
+        form.group("Memory:", [memory, sleepNote, pressure, pressureNote, keepRow])
         // #1535, not in Arc: tab containers (the Mac's Settings ▸ Tabs & Links ▸ Containers page).
         let containers = ContainersRows(store: store, palette: palette, clearData: clearContainerData)
         syncs.append { containers.refresh() }

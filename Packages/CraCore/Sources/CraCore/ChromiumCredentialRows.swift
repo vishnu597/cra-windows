@@ -6,10 +6,15 @@ import Foundation
 /// (or nil for one that can't be read).
 public enum ChromiumCredentialRows {
     /// Saved logins, without the sites the user said never to save.
-    public static let loginsQuery = """
-        SELECT origin_url, action_url, username_element, username_value, password_element, password_value, signon_realm, date_created \
+    public static let loginsQuery = loginsQuery(hasScheme: true)
+
+    /// Older imports can lack the scheme column. Use the realm in that case.
+    public static func loginsQuery(hasScheme: Bool) -> String {
+        """
+        SELECT origin_url, action_url, username_element, username_value, password_element, password_value, signon_realm, date_created\(hasScheme ? ", scheme" : "") \
         FROM logins WHERE blacklisted_by_user = 0
         """
+    }
 
     /// Cookies that haven't expired; only unpartitioned ones when the table has partitions.
     public static func cookiesQuery(now: Int64, partitioned: Bool) -> String {
@@ -26,7 +31,7 @@ public enum ChromiumCredentialRows {
         return ImportedLogin(originURL: origin, actionURL: row["action_url"] as? String ?? "",
                              usernameElement: row["username_element"] as? String ?? "", username: row["username_value"] as? String ?? "",
                              passwordElement: row["password_element"] as? String ?? "", password: password, signonRealm: realm,
-                             created: row["date_created"] as? Int64 ?? ChromiumTime.now)
+                             scheme: row["scheme"] as? Int64, created: row["date_created"] as? Int64 ?? ChromiumTime.now)
     }
 
     /// A cookie, its value in `value` or sealed in `encrypted_value`; `open` gets the sealed bytes
@@ -50,7 +55,8 @@ public enum ChromiumCredentialRows {
             "origin_url": l.originURL, "action_url": l.actionURL, "username_element": l.usernameElement,
             "username_value": l.username, "password_element": l.passwordElement, "password_value": sealed,
             "submit_element": "", "signon_realm": l.signonRealm, "date_created": l.created,
-            "blacklisted_by_user": false, "scheme": Int64(0), "password_type": Int64(0), "times_used": Int64(0),
+            "blacklisted_by_user": false, "scheme": SavedLoginScheme.forImport(source: l.scheme, realm: l.signonRealm),
+            "password_type": Int64(0), "times_used": Int64(0),
             "date_password_modified": l.created, "date_last_used": Int64(0),
         ]
     }
